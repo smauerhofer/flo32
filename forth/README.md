@@ -51,6 +51,7 @@ LED0 .. LED2 are the loader's phases; LED3 goes on when FORTH runs.
 | `dictionary.md` | the headers, compiling, inlining, the line rule, the control structures |
 | `tasks.md` | the tasks and PAUSE |
 | `forth_tb.v` | the test bench: the whole computer boots the kernel from the flash's model |
+| `reference.md` | every word, alphabetically: its stack effect and what it does |
 | `tools/heads.py` | fills in and checks the headers' links and lengths in `forth.s` |
 
 ## The kernel
@@ -117,6 +118,7 @@ LED0 .. LED2 are the loader's phases; LED3 goes on when FORTH runs.
 | dictionary | `HERE ALLOT ALIGN ALIGNED , C, UNUSED >BODY EXECUTE` |
 | tasks | `PAUSE STOP WAKE SLEEP` |
 | terminal | `EMIT KEY KEY? TYPE CR SPACE SPACES PAGE AT-XY TEXT-WINDOW TEXT-WINDOW@ ACCEPT` (and `(EMIT) (KEY)`, the vectors' defaults) |
+| text and graphics | `CLS CLG T-ROW G-ROW T-COL G-COL T-XY G-XY T-ALL G-ALL T-WINDOW T! P! P@ P-HLINE P-VLINE P-LINE` |
 | numbers out | `HOLD <# # #S #> SIGN . U. .R U.R ? .S DUMP` |
 | numbers in, parsing | `NUMBER? PARSE-NAME PARSE WORD CHAR ( // /* .(` |
 | finding | `(FIND) FIND ' WORDS` |
@@ -128,6 +130,33 @@ LED0 .. LED2 are the loader's phases; LED3 goes on when FORTH runs.
 | the SD card | `SD-INIT SD-INFO SD-BLOCKS BLOCKS SD-CSD SD-CID SD-READ SD-WRITE BLOCK BUFFER UPDATE SAVE-BUFFERS EMPTY-BUFFERS FLUSH BLK SCR NEW-SOURCE LINE LOAD THRU LIST FONT` |
 | source blocks | `TITLE CHAIN SHADOW DOC INDEX` |
 | the volume | `NEW-VOLUME VOLUME RANGE SET-RANGE STARTUP RECEIVE INSTALL` |
+
+**Text and graphics.** Each 8 x 8 block of the screen shows text or pixels, as the
+mode RAM says; both are always kept, so switching a block back shows what was there.
+Rows 0 .. 59 and columns 0 .. 79 are the screen's (the mode RAM and the pixels do not
+scroll; `T!` writes the row the screen shows, as `AT-XY` does); pixels are x 0 .. 639,
+y 0 .. 479, one byte each, a colour of the palette. What lies outside is left out.
+
+| word | stack | what |
+|---|---|---|
+| `CLS` | ( -- ) | all 60 rows of text blank, the cursor at the text window's top |
+| `CLG` | ( -- ) | all the pixels in the paper colour |
+| `T-ROW` `G-ROW` | ( row -- ) | a row of blocks text / graphics |
+| `T-COL` `G-COL` | ( col -- ) | a column of blocks text / graphics |
+| `T-XY` `G-XY` | ( col row -- ) | one block text / graphics (as `AT-XY`) |
+| `T-ALL` `G-ALL` | ( -- ) | every block text / graphics |
+| `T-WINDOW` | ( top rows -- ) | a stripe: those rows text and the text window (`TEXT-WINDOW`), every other row graphics |
+| `T!` | ( c row col ink paper -- ) | a character in its colours (the font of the cursor's colours) |
+| `P!` | ( x y colour -- ) | a pixel |
+| `P@` | ( x y -- colour ) | a pixel's colour (0 outside) |
+| `P-HLINE` | ( x0 x1 y colour -- ) | a horizontal line |
+| `P-VLINE` | ( x y0 y1 colour -- ) | a vertical line |
+| `P-LINE` | ( x0 y0 x1 y1 colour -- ) | any line (Bresenham) |
+
+    > 50 10 T-WINDOW  CLG                       // text in rows 50 .. 59, graphics above
+    > 0 0 639 399 82 P-LINE  0 639 200 15 P-HLINE
+    > 'A' 0 0 82 0 T!                            // in row 0, which shows pixels now
+    > 0 T-ROW                                    // ... so make it text
 
 `SD-INFO` says what the card is:
 
