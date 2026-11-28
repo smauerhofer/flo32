@@ -11,15 +11,21 @@
 ; second.
 ;
 ; The main program first tests the stack limits (exceptions 8 .. 11, with interrupts
-; off: PUSHF, CLI .. POPF) and WAIT, then runs a loop 301 times that uses the flags
+; off: PUSHF, CLI .. POPF; the interrupts' limits stay on all the time) and WAIT, then runs a loop 301 times that uses the flags
 ; between instructions, calls, stack frames, CONS (with a trap to the GC handler every
 ; 16), a critical section with PUSHF, CLI .. POPF (and one nested in it), a system call
 ; (INTR 48), an undefined opcode (exception 1) and EXC 3. The test bench runs it twice,
 ; without interrupts and with two devices that interrupt at random (vectors 16 and
 ; 17), and both runs must end the same.
 ;
-; The device handlers keep T, S, R and the flags, count in r20 / r24, tell their
-; device they are done (a store to DEV + 0 / DEV + 4), and return with EOI and RTI.
+; The device handlers run on their own stacks: the interrupts' bank, iPSP from $17FC
+; down, iRSP from $1BFC down, with their limits on (an interrupt never touches the
+; program's stacks; irq_tb.v compares them word for word). They keep T, S, R and the
+; flags, count in r20 / r24, tell their device they are done (a store to DEV + 0 /
+; DEV + 4), and return with EOI and RTI. They check that they run with I = 1 (ST bit
+; 5) on the interrupts' stacks, that iPSP is the program's PSP then (the names swap
+; with I), and device 0 that bit 31 of its return address (the I before it) is 1 when
+; it interrupted device 1's handler and 0 when it interrupted the program.
 ; They nest (see below). They use r20 .. r29 only; the main program never does. A
 ; handler that runs inside the critical section (r9 = 1) stores to DEV + 12: an error.
 ; Device 0 keeps the flags with MOVR T, ST and PUSH, device 1 with PUSHF and POPF.
@@ -47,6 +53,8 @@ DEV  = $800                     ; +0, +4: device 0, 1 done; +8: the end; +12: an
                                 ; +20 MASK, +24 NUMBER, +28 ISR / EOI; +32: device 2,
                                 ; ask in n ticks; +36: device 2 done
 HEAP = $1000                    ; CONS: 16 cells, then the GC handler starts again
+ISTK = $17FC                    ; the interrupts' parameter stack: $1400 .. $17FC
+IRET = $1BFC                    ; the interrupts' return stack: $1800 .. $1BFC
 
 ; ---------------------------------------------------------------- vector table 0
         B       A, start        ; 0: reset
@@ -124,15 +132,33 @@ runf:   INCR    r31
         MOVI2   RSPH, 0         ; (before the RET: it pops)
         RET
 
-; The device handlers nest: each sets I again once it has served its device, waits a
-; while, then clears I, writes EOI to the interrupt controller and returns. Device 0
+; The device handlers nest: each sets E again once it has served its device, waits a
+; while, then clears E, writes EOI to the interrupt controller and returns. Device 0
 ; (line 0) is of the higher priority: it may interrupt device 1's handler (counted in
 ; r23), never the other way round, and no handler is interrupted by its own device
 ; (irqc.v: the line in service). A handler that sees either stores to DEV + 12.
 dev0:   DUP                     ; keep T, S
         MOVR    T, ST           ; and the flags
+        MOV2    r29, R          ; (the return address: bit 31 = the I before)
         PUSH                    ; (and R)
-        MOVI2   r21, 0
+        MOVI2   r21, 31
+        LSR2    r29, r21
+        CMP2    r29, r27        ; 1 in device 1's handler, 0 in the program
+        B       EQ, @b31
+        STR3    r29, r22, 12    ; an error
+@b31:   MOV2    r29, R          ; ST: I (bit 5) must be 1
+        MOVI2   r21, 32
+        AND2    r29, r21
+        B       NE, @i1
+        STR3    r21, r22, 12    ; an error
+@i1:    MOV2    r29, PSP        ; on the interrupts' stack: $1400 .. $17FC
+        MOVI2   r21, 10
+        LSR2    r29, r21
+        ADDI2   r29, -5         ; 5 or 6
+        CMPI2   r29, 1
+        B       LS, @is
+        STR3    r29, r22, 12    ; an error
+@is:    MOVI2   r21, 0
         CMP2    r9, r21         ; in the critical section?
         B       EQ, @ok
         STR3    r9, r22, 12     ; an error
@@ -157,8 +183,22 @@ dev0:   DUP                     ; keep T, S
         DROP
         RTI
 
-dev1:   PUSHF                   ; the flags (and I = 0)
-        MOVI2   r21, 0
+dev1:   PUSHF                   ; the flags (and E = 0)
+        MOV2    r28, iPSP       ; with I = 1: the program's PSP, $400 .. $600
+        MOVI2   r21, 9
+        LSR2    r28, r21
+        ADDI2   r28, -2         ; 2 or 3
+        CMPI2   r28, 1
+        B       LS, @ps
+        STR3    r28, r22, 12    ; an error
+@ps:    MOV2    r28, RSP        ; its own return stack: $1800 .. $1BFC
+        MOVI2   r21, 10
+        LSR2    r28, r21
+        ADDI2   r28, -6         ; 6 or 7
+        CMPI2   r28, 1
+        B       LS, @rs
+        STR3    r28, r22, 12    ; an error
+@rs:    MOVI2   r21, 0
         CMP2    r9, r21         ; in the critical section?
         B       EQ, @ok
         STR3    r9, r22, 12
@@ -178,10 +218,10 @@ dev1:   PUSHF                   ; the flags (and I = 0)
         CLI
         MOVI2   r27, 0
         STR3    r24, r22, 28    ; EOI
-        POPF                    ; the flags (I = 0 still)
+        POPF                    ; the flags (E = 0 still)
         RTI
 
-; device 2: does not nest (it never sets I)
+; device 2: does not nest (it never sets E)
 dev2:   PUSHF
         INCR    r18
         STR3    r18, r22, 36    ; device 2: done
@@ -238,6 +278,18 @@ start:  LIT16   $600
         MOVR    PSP, T          ; the parameter stack: from $600 down
         LIT16   $7F0
         MOVR    RSP, T          ; the return stack: from $7F0 down
+        LIT16   ISTK            ; the interrupts' stacks (I = 0: the i-names are theirs)
+        MOVR    iPSP, T
+        LIT16   $1400 - 4 + 1   ; their limits, on: $1400 .. $17FC, $1800 .. $1BFC
+        MOVR    iPSPL, T
+        LIT16   ISTK + 1
+        MOVR    iPSPH, T
+        LIT16   IRET
+        MOVR    iRSP, T
+        LIT16   $1800 - 4 + 1
+        MOVR    iRSPL, T
+        LIT16   IRET + 1
+        MOVR    iRSPH, T
         LIT16   DEV
         MOVR    r22, T
         MOVR    r8, T

@@ -60,7 +60,8 @@ module cpu #(
     output wire [31:0]  rsp,
     output wire [31:0]  fp,
     output wire [3:0]   flags,          // {V, N, Z, C}
-    output wire         ie              // the I flag: interrupts on
+    output wire         ie,             // the E flag: interrupts enabled
+    output wire         ii              // the I flag: in an interrupt (the interrupt stacks)
 );
     // ---------------------------------------------------------------- the request
     // to fetch through a register: irq and I (not while an instruction that may clear
@@ -116,7 +117,7 @@ module cpu #(
     wire        d_tmp_we, d_tmp_src, d_tl_we, d_th_we, d_th_y2, d_tl_shl, d_tl_shr, d_st_we;
     wire        d_jump, d_tgt;  wire [3:0] d_cond;
     wire        d_trap, d_hl_we, d_loop;
-    wire        d_vec, d_hw, d_vec_we;  wire [1:0] d_ie;
+    wire        d_vec, d_hw, d_vec_we;  wire [1:0] d_ie;  wire d_rti, d_ralt, d_walt;
     wire [3:0]  d_lim_we;  wire [1:0] d_chk;  wire d_wait;  wire [31:0] d_pc;
 
     decode dec (
@@ -140,7 +141,7 @@ module cpu #(
         .d_tmp_we(d_tmp_we), .d_tmp_src(d_tmp_src), .d_tl_we(d_tl_we), .d_th_we(d_th_we),
         .d_th_y2(d_th_y2), .d_tl_shl(d_tl_shl), .d_tl_shr(d_tl_shr), .d_st_we(d_st_we),
         .d_jump(d_jump), .d_cond(d_cond), .d_tgt(d_tgt), .d_trap(d_trap), .d_hl_we(d_hl_we), .d_loop(d_loop),
-        .d_vec(d_vec), .d_hw(d_hw), .d_ie(d_ie), .d_vec_we(d_vec_we),
+        .d_vec(d_vec), .d_hw(d_hw), .d_ie(d_ie), .d_vec_we(d_vec_we), .d_rti(d_rti), .d_ralt(d_ralt), .d_walt(d_walt),
         .d_lim_we(d_lim_we), .d_chk(d_chk), .d_wait(d_wait), .d_pc(d_pc),
         .t(t), .s(s), .r(r), .l(l)
     );
@@ -164,7 +165,7 @@ module cpu #(
         .d_tmp_we(d_tmp_we), .d_tmp_src(d_tmp_src), .d_tl_we(d_tl_we), .d_th_we(d_th_we),
         .d_th_y2(d_th_y2), .d_tl_shl(d_tl_shl), .d_tl_shr(d_tl_shr), .d_st_we(d_st_we),
         .d_jump(d_jump), .d_cond(d_cond), .d_tgt(d_tgt), .d_trap(d_trap), .d_hl_we(d_hl_we), .d_loop(d_loop),
-        .d_vec(d_vec), .d_hw(d_hw), .d_ie(d_ie), .d_vec_we(d_vec_we),
+        .d_vec(d_vec), .d_hw(d_hw), .d_ie(d_ie), .d_vec_we(d_vec_we), .d_rti(d_rti), .d_ralt(d_ralt), .d_walt(d_walt),
         .d_lim_we(d_lim_we), .d_chk(d_chk), .d_wait(d_wait), .d_pc(d_pc),
         .irq(irq), .irq_num(irq_num),
         .advance(advance), .mem_stall(mem_stall),
@@ -176,7 +177,7 @@ module cpu #(
         .redirect(ex_redirect), .redirect_pc(ex_redirect_pc),
         .redirect_exc(ex_redirect_exc), .redirect_exc_n(ex_redirect_exc_n),
         .flags_out(flags), .psp(psp), .rsp(rsp), .fp(fp), .tmpl(), .tmph(), .hlim(),
-        .vec(), .ie(ie), .ie_off(ie_off), .irq_ack(irq_ack), .irq_ack_num(irq_ack_num)
+        .vec(), .ie(ie), .ii(ii), .ie_off(ie_off), .irq_ack(irq_ack), .irq_ack_num(irq_ack_num)
     );
 
     // ---------------------------------------------------------------- stage 4

@@ -80,6 +80,12 @@ LED0 .. LED2 are the loader's phases; LED3 goes on when FORTH runs.
   serial port give the same bytes: `EKEY` makes one key of them, `ACCEPT` leaves them
   out (`boot_serial.py` sends them from a Windows console too). `KEY` takes from it; with nothing there the task sleeps in
   `PAUSE`, and with no task awake the processor `WAIT`s for an interrupt.
+- **Interrupts** run on their own stacks: the processor's second bank of PSP and RSP
+  (iPSP, iRSP: 2 KB each at the top of the system area, set by COLD with their
+  limits), so a task's stacks need no room for them and are never touched. No
+  register is kept for the handlers: each saves what it uses on its own stack
+  (`ISAVE` / `IREST` in `forth.s`). An error in a handler ends the interrupts and
+  `THROW`s on the task's stacks.
 - **Output**: `EMIT` writes to the screen and into a 1 KB queue that the serial port's
   TX interrupt empties. The screen goes on below the loader's lines (the row the
   loader would write next) and scrolls at the bottom of the text window; green on

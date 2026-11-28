@@ -88,7 +88,7 @@ All the opcodes of `cpu/isa.md`, with the syntax given there:
     LDR LDRH LDRSH LDRB LDRSB reg, addr     load a word / halfword / byte from the
                             address in register addr (S: sign-extended)
     STR STRH STRB reg, addr store a word / halfword / byte
-                            (reg: r0..r31 T S R L; addr: those, PC, PSP, RSP, FP)
+                            (reg: r0..r31 T S R L; addr: those, PC, PSP, RSP, iPSP, iRSP, FP)
     LDR3 LDRH3 LDRSH3 LDRB3 LDRSB3 reg, base, offset    load from base + offset
     STR3 STRH3 STRB3 reg, base, offset                  store to base + offset
                             (offset: a register, not PC, or a constant -$80..$7F;
@@ -128,11 +128,14 @@ All the opcodes of `cpu/isa.md`, with the syntax given there:
                             MAXU: r0..r31 T S R L only)
 
 Conditions: `EQ NE CS/HS CC/LO MI PL VS VC HI LS GE LT GT LE A TZ`.
-Registers for MOVR, ADDR .. CMPR, ADD2 .. CMP2 and ADD3 .. CMP3: `r0`..`r31`, `T S R L PSP RSP FP PC TMPL TMPH ST HLIM VEC PSPL PSPH RSPL RSPH` (ST: the flags, bits 3..0 = V N Z C, bit 4
-the interrupt flag I; HLIM: the heap limit of CONS; VEC: the vector table, 1 KB
-aligned; PSPL .. RSPH: the limits of the stacks, bit 0 = the check on). The rule
-"at most one of" counts all registers of stage 3 (PSP RSP FP TMPL TMPH ST HLIM VEC
-PSPL PSPH RSPL RSPH). EXEC was called EXC before; EXC is now the exception.
+Registers for MOVR, ADDR .. CMPR, ADD2 .. CMP2 and ADD3 .. CMP3: `r0`..`r31`, `T S R L PSP RSP FP PC TMPL TMPH ST HLIM VEC PSPL PSPH RSPL RSPH iPSP iRSP iPSPL iPSPH iRSPL iRSPH` (ST: the flags, bits 3..0 = V N Z C, bit 4
+E, the interrupts enabled, bit 5 I, in an interrupt; HLIM: the heap limit of CONS;
+VEC: the vector table, 1 KB aligned; PSPL .. RSPH: the limits of the stacks, bit 0 =
+the check on; the i-names: the interrupts' stacks and limits, swapped with the
+program's while I = 1). The selectors: FP 0x26, PSP 0x30, RSP 0x32, PSPL .. RSPH 0x34
+.. 0x37, iPSP 0x38, iRSP 0x3A, iPSPL .. iRSPH 0x3C .. 0x3F (`../cpu/isa.md`, MOVR).
+The rule "at most one of" counts all registers of stage 3 (PSP RSP FP TMPL TMPH ST
+HLIM VEC PSPL PSPH RSPL RSPH and the i-names). EXEC was called EXC before; EXC is now the exception.
 
 For a branch or call, a label is turned into the offset from the next
 instruction (for CJMPL and UNEXT: the label's offset in the line); a plain number is put

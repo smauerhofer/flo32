@@ -52,14 +52,18 @@ has no opx bits, and byte 0 alone is its opcode. LIT8, LIT16 and LIT24 (0x40, 0x
 ### The status register ST
 
 ST (special register 01010, selector 0x2A) holds the flags in its low four bits,
-in the order CMP3 writes them, and shows the interrupt flag I in bit 4:
+in the order CMP3 writes them, and shows the interrupt flags E and I in bits 4 and 5:
 
-    bit 0 C    bit 1 Z    bit 2 N    bit 3 V    bit 4 I (read only)    bits 31..5: read as 0
+    bit 0 C    bit 1 Z    bit 2 N    bit 3 V    bit 4 E (read only)    bit 5 I (read only)
+    bits 31..6: read as 0
 
-I is changed only by CLI, SEI, RTI, POPF and a device's interrupt (see Interrupts and
+E (enable) masks the interrupts: with E = 0 no device interrupts. I (interrupt) says
+the processor is in a device's interrupt: its handler runs on the interrupt stacks
+(see The interrupt stacks). E is changed only by CLI, SEI, RTI, POPF and a device's
+interrupt; I only by a device's interrupt and RTI (see Interrupts and
 exceptions): a write to ST leaves it as it is, so a handler that saves ST and puts it
 back does not turn interrupts on early. PUSHF and POPF save and restore the whole of
-ST, I with it (see PUSHF, POPF).
+ST, E with it, but not I (see PUSHF, POPF).
 
 Any instruction that names a register can use it: `MOVR T, ST` reads the flags,
 `MOVR ST, T` sets all four from T's bits 3..0 (the bits above are dropped),
@@ -77,7 +81,7 @@ instruction.
 
 ST is a register of stage 3, so the limits of the others hold for it: in ADD2 ..
 CMP3 at most one operand (source) of PSP, RSP, FP, TMPL, TMPH, ST, HLIM, VEC, PSPL,
-PSPH, RSPL, RSPH.
+PSPH, RSPL, RSPH and the i-names (iPSP .. iRSPH).
 
 ## Opcodes
 
@@ -135,16 +139,18 @@ PSPH, RSPL, RSPH.
 | 0x31   | 1      | CONS     | ( car cdr -- cell ): a cell at L, L = L + 8, four steps; if L > HLIM: exception 4 (EXC 4 at the CONS: its handler returns to the CONS) |
 | 0x32   | 1      | TADD     | as ADD; V also when S or T is not a fixnum (low bits not 00); flags C Z N V |
 | 0x33   | 1      | TSUB     | as SUB; V also when S or T is not a fixnum; flags C Z N V |
-| 0x34   | 1      | CLI      | I = 0: no interrupts from devices |
-| 0x35   | 1      | SEI      | I = 1: interrupts from devices on |
-| 0x36   | 1      | RTI      | the end of an interrupt handler: RET, and I = 1 |
-| 0x37   | 1      | WAIT     | wait until a device asks for an interrupt (whatever I is), then go on; with I = 1 the interrupt is taken right after |
-| 0x38   | 1      | PUSHF    | push R onto the return stack, R = ST (the flags and I) |
-| 0x39   | 1      | POPF     | ST = R, the flags and I (bit 4); pop the return stack into R |
+| 0x34   | 1      | CLI      | E = 0: no interrupts from devices |
+| 0x35   | 1      | SEI      | E = 1: interrupts from devices on |
+| 0x36   | 1      | RTI      | the end of an interrupt handler: PC = R with bit 31 cleared, I = R[31], E = 1, pop the return stack into R |
+| 0x37   | 1      | WAIT     | wait until a device asks for an interrupt (whatever E is), then go on; with E = 1 the interrupt is taken right after |
+| 0x38   | 1      | PUSHF    | push R onto the return stack, R = ST (the flags, E and I) |
+| 0x39   | 1      | POPF     | ST = R, the flags and E (bit 4; not I); pop the return stack into R |
+| 0x3A   | 1      | RDUP     | push R onto the return stack; R stays (DUP for the return stack) |
+| 0x3B   | 1      | RDROP    | pop the return stack into R (DROP for the return stack) |
 | 0x40   | 2      | LIT8     | T = an 8-bit signed constant (byte 1) |
 | 0x41   | 2      | CJMPL    | if the condition (byte 1 bits 7..4) holds: PC[3:0] = byte 1 bits 3..0 (a jump within the line) |
 | 0x42   | 2      | JSRS     | call: push R onto the return stack, R = the next instruction, jump to it + an 8-bit signed offset |
-| 0x43   | 2      | MOVR     | copy T into a register (r0 .. r31, S, R, L, PSP, RSP, FP, PC, TMPL, TMPH, ST, HLIM, VEC), or a register into T |
+| 0x43   | 2      | MOVR     | copy T into a register (r0 .. r31, S, R, L, PSP, RSP, FP, PC, TMPL, TMPH, ST, HLIM, VEC, the stack limits, the i-names), or a register into T |
 | 0x44   | 2      | INCR     | byte 1 = 00 reg: reg = reg + 1; flags C Z N V |
 | 0x44   | 2      | DECR     | byte 1 = 10 reg: reg = reg - 1; flags C Z N V (6502) |
 | 0x44   | 2      | INCWR    | byte 1 = 01 reg: reg = reg + 4; flags C Z N V |
@@ -532,6 +538,32 @@ on top of the return stack in memory comes up into R. T keeps its value.
 
 An instruction right after POPS that reads R waits a tick (load-use); S comes by
 forwarding at once.
+
+### RDUP (0x3A), RDROP (0x3B)
+
+    byte 0   0x3A / 0x3B    no operands
+
+DUP and DROP for the return stack, whose top is R. RDUP copies R onto the return
+stack (R then is there twice, as `R@ >R` in FORTH); RDROP drops R (`R> DROP`). T, S
+and the parameter stack do not change, nor do the flags.
+
+    RDUP    mem[RSP] = R, RSP = RSP - 4           R stays
+    RDROP   RSP = RSP + 4, R = mem[RSP]           the old R is gone
+
+    RDUP:   rstack ... y    R=d     ->  rstack ... y d  R=d
+    RDROP:  rstack ... y d  R=c     ->  rstack ... y    R=d
+
+Both are checked against the return stack's limits: RDUP as a push (RSPL,
+exception 10), RDROP as a pop (RSPH, exception 11).
+
+| stage           | RDUP | RDROP |
+|-----------------|------|-------|
+| 2 decode        | reads R on port A | nothing |
+| 3 execute       | `stackregs`: `sel` = RSP, `op` = PUSH; `x_store` = 1, `x_wdata` = R; no register write | `stackregs`: `sel` = RSP, `op` = POP; `x_load` = 1; `x_wen` = 1, `x_rd` = R |
+| 4 memory access | stores R at the old RSP | loads the word |
+| 5 writeback     | nothing | writes the word into R |
+
+An instruction right after RDROP that reads R waits a tick (load-use).
 
 ### ROT (0x0E)
 
@@ -1558,23 +1590,37 @@ bits are the select signal of the module that holds it:
 | 00001     | S        | register file                 | |
 | 00010     | R        | register file                 | |
 | 00011     | L        | register file                 | |
-| 00100     | PSP      | stage 3, `stackregs`          | `sel` = 00 |
-| 00101     | RSP      | stage 3, `stackregs`          | `sel` = 01 |
-| 00110     | FP       | stage 3, `stackregs`          | `sel` = 10 |
+| 00100, 00101 | (free) |                            | |
+| 00110     | FP       | stage 3, `stackregs`          | `sel` = 10 (one FP: not swapped) |
 | 00111     | PC       | fetch (a jump / the next address) | (`sel` = 11: none in `stackregs`) |
 | 01000     | TMPL     | stage 3, `tmplh`              | bit 0 = 0 |
 | 01001     | TMPH     | stage 3, `tmplh`              | bit 0 = 1 |
 | 01010     | ST       | stage 3, the flags (`flags.v`) | the status register: bits 3..0 = V N Z C |
 | 01011     | HLIM     | stage 3, `execute.v`          | the heap limit of CONS (see LISP) |
 | 01100     | VEC      | stage 3, `execute.v`          | the vector table (see Interrupts and exceptions); bits 9..0 are 0 |
-| 01101     | PSPL     | stage 3, `execute.v`          | the lowest PSP may take; bit 0 = its check on (see The stack limits) |
-| 01110     | PSPH     | stage 3, `execute.v`          | the highest PSP may take; bit 0 = its check on |
-| 01111     | RSPL     | stage 3, `execute.v`          | the lowest RSP may take; bit 0 = its check on |
-| 10000     | RSPH     | stage 3, `execute.v`          | the highest RSP may take; bit 0 = its check on |
-| others    | (free)   |                               | |
+| 01101 .. 01111 | (free) |                            | |
+| 10000     | PSP      | stage 3, `stackregs`          | `sel` = 00 |
+| 10010     | RSP      | stage 3, `stackregs`          | `sel` = 01 |
+| 10100     | PSPL     | stage 3, `execute.v`          | the lowest PSP may take; bit 0 = its check on (see The stack limits) |
+| 10101     | PSPH     | stage 3, `execute.v`          | the highest PSP may take; bit 0 = its check on |
+| 10110     | RSPL     | stage 3, `execute.v`          | the lowest RSP may take; bit 0 = its check on |
+| 10111     | RSPH     | stage 3, `execute.v`          | the highest RSP may take; bit 0 = its check on |
+| 11000     | iPSP     | stage 3, `stackregs`          | the interrupts' PSP (see The interrupt stacks) |
+| 11010     | iRSP     | stage 3, `stackregs`          | the interrupts' RSP |
+| 11100     | iPSPL    | stage 3, `execute.v`          | the interrupts' limits |
+| 11101     | iPSPH    | stage 3, `execute.v`          | |
+| 11110     | iRSPL    | stage 3, `execute.v`          | |
+| 11111     | iRSPH    | stage 3, `execute.v`          | |
+| 10001, 10011, 11001, 11011 | (free) |               | |
 
-So the full byte 1 of `MOVR T, PSP` is 0110 0100 = 0x64, of `MOVR PSP, T` 0010 0100
-= 0x24.
+A free selector names no register: an instruction with one does nothing. The stack
+registers are the selectors 1xxxx; bit 3 is the bank: 0 the program's, 1 the
+interrupts' (the i-names). **With I = 1 bit 3 is inverted**: PSP then is the
+interrupts' PSP and iPSP the program's, so a handler works with the names it always
+uses and still reaches the program's stacks through the i-names.
+
+So the full byte 1 of `MOVR T, PSP` is 0111 0000 = 0x70, of `MOVR PSP, T` 0011 0000
+= 0x30.
 
 **Registers in the register file** (r0 .. r31, T, S, R, L): bits 5..0 are the
 register file's 6-bit selector; decode reads the source on port A, execute writes
@@ -1586,7 +1632,7 @@ the destination through the result.
 | 3 execute       | `x_wen` = 1, `x_rd` = byte 1 bits 5..0, `x_result` = operand A | `x_wen` = 1, `x_rd` = T (`100000`), `x_result` = operand A |
 | 4, 5            | the write goes on and is done in writeback | the same |
 
-**Registers in stage 3** (PSP, RSP, FP, TMPL, TMPH, ST, HLIM, VEC, PSPL .. RSPH): decode sends no value for them
+**Registers in stage 3** (PSP, RSP, FP, TMPL, TMPH, ST, HLIM, VEC, PSPL .. RSPH, the i-names): decode sends no value for them
 (the register is not in the register file); stage 3 reads or writes it where it
 is. Their selector never goes to the register file.
 
@@ -2271,12 +2317,70 @@ The numbers:
 | 24 .. 47| free for more lines |
 | 48 .. 255 | free: system calls (INTR n from a program) |
 
-### The interrupt flag I
+### The interrupt flags E and I
 
-**I = 1**: interrupts from devices are on. Reset clears I. CLI clears it, SEI and
-RTI set it, and taking a device's interrupt clears it, so a handler is not
-interrupted unless it sets I again itself. ST shows I in bit 4 (read only).
-Software INTR, EXC and the exceptions do not change I.
+**E = 1** (enable): interrupts from devices are on; E = 0 masks them all. Reset
+clears E. CLI clears it, SEI and RTI set it, POPF takes it from bit 4, and taking a
+device's interrupt clears it, so a handler is not interrupted unless it sets E again
+itself. ST shows E in bit 4 (read only).
+
+**I = 1** (interrupt): the processor is in a device's interrupt, and its stacks are
+the interrupts' (see The interrupt stacks). Reset clears I. Taking a device's
+interrupt sets it; RTI puts it back as it was before that interrupt. Nothing else
+changes it (POPF and writes of ST leave it). ST shows I in bit 5 (read only).
+
+Software INTR, EXC and the exceptions change neither E nor I.
+
+### The interrupt stacks
+
+PSP, RSP and their limits PSPL, PSPH, RSPL, RSPH are there twice: once for the
+program and once for the interrupts (iPSP, iRSP, iPSPL, iPSPH, iRSPL, iRSPH). FP,
+T, S, R and the rest are there once. I says which set is in use: every push and pop,
+ENTER, LEAVE and the stack checks use the set of I, so a device's handler runs on
+the interrupts' stacks and never touches the program's. The names swap with I (bit 3
+of the selector is inverted when I = 1): in a handler PSP is the interrupts' PSP and
+iPSP the program's.
+
+Taking a device's interrupt (I = 0 before):
+
+    I = 1, E = 0                    the interrupts' stacks are in use from here on ...
+    the word at RSP = R             ... already for this push: it goes onto iRSP
+    R = the return address, bit 31 = the I before (0 here)
+    PC = VEC + 4n
+
+A device that interrupts a handler (I = 1 already, the handler set E again) does the
+same on the same stacks, with bit 31 of its return address = 1. RTI undoes it:
+
+    PC = R with bit 31 cleared
+    I = R[31], E = 1
+    R = the word popped from the stack in use (still the interrupts')
+
+So the program's stacks need no room for interrupts, nested ones stay on the
+interrupts' stacks, and the last RTI goes back to the program's. Bit 31 of a return
+address is the I flag: **code that can be interrupted must run below 0x8000_0000**
+(the boot RAM at 0xF000_0000 runs with E = 0).
+
+The registers a handler uses are not kept for it: no register is the handlers' own.
+A handler saves what it uses, e.g. on its own parameter stack (T and S are the
+program's: what it pushes it pops):
+
+    dev:    PUSHF               ; the flags (and E) onto the interrupts' return stack
+            DUP                 ; r5 onto the interrupts' parameter stack
+            MOVR    T, r5
+            ...                 ; serve the device, with r5
+            STR3    r5, rC, 12  ; EOI
+            MOVR    r5, T       ; r5 back
+            DROP
+            POPF
+            RTI
+
+The program sets up the interrupts' stacks once, before it sets E: with I = 0 the
+i-names are theirs (`MOVR iPSP, T`, `MOVR iRSP, T` and, if wanted, their limits).
+Reset leaves them as they are (0 after the FPGA is loaded).
+
+To leave an interrupt in another way than back to where it came from (e.g. a THROW
+out of a handler to the program), a handler puts the address to go to into R (bit 31
+= 0) and does RTI: I = 0, the program's stacks again.
 
 ### INTR (0x49)
 
@@ -2294,17 +2398,19 @@ From a program INTR is a system call: the handler returns with RET to the
 instruction after it.
 
 **A device's interrupt is an INTR too.** While a device asks (the processor's `irq`
-= 1, from the interrupt controller, with the vector in `irq_num`) and I = 1, fetch
+= 1, from the interrupt controller, with the vector in `irq_num`) and E = 1, fetch
 hands decode `INTR irq_num` instead of the next instruction from memory, without
 moving the PC. Its return address is that PC: the first instruction not done. All
 the older instructions are already in the pipeline and finish; none of the younger
 ones has been fetched. So the interrupt is **precise**: the handler returns with
-**RTI** and the program goes on as if nothing had happened.
+**RTI** and the program goes on as if nothing had happened. A device's INTR also
+sets I and goes onto the interrupts' stacks, its return address with the old I in
+bit 31 (see The interrupt stacks); an INTR from a program does neither.
 
 Such an INTR is checked again when it gets to execute, a few ticks later: in between
-an older instruction may have cleared I (CLI) or served the device, or another device
-with a lower line may have asked. It is taken only if irq is still 1, I is still 1 and
-irq_num is still its number; then it also clears I. If not, it does nothing at all
+an older instruction may have cleared E (CLI) or served the device, or another device
+with a lower line may have asked. It is taken only if irq is still 1, E is still 1 and
+irq_num is still its number; then it also clears E and sets I. If not, it does nothing at all
 and jumps back to its return address, where fetch goes on (and injects the right
 INTR, if one is still wanted).
 
@@ -2349,35 +2455,37 @@ An exception is found before the instruction changes anything, so it is precise 
 
     byte 0   0x34 / 0x35 / 0x36     no operands
 
-CLI: I = 0. SEI: I = 1. RTI: RET (PC = R, pop the return stack into R), and I = 1.
+CLI: E = 0. SEI: E = 1. RTI: the jump to R with bit 31 cleared, I = R[31], E = 1,
+then R = the word popped from the stack in use (the interrupts', as I is 1 until the
+RTI is done).
 
-A device can only interrupt after the instruction that sets I = 1; an INTR already on
+A device can only interrupt after the instruction that sets E = 1; an INTR already on
 its way when CLI takes effect is turned down in execute, so nothing between CLI and
 SEI is interrupted.
 
 A routine that does not know whether its caller has interrupts on uses PUSHF, CLI ..
-POPF instead of CLI .. SEI: POPF gives I back as it was, so critical sections nest.
+POPF instead of CLI .. SEI: POPF gives E back as it was, so critical sections nest.
 
 ### PUSHF (0x38), POPF (0x39)
 
     byte 0   0x38 / 0x39     no operands
 
-The whole of ST, the flags and I, onto the return stack and back, as PUSHS / POPS do
-with S (the top of the return stack is R):
+The whole of ST, the flags, E and I, onto the return stack and back, as PUSHS / POPS
+do with S (the top of the return stack is R):
 
-    PUSHF   push R onto the return stack, R = ST    (bits 3..0 V N Z C, bit 4 I, 0 above)
-    POPF    ST = R: the flags = R[3:0], I = R[4];   pop the return stack into R
+    PUSHF   push R onto the return stack, R = ST    (bits 3..0 V N Z C, bit 4 E, bit 5 I, 0 above)
+    POPF    ST = R: the flags = R[3:0], E = R[4];   pop the return stack into R (I stays)
 
-POPF is the one instruction besides CLI, SEI and RTI that changes I; MOVR ST, T and
+POPF is the one instruction besides CLI, SEI and RTI that changes E; MOVR ST, T and
 the other writes of ST leave it as it is. Like CLI it keeps fetch from injecting an
-interrupt while it is in execute (`ie_off`), so a POPF that clears I is never
+interrupt while it is in execute (`ie_off`), so a POPF that clears E is never
 interrupted after it.
 
     critical:
-            PUSHF               ; save the flags and I
+            PUSHF               ; save the flags and E
             CLI
             ...                 ; nothing interrupts this
-            POPF                ; I as it was: 1 only if it was 1 before
+            POPF                ; E as it was: 1 only if it was 1 before
 
 Both are checked against the stack limits of RSP (an overflow / underflow raises
 exception 10 / 11).
@@ -2385,7 +2493,7 @@ exception 10 / 11).
 | stage           | PUSHF | POPF |
 |-----------------|-------|------|
 | 2 decode        | R on port A, the push of RSP (`d_wdata` = A); `d_s3` = 3 (ST), the result R = s3 | R on port A, the pop of RSP into R; `d_st_we`, `d_ie` = 11 |
-| 3 execute       | stores R, R = {I, V N Z C} | flags = A[3:0], I = A[4] (`rs`) |
+| 3 execute       | stores R, R = {I, E, V N Z C} | flags = A[3:0], E = A[4] (`rs`) |
 | 4, 5            | the store; the write of R | the load into R |
 
 ### WAIT (0x37)
@@ -2394,9 +2502,9 @@ exception 10 / 11).
 
 Waits until a device asks for an interrupt, then goes on with the next instruction.
 
-- **I = 1**: the interrupt is taken right after the WAIT: the handler runs, and its
+- **E = 1**: the interrupt is taken right after the WAIT: the handler runs, and its
   RTI comes back to the instruction after the WAIT.
-- **I = 0**: the WAIT ends all the same, but nothing is taken; the interrupt waits
+- **E = 0**: the WAIT ends all the same, but nothing is taken; the interrupt waits
   for SEI (or POPF, RTI). So a program can check and sleep without a race:
 
         idle:   CLI
@@ -2409,7 +2517,7 @@ Waits until a device asks for an interrupt, then goes on with the next instructi
 MASK is 1 and that is of a higher priority than every line in service. Execute holds
 the WAIT (stage 4 gets bubbles, nothing behind it moves) until irq is 1, a tick
 later; then the WAIT is a jump to the next instruction, so fetch starts again there
-and injects the interrupt before it (with I = 1). A WAIT costs 2 ticks when a device
+and injects the interrupt before it (with E = 1). A WAIT costs 2 ticks when a device
 already asks.
 
 | stage           | what WAIT does |
@@ -2420,18 +2528,20 @@ already asks.
 
 ### The stack limits
 
-Four registers of stage 3 hold the limits of the two stacks. Each is the lowest or
+Four registers of stage 3 hold the limits of the two stacks (and four more those of
+the interrupts' stacks: iPSPL .. iRSPH, used while I = 1). Each is the lowest or
 highest value its pointer may take; bit 0 turns its check on (the pointers are word
 aligned, so bits 1..0 are not part of a limit):
 
 | register | selector | the check (bit 0 = 1) | exception |
 |----------|----------|-----------------------|-----------|
-| PSPL     | 0x2D     | a push of PSP below PSPL: overflow  | 8  |
-| PSPH     | 0x2E     | a pop of PSP above PSPH: underflow  | 9  |
-| RSPL     | 0x2F     | a push of RSP (or ENTER) below RSPL: overflow | 10 |
-| RSPH     | 0x30     | a pop of RSP (or LEAVE) above RSPH: underflow | 11 |
+| PSPL     | 0x34     | a push of PSP below PSPL: overflow  | 8  |
+| PSPH     | 0x35     | a pop of PSP above PSPH: underflow  | 9  |
+| RSPL     | 0x36     | a push of RSP (or ENTER) below RSPL: overflow | 10 |
+| RSPH     | 0x37     | a pop of RSP (or LEAVE) above RSPH: underflow | 11 |
+| iPSPL .. iRSPH | 0x3C .. 0x3F | the same for the interrupts' stacks | 8 .. 11 |
 
-Reset clears all four: no checks. A program sets them with MOVR, MOV2, MOVI2, ADDI2,
+Reset clears all eight: no checks. A program sets them with MOVR, MOV2, MOVI2, ADDI2,
 ... like any register of stage 3 (`MOVR PSPL, T`), and reads them back the same way.
 
 A stack grows down: a push stores at the pointer and then takes 4 off it, a pop adds
@@ -2461,7 +2571,8 @@ report the error and go elsewhere.
             RET                 ; the instruction runs again
 
 **INTR and EXC are never checked**, so a handler can always be entered (keep a few
-words free below RSPL for that). ROT and DROT are checked at their first step (a pop),
+words free below RSPL, and below iRSPL, for that). An exception in a device's handler
+runs on the interrupts' stacks (I stays 1). ROT and DROT are checked at their first step (a pop),
 CONS at its first step for the pop of its last one: none is stopped halfway. MOVR,
 INCR, ADDI2, ... that write PSP or RSP directly are not checked either: that is how a
 program switches stacks.
@@ -2486,10 +2597,10 @@ it. Line k is vector 16 + k; **the lower the line, the higher its priority**.
 - The handler ends with **EOI** (a write to the controller's +12): the line of the
   highest priority in service is out of service again, which is the handler's own.
 
-So a handler may set I again (SEI) as soon as it has saved what it must: from then on
-only a more urgent device can interrupt it, and that one's handler nests inside it.
-A handler that does not set I runs to its end uninterrupted, as before. Either way it
-does the EOI with I = 0, just before RTI.
+So a handler may set E again (SEI) as soon as it has saved what it must: from then on
+only a more urgent device can interrupt it, and that one's handler nests inside it
+(on the same interrupts' stacks). A handler that does not set E runs to its end
+uninterrupted, as before. Either way it does the EOI with E = 0, just before RTI.
 
 | +  | register | |
 |----|----------|-|
@@ -2503,32 +2614,36 @@ it in a flag of its own, which the handler clears; so every line is a level.
 
 ### A device's handler
 
-The handler must keep what it changes. The return address is in R (the old R on the
-return stack), S and T are the program's, and the flags must stay too, e.g. between a
-CMP and its CBR:
+The handler runs on the interrupts' stacks (I = 1) and must keep what it changes.
+The return address is in R (the old R on the interrupts' return stack), S and T are
+the program's, every register it uses must be saved (no register is the handlers'),
+and the flags must stay too, e.g. between a CMP and its CBR:
 
-    dev:    DUP                 ; keep T (and S)
+    dev:    DUP                 ; keep T (and S): onto the interrupts' stack
             MOVR    T, ST       ; the flags
-            PUSH                ; onto the return stack (R too)
-            ...                 ; serve the device (it stops asking); registers it uses
-                                ; must be its own, or saved
+            PUSH                ; onto the interrupts' return stack (R too)
+            DUP                 ; a register it uses: rX
+            MOVR    T, rX
+            ...                 ; serve the device (it stops asking)
             SEI                 ; (if it may take long: more urgent devices may come in)
             ...
             CLI
             STR3    rX, rC, 12  ; EOI (rC: the controller)
-            POP
-            MOVR    ST, T       ; the flags back (I stays 0)
+            MOVR    rX, T       ; rX back
             DROP
-            RTI                 ; back, I = 1
+            POP
+            MOVR    ST, T       ; the flags back (E stays 0)
+            DROP
+            RTI                 ; back: E = 1, I as it was
 
-Or with PUSHF and POPF, which keep the flags (and I) on the return stack and leave T
+Or with PUSHF and POPF, which keep the flags (and E) on the return stack and leave T
 and S alone:
 
-    dev:    PUSHF               ; push R, R = ST: the flags, I = 0
-            ...                 ; serve the device
+    dev:    PUSHF               ; push R, R = ST: the flags, E = 0
+            ...                 ; serve the device (registers saved as above)
             STR3    rX, rC, 12  ; EOI
-            POPF                ; the flags back, I = 0 (as PUSHF found it)
-            RTI                 ; back, I = 1
+            POPF                ; the flags back, E = 0 (as PUSHF found it)
+            RTI                 ; back: E = 1, I as it was
 
 TMP needs no saving: nothing comes between the steps of ROT, DROT and CONS. TMPL and
 TMPH do, if the handler uses MULS or DIVS.
@@ -2537,7 +2652,7 @@ TMPH do, if the handler uses MULS or DIVS.
 |-----------------|----------------------|
 | 1 fetch         | a device's INTR or an exception's EXC: made in `irq_sequence.v`, `f_inject` = 1, the PC does not move; after it fetch waits for the jump |
 | 2 decode        | 4n on port A as a constant; R on port B (the data of the push); the return address in `d_imm`; `d_vec` = 1, `d_hw` = 1 for a device's INTR |
-| 3 execute       | push R through `stackregs` (RSP), R = `d_imm` (`d_res` = 7); redirect to {VEC[31:10], 4n}. A device's INTR: the check (above), then I = 0; turned down: no push, no write, a jump to `d_imm` |
+| 3 execute       | push R through `stackregs` (RSP), R = `d_imm` (`d_res` = 7); redirect to {VEC[31:10], 4n}. A device's INTR: the check (above), then E = 0 and I = 1, its push already on the interrupts' RSP, R = {the old I, `d_imm`[30:0]}; turned down: no push, no write, a jump to `d_imm` |
 | 4 memory access | the store of the push |
 | 5 writeback     | writes the return address into R |
 

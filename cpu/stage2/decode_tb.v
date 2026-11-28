@@ -43,7 +43,7 @@
 // following every jump, with the same rule for the line (a byte past the end of the
 // line is 0). Where random code gets caught in a loop, the reference turns the jump
 // into a NOP and starts again (see `TRAP`). Its ALU and its conditions are separate instances of alu.v and cond.v.
-// It runs 40,000 instructions and records what they do: every register write (main
+// It runs 60,000 instructions and records what they do: every register write (main
 // and second), every store (address and data) and every jump taken (calls too). The
 // pipeline must do the same things in the same order: each of the three is checked
 // as it happens.
@@ -54,7 +54,7 @@ module decode_tb;
     reg clk = 0;
     always #18.5 clk = ~clk;              // 27 MHz
 
-    parameter NREF = 40000;               // instructions the reference runs
+    parameter NREF = 60000;               // instructions the reference runs
     parameter [31:0] VEC = 32'h0000_9000; // the vector table (execute's VEC_RESET)
     parameter [31:0] GC  = VEC + 16;      // where CONS traps to (exception 4)
 
@@ -133,7 +133,7 @@ module decode_tb;
     wire        d_tmp_we, d_tmp_src, d_tl_we, d_th_we, d_th_y2, d_tl_shl, d_tl_shr, d_st_we;
     wire        d_jump, d_tgt;  wire [3:0] d_cond;
     wire        d_trap, d_hl_we, d_loop;
-    wire        d_vec, d_hw, d_vec_we;  wire [1:0] d_ie;
+    wire        d_vec, d_hw, d_vec_we;  wire [1:0] d_ie;  wire d_rti, d_ralt, d_walt;
     wire [3:0]  d_lim_we;  wire [1:0] d_chk;  wire d_wait;  wire [31:0] d_pc;
 
     decode dec (
@@ -156,7 +156,7 @@ module decode_tb;
         .d_tmp_we(d_tmp_we), .d_tmp_src(d_tmp_src), .d_tl_we(d_tl_we), .d_th_we(d_th_we),
         .d_th_y2(d_th_y2), .d_tl_shl(d_tl_shl), .d_tl_shr(d_tl_shr), .d_st_we(d_st_we),
         .d_jump(d_jump), .d_cond(d_cond), .d_tgt(d_tgt), .d_trap(d_trap), .d_hl_we(d_hl_we), .d_loop(d_loop),
-        .d_vec(d_vec), .d_hw(d_hw), .d_ie(d_ie), .d_vec_we(d_vec_we),
+        .d_vec(d_vec), .d_hw(d_hw), .d_ie(d_ie), .d_vec_we(d_vec_we), .d_rti(d_rti), .d_ralt(d_ralt), .d_walt(d_walt),
         .d_lim_we(d_lim_we), .d_chk(d_chk), .d_wait(d_wait), .d_pc(d_pc),
         .t(), .s(), .r(), .l()
     );
@@ -182,7 +182,7 @@ module decode_tb;
         .d_tmp_we(d_tmp_we), .d_tmp_src(d_tmp_src), .d_tl_we(d_tl_we), .d_th_we(d_th_we),
         .d_th_y2(d_th_y2), .d_tl_shl(d_tl_shl), .d_tl_shr(d_tl_shr), .d_st_we(d_st_we),
         .d_jump(d_jump), .d_cond(d_cond), .d_tgt(d_tgt), .d_trap(d_trap), .d_hl_we(d_hl_we), .d_loop(d_loop),
-        .d_vec(d_vec), .d_hw(d_hw), .d_ie(d_ie), .d_vec_we(d_vec_we),
+        .d_vec(d_vec), .d_hw(d_hw), .d_ie(d_ie), .d_vec_we(d_vec_we), .d_rti(d_rti), .d_ralt(d_ralt), .d_walt(d_walt),
         .d_lim_we(d_lim_we), .d_chk(d_chk), .d_wait(d_wait), .d_pc(d_pc),
         .irq(1'b1), .irq_num(8'h0),               // 1: a WAIT goes on at once (no INTR is injected here)
         .advance(advance), .mem_stall(mem_stall),
@@ -235,8 +235,11 @@ module decode_tb;
     reg [31:0] rf [0:31];
     reg [31:0] sp [0:3];                  // T S R L
     reg [31:0] r_psp, r_rsp, r_fp, r_tmpl, r_tmph, r_hlim, r_pc, r_vec;
-    reg [31:0] r_lim [0:3];               // PSPL PSPH RSPL RSPH
-    reg        r_ie;
+    reg [31:0] r_lim [0:3];               // PSPL PSPH RSPL RSPH (of the bank in use)
+    reg [31:0] o_psp, o_rsp;              // the other bank: PSP, RSP ...
+    reg [31:0] o_lim [0:3];               // ... and its limits
+    reg        r_ie;                      // E
+    reg        r_in;                      // I: the bank in use is the interrupts'
     reg [3:0]  r_fl;
     reg [31:0] rmem [0:255];
     reg [31:0] mem0 [0:255];              // what the data memory starts with
@@ -256,6 +259,7 @@ module decode_tb;
     integer    n_intr, n_exc, n_undef;    // INTR, EXC from memory, undefined opcodes
     integer    n_strap [8:11];            // stack exceptions 8 .. 11
     integer    n_wait;
+    integer    n_swap;                    // RTI changed I: the banks swapped
 
     // what it does, in order
     parameter MAXW = 3 * NREF;
@@ -365,42 +369,62 @@ module decode_tb;
     parameter TRAP = 40;
 
     // the stage 3 registers and PC, as decode numbers them: 0 PSP 1 RSP 2 FP 4 TMPL 5 TMPH
-    // 6 ST (the flags in bits 3..0, I in bit 4; a write sets the flags, after what the
-    // ALU set, and leaves I) 7 HLIM 8 VEC (bits 9..0 are 0) 9 .. 12 PSPL PSPH RSPL RSPH
-    function [31:0] s3get(input [3:0] w);
-        case (w) 0: s3get = r_psp; 1: s3get = r_rsp; 2: s3get = r_fp;
-                 4: s3get = r_tmpl; 6: s3get = {27'h0, r_ie, r_fl}; 7: s3get = r_hlim;
+    // 6 ST (the flags in bits 3..0, E in bit 4, I in bit 5; a write sets the flags, after
+    // what the ALU set, and leaves E and I) 7 HLIM 8 VEC (bits 9..0 are 0) 9 .. 12 PSPL
+    // PSPH RSPL RSPH. alt: an i-name, the other bank (r_* is the bank in use, o_* the
+    // other: the names swap with I)
+    function [31:0] s3get(input [3:0] w, input alt);
+        case (w) 0: s3get = alt ? o_psp : r_psp; 1: s3get = alt ? o_rsp : r_rsp; 2: s3get = r_fp;
+                 4: s3get = r_tmpl; 6: s3get = {26'h0, r_in, r_ie, r_fl}; 7: s3get = r_hlim;
                  8: s3get = r_vec;
-                 9, 10, 11, 12: s3get = r_lim[w - 9];
+                 9, 10, 11, 12: s3get = alt ? o_lim[w - 9] : r_lim[w - 9];
                  default: s3get = r_tmph; endcase
     endfunction
-    task s3put(input [3:0] w, input [31:0] v);
-        case (w) 0: r_psp = v; 1: r_rsp = v; 2: r_fp = v;
+    task s3put(input [3:0] w, input alt, input [31:0] v);
+        case (w) 0: if (alt) o_psp = v; else r_psp = v;
+                 1: if (alt) o_rsp = v; else r_rsp = v;
+                 2: r_fp = v;
                  4: r_tmpl = v; 6: r_fl = v[3:0]; 7: r_hlim = v;
                  8: r_vec = {v[31:10], 10'h0};
-                 9, 10, 11, 12: r_lim[w - 9] = v;
+                 9, 10, 11, 12: if (alt) o_lim[w - 9] = v; else r_lim[w - 9] = v;
                  default: r_tmph = v; endcase
+    endtask
+    // by selector
+    function alt_of(input [5:0] g); alt_of = (g[5:3] == 3'b111); endfunction
+    function [31:0] s3g(input [5:0] g); s3g = s3get(w_of(g), alt_of(g)); endfunction
+    task s3p(input [5:0] g, input [31:0] v); s3put(w_of(g), alt_of(g), v); endtask
+    // I changes: the banks swap
+    task bank_swap;
+        reg [31:0] x;
+        integer j;
+        begin
+            x = r_psp; r_psp = o_psp; o_psp = x;
+            x = r_rsp; r_rsp = o_rsp; o_rsp = x;
+            for (j = 0; j < 4; j = j + 1) begin x = r_lim[j]; r_lim[j] = o_lim[j]; o_lim[j] = x; end
+        end
     endtask
 
     // a register as byte 1 / 2 names it: in the register file, its stage 3 / PC number
     function file_of(input [5:0] g); file_of = !g[5] | (g[4:2] == 0); endfunction
-    // PSP RSP FP TMPL TMPH ST HLIM VEC PSPL PSPH RSPL RSPH
-    function is_s3(input [5:0] g); is_s3 = (g == 6'h24) || (g == 6'h25) || (g == 6'h26) || (g == 6'h28) || (g == 6'h29) || (g == 6'h2A) || (g == 6'h2B) || (g == 6'h2C) ||
-                                           (g == 6'h2D) || (g == 6'h2E) || (g == 6'h2F) || (g == 6'h30); endfunction
-    // 15: none
+    // 15: none. FP 100110, PC 100111, TMPL .. VEC 101000 .. 101100; the stack registers
+    // 1 1b0xy: PSP 110000, RSP 110010, PSPL .. RSPH 110100 .. 110111; b = 1: the i-names
     function [3:0] w_of(input [5:0] g);
         case (g)
-            6'b100100: w_of = 0; 6'b100101: w_of = 1; 6'b100110: w_of = 2;
+            6'b100110: w_of = 2;
             6'b100111: w_of = 3; 6'b101000: w_of = 4; 6'b101001: w_of = 5;
             6'b101010: w_of = 6; 6'b101011: w_of = 7; 6'b101100: w_of = 8;
-            6'b101101: w_of = 9; 6'b101110: w_of = 10; 6'b101111: w_of = 11; 6'b110000: w_of = 12;
+            6'b110000, 6'b111000: w_of = 0;  6'b110010, 6'b111010: w_of = 1;
+            6'b110100, 6'b111100: w_of = 9;  6'b110101, 6'b111101: w_of = 10;
+            6'b110110, 6'b111110: w_of = 11; 6'b110111, 6'b111111: w_of = 12;
             default:   w_of = 15;
         endcase
     endfunction
+    // PSP RSP FP TMPL TMPH ST HLIM VEC PSPL PSPH RSPL RSPH, the i-names
+    function is_s3(input [5:0] g); is_s3 = (w_of(g) != 15) && (w_of(g) != 3); endfunction
 
     // the opcodes of the instruction set (byte 0)
     function defined(input [7:0] o);
-        defined = (o <= 8'h39) || (o >= 8'h40 && o <= 8'h4B) ||
+        defined = (o <= 8'h3B) || (o >= 8'h40 && o <= 8'h4B) ||
                   (o >= 8'h50 && o <= 8'h57) || (o >= 8'h80 && o <= 8'h8B) ||
                   (o >= 8'h90 && o <= 8'h9C) || (o >= 8'hA0 && o <= 8'hA3) ||
                   o == 8'hC0 || o == 8'hC1 || o == 8'hC2 ||
@@ -429,8 +453,8 @@ module decode_tb;
                 8'h02, 8'h05, 8'h06, 8'h08:                          stack_exc = ovp ? 8 : 0;     // PSP pushes
                 8'h03, 8'h07, 8'h09, 8'h0E, 8'h0F, 8'h10, 8'h11, 8'h12, 8'h13,
                 8'h18, 8'h19, 8'h1A, 8'h31, 8'h32, 8'h33:           stack_exc = unp ? 9 : 0;     // PSP pops (CONS: step 3's)
-                8'h0A, 8'h0C, 8'h42, 8'h82, 8'hC2, 8'h38:           stack_exc = ovr ? 10 : 0;    // RSP pushes
-                8'h01, 8'h0B, 8'h0D, 8'h36, 8'h39:                  stack_exc = unr ? 11 : 0;    // RSP pops
+                8'h0A, 8'h0C, 8'h42, 8'h82, 8'hC2, 8'h38, 8'h3A:    stack_exc = ovr ? 10 : 0;    // RSP pushes
+                8'h01, 8'h0B, 8'h0D, 8'h36, 8'h39, 8'h3B:           stack_exc = unr ? 11 : 0;    // RSP pops
                 8'h46, 8'h86, 8'hC6:                                stack_exc = ove ? 10 : 0;    // ENTER
                 8'h30:                                              stack_exc = unl ? 11 : 0;    // LEAVE
                 8'h48: stack_exc = (b1[7:4] == 0 && sp[2] == 0 && unr) ? 11 : 0;                // UNEXT that ends
@@ -550,7 +574,8 @@ module decode_tb;
                    end
             8'h34: r_ie = 0;                                                            // CLI
             8'h35: r_ie = 1;                                                            // SEI
-            8'h36: begin jump(rr); rpop(r_rsp, v); w1(R_, v); r_ie = 1; end             // RTI
+            8'h36: begin jump({1'b0, rr[30:0]}); rpop(r_rsp, v); w1(R_, v); r_ie = 1;   // RTI: I = R[31]
+                         if (rr[31] != r_in) begin r_in = rr[31]; bank_swap; n_swap = n_swap + 1; end end
             8'h49: begin rpush(r_rsp, rr); w1(R_, nx); jump(r_vec + 4 * b1);           // INTR n
                          n_intr = n_intr + 1; end
             8'h4A: begin rpush(r_rsp, rr); w1(R_, pc_of); jump(r_vec + 4 * b1);        // EXC n
@@ -583,7 +608,7 @@ module decode_tb;
                            (op[0] ? (b2[7:6] == 0) : !b2[6])) begin
                            if (file_of(g2))         v = get(g2);           // the address
                            else if (w_of(g2) == 3)  v = nx;
-                           else                     v = s3get(w_of(g2));
+                           else                     v = s3g(g2);
                            if (op[0]) rstore(v, get(g), b1[7:6]);          // STR
                            else       w1(g, rload(v, b1[7:6], b2[7]));     // LDR
                        end
@@ -594,8 +619,8 @@ module decode_tb;
                            (b2[6] || ((file_of(g3) || w_of(g3) != 15) && w_of(g3) != 3)) &&   // offset: imm, or not PC
                            !(is_s3(g2) && !b2[6] && is_s3(g3)) &&
                            (!op[0] || (!b2[7] && !(file_of(g2) && !b2[6] && file_of(g3))))) begin
-                           v1 = file_of(g2) ? get(g2) : (w_of(g2) == 3) ? nx : s3get(w_of(g2));   // base
-                           v2 = b2[6] ? {{24{b3[7]}}, b3} : file_of(g3) ? get(g3) : s3get(w_of(g3));
+                           v1 = file_of(g2) ? get(g2) : (w_of(g2) == 3) ? nx : s3g(g2);   // base
+                           v2 = b2[6] ? {{24{b3[7]}}, b3} : file_of(g3) ? get(g3) : s3g(g3);
                            v = v1 + v2;                                                           // the address
                            if (op[0]) rstore(v, get(g), b1[7:6]);
                            else       w1(g, rload(v, b1[7:6], b2[7]));
@@ -604,12 +629,12 @@ module decode_tb;
             8'h44: if (in_file || w != 15) begin                                         // INCR .. DECWR
                        if (in_file)     v = get(g);
                        else if (w == 3) v = nx;
-                       else             v = s3get(w);
+                       else             v = s3g(g);
                        if (b1[7]) alu_(A_SUB, v, b1[6] ? 4 : 1, 1, 4'hF);                  // reg - k
                        else       alu_(A_ADD, v, b1[6] ? 4 : 1, 0, 4'hF);                  // reg + k
                        if (in_file)     w1(g, ra_y);
                        else if (w == 3) jump(ra_y);
-                       else             s3put(w, ra_y);
+                       else             s3p(g, ra_y);
                    end
             8'h40: w1(T_, {{24{b1[7]}}, b1});                                           // LIT8
             8'h80: w1(T_, {{16{b2[7]}}, b2, b1});                                       // LIT16
@@ -648,7 +673,7 @@ module decode_tb;
                        end else if (w == 3) begin
                            if (to_t) w1(T_, nx); else jump(t);
                        end else if (w != 15) begin
-                           if (to_t) w1(T_, s3get(w)); else s3put(w, t);
+                           if (to_t) w1(T_, s3g(g)); else s3p(g, t);
                        end
                    end
             8'h50, 8'h51, 8'h52, 8'h53, 8'h54, 8'h55, 8'h56, 8'h57:                    // ADDR .. CMPR
@@ -656,7 +681,7 @@ module decode_tb;
                        // the register's value
                        if (in_file)     v = get(g);
                        else if (w == 3) v = nx;
-                       else             v = s3get(w);
+                       else             v = s3g(g);
                        // the destination comes first: T op register, or register op T
                        // (for SUBR, SBCR a plain SUB / SBC with the operands that way)
                        case (op)
@@ -676,15 +701,15 @@ module decode_tb;
                        else if (to_t)    w1(T_, ra_y);
                        else if (in_file) w1(g, ra_y);
                        else if (w == 3)  jump(ra_y);
-                       else              s3put(w, ra_y);
+                       else              s3p(g, ra_y);
                    end
             8'h90, 8'h91, 8'h92, 8'h93, 8'h94, 8'h95, 8'h96, 8'h97: begin              // ADD2 .. CMP2
                        g1 = b1[5:0]; g2 = b2[5:0];
                        // both must exist, at most one in stage 3, byte 1 bits 7..6 (opx) 0
                        if (b1[7:6] == 0 && (file_of(g1) || w_of(g1) != 15) && (file_of(g2) || w_of(g2) != 15)
                            && !(!file_of(g1) && w_of(g1) != 3 && !file_of(g2) && w_of(g2) != 3)) begin
-                           v1 = file_of(g1) ? get(g1) : (w_of(g1) == 3) ? nx : s3get(w_of(g1));
-                           v2 = file_of(g2) ? get(g2) : (w_of(g2) == 3) ? nx : s3get(w_of(g2));
+                           v1 = file_of(g1) ? get(g1) : (w_of(g1) == 3) ? nx : s3g(g1);
+                           v2 = file_of(g2) ? get(g2) : (w_of(g2) == 3) ? nx : s3g(g2);
                            // dst op src, the destination first (plain SUB / SBC)
                            case (op)
                                8'h90: alu_(A_ADD, v1, v2, 0, 4'hF);
@@ -699,7 +724,7 @@ module decode_tb;
                            if (op == 8'h97)      ;                                   // CMP2: flags only
                            else if (file_of(g1)) w1(g1, ra_y);
                            else if (w_of(g1) == 3) jump(ra_y);
-                           else                  s3put(w_of(g1), ra_y);
+                           else                  s3p(g1, ra_y);
                        end
                    end
             8'h83: begin                                                                // MOV2, MOVI2
@@ -709,10 +734,10 @@ module decode_tb;
                            if (b1[7])              v = {{24{b2[7]}}, b2};            // MOVI2
                            else if (file_of(g2))   v = get(g2);
                            else if (w_of(g2) == 3) v = nx;
-                           else                    v = s3get(w_of(g2));
+                           else                    v = s3g(g2);
                            if (file_of(g1))        w1(g1, v);                        // no flags
                            else if (w_of(g1) == 3) jump(v);
-                           else                    s3put(w_of(g1), v);
+                           else                    s3p(g1, v);
                        end
                    end
             8'hD0, 8'hD1, 8'hD2, 8'hD3, 8'hD4, 8'hD5, 8'hD6, 8'hD7: begin              // ADD3 .. CMP3
@@ -722,8 +747,8 @@ module decode_tb;
                            && !(is_s3(g2) && is_s3(g3))
 
                            && !(op == 8'hD7 && g1 == 6'h27)) begin                          // CMP3 PC, ..: no
-                           v1 = file_of(g2) ? get(g2) : (w_of(g2) == 3) ? nx : s3get(w_of(g2));
-                           v2 = file_of(g3) ? get(g3) : (w_of(g3) == 3) ? nx : s3get(w_of(g3));
+                           v1 = file_of(g2) ? get(g2) : (w_of(g2) == 3) ? nx : s3g(g2);
+                           v2 = file_of(g3) ? get(g3) : (w_of(g3) == 3) ? nx : s3g(g3);
                            // src1 op src2 (plain SUB / SBC)
                            case (op)
                                8'hD0: alu_(A_ADD, v1, v2, 0, 4'hF);
@@ -738,12 +763,14 @@ module decode_tb;
                            v = (op == 8'hD7) ? {28'h0, r_fl} : ra_y;                // CMP3: the flags
                            if (file_of(g1))        w1(g1, v);
                            else if (w_of(g1) == 3) jump(v);
-                           else                    s3put(w_of(g1), v);
+                           else                    s3p(g1, v);
                        end
                    end
             8'h37: begin jump_nb(nx); n_wait = n_wait + 1; end                         // WAIT (irq = 1)
-            8'h38: begin rpush(r_rsp, rr); w1(R_, {27'h0, r_ie, r_fl}); end             // PUSHF
+            8'h38: begin rpush(r_rsp, rr); w1(R_, {26'h0, r_in, r_ie, r_fl}); end       // PUSHF
             8'h39: begin rpop(r_rsp, v); w1(R_, v); r_fl = rr[3:0]; r_ie = rr[4]; end   // POPF
+            8'h3A: rpush(r_rsp, rr);                                                    // RDUP
+            8'h3B: begin rpop(r_rsp, v); w1(R_, v); end                                 // RDROP
             8'h4B: if (b1[3:1] == 0) begin                                              // SET, SETB
                        rc_cond = b1[7:4]; rc_tz = (t == 0); #1;
                        w1(T_, rc_take ? (b1[0] ? 32'd1 : 32'hFFFF_FFFF) : 32'h0);
@@ -756,12 +783,12 @@ module decode_tb;
                        end
                    end
             8'h8A: if (!b1[7] && (in_file || (w != 15 && w != 3))) begin                 // ADDI2, CMPI2
-                       v = in_file ? get(g) : s3get(w);
+                       v = in_file ? get(g) : s3g(g);
                        v1 = {{24{b2[7]}}, b2};
                        if (b1[6]) alu_(A_SUB, v, v1, 1, 4'hF);                              // CMPI2: flags of reg - k
                        else begin
                            alu_(A_ADD, v, v1, 0, 4'hF);
-                           if (in_file) w1(g, ra_y); else s3put(w, ra_y);
+                           if (in_file) w1(g, ra_y); else s3p(g, ra_y);
                        end
                    end
             8'h89: begin                                                                // ABS, CLZ, PCNT
@@ -819,7 +846,8 @@ module decode_tb;
             case (x[3:0] % 15)
                 0, 1, 2, 3: g = {1'b0, 3'b000, x[5:4]};        // r0 .. r3
                 4, 5:       g = {1'b1, 3'b000, x[5:4]};        // T S R L
-                6:  g = 6'b100100;  7: g = 6'b100101;  8: g = 6'b100110;   // PSP RSP FP
+                6:  g = {2'b11, x[24], 3'b000};  7: g = {2'b11, x[24], 3'b010};   // PSP RSP (iPSP iRSP)
+                8:  g = 6'b100110;                                         // FP
                 9:  g = 6'b100111;                                         // PC
                 10: g = 6'b101000;  11: g = 6'b101001;                     // TMPL TMPH
                 12: g = 6'b101010;                                         // ST
@@ -827,7 +855,7 @@ module decode_tb;
                 default: g = (x[13:8] == 6'h2C) ? 6'h2B : x[13:8];         // anything (not VEC)
             endcase
             // the stack limits PSPL .. RSPH now and then
-            if (x[31:28] == 0) g = 6'b101101 + x[17:16];
+            if (x[31:29] == 0) g = {2'b11, x[25] & x[26], 1'b1, x[17:16]};    // (the i-names rarely)
             // PC as a destination (a jump through T) only now and then
             if (g == 6'b100111 && !x[6] && x[22:21] != 0) g = 6'b100000;
             reg_byte = {(x[20:16] == 0), x[6], g};          // bit 7 now and then 1
@@ -859,6 +887,7 @@ module decode_tb;
             opcode(8'h34); opcode(8'h35); opcode(8'h36);                       // CLI, SEI, RTI
             opcode(8'h49); opcode(8'h4A);                                      // INTR, EXC
             opcode(8'h37); opcode(8'h38); opcode(8'h39);                       // WAIT, PUSHF, POPF
+            opcode(8'h3A); opcode(8'h3B);                                      // RDUP, RDROP
             opcode(8'h4B); opcode(8'h8B); opcode(8'h8A); opcode(8'h89);        // SET, SET2, ADDI2, ABS ..
             for (o = 8'h98; o <= 8'h9C; o = o + 1) opcode(o);                  // LSL2 .. ROR2
             for (o = 8'hD8; o <= 8'hDC; o = o + 1) opcode(o);                  // LSL3 .. ROR3
@@ -1102,7 +1131,7 @@ module decode_tb;
         cmem[VEC[15:0] + 12] = 8'h01;                                                          // 3: RET
         // 8 .. 11, the stack limits: MOVI2 PSPL / PSPH / RSPL / RSPH, 0 (the check off), RET
         for (k = 0; k < 4; k = k + 1) begin
-            cmem[VEC[15:0] + 32 + 4 * k] = 8'h83; cmem[VEC[15:0] + 33 + 4 * k] = 8'hAD + k;
+            cmem[VEC[15:0] + 32 + 4 * k] = 8'h83; cmem[VEC[15:0] + 33 + 4 * k] = 8'hB4 + k;
             cmem[VEC[15:0] + 34 + 4 * k] = 8'h00; cmem[VEC[15:0] + 35 + 4 * k] = 8'h01;
         end
         // skip ($9040): R = R + the length of the instruction at R
@@ -1120,10 +1149,10 @@ module decode_tb;
             for (k = 0; k < 256; k = k + 1) begin rmem[k] = mem0[k]; count[k] = 0; end
             for (k = 0; k < 65536; k = k + 1) hits[k] = 0;
             r_psp = 0; r_rsp = 0; r_fp = 0; r_tmpl = 0; r_tmph = 0; r_hlim = 0; r_fl = 0; r_pc = 0;
-            r_vec = VEC; r_ie = 0;
-            for (k = 0; k < 4; k = k + 1) r_lim[k] = 0;
+            r_vec = VEC; r_ie = 0; r_in = 0; o_psp = 0; o_rsp = 0;
+            for (k = 0; k < 4; k = k + 1) begin r_lim[k] = 0; o_lim[k] = 0; end
             for (k = 8; k < 12; k = k + 1) n_strap[k] = 0;
-            n_wait = 0;
+            n_wait = 0; n_swap = 0;
             n_cons = 0; n_gc = 0; n_loop = 0; n_lend = 0; n_intr = 0; n_exc = 0; n_undef = 0;
             n_rec = 0; n_st = 0; n_jmp = 0; trapped = 0; last_jump = 0;
             for (k = 0; k < NREF && !trapped; k = k + 1) step;
@@ -1164,6 +1193,8 @@ module decode_tb;
                  n_strap[8], n_strap[9], n_strap[10], n_strap[11], n_wait);
         for (k = 8; k < 12; k = k + 1)
             if (n_strap[k] < 10) fail("too few stack exceptions of one kind");
+        $display("   RTI with I changing (the stack banks swapped): %0d", n_swap);
+        if (n_swap < 10) fail("too few bank swaps");
         if (n_intr < 50 || n_exc < 50 || n_undef < 20) fail("too few INTR, EXC or undefined opcodes");
         if (n_cons < 50 || n_gc < 20) begin
             fail("too few CONS of one kind");
@@ -1171,7 +1202,7 @@ module decode_tb;
         for (k = 0; k < 256; k = k + 1)
             if ((k <= 8'h2F || (k >= 8'h31 && k <= 8'h33) || k == 8'h47 || k == 8'h87 || k == 8'h30 || k == 8'h46 || k == 8'h86 || k == 8'hC6 || k == 8'h40 || k == 8'h41 || k == 8'h42 || k == 8'h43 || k == 8'h44 || k == 8'h45 ||
                  (k >= 8'h50 && k <= 8'h57) || k == 8'h80 || k == 8'h81 || k == 8'h83 || k == 8'h84 || k == 8'h85 || (k >= 8'h90 && k <= 8'h97) || k == 8'h82 || k >= 8'hC0 && k <= 8'hC2 || k == 8'hC4 || k == 8'hC5 || k >= 8'hD0 && k <= 8'hD7 ||
-                 k == 8'h48 || k == 8'h88 || k == 8'hC8 || (k >= 8'h34 && k <= 8'h39) || k == 8'h49 || k == 8'h4A ||
+                 k == 8'h48 || k == 8'h88 || k == 8'hC8 || (k >= 8'h34 && k <= 8'h3B) || k == 8'h49 || k == 8'h4A ||
                  k == 8'h4B || (k >= 8'h89 && k <= 8'h8B) || (k >= 8'h98 && k <= 8'h9C) || (k >= 8'hA0 && k <= 8'hA3) ||
                  (k >= 8'hD8 && k <= 8'hDC) || (k >= 8'hE0 && k <= 8'hE3))
                 && count[k] < ((k == 8'h01 || k == 8'h1F || k == 8'h36 || k == 8'h38) ? 12 : 50)) begin   // RET, EXEC, RTI, PUSHF: kept rare on purpose

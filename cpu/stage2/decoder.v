@@ -63,7 +63,10 @@ module decoder (
     output reg         d_loop,        // UNEXT, NEXT2, NEXT3: branch to d_imm if operand B != 0
     output reg         d_vec,         // INTR, EXC: a call through the vector table
     output reg         d_hw,          // an INTR injected by fetch (a device's interrupt)
-    output reg  [1:0]  d_ie,          // the I flag: 01 = 0 (CLI), 10 = 1 (SEI, RTI)
+    output reg  [1:0]  d_ie,          // the E flag: 01 = 0 (CLI), 10 = 1 (SEI, RTI), 11 = r[4] (POPF)
+    output reg         d_rti,         // RTI: jump to R[30:0], I = R[31]
+    output reg         d_ralt,        // the register of stage 3 read is an i-name (the other bank)
+    output reg         d_walt,        // the one written (or the stackregs op's) is an i-name
     output reg         d_vec_we,      // VEC = r
     output reg  [3:0]  d_lim_we,      // PSPL, PSPH, RSPL, RSPH = r (bit 0 .. 3)
     output reg  [1:0]  d_chk,         // the stack check: bit 0 the stack op's, bit 1 a pop of PSP (CONS)
@@ -102,21 +105,30 @@ module decoder (
     wire [5:0] reg6 = b1[5:0];
     wire       in_file = !reg6[5] | (reg6[4:2] == 3'b000);   // r0 .. r31, T, S, R, L
     // the registers of stage 3 and PC: 0 PSP, 1 RSP, 2 FP, 3 PC, 4 TMPL, 5 TMPH, 6 ST,
-    // 7 HLIM, 8 VEC, 9 PSPL, 10 PSPH, 11 RSPL, 12 RSPH (the stack limits), 15 none
+    // 7 HLIM, 8 VEC, 9 PSPL, 10 PSPH, 11 RSPL, 12 RSPH (the stack limits), 15 none.
+    // The stack registers are 1 1xxxx: PSP 110000, RSP 110010, PSPL .. RSPH 110100 ..
+    // 110111, and their i-names (bit 3 set: alt_of) iPSP 111000, iRSP 111010, iPSPL ..
+    // iRSPH 111100 .. 111111. The selectors between them, and 100100, 100101, 101101 ..
+    // 101111, are no register.
     localparam [3:0] NONE = 4'd15;
     function [3:0] s3w_of(input [5:0] g);
         case (g)
-            6'b100100: s3w_of = 0;   6'b100101: s3w_of = 1;   6'b100110: s3w_of = 2;
+            6'b100110: s3w_of = 2;                                // FP
             6'b100111: s3w_of = 3;   6'b101000: s3w_of = 4;   6'b101001: s3w_of = 5;
             6'b101010: s3w_of = 6;                                // ST
             6'b101011: s3w_of = 7;                                // HLIM
             6'b101100: s3w_of = 8;                                // VEC
-            6'b101101: s3w_of = 9;                                // PSPL
-            6'b101110: s3w_of = 10;                               // PSPH
-            6'b101111: s3w_of = 11;                               // RSPL
-            6'b110000: s3w_of = 12;                               // RSPH
+            6'b110000, 6'b111000: s3w_of = 0;                     // PSP, iPSP
+            6'b110010, 6'b111010: s3w_of = 1;                     // RSP, iRSP
+            6'b110100, 6'b111100: s3w_of = 9;                     // PSPL
+            6'b110101, 6'b111101: s3w_of = 10;                    // PSPH
+            6'b110110, 6'b111110: s3w_of = 11;                    // RSPL
+            6'b110111, 6'b111111: s3w_of = 12;                    // RSPH
             default:   s3w_of = NONE;
         endcase
+    endfunction
+    function alt_of(input [5:0] g);                 // an i-name: the other bank
+        alt_of = (g[5:3] == 3'b111);
     endfunction
     function file_of(input [5:0] g);                // r0 .. r31, T, S, R, L
         file_of = !g[5] | (g[4:2] == 3'b000);
@@ -275,7 +287,7 @@ module decoder (
         case (o)
             8'h40, 8'h41, 8'h42, 8'h43, 8'h44, 8'h45, 8'h46, 8'h47, 8'h48, 8'h49, 8'h4A, 8'h4B,
             8'hC0, 8'hC1, 8'hC2, 8'hC4, 8'hC5, 8'hC6, 8'hC8:  defined_op = 1'b1;
-            default: defined_op = (o <= 8'h39)                      // NOP .. POPF
+            default: defined_op = (o <= 8'h3B)                      // NOP .. RDROP
                                | (o >= 8'h50 && o <= 8'h57)        // ADDR .. CMPR
                                | (o >= 8'h80 && o <= 8'h8B)        // LIT16 .. SET2
                                | (o >= 8'h90 && o <= 8'h97)        // ADD2 .. CMP2
@@ -323,16 +335,18 @@ module decoder (
     endtask
     // read / write a register of stage 3 (s3w 0 PSP 1 RSP 2 FP 4 TMPL 5 TMPH 6 ST 7 HLIM 8 VEC
     // 9 PSPL 10 PSPH 11 RSPL 12 RSPH)
-    task s3_read(input [3:0] w);
+    task s3_read(input [3:0] w, input alt);
         begin
+            d_ralt = alt;
             // PSP, RSP, FP from their own outputs (d_s3 4 .. 6), not through
             // `stackregs`' sel: sel stays free for a write of another one
             if (w < 3) d_s3 = 4'd4 + {2'b00, w[1:0]};
             else       d_s3 = (w == 4) ? 4'd1 : (w == 5) ? 4'd2 : (w == 6) ? 4'd3 : w;   // 7 HLIM .. 12 RSPH
         end
     endtask
-    task s3_write(input [3:0] w);                  // the value: the result r
+    task s3_write(input [3:0] w, input alt);       // the value: the result r
         begin
+            d_walt = alt;
             if (w < 3)       begin d_sp_sel = w[1:0]; d_sp_op = SP_SET; end
             else if (w == 4) d_tl_we = 1;
             else if (w == 5) d_th_we = 1;
@@ -354,6 +368,7 @@ module decoder (
         d_tl_we = 0; d_th_we = 0; d_th_y2 = 0; d_tl_shl = 0; d_tl_shr = 0; d_st_we = 0;
         d_jump = 0; d_cond = 0; d_tgt = 0; call = 0; d_trap = 0; d_hl_we = 0; d_loop = 0;
         d_vec = 0; d_hw = 0; d_ie = 2'b00; d_vec_we = 0; d_lim_we = 4'b0000; d_chk = 2'b00;
+        d_rti = 0; d_ralt = 0; d_walt = 0;
         d_wait = 0;
 
         case (op)
@@ -451,8 +466,8 @@ module decoder (
         // ---------------------------------------------------- interrupts, exceptions
         8'h34: d_ie = 2'b01;                                                       // CLI: I = 0
         8'h35: d_ie = 2'b10;                                                       // SEI: I = 1
-        8'h36: begin ra(R_); jump_(ALWAYS, 0); pop_(RSP); rd_(R_, RES_Y);          // RTI: RET, I = 1
-                     d_ie = 2'b10; end
+        8'h36: begin ra(R_); jump_(ALWAYS, 0); pop_(RSP); rd_(R_, RES_Y);          // RTI: RET to R[30:0],
+                     d_ie = 2'b10; d_rti = 1; end                                  // E = 1, I = R[31]
         // INTR n, EXC n: a call to VEC + 4n (execute: {VEC[31:10], operand A[9:0]}):
         // push R, R = the return address (d_imm). It is the next instruction for INTR
         // from memory; the instruction itself (f_pc) for EXC, and for an INTR that fetch
@@ -531,6 +546,8 @@ module decoder (
         // ---------------------------------------------------- WAIT, PUSHF, POPF
         8'h37: begin a_const = next; jump_(ALWAYS, 0); d_wait = 1; end             // WAIT: held, then on to next
         8'h38: begin ra(R_); push_(RSP, 0); d_s3 = 4'd3; rd_(R_, RES_S3); end      // PUSHF: push R, R = ST (with I)
+        8'h3A: begin ra(R_); push_(RSP, 0); end                                    // RDUP: push R, R stays
+        8'h3B: begin pop_(RSP); rd_(R_, RES_Y); end                                // RDROP: R = pop
         8'h39: begin ra(R_); pop_(RSP); rd_(R_, RES_A);                            // POPF: ST = R (with I), pop R
                      d_st_we = 1; d_ie = 2'b11; end
         // ---------------------------------------------------- SET, SETB, SET2, SETB2
@@ -552,8 +569,8 @@ module decoder (
                    if (in_file) begin
                        rb(reg6); if (!b1[6]) rd_(reg6, RES_Y);
                    end else begin
-                       d_b_s3 = 1; s3_read(s3w);
-                       if (!b1[6]) begin d_res = RES_Y; s3_write(s3w); end
+                       d_b_s3 = 1; s3_read(s3w, alt_of(reg6));
+                       if (!b1[6]) begin d_res = RES_Y; s3_write(s3w, alt_of(reg6)); end
                    end
                end
         // ---------------------------------------------------- ABS, CLZ, PCNT
@@ -597,8 +614,8 @@ module decoder (
                    if (to_t) begin a_const = next; rd_(T_, RES_A); end             // MOVR T, PC
                    else      begin ra(T_); jump_(ALWAYS, 0); end                   // MOVR PC, T
                end else if (s3w != NONE) begin                                        // PSP .. TMPH, ST
-                   if (to_t) begin s3_read(s3w); rd_(T_, RES_S3); end              // MOVR T, <s3>
-                   else      begin ra(T_); d_res = RES_A; s3_write(s3w); end       // MOVR <s3>, T
+                   if (to_t) begin s3_read(s3w, alt_of(reg6)); rd_(T_, RES_S3); end              // MOVR T, <s3>
+                   else      begin ra(T_); d_res = RES_A; s3_write(s3w, alt_of(reg6)); end       // MOVR <s3>, T
                end
         // ---------------------------------------------------- INCR, DECR, INCWR, DECWR
         // byte 1: bit 7 = 0 inc / 1 dec, bit 6 = 0 by 1 / 1 by 4, bits 5..0 the register.
@@ -610,7 +627,7 @@ module decoder (
                    d_fmask = 4'b1111;
                    if (in_file)          begin rb(reg6); rd_(reg6, RES_Y); end
                    else if (s3w == 3)    begin b_const = next; jump_(ALWAYS, 1); end   // PC: a jump
-                   else                  begin d_b_s3 = 1; s3_read(s3w); d_res = RES_Y; s3_write(s3w); end
+                   else                  begin d_b_s3 = 1; s3_read(s3w, alt_of(reg6)); d_res = RES_Y; s3_write(s3w, alt_of(reg6)); end
                end
         // ---------------------------------------------------- ADDR .. CMPR
         8'h50, 8'h51, 8'h52, 8'h53, 8'h54, 8'h55, 8'h56, 8'h57:
@@ -625,11 +642,11 @@ module decoder (
                    else if (to_t) rd_(T_, RES_Y);                                  // xR T, PC
                    else           jump_(ALWAYS, 1);                                // xR PC, T (a jump)
                end else if (s3w != NONE) begin                                        // PSP .. TMPH
-                   ra(T_); d_b_s3 = 1; s3_read(s3w); d_fmask = 4'b1111;
+                   ra(T_); d_b_s3 = 1; s3_read(s3w, alt_of(reg6)); d_fmask = 4'b1111;
                    d_alu_op = rop; d_cin = rcin;
                    if (cmpr) ;
                    else if (to_t) rd_(T_, RES_Y);                                  // xR T, <s3>
-                   else           begin d_res = RES_Y; s3_write(s3w); end          // xR <s3>, T
+                   else           begin d_res = RES_Y; s3_write(s3w, alt_of(reg6)); end          // xR <s3>, T
                end
         // ---------------------------------------------------- ADD2 .. CMP2
         8'h90, 8'h91, 8'h92, 8'h93, 8'h94, 8'h95, 8'h96, 8'h97:
@@ -639,10 +656,10 @@ module decoder (
                    // operand A: the other (rev turns a subtraction round when the
                    // destination is on B)
                    if (ss3) begin
-                       d_b_s3 = 1; s3_read(sw);
+                       d_b_s3 = 1; s3_read(sw, alt_of(src2));
                        if (df) ra(dst2); else a_const = next;                      // dst: file or PC
                    end else if (ds3) begin
-                       d_b_s3 = 1; s3_read(dw);
+                       d_b_s3 = 1; s3_read(dw, alt_of(dst2));
                        if (sf) ra(src2); else a_const = next;
                    end else begin
                        if (df) ra(dst2); else a_const = next;
@@ -652,14 +669,14 @@ module decoder (
                    if (cmpr)     ;                                                 // CMP2: flags only
                    else if (df)  rd_(dst2, RES_Y);
                    else if (dpc) jump_(ALWAYS, 1);                                 // ADD2 PC, <src>: a jump
-                   else          begin d_res = RES_Y; s3_write(dw); end
+                   else          begin d_res = RES_Y; s3_write(dw, alt_of(dst2)); end
                end
         // ---------------------------------------------------- LDR, STR
         8'h84, 8'h85:
                if (op[0] ? str_ok : ldr_ok) begin
                    d_size = b1[7:6];
                    d_addr = 0; d_sp_op = SP_BASE;                                  // stackregs addr
-                   if (!alf && alw < 3) begin d_sp_sel = alw[1:0]; b_const = 0; end  // PSP, RSP, FP
+                   if (!alf && alw < 3) begin d_sp_sel = alw[1:0]; d_walt = alt_of(al); b_const = 0; end  // PSP, RSP, FP
                    else begin
                        d_sp_sel = 2'b11;                                           // none: 0 + offset
                        if (alf) rb(al); else b_const = next;                       // register, PC
@@ -673,10 +690,10 @@ module decoder (
                    d_size = b1[7:6]; d_addr = 1;                                   // the address: ALU y
                    d_alu_op = A_ADD; d_cin = CIN_0;                                // no flags
                    if (oss3) begin                                                 // offset in stage 3
-                       d_b_s3 = 1; s3_read(osw);
+                       d_b_s3 = 1; s3_read(osw, alt_of(os));
                        if (bsf) ra(bs); else a_const = next;                       // base: register, PC
                    end else if (bss3) begin                                        // base in stage 3
-                       d_b_s3 = 1; s3_read(bsw);
+                       d_b_s3 = 1; s3_read(bsw, alt_of(bs));
                        if (ofsi) a_const = imm8; else ra(os);
                    end else if (!op[0]) begin                                      // LDR3: both operands
                        if (bsf) ra(bs); else a_const = next;
@@ -695,10 +712,10 @@ module decoder (
                    if (movi)             b_const = {{24{b2[7]}}, b2};                 // imm8, sign-extended
                    else if (smf)         rb(sm);
                    else if (smw == 3)    b_const = next;                           // PC
-                   else begin d_b_s3 = 1; s3_read(smw); end                        // PSP .. ST
+                   else begin d_b_s3 = 1; s3_read(smw, alt_of(sm)); end                        // PSP .. ST
                    if (dmf)              rd_(dm, RES_Y);
                    else if (dmw == 3)    jump_(ALWAYS, 1);                         // MOV2 PC, ..: a jump
-                   else begin d_res = RES_Y; s3_write(dmw); end
+                   else begin d_res = RES_Y; s3_write(dmw, alt_of(dm)); end
                end
         // ---------------------------------------------------- ADD3 .. CMP3
         8'hD0, 8'hD1, 8'hD2, 8'hD3, 8'hD4, 8'hD5, 8'hD6, 8'hD7:
@@ -707,10 +724,10 @@ module decoder (
                    // operand B: the source in stage 3, if there is one, else source 2;
                    // operand A: the other source
                    if (s23s3) begin
-                       d_b_s3 = 1; s3_read(s23w);
+                       d_b_s3 = 1; s3_read(s23w, alt_of(s23));
                        if (s13f) ra(s13); else a_const = next;
                    end else if (s13s3) begin                                       // rev
-                       d_b_s3 = 1; s3_read(s13w);
+                       d_b_s3 = 1; s3_read(s13w, alt_of(s13));
                        if (s23f) ra(s23); else a_const = next;
                    end else begin
                        if (s13f) ra(s13); else a_const = next;
@@ -719,7 +736,7 @@ module decoder (
                    // the destination (CMP3: the new flags, {V, N, Z, C})
                    if (d3f)       rd_(d3, res3);
                    else if (d3pc) jump_(ALWAYS, 1);                                // a jump (not CMP3)
-                   else           begin d_res = res3; s3_write(d3w); end
+                   else           begin d_res = res3; s3_write(d3w, alt_of(d3)); end
                end
         default: ;                                                                 // NOP, unknown
         endcase

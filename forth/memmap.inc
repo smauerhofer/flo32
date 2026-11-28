@@ -31,12 +31,18 @@ BUFS        = SYSTEM + $2200    ; the block buffers: NBUF of 4 KB
 NBUF        = 4
 BTAB        = SYSTEM + $6200    ; for each buffer: its block (-1: none), changed (8 bytes)
 CRC_TAB     = SYSTEM + $6220    ; the CRC-32's table (256 words), made by COLD
-FREE0       = SYSTEM + $6620    ; free, 6.5 KB
+FREE0       = SYSTEM + $6620    ; free, 2.5 KB
+; the interrupts' stacks (the second bank: iPSP, iRSP), 2 KB each; COLD sets them and
+; their limits. A device's handler runs on them (I = 1), never on a task's stacks.
+I_RSTACK    = SYSTEM + $7000    ; the interrupts' return stack: 512 cells
+I_PSTACK    = SYSTEM + $7800    ; the interrupts' parameter stack: 512 cells
+I_R0        = SYSTEM + $77FC    ; iRSP when empty
+I_S0        = SYSTEM + $7FFC    ; iPSP when empty
 
 ; the drivers' state (DRIVERS, G_DRV): only the keyboard's handler uses it
 D_PREV      = 0                 ; the last report's six key codes (8 bytes)
 D_CAPS      = 8                 ; Caps Lock: 0 off, 1 on
-D_SAVE      = 16                ; r0 .. r7 while the handler runs (32 bytes)
+
 D_NEW       = 48                ; the report just read (8 bytes)
 SD_CSD      = DRIVERS + $40     ; the card's CSD (16 bytes, as it sends them)
 SD_CID      = DRIVERS + $50     ; its CID (16 bytes)
@@ -58,7 +64,7 @@ OP_S0       = SYSTEM + $FFFC    ; PSP when empty
 
 ; ---------------------------------------------------------------- every task
 USER_SIZE   = 512               ; the user area: 128 cells
-RS_HEADROOM = 64 * 4            ; words below RSPL, for INTR / EXC (interrupts run on
+RS_HEADROOM = 64 * 4            ; words below RSPL, for INTR / EXC (an exception runs on
                                 ; the running task's return stack)
 ; a task area for TASK / TERMINAL (in the dictionary), the defaults
 TERM_BUFS   = 1024              ; TERMINAL only: TIB 256, WORD 256, HOLD 256, PAD 256
@@ -123,8 +129,8 @@ G_FORTHWL   = $38 - $80         ; the FORTH word list: its newest word
 G_SCREEN    = $3C - $80         ; facility: the task that owns the screen, 0 = free
 G_SERIAL    = $40 - $80         ; facility: the serial port's output
 G_KEYS      = $44 - $80         ; facility: the input
-; constants COLD puts here, so the handlers reach them with one LDR3 (they may use
-; neither T nor a LIT)
+; constants COLD puts here, so the handlers reach them with one LDR3 (they keep T and
+; S as they are: no LIT)
 G_UART      = $48 - $80         ; $FFFF_0000 the serial port
 G_IRQC      = $4C - $80         ; $FFFF_0400 the interrupt controller
 G_VIDEO     = $50 - $80         ; $FFFF_A000 the video registers

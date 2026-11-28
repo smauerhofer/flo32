@@ -7,8 +7,9 @@
 //
 // First a few fixed cases: SET of each register, pushes and pops (post-decrement,
 // pre-increment), FP as a base with positive and negative offsets, ADD, en = 0 and
-// sel = 11 changing nothing, ENTER and LEAVE. Then thousands of random ticks against
-// a model.
+// sel = 11 changing nothing, ENTER and LEAVE; the second bank (iPSP, iRSP): its own
+// pushes and ENTER, cur choosing what psp / rsp show, FP the same in both. Then
+// thousands of random ticks against a model, bank and cur random too.
 
 `timescale 1ns/1ps
 
@@ -20,31 +21,35 @@ module stackregs_tb;
     localparam [2:0] BASE = 3'd0, PUSH = 3'd1, POP = 3'd2, SET = 3'd3, ADD = 3'd4,
                      ENTER = 3'd5, LEAVE = 3'd6;
 
-    reg         en = 0;
+    reg         en = 0, bank = 0, cur = 0;
     reg  [1:0]  sel = 0;
     reg  [2:0]  op = 0;
     reg  [31:0] offset = 0, w_data = 0;
-    wire [31:0] value, addr, psp, rsp, fp;
+    wire [31:0] value, addr, psp, rsp, fp, psp_o, rsp_o;
 
     stackregs dut (
-        .clk(clk), .en(en), .sel(sel), .op(op), .offset(offset), .w_data(w_data),
-        .value(value), .addr(addr), .psp(psp), .rsp(rsp), .fp(fp)
+        .clk(clk), .en(en), .sel(sel), .bank(bank), .cur(cur), .op(op), .offset(offset),
+        .w_data(w_data), .value(value), .addr(addr), .psp(psp), .rsp(rsp), .fp(fp),
+        .psp_o(psp_o), .rsp_o(rsp_o)
     );
 
-    // ---- the model
-    reg [31:0] m [0:2];
+    // ---- the model: m[0] PSP, m[1] RSP, m[2] FP, m[3] iPSP, m[4] iRSP
+    reg [31:0] m [0:4];
+    function integer ix(input [1:0] s, input b);
+        ix = (s == FP) ? 2 : (s == PSP) ? (b ? 3 : 0) : (b ? 4 : 1);
+    endfunction
     integer errors = 0, k;
     integer seed = 23;
 
     function [31:0] m_value(input [1:0] s);
-        m_value = (s == NONE) ? 0 : m[s];
+        m_value = (s == NONE) ? 0 : m[ix(s, bank)];
     endfunction
 
     function [31:0] m_addr(input [1:0] s, input [2:0] o);
         case (o)
             PUSH:    m_addr = m_value(s);
             POP:     m_addr = m_value(s) + 4;
-            ENTER:   m_addr = m[1];
+            ENTER:   m_addr = m[ix(RSP, bank)];
             LEAVE:   m_addr = m[2] + 4;
             default: m_addr = m_value(s) + offset;
         endcase
@@ -74,8 +79,10 @@ module stackregs_tb;
         begin
             expect(value, m_value(sel), "value");
             if (op != SET) expect(addr, m_addr(sel, op), "addr");
-            expect(psp, m[0], "PSP");
-            expect(rsp, m[1], "RSP");
+            expect(psp, m[cur ? 3 : 0], "PSP");
+            expect(rsp, m[cur ? 4 : 1], "RSP");
+            expect(psp_o, m[cur ? 0 : 3], "PSP other");
+            expect(rsp_o, m[cur ? 1 : 4], "RSP other");
             expect(fp,  m[2], "FP");
         end
     endtask
@@ -83,9 +90,10 @@ module stackregs_tb;
     task edge_;
         begin
             @(posedge clk);
-            if (en && op == ENTER)      begin m[2] = m[1] - 4; m[1] = m[1] - 4 - offset; end
-            else if (en && op == LEAVE) begin m[1] = m[2] + 4; m[2] = w_data; end
-            else if (en && sel != NONE) m[sel] = m_next(sel, op);
+            if (en && op == ENTER)      begin m[2] = m[ix(RSP, bank)] - 4;
+                                              m[ix(RSP, bank)] = m[ix(RSP, bank)] - 4 - offset; end
+            else if (en && op == LEAVE) begin m[ix(RSP, bank)] = m[2] + 4; m[2] = w_data; end
+            else if (en && sel != NONE) m[ix(sel, bank)] = m_next(sel, op);
             #1;
         end
     endtask
@@ -101,7 +109,7 @@ module stackregs_tb;
     endtask
 
     initial begin
-        m[0] = 0; m[1] = 0; m[2] = 0;
+        m[0] = 0; m[1] = 0; m[2] = 0; m[3] = 0; m[4] = 0;
 
         // ---- after loading, all 0
         #1; expect(psp | rsp | fp, 0, "after loading");
@@ -168,6 +176,25 @@ module stackregs_tb;
         expect(rsp, 32'h0020_0000, "RSP after LEAVE");
         expect(fp,  32'h0030_0000, "FP after LEAVE");
 
+        // ---- the second bank: iPSP, iRSP; FP is the same in both
+        bank = 1;
+        do_op(PSP, SET, 0, 32'h0050_0000);
+        do_op(RSP, SET, 0, 32'h0060_0000);
+        do_op(PSP, PUSH, 0, 0);
+        do_op(RSP, ENTER, 32'd8, 0);
+        expect(psp, 32'h0010_0000, "bank 0's PSP, with cur 0");
+        expect(rsp, 32'h0020_0000, "bank 0's RSP, with cur 0");
+        expect(psp_o, 32'h0050_0000 - 4, "iPSP after a push");
+        expect(rsp_o, 32'h0060_0000 - 12, "iRSP after ENTER 8");
+        expect(fp, 32'h0060_0000 - 4, "FP set by ENTER on bank 1");
+        cur = 1; #1;
+        expect(psp, 32'h0050_0000 - 4, "cur 1: psp is iPSP");
+        expect(psp_o, 32'h0010_0000, "cur 1: psp_o is PSP");
+        do_op(NONE, LEAVE, 0, 32'h0030_0000);
+        expect(rsp, 32'h0060_0000, "iRSP after LEAVE");
+        expect(rsp_o, 32'h0020_0000, "RSP untouched by bank 1");
+        bank = 0; cur = 0;
+
         // ---- random ticks against the model
         for (k = 0; k < 20000; k = k + 1) begin
             en     = ($random(seed) & 3) != 0;
@@ -175,6 +202,8 @@ module stackregs_tb;
             op     = $random(seed);
             offset = $random(seed) % 256;
             w_data = $random(seed);
+            bank   = $random(seed);
+            cur    = $random(seed);
             #1;
             check_outputs;
             edge_;

@@ -41,9 +41,9 @@
 ;
 ; ---------------------------------------------------------------- the registers
 ;   T, S, R     the stacks' tops
-;   r0 .. r23   scratch: free in every word, and not kept across a call
+;   r0 .. r29   scratch: free in every word, and not kept across a call (a device's
+;               handler saves what it uses on the interrupts' stack)
 ;   r13         LDA's (below) own scratch
-;   r24 .. r29  the interrupt handlers' own: no other code uses them
 ;   r30 = GP    the globals + $80 (G_...)        r31 = UP  the running task + $80 (U_...)
 ;
 ; ---------------------------------------------------------------- the vector table
@@ -101,6 +101,17 @@ hxt:
         LIT     lv
         MOVR    lreg, T
         MOV2    T, r13
+.endmacro
+
+; a device's handler: a register kept on the interrupts' parameter stack (I = 1: PSP is
+; iPSP), and put back; T and S come back as they were
+.macro ISAVE ireg
+        DUP
+        MOVR    T, ireg
+.endmacro
+.macro IREST ireg
+        MOVR    ireg, T
+        DROP
 .endmacro
 
 ; print the string that follows (in the code, ending with a 0)
@@ -162,12 +173,17 @@ reset:  B       A, cold                 ; 0  reset
         .endr
 
 ; ================================================================ the interrupts
-; Each handler keeps the flags with PUSHF / POPF, uses r24 .. r29 and GP only (no T,
-; no S: they are the program's), and ends with EOI and RTI.
+; A device's interrupt runs its handler on the interrupts' stacks (I = 1: PSP and RSP
+; are iPSP and iRSP, set by COLD), so a task's stacks are never touched. No register is
+; kept for the handlers: each keeps the flags with PUSHF / POPF and the registers it
+; uses with ISAVE / IREST (on its own parameter stack), uses GP for the globals, and
+; ends with EOI and RTI. T and S are the program's: what a handler pushes it pops.
 
 ; ---------------------------------------------------------------- 17: the frame
 irq_frame:
         PUSHF
+        ISAVE   r24
+        ISAVE   r25
         LDR3    r24, r30, G_FRAMES
         INCR    r24
         STR3    r24, r30, G_FRAMES
@@ -176,6 +192,8 @@ irq_frame:
         STR3    r25, r24, $30           ; IRQ_STATUS: FRAME cleared
         LDR3    r24, r30, G_IRQC
         STR3    r24, r24, 12            ; EOI
+        IREST   r25
+        IREST   r24
         POPF
         RTI
 
@@ -185,6 +203,12 @@ irq_frame:
 ; off. The tasks waiting in KEY / EMIT are woken.
 irq_serial:
         PUSHF
+        ISAVE   r24
+        ISAVE   r25
+        ISAVE   r26
+        ISAVE   r27
+        ISAVE   r28
+        ISAVE   r29
         LDR3    r24, r30, G_UART
 @rx:    LDR     r25, r24                ; DATA: bit 8 = a byte came
         MOVI2   r27, 8
@@ -225,6 +249,12 @@ irq_serial:
         STR3    r25, r24, 12
 @done:  LDR3    r24, r30, G_IRQC
         STR3    r24, r24, 12            ; EOI
+        IREST   r29
+        IREST   r28
+        IREST   r27
+        IREST   r26
+        IREST   r25
+        IREST   r24
         POPF
         RTI
 
@@ -260,18 +290,24 @@ inq_put:
 ; Page Down become the escape sequences an xterm sends (kbd_special: ESC [ A, ESC O P,
 ; ESC [ 15 ~, ...), so the keyboard and a terminal on the serial port give the same
 ; bytes; EKEY reads them as one key, ACCEPT leaves them out.
-; The handler needs more registers: r0 .. r7 are kept in DRIVERS while it runs.
+; The handler uses r0 .. r7 and r24 .. r29: all kept on the interrupts' stack.
 irq_kbd:
         PUSHF
+        ISAVE   r0
+        ISAVE   r1
+        ISAVE   r2
+        ISAVE   r3
+        ISAVE   r4
+        ISAVE   r5
+        ISAVE   r6
+        ISAVE   r7
+        ISAVE   r24
+        ISAVE   r25
+        ISAVE   r26
+        ISAVE   r27
+        ISAVE   r28
+        ISAVE   r29
         LDR3    r24, r30, G_DRV
-        STR3    r0, r24, D_SAVE
-        STR3    r1, r24, D_SAVE + 4
-        STR3    r2, r24, D_SAVE + 8
-        STR3    r3, r24, D_SAVE + 12
-        STR3    r4, r24, D_SAVE + 16
-        STR3    r5, r24, D_SAVE + 20
-        STR3    r6, r24, D_SAVE + 24
-        STR3    r7, r24, D_SAVE + 28
 @next:  LDR3    r25, r30, G_KBD
         LDR     r0, r25                 ; STATUS: KEY, a report waits?
         MOVI2   r1, 1
@@ -303,16 +339,22 @@ irq_kbd:
         LDR3    r4, r24, D_NEW + 4
         STR3    r4, r24, D_PREV + 4
         B       A, @next
-@done:  LDR3    r0, r24, D_SAVE
-        LDR3    r1, r24, D_SAVE + 4
-        LDR3    r2, r24, D_SAVE + 8
-        LDR3    r3, r24, D_SAVE + 12
-        LDR3    r4, r24, D_SAVE + 16
-        LDR3    r5, r24, D_SAVE + 20
-        LDR3    r6, r24, D_SAVE + 24
-        LDR3    r7, r24, D_SAVE + 28
-        LDR3    r24, r30, G_IRQC
+@done:  LDR3    r24, r30, G_IRQC
         STR3    r24, r24, 12            ; EOI
+        IREST   r29
+        IREST   r28
+        IREST   r27
+        IREST   r26
+        IREST   r25
+        IREST   r24
+        IREST   r7
+        IREST   r6
+        IREST   r5
+        IREST   r4
+        IREST   r3
+        IREST   r2
+        IREST   r1
+        IREST   r0
         POPF
         RTI
 
@@ -382,7 +424,9 @@ kbd_press:
 
 ; ================================================================ the exceptions
 ; The program is given up where it was: THROW (to QUIT's CATCH, which says what it
-; was). r0 = the code for throw_r0; G_EXCPC = where it happened.
+; was). r0 = the code for throw_r0; G_EXCPC = where it happened. An exception runs on
+; the stacks in use: a task's, or the interrupts' in a handler (throw_r0 leaves the
+; interrupt first).
 exc_undef:
         MOV2    r0, R
         STR3    r0, r30, G_EXCPC
@@ -408,9 +452,7 @@ exc_rovf:
 exc_runf:
         MOVI2   r0, -6
         B       A, throw_r0
-irq_other:
-        LDR3    r0, r30, G_IRQC
-        STR3    r0, r0, 12              ; EOI, in case it was a device
+irq_other:                              ; (throw_r0: EOI, out of the interrupt)
 exc_other:
         MOV2    r0, R
         STR3    r0, r30, G_EXCPC
@@ -420,7 +462,7 @@ exc_other:
         B       A, throw_r0
 
 ; ================================================================ COLD
-; From the loader: VEC = 0, I = 0, r1 = where the image came from, r14 = the row the
+; From the loader: VEC = 0, E = 0, I = 0, r1 = where the image came from, r14 = the row the
 ; loader would write next. COLD sets up the system area (memory.md), OPERATOR, the
 ; devices' interrupts, and starts QUIT.
 cold:   CLI
@@ -571,6 +613,20 @@ cold:   CLI
         STR3    T, r31, U_KEY
         LIT     w_pemit
         STR3    T, r31, U_EMIT
+
+        ; ---- the interrupts' stacks (I = 0: the i-names are theirs), their limits on
+        LDA     r0, I_S0
+        MOV2    iPSP, r0
+        LDA     r0, I_PSTACK - 4 + 1
+        MOV2    iPSPL, r0
+        LDA     r0, I_S0 + 1
+        MOV2    iPSPH, r0
+        LDA     r0, I_R0
+        MOV2    iRSP, r0
+        LDA     r0, I_RSTACK - 4 + 1
+        MOV2    iRSPL, r0
+        LDA     r0, I_R0 + 1
+        MOV2    iRSPH, r0
 
         ; ---- the stacks' limits: from now on the hardware checks them
         LDR3    r0, r31, U_PSPL
@@ -2399,7 +2455,7 @@ cmove_down:
         B       NE, @run                ; ... that is awake
         CMP2    r31, r1
         B       NE, @scan
-        WAIT                            ; none: wait for an interrupt (with I = 0:
+        WAIT                            ; none: wait for an interrupt (with E = 0:
         SEI                             ; no wake-up is lost), then let it in: fetch
         B       A, @again               ; injects it at the branch's target, before
                                         ; the CLI (isa.md, WAIT)
@@ -3767,6 +3823,27 @@ undefined:
 @t:     MOVR    r0, T
 ; throw_r0: THROW r0 (from the exceptions too)
 throw_r0:
+        MOV2    r1, ST                  ; in an interrupt (I = 1)?
+        MOVI2   r2, 32
+        AND2    r1, r2
+        B       EQ, throw_prog
+        ; an unexpected interrupt, an exception in a handler: every interrupt ended
+        ; (EOI until none is in service), then out of it with RTI (I = bit 31 = 0: the
+        ; task's stacks again), and its stacks empty
+        LDR3    r1, r30, G_IRQC
+@eoi:   LDR3    r2, r1, 12              ; ISR
+        CMPI2   r2, 0
+        B       EQ, @out
+        STR3    r2, r1, 12              ; EOI
+        B       A, @eoi
+@out:   LDA     r1, throw_prog
+        MOV2    R, r1
+        RTI                             ; to throw_prog, I = 0, E = 1
+throw_prog:
+        LDA     r1, I_S0
+        MOV2    iPSP, r1
+        LDA     r1, I_R0
+        MOV2    iRSP, r1
         LDR3    r1, r31, U_HANDLER
         CMPI2   r1, 0
         B       EQ, @nocatch

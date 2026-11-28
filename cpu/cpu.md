@@ -33,9 +33,14 @@ The block RAM's base and size are parameters of `stage4/membus.v`.
 - 3 stack and frame registers of 32 bits, in stage 3 (execute, `stage3/stackregs.v`).
   Instructions read them from the module's own outputs (`d_s3` = 4 .. 6), not through
   its `sel`, so one of them can be read while another is written (`MOV2 FP, PSP`):
-  - **PSP**, the parameter stack pointer
-  - **RSP**, the return stack pointer
-  - **FP**, the frame pointer
+  - **PSP**, the parameter stack pointer (selector 0x30)
+  - **RSP**, the return stack pointer (0x32)
+  - **FP**, the frame pointer (0x26)
+
+  PSP and RSP are there twice: the program's and the interrupts' (**iPSP** 0x38,
+  **iRSP** 0x3A), as are their limits (below). The I flag says which bank is in use;
+  the names swap with it (`d_ralt`, `d_walt`: an i-name is the other bank). See
+  isa.md, The interrupt stacks.
 
   Only special opcodes reach them. Reset does not change them (0 after loading the
   FPGA). The stacks grow down one word (4 bytes) at a time and point to the next
@@ -44,12 +49,12 @@ The block RAM's base and size are parameters of `stage4/membus.v`.
 - The flags C (carry), Z (zero), N (negative), V (overflow), in stage 3 next to the
   ALU (`stage3/flags.v`).
 - **ST**, the status register (selector 0x2A), in stage 3: the four flags in its low
-  bits, bit 0 C, bit 1 Z, bit 2 N, bit 3 V; bit 4 the interrupt flag I (read only);
-  bits 31..5 read as 0. A write to ST sets
-  all four flags from bits 3..0 (the bits above are dropped, I stays) and wins over the flags the
+  bits, bit 0 C, bit 1 Z, bit 2 N, bit 3 V; bit 4 E, the interrupts enabled, and bit
+  5 I, in an interrupt (both read only); bits 31..6 read as 0. A write to ST sets
+  all four flags from bits 3..0 (the bits above are dropped, E and I stay) and wins over the flags the
   same instruction's ALU op sets: `ADDR ST, T` makes ST = ST + T. It is read
   through `d_s3` = 3 and written with `d_st_we` (`stage3/execute.v`). Like the other
-  registers of stage 3 it comes into the ALU on input b only. *(Bits 31..5 free for
+  registers of stage 3 it comes into the ALU on input b only. *(Bits 31..6 free for
   more status bits.)*
 - **HLIM**, the heap limit (selector 0x2B), 32 bits, in stage 3 (`stage3/execute.v`):
   the largest L at which CONS allocates; when L > HLIM, CONS raises exception 4.
@@ -59,11 +64,15 @@ The block RAM's base and size are parameters of `stage4/membus.v`.
   and EXC n jump to VEC + 4n. Bits 9..0 are always 0 (1 KB aligned), so the entry's
   address is {VEC[31:10], 4n}, no adder. Reset sets it to `VEC_RESET` (= `RESET_PC`,
   0xF000_0000). Read through `d_s3` = 8, written with `d_vec_we`.
-- **I**, the interrupt flag, in stage 3: devices may interrupt while it is 1. Reset
-  and CLI clear it, SEI and RTI set it, POPF sets it to bit 4 of R, a device's INTR
-  taken clears it (`d_ie`, `d_hw`). ST shows it in bit 4; PUSHF saves ST with it.
-  See isa.md, Interrupts and exceptions.
-- **PSPL, PSPH, RSPL, RSPH**, the limits of the stacks (selectors 0x2D .. 0x30), 32
+- **E**, the interrupts enabled, in stage 3: devices may interrupt while it is 1.
+  Reset and CLI clear it, SEI and RTI set it, POPF sets it to bit 4 of R, a device's
+  INTR taken clears it (`d_ie`, `d_hw`). ST shows it in bit 4; PUSHF saves ST with it.
+- **I**, in an interrupt, in stage 3: a device's INTR taken sets it, RTI sets it to
+  bit 31 of the return address (`d_rti`); the INTR puts the old I there. While it is
+  1 the interrupts' bank of PSP, RSP and their limits is in use. ST shows it in bit 5.
+  See isa.md, Interrupts and exceptions, The interrupt stacks.
+- **PSPL, PSPH, RSPL, RSPH**, the limits of the stacks (selectors 0x34 .. 0x37; the
+  interrupts' iPSPL .. iRSPH 0x3C .. 0x3F), 32
   bits each, in stage 3 (`stage3/execute.v`): the lowest and highest values PSP and
   RSP may take; bit 0 of each turns its check on. A push, pop, ENTER or LEAVE that
   would take its pointer past an enabled limit does nothing and raises exception 8
@@ -151,7 +160,7 @@ The block RAM's base and size are parameters of `stage4/membus.v`.
   the fetch stage.
 - The PC is increased for the next instruction unless an interrupt or exception is
   being injected.
-- **Interrupts:** when `irq_pending` is 1 (cpu.v: the device's `irq` and I, through a
+- **Interrupts:** when `irq_pending` is 1 (cpu.v: the device's `irq` and E, through a
   register, not while a device's INTR or CLI is in execute: `ie_off`), stage 1 hands
   stage 2 `INTR irq_num` (`stage1/irq_sequence.v`) instead of the next instruction,
   with `f_inject` = 1 and `f_pc` = the PC, without changing the PC. Then it fetches
@@ -255,7 +264,9 @@ control word of execute (see execute.v).
   injected INTR. CLI, SEI (0x34, 0x35): `d_ie`; RTI (0x36): RET with `d_ie` = set.
 - WAIT (0x37): a jump (always) to the next instruction with `d_wait`: execute holds
   it until a device asks. PUSHF (0x38): as PUSHS, R = ST (`d_s3` = 3, `d_res` = 3).
-  POPF (0x39): as POPS into ST: `d_st_we`, `d_ie` = 11 (I = the result's bit 4).
+  POPF (0x39): as POPS into ST: `d_st_we`, `d_ie` = 11 (E = the result's bit 4).
+- RDUP (0x3A): as PUSH without a write of R: R on port A is the data of the push of
+  RSP. RDROP (0x3B): as POP without a write of T: the pop of RSP into R.
 - SET, SETB (0x4B), SET2, SETB2 (0x8B): the true value (-1, 1) on operand A, the
   register on B (for TZ), `d_cond`, `d_res` = 8 (A if the condition holds, else 0).
 - ADDI2, CMPI2 (0x8A): the constant (byte 2) on A, the register on B (or `d_b_s3`),
@@ -417,8 +428,10 @@ With each instruction decode gives the two operands (`d_a_*`, `d_b_*`) and a
 | `d_hl_we` | HLIM = r |
 | `d_vec_we` | VEC = r (bits 9..0 dropped) |
 | `d_vec` | INTR, EXC: a jump to {VEC[31:10], operand A[9:0]} with the push of R and R = `d_imm` |
-| `d_hw` | an INTR injected for a device: taken only if `irq`, I and `irq_num` still say so (then I = 0); else no effect but a jump to `d_imm` |
-| `d_ie` | I = 0 (CLI), 1 (SEI, RTI) or r[4] (POPF) |
+| `d_hw` | an INTR injected for a device: taken only if `irq`, E and `irq_num` still say so (then E = 0, I = 1, its push on the interrupts' RSP, R = {the old I, `d_imm`[30:0]}); else no effect but a jump to `d_imm` |
+| `d_ie` | E = 0 (CLI), 1 (SEI, RTI) or r[4] (POPF) |
+| `d_rti` | RTI: the jump to operand A (R) with bit 31 cleared, I = A[31] |
+| `d_ralt`, `d_walt` | the register of stage 3 read / written (or the `stackregs` op's) is an i-name: the other bank (I xor it) |
 | `d_lim_we` | PSPL, PSPH, RSPL, RSPH = r (one bit each) |
 | `d_chk` | the stack check: bit 0 of the instruction's own push / pop / ENTER / LEAVE, bit 1 of a pop of PSP (CONS step 0). When it fails, nothing takes effect (`act` = 0) and a redirect goes back to `d_pc` with `redirect_exc_n` = 8 .. 11 |
 | `d_wait` | WAIT: stage 3 holds (as a load-use wait, `forward`'s `hold`) until `irq` (a tick late) is 1 |
@@ -773,7 +786,7 @@ critical path is from TMPL / the stack pointers through the ALU's adder to
   clock, for the HDMI serializer): 126 / 3. Divide it in the PLL (the rPLL's
   `CLKOUTD3`, its fixed divide by 3), not with a flip-flop in the logic, so it is a
   real clock. (For 63 MHz later: `CLKOUTD` with `SDIV` = 2.)
-- The video unit (`display/video.v`) already has the processor's clock `cpu_clk`
+- The video unit (`display2/video.v`) already has the processor's clock `cpu_clk`
   apart from its pixel clock, with the handover between them; its SDRAM port is on
   `cpu_clk`.
 - The SDRAM at 42 MHz: the inverted clock is enough (`EXT_CLK` = 0, sdram.v). At 63
@@ -793,7 +806,7 @@ critical path is from TMPL / the stack pointers through the ALU's adder to
   after the boot loader; it says "heap full" and stops).
 - 63 MHz: see Timing. It would need a deeper pipeline; the registered `mem_stall` (a
   tick per memory access) is not done.
-- `display`: at 42 and 54 MHz (`make test-clocks`) the video test bench reports 78
+- `display2`: at 42 and 54 MHz (`make test-clocks`) the video test bench reports 78
   wrong pixels in scrolled.bmp (at 100 MHz none): that picture reads 5 lines past the
   demo pixels, which the processor's random traffic has not written into the SDRAM
   at the slower clocks. The test bench's model, not the video unit; to be fixed there.

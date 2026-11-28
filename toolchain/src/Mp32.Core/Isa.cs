@@ -135,8 +135,10 @@ public static class Isa
         new("SEI",   0x35, OperandForm.None, "I = 1: interrupts on"),
         new("RTI",   0x36, OperandForm.None, "return from an interrupt: RET, and I = 1"),
         new("WAIT",  0x37, OperandForm.None, "wait until a device asks for an interrupt (whatever I is)"),
-        new("PUSHF", 0x38, OperandForm.None, "push R, R = ST (the flags and I)"),
-        new("POPF",  0x39, OperandForm.None, "ST = R (the flags and I), pop the return stack into R"),
+        new("PUSHF", 0x38, OperandForm.None, "push R, R = ST (the flags, E and I)"),
+        new("POPF",  0x39, OperandForm.None, "ST = R (the flags and E), pop the return stack into R"),
+        new("RDUP",  0x3A, OperandForm.None, "push R onto the return stack; R stays (R is now there twice)"),
+        new("RDROP", 0x3B, OperandForm.None, "pop the return stack into R (the old R is gone)"),
         new("SET",   0x4B, OperandForm.Cond, "T = -1 if the condition holds, else 0"),
         new("SETB",  0x4B, OperandForm.Cond, "T = 1 if the condition holds, else 0"),
         new("SET2",  0x8B, OperandForm.RegCond, "reg = -1 if the condition holds, else 0 (TZ: reg == 0)"),
@@ -260,14 +262,21 @@ public static class Isa
     public static readonly string[] ConditionNames =
         ["EQ", "NE", "CS", "CC", "MI", "PL", "VS", "VC", "HI", "LS", "GE", "LT", "GT", "LE", "A", "TZ"];
 
-    /// <summary>The special registers MOVR / ADDR .. CMPR name (bit 5 = 1, bits 4..0 below).</summary>
+    /// <summary>
+    /// The special registers MOVR / ADDR .. CMPR name (bit 5 = 1, bits 4..0 below). The
+    /// stack registers are 1xxxx: the i-names (bit 3 set) are the interrupts' bank; with
+    /// the I flag set the processor swaps the two (isa.md, the interrupt stacks).
+    /// </summary>
     public static readonly IReadOnlyDictionary<string, int> SpecialRegisters =
         new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
         {
             ["T"] = 0x00, ["S"] = 0x01, ["R"] = 0x02, ["L"] = 0x03,
-            ["PSP"] = 0x04, ["RSP"] = 0x05, ["FP"] = 0x06, ["PC"] = 0x07,
+            ["FP"] = 0x06, ["PC"] = 0x07,
             ["TMPL"] = 0x08, ["TMPH"] = 0x09, ["ST"] = 0x0A, ["HLIM"] = 0x0B, ["VEC"] = 0x0C,
-            ["PSPL"] = 0x0D, ["PSPH"] = 0x0E, ["RSPL"] = 0x0F, ["RSPH"] = 0x10,
+            ["PSP"] = 0x10, ["RSP"] = 0x12,
+            ["PSPL"] = 0x14, ["PSPH"] = 0x15, ["RSPL"] = 0x16, ["RSPH"] = 0x17,
+            ["iPSP"] = 0x18, ["iRSP"] = 0x1A,
+            ["iPSPL"] = 0x1C, ["iPSPH"] = 0x1D, ["iRSPL"] = 0x1E, ["iRSPH"] = 0x1F,
         };
 
     /// <summary>The 6-bit selector of T as MOVR / ADDR .. CMPR name it.</summary>
@@ -292,11 +301,13 @@ public static class Isa
     }
 
     /// <summary>
-    /// True for the registers of stage 3 (PSP, RSP, FP, TMPL, TMPH, ST, HLIM, VEC, PSPL, PSPH, RSPL,
-    /// RSPH): they reach the ALU only on one input, so ADD2 .. CMP2 can name at most one of them.
+    /// True for the registers of stage 3 (FP, TMPL, TMPH, ST, HLIM, VEC, PSP, RSP, PSPL, PSPH, RSPL,
+    /// RSPH and the i-names): they reach the ALU only on one input, so ADD2 .. CMP2 can name at
+    /// most one of them.
     /// </summary>
     public static bool IsStage3(int selector) =>
-        (selector & 0x20) != 0 && (selector & 0x1F) is 0x04 or 0x05 or 0x06 or (>= 0x08 and <= 0x10);
+        (selector & 0x20) != 0 && (selector & 0x1F) is 0x06 or (>= 0x08 and <= 0x0C)
+            or 0x10 or 0x12 or (>= 0x14 and <= 0x17) or 0x18 or 0x1A or (>= 0x1C and <= 0x1F);
 
     public static string RegisterName(int selector)
     {

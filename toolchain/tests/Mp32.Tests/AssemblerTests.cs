@@ -64,8 +64,8 @@ public class AssemblerTests
     }
 
     [Theory]
-    [InlineData("MOVR T, PSP", "43 64")]
-    [InlineData("MOVR PSP, T", "43 24")]
+    [InlineData("MOVR T, PSP", "43 70")]
+    [InlineData("MOVR PSP, T", "43 30")]
     [InlineData("MOVR r5, T", "43 05")]
     [InlineData("MOVR T, r31", "43 5F")]
     [InlineData("MOVR L, T", "43 23")]
@@ -75,20 +75,20 @@ public class AssemblerTests
     [InlineData("MOVR ST, T", "43 2A")]
     [InlineData("ANDR ST, T", "54 2A")]
     [InlineData("ADDR T, r5", "50 45")]
-    [InlineData("ADDR PSP, T", "50 24")]
+    [InlineData("ADDR PSP, T", "50 30")]
     [InlineData("ADDR PC, T", "50 27")]
     [InlineData("ADCR T, r5", "51 45")]
     [InlineData("ADCR r5, T", "51 05")]
     [InlineData("SUBR T, r5", "52 45")]
     [InlineData("SUBR FP, T", "52 26")]
-    [InlineData("SUBR T, PSP", "52 64")]
+    [InlineData("SUBR T, PSP", "52 70")]
     [InlineData("SBCR T, TMPH", "53 69")]
     [InlineData("SBCR r31, T", "53 1F")]
     [InlineData("ANDR T, r5", "54 45")]
     [InlineData("ORR r5, T", "55 05")]
     [InlineData("XORR T, S", "56 61")]
     [InlineData("CMPR T, r5", "57 45")]
-    [InlineData("CMPR PSP, T", "57 24")]
+    [InlineData("CMPR PSP, T", "57 30")]
     public void RegisterMoves(string line, string bytes) =>
         Assert.Equal(bytes, Asm.Hex(Asm.Code($"  {line}\n")[..2]));
 
@@ -109,12 +109,12 @@ public class AssemblerTests
     [InlineData("ADD2 r1, r2", "90 01 02")]
     [InlineData("ADD2 r31, T", "90 1F 20")]
     [InlineData("ADD2 T, S", "90 20 21")]
-    [InlineData("ADD2 PSP, r3", "90 24 03")]
+    [InlineData("ADD2 PSP, r3", "90 30 03")]
     [InlineData("ADD2 r3, TMPH", "90 03 29")]
     [InlineData("ADD2 PC, r4", "90 27 04")]
     [InlineData("ADD2 FP, PC", "90 26 27")]
     [InlineData("ADC2 r1, r2", "91 01 02")]
-    [InlineData("SUB2 PSP, r3", "92 24 03")]
+    [InlineData("SUB2 PSP, r3", "92 30 03")]
     [InlineData("SBC2 r3, TMPH", "93 03 29")]
     [InlineData("AND2 T, S", "94 20 21")]
     [InlineData("OR2 L, r0", "95 23 00")]
@@ -135,14 +135,14 @@ public class AssemblerTests
     [Theory]
     [InlineData("ADD3 r1, r2, r3", "D0 01 02 03")]
     [InlineData("ADC3 T, S, r0", "D1 20 21 00")]
-    [InlineData("SUB3 r5, PSP, r6", "D2 05 24 06")]
+    [InlineData("SUB3 r5, PSP, r6", "D2 05 30 06")]
     [InlineData("SBC3 r5, r6, TMPH", "D3 05 06 29")]
     [InlineData("AND3 FP, FP, r1", "D4 26 26 01")]
-    [InlineData("OR3 PSP, TMPL, r2", "D5 24 28 02")]
+    [InlineData("OR3 PSP, TMPL, r2", "D5 30 28 02")]
     [InlineData("XOR3 PC, r1, PC", "D6 27 01 27")]
     [InlineData("CMP3 r0, r1, r2", "D7 00 01 02")]
-    [InlineData("ADD3 FP, PSP, r1", "D0 26 24 01")]
-    [InlineData("SUB3 RSP, r1, PSP", "D2 25 01 24")]
+    [InlineData("ADD3 FP, PSP, r1", "D0 26 30 01")]
+    [InlineData("SUB3 RSP, r1, PSP", "D2 32 01 30")]
     public void ThreeRegisterOps(string line, string bytes) =>
         Assert.Equal(bytes, Asm.Hex(Asm.Code($"  {line}\n")[..4]));
 
@@ -156,9 +156,9 @@ public class AssemblerTests
 
     [Theory]
     [InlineData("MOV2 r1, r2", "83 01 02")]
-    [InlineData("MOV2 TMPL, PSP", "83 28 24")]
+    [InlineData("MOV2 TMPL, PSP", "83 28 30")]
     [InlineData("MOV2 FP, FP", "83 26 26")]
-    [InlineData("MOV2 FP, PSP", "83 26 24")]
+    [InlineData("MOV2 FP, PSP", "83 26 30")]
     [InlineData("MOV2 PC, r3", "83 27 03")]
     [InlineData("MOVI2 r1, 5", "83 81 05")]
     [InlineData("MOVI2 r1, -1", "83 81 FF")]
@@ -177,7 +177,7 @@ public class AssemblerTests
     [Theory]
     [InlineData("INCR r1", "44 01")]
     [InlineData("DECR r1", "44 81")]
-    [InlineData("INCWR PSP", "44 64")]
+    [InlineData("INCWR PSP", "44 70")]
     [InlineData("DECWR FP", "44 E6")]
     [InlineData("INCR T", "44 20")]
     [InlineData("DECR ST", "44 AA")]
@@ -188,11 +188,11 @@ public class AssemblerTests
     [InlineData("LDR r1, r2", "84 81 02")]
     [InlineData("LDRH r1, r2", "84 41 02")]
     [InlineData("LDRSH r1, r2", "84 41 82")]
-    [InlineData("LDRB T, PSP", "84 20 24")]
+    [InlineData("LDRB T, PSP", "84 20 30")]
     [InlineData("LDRSB T, FP", "84 20 A6")]
     [InlineData("LDR r0, PC", "84 80 27")]
     [InlineData("STR r1, r2", "85 81 02")]
-    [InlineData("STRH S, RSP", "85 61 25")]
+    [InlineData("STRH S, RSP", "85 61 32")]
     [InlineData("STRB r31, T", "85 1F 20")]
     public void LoadsAndStores(string line, string bytes) =>
         Assert.Equal(bytes, Asm.Hex(Asm.Code($"  {line}\n")[..3]));
@@ -210,9 +210,9 @@ public class AssemblerTests
     [InlineData("LDR3 r1, r2, 8", "C4 81 42 08")]
     [InlineData("LDRSB3 T, FP, -1", "C4 20 E6 FF")]
     [InlineData("LDRH3 r0, PC, r5", "C4 40 27 05")]
-    [InlineData("LDR3 r1, PSP, r2", "C4 81 24 02")]
+    [InlineData("LDR3 r1, PSP, r2", "C4 81 30 02")]
     [InlineData("STR3 r1, r2, 8", "C5 81 42 08")]
-    [InlineData("STRB3 r1, PSP, r3", "C5 01 24 03")]
+    [InlineData("STRB3 r1, PSP, r3", "C5 01 30 03")]
     [InlineData("STRH3 S, PC, -4", "C5 61 67 FC")]
     [InlineData("STR3 r1, r2, TMPL", "C5 81 02 28")]
     public void LoadsAndStoresWithOffset(string line, string bytes) =>
@@ -604,6 +604,8 @@ public class AssemblerTests
     [InlineData("WAIT", "37")]
     [InlineData("PUSHF", "38")]
     [InlineData("POPF", "39")]
+    [InlineData("RDUP", "3A")]
+    [InlineData("RDROP", "3B")]
     public void WaitAndTheStatusRegister(string line, string bytes) => Assert.Equal(bytes, Bytes(line, 1));
 
     [Theory]
@@ -627,9 +629,9 @@ public class AssemblerTests
     [Theory]
     [InlineData("ADDI2 r1, -5", "8A 01 FB")]
     [InlineData("ADDI2 T, 127", "8A 20 7F")]
-    [InlineData("CMPI2 PSP, 100", "8A 64 64")]
+    [InlineData("CMPI2 PSP, 100", "8A 70 64")]
     [InlineData("CMPI2 r0, -128", "8A 40 80")]
-    [InlineData("ADDI2 RSPH, 4", "8A 30 04")]
+    [InlineData("ADDI2 RSPH, 4", "8A 37 04")]
     public void AddAndCompareAConstant(string line, string bytes) => Assert.Equal(bytes, Bytes(line, 3));
 
     [Theory]
@@ -684,13 +686,19 @@ public class AssemblerTests
         Assert.Contains(Asm.Errors($"  {line}\n"), e => e.Contains("r0..r31, T, S, R or L"));
 
     [Theory]
-    [InlineData("MOVR PSPL, T", "43 2D")]
-    [InlineData("MOVR PSPH, T", "43 2E")]
-    [InlineData("MOVR RSPL, T", "43 2F")]
-    [InlineData("MOVR RSPH, T", "43 30")]
-    [InlineData("MOVR T, RSPH", "43 70")]
-    [InlineData("MOV2 RSPL, r4", "83 2F 04")]
-    [InlineData("MOVI2 PSPH, 0", "83 AE 00")]
+    [InlineData("MOVR PSPL, T", "43 34")]
+    [InlineData("MOVR PSPH, T", "43 35")]
+    [InlineData("MOVR RSPL, T", "43 36")]
+    [InlineData("MOVR RSPH, T", "43 37")]
+    [InlineData("MOVR T, RSPH", "43 77")]
+    [InlineData("MOV2 RSPL, r4", "83 36 04")]
+    [InlineData("MOVI2 PSPH, 0", "83 B5 00")]
+    [InlineData("MOVR iPSP, T", "43 38")]
+    [InlineData("MOVR T, iRSP", "43 7A")]
+    [InlineData("MOVR iPSPL, T", "43 3C")]
+    [InlineData("MOVR iRSPH, T", "43 3F")]
+    [InlineData("MOV2 iRSP, r5", "83 3A 05")]
+    [InlineData("LDR3 r1, iPSP, 8", "C4 81 78 08")]
     public void StackLimitRegisters(string line, string bytes) =>
         Assert.Equal(bytes, Bytes(line, (bytes.Length + 1) / 3));
 

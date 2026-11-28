@@ -10,11 +10,13 @@
 ; at the top again, clearing each line as it gets there.
 ;
 ; The bytes come in by interrupt: the serial port's handler puts them into a ring
-; buffer of 256 bytes, and the main loop takes them out. The display's frame interrupt
-; counts the frames (in the word "frames").
+; buffer of 256 bytes (rxbuf, its write index in rxhead), and the main loop takes them
+; out. The display's frame interrupt counts the frames (in the word "frames"). The
+; handlers run on the interrupts' own stacks (iPSP, iRSP: in the BSS, set at the
+; start), so they never touch the program's.
 ;
 ; What the loader hands over: VEC = 0 (this image's vector table, at its start), the
-; processor at entry 0 (the reset), I = 0, r1 = where the image came from (1 the
+; processor at entry 0 (the reset), E = 0, I = 0, r1 = where the image came from (1 the
 ; flash, 2 the card, 3 the serial port), r2 = its size. The stacks still point into
 ; the block RAM: this program sets up its own, in its BSS in the SDRAM. The loader
 ; does not clear the BSS.
@@ -31,8 +33,9 @@
 ;               18     the sound (line 2): off
 ;               19     the serial port (line 3): the bytes into the ring buffer
 ;               others nothing expects them: says so and stops
-;             The handlers keep T, S, R and the flags, and use r24 .. r31 only; they
-;             end with EOI (the interrupt controller) and RTI.
+;             The handlers keep the flags (PUSHF, POPF) and every register they use
+;             (on the interrupts' parameter stack); no register is kept for them.
+;             They end with EOI (the interrupt controller) and RTI.
 ;
 ; The I/O (see computer/iodec.v):
 ;   $FFFF_0000  UART: +0 DATA (write: send; read: bit 8 = a byte came, bits 7..0 the byte)
@@ -48,11 +51,8 @@
 ; Registers kept across the whole program:
 ;   r10 UART  r11 text  r12 column * 4  r13 LEDs  r14 the row's address
 ;   r16 the colors of a character (ink 82, paper 0, font 0)  r17 320 (a row)
-;   r18 the end of the text  r9 $100  r19 where the main loop reads the ring buffer
-; and the handlers' own:
-;   r24 the ring buffer  r25 where the handler writes into it  r28 255
-;   r29 the interrupt controller  r30 the address of "frames"  r31 the video registers
-;   r26, r27 scratch
+;   r18 the end of the text  r19 where the main loop reads the ring buffer
+;   r20 the address of rxhead  r21 the ring buffer  r22 255
 
 TEXT     = $780000
 TEXT_END = $780000 + 60 * 320
@@ -106,38 +106,68 @@ halt:   MOVR    r6, T                   ; say so, and stop
 ; ---------------------------------------------------------------- serial port: 19
 ; Every byte that came, into the ring buffer (the serial port's irq is 1 while its
 ; queue holds a byte, and reading DATA takes one). A full buffer loses the oldest.
-serial: DUP                             ; keep T (and S)
-        MOVR    T, ST                   ; the flags
-        PUSH                            ; (and R)
-@more:  LDR     r27, r10                ; DATA: bit 8 = a byte came
-        CMP2    r27, r9
-        B       LO, @done
-        SUB2    r27, r9                 ; the byte
-        ADD3    r26, r24, r25
-        STRB    r27, r26
-        INCR    r25
-        AND2    r25, r28                ; 256 bytes, round
+; r24 .. r27 kept on the interrupts' parameter stack (with T and S: what is pushed is
+; popped), then one more DUP: T is free for the constants.
+serial: PUSHF                           ; the flags (and E)
+        DUP
+        MOVR    T, r24
+        DUP
+        MOVR    T, r25
+        DUP
+        MOVR    T, r26
+        DUP
+        MOVR    T, r27
+        DUP
+        LIT     -$10000                 ; the UART
+        MOVR    r24, T
+        LEA     rxhead
+        MOVR    r25, T
+@more:  LDR     r26, r24                ; DATA: bit 8 = a byte came
+        MOVI2   r27, 8
+        LSR3    r27, r26, r27
+        B       EQ, @done
+        LDR     r27, r25                ; rxhead
+        LEA     rxbuf
+        ADDR    T, r27
+        STRB    r26, T                  ; the byte (bits 7..0)
+        INCR    r27
+        LIT     255
+        ANDR    r27, T                  ; 256 bytes, round
+        STR     r27, r25
         B       A, @more
-@done:  STR3    r27, r29, 12            ; EOI
-        POP
-        MOVR    ST, T
+@done:  LIT     IRQC
+        STR3    r26, T, 12              ; EOI
         DROP
+        MOVR    r27, T
+        DROP
+        MOVR    r26, T
+        DROP
+        MOVR    r25, T
+        DROP
+        MOVR    r24, T
+        DROP
+        POPF
         RTI
 
 ; ---------------------------------------------------------------- frame: 17
-; The vertical blank begins: count the frame.
-frame:  DUP
-        MOVR    T, ST
-        PUSH
-        LDR     r27, r30
+; The vertical blank begins: count the frame. r27 kept, then T free (as serial).
+frame:  PUSHF
+        DUP
+        MOVR    T, r27
+        DUP
+        LEA     frames
+        LDR     r27, T
         INCR    r27
-        STR     r27, r30                ; frames + 1
+        STR     r27, T                  ; frames + 1
         MOVI2   r27, 2
-        STR3    r27, r31, $30           ; IRQ_STATUS: clear FRAME
-        STR3    r27, r29, 12            ; EOI
-        POP
-        MOVR    ST, T
+        LIT     VIDEO
+        STR3    r27, T, $30             ; IRQ_STATUS: clear FRAME
+        LIT     IRQC
+        STR3    r27, T, 12              ; EOI
         DROP
+        MOVR    r27, T
+        DROP
+        POPF
         RTI
 
 ; ---------------------------------------------------------------- the start
@@ -145,6 +175,10 @@ start:  LEA     pstack_top              ; the stacks: in the SDRAM (BSS)
         MOVR    PSP, T
         LEA     rstack_top
         MOVR    RSP, T
+        LEA     ipstack_top             ; the interrupts' stacks (I = 0: the i-names)
+        MOVR    iPSP, T
+        LEA     irstack_top
+        MOVR    iRSP, T
 
         LIT     -$10000                 ; $FFFF_0000: the UART
         MOVR    r10, T
@@ -156,8 +190,6 @@ start:  LEA     pstack_top              ; the stacks: in the SDRAM (BSS)
         MOVR    r18, T
         LIT     320
         MOVR    r17, T
-        LIT     $100
-        MOVR    r9, T
         LIT     $5200                   ; ink 82 (green), paper 0 (black), font 0
         LSLI    16
         MOVR    r16, T
@@ -172,26 +204,25 @@ start:  LEA     pstack_top              ; the stacks: in the SDRAM (BSS)
 
         ; ---- the interrupts: the serial port's bytes, the display's frames
         LEA     rxbuf
-        MOVR    r24, T
-        MOVI2   r25, 0
-        MOVI2   r19, 0
+        MOVR    r21, T
+        LEA     rxhead
+        MOVR    r20, T
         LIT     255
-        MOVR    r28, T
-        LIT     IRQC
-        MOVR    r29, T
-        LEA     frames
-        MOVR    r30, T
-        LIT     VIDEO
-        MOVR    r31, T
+        MOVR    r22, T
+        MOVI2   r19, 0
         MOVI2   r1, 0
-        STR     r1, r30                 ; frames = 0
+        STR     r1, r20                 ; rxhead = 0
+        LEA     frames
+        STR     r1, T                   ; frames = 0
         MOVI2   r1, 1
         STR3    r1, r10, 12             ; the serial port: CTRL RXIE
+        LIT     VIDEO
         MOVI2   r1, 2
-        STR3    r1, r31, $2C            ; the display: IRQ_CTRL FIE
-        STR3    r1, r31, $30            ; (its FRAME flag cleared)
+        STR3    r1, T, $2C              ; the display: IRQ_CTRL FIE
+        STR3    r1, T, $30              ; (its FRAME flag cleared)
+        LIT     IRQC
         MOVI2   r1, %1010
-        STR3    r1, r29, 4              ; the controller: MASK lines 1 and 3
+        STR3    r1, T, 4                ; the controller: MASK lines 1 and 3
         SEI
 
         LIT     TEXT + 8 * 320          ; the loader's lines stay: start at row 8,
@@ -204,12 +235,13 @@ start:  LEA     pstack_top              ; the stacks: in the SDRAM (BSS)
         CALL    beep
 
 ; ---------------------------------------------------------------- the echo
-loop:   CMP2    r19, r25                ; the ring buffer: a byte?
+loop:   LDR     r3, r20                 ; the ring buffer: a byte? (rxhead)
+        CMP2    r19, r3
         B       EQ, loop
-        ADD3    r2, r24, r19
+        ADD3    r2, r21, r19
         LDRB    r1, r2                  ; the byte
         INCR    r19
-        AND2    r19, r28
+        AND2    r19, r22
         CALL    putc
         INCR    r8                      ; the LEDs count the bytes
         STR     r8, r13
@@ -309,8 +341,13 @@ msg_unexpected: .asciiz "\r\nunexpected interrupt or exception\r\n"
 
         .bss
 frames:     .res 4                      ; the frames since the start
+rxhead:     .res 4                      ; where the handler writes into rxbuf next
 rxbuf:      .res 256                    ; the serial port's ring buffer
 pstack:     .res 252
 pstack_top: .res 4
 rstack:     .res 252
 rstack_top: .res 4
+ipstack:    .res 252                    ; the interrupts' stacks
+ipstack_top: .res 4
+irstack:    .res 252
+irstack_top: .res 4

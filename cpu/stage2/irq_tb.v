@@ -22,8 +22,12 @@
 // POPF, with one nested in it), raises the stack exceptions 8 .. 11 on purpose, and
 // moves VEC to a second table halfway (see irq.s). Checked at the end:
 //   - both processors end with the same registers (r0 .. r15, T, S, R, L, PSP, RSP, FP,
-//     the flags, VEC) and the same memory (but for the free parts of the stacks, where
-//     the handlers push): an interrupt changes nothing the program can see;
+//     the flags, VEC) and the same memory, the program's stacks word for word: the
+//     handlers run on the interrupts' stacks (iPSP, iRSP: $1400 .. $1BFC, the only part
+//     not compared), so an interrupt changes nothing the program can see;
+//   - the interrupts' stacks are back where they started, I = 0 at the end; the
+//     handlers saw I = 1, their own stacks, iPSP = the program's PSP, and bit 31 of the
+//     return address set only when nested (a store to DEV + 12 if not);
 //   - the results irq.s lists (r10, r11, r12, r13; r16, r17, r30, r31, the stack
 //     exceptions; r18, device 2) in both;
 //   - busy: every interrupt asked for was handled once (r20, r24 and the stores to
@@ -97,10 +101,14 @@ module irq_tb;
         expect("FP",    busy.fp,    quiet.fp);
         expect("flags", busy.flags, quiet.flags);
         expect("VEC",   busy.processor.ex.vec, quiet.processor.ex.vec);
-        expect("I",     busy.ie,    quiet.ie);
-        // (not the free parts of the stacks, below PSP and RSP: the handlers push there)
+        expect("E",     busy.ie,    quiet.ie);
+        expect("I: busy",  busy.processor.ii,  1'b0);
+        expect("I: quiet", quiet.processor.ii, 1'b0);
+        expect("iPSP back", busy.processor.ex.psp_o, 32'h17FC);
+        expect("iRSP back", busy.processor.ex.rsp_o, 32'h1BFC);
+        // all of it but the interrupts' stacks ($1400 .. $1BFF): the program's stacks too
         for (k = 0; k < 2048; k = k + 1)
-            if (!(k * 4 >= 32'h400 && k * 4 <= quiet.psp) && !(k * 4 >= 32'h600 && k * 4 <= quiet.rsp) &&
+            if (!(k * 4 >= 32'h1400 && k * 4 < 32'h1C00) &&
                 quiet.dmem[k] !== busy.dmem[k]) begin
                 errors = errors + 1;
                 if (errors < 20) $display("memory %h: quiet %h, busy %h", k * 4, quiet.dmem[k], busy.dmem[k]);
@@ -126,7 +134,7 @@ module irq_tb;
         expect("r11: EXC 3",             quiet.processor.dec.regs.regs[11], 32'd19);
         expect("r12: VEC read back",     quiet.processor.dec.regs.regs[12], 32'h400);
         expect("r13: system calls",      quiet.processor.dec.regs.regs[13], 32'd4510);
-        expect("I at the end",           quiet.ie, 1'b1);
+        expect("E at the end",           quiet.ie, 1'b1);
 
         // ---- the interrupts
         expect("quiet: error store",     quiet_error, 1'b0);

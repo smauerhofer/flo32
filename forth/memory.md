@@ -31,8 +31,7 @@ The other registers (`forth.s`):
 | registers | what |
 |---|---|
 | T, S, R | the tops of the two stacks |
-| r0 .. r23 | scratch: free in every word, not kept across a call (r13 is the scratch of the macro `LDA`) |
-| r24 .. r29 | the interrupt handlers' own: no other code touches them, so a handler saves nothing but the flags (`PUSHF` / `POPF`). The keyboard's handler needs more and keeps r0 .. r7 in DRIVERS while it runs |
+| r0 .. r29 | scratch: free in every word, not kept across a call (r13 is the scratch of the macro `LDA`). No register is the interrupt handlers': a handler keeps the flags (`PUSHF` / `POPF`) and every register it uses (`ISAVE` / `IREST`, on the interrupts' parameter stack) |
 | r30, r31 | GP, UP |
 
 ## The whole map
@@ -69,7 +68,9 @@ it, change `SYSTEM` in `memmap.inc`.
 | `2200 - 61FF` | 16 KB | `BUFS`: the four block buffers (`BLOCK`), 4 KB each |
 | `6200 - 621F` | 32 B | `BTAB`: for each buffer its block (-1: none) and its state (bit 0 changed, 2: a damaged source block) |
 | `6220 - 661F` | 1 KB | `CRC_TAB`: the CRC-32 table (`crc_init` at `COLD`) |
-| `6620 - 7FFF` | 6.5 KB | free for now |
+| `6620 - 6FFF` | 2.5 KB | free for now |
+| `7000 - 77FF` | 2 KB | the **interrupts' return stack** (iRSP, 512 cells; `I_RSTACK`, empty at `I_R0`) |
+| `7800 - 7FFF` | 2 KB | the **interrupts' parameter stack** (iPSP, 512 cells; `I_PSTACK`, empty at `I_S0`) |
 | `8000 - BFFF` | 16 KB | OPERATOR's **return stack**: 4096 cells |
 | `C000 - FFFF` | 16 KB | OPERATOR's **parameter stack**: 4096 cells |
 
@@ -133,7 +134,7 @@ it, change `SYSTEM` in `memmap.inc`.
 |---|---|
 | `00` | the keyboard: the last report's key codes (8 bytes as KEYS0, KEYS1 give them) |
 | `08` | Caps Lock: 0 or 1 |
-| `10 - 2F` | r0 .. r7 while the keyboard's handler runs |
+| `10 - 2F` | free (the keyboard's handler keeps its registers on the interrupts' stack) |
 | `30` | the report being looked at (8 bytes) |
 | `40 - 4F` | `SD_CSD`: the card's CSD (`SD-CSD`) |
 | `50 - 5F` | `SD_CID`: its CID (`SD-CID`) |
@@ -221,9 +222,14 @@ from then on each cell in memory is one of depth.
 
 The limits are the task's: PAUSE loads them with its pointers (`tasks.md`).
 
-**Room for interrupts.** An interrupt runs on the return stack of the task that
-runs when it comes, and INTR / EXC are not checked. So **every** task keeps 64
-words below RSPL free (the 256 in RSPL above): its return stack is at least 1 KB.
+**Room for interrupts.** A device's interrupt runs on the interrupts' own stacks
+(the processor's second bank, iPSP and iRSP: SYSTEM + 7000 .. 7FFF above, set by
+COLD with their limits on), never on a task's. An exception (INTR / EXC, not
+checked) still runs on the stacks of the task it comes in, so **every** task keeps 64
+words below RSPL free (the 256 in RSPL above): its return stack is at least 1 KB. An
+error in a handler (an exception there, an interrupt nobody expects) ends every
+interrupt (EOI until none is in service), leaves the interrupt with RTI and THROWs on
+the task's stacks (`throw_r0`).
 
 The handlers of the exceptions 8 .. 11 put the task's stacks back and `THROW` the
 codes above: in OPERATOR `?` with the message, then `ok` again; a background task

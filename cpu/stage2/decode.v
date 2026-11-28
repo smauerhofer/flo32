@@ -139,7 +139,10 @@ module decode (
     output wire        d_loop,         // UNEXT, NEXT2, NEXT3
     output wire        d_vec,          // INTR, EXC: a call through the vector table
     output wire        d_hw,           // an INTR from fetch (checked again in execute)
-    output wire [1:0]  d_ie,           // the I flag: 01 = 0 (CLI), 10 = 1 (SEI, RTI)
+    output wire [1:0]  d_ie,           // the E flag: 01 = 0 (CLI), 10 = 1 (SEI, RTI), 11 POPF
+    output wire        d_rti,          // RTI: I from R[31]
+    output wire        d_ralt,         // the register of stage 3 read / written: an i-name
+    output wire        d_walt,
     output wire        d_vec_we,       // VEC = r
     output wire [3:0]  d_lim_we,       // PSPL, PSPH, RSPL, RSPH = r
     output wire [1:0]  d_chk,          // check the stack op against the limits (bit 1: a pop of PSP, CONS)
@@ -183,7 +186,7 @@ module decode (
         .d_tmp_we(d_tmp_we), .d_tmp_src(d_tmp_src), .d_tl_we(d_tl_we), .d_th_we(d_th_we),
         .d_th_y2(d_th_y2), .d_tl_shl(d_tl_shl), .d_tl_shr(d_tl_shr), .d_st_we(d_st_we),
         .d_jump(d_jump), .d_cond(d_cond), .d_tgt(d_tgt), .d_trap(d_trap), .d_hl_we(d_hl_we), .d_loop(d_loop),
-        .d_vec(d_vec), .d_hw(d_hw), .d_ie(d_ie), .d_vec_we(d_vec_we), .d_lim_we(d_lim_we),
+        .d_vec(d_vec), .d_hw(d_hw), .d_ie(d_ie), .d_vec_we(d_vec_we), .d_lim_we(d_lim_we), .d_rti(d_rti), .d_ralt(d_ralt), .d_walt(d_walt),
         .d_chk(d_chk), .d_wait(d_wait), .d_undef(undef)
     );
 

@@ -1,9 +1,13 @@
 // stackregs.v: the stack and frame registers of the mp32 processor, in stage 3
 // (execute).
 //
-//   PSP   parameter stack pointer
-//   RSP   return stack pointer
-//   FP    frame pointer
+//   PSP   parameter stack pointer      (two of them: bank 0, the program's, and
+//   RSP   return stack pointer         bank 1, the interrupts': iPSP, iRSP)
+//   FP    frame pointer                (one)
+//
+// bank says which PSP and RSP an instruction works on (execute: the I flag, an
+// interrupt being entered, and the i-names, see execute.v). psp, rsp are bank I's (the
+// ones in use, for the stack check), psp_o, rsp_o the other bank's.
 //
 // They are reached by special opcodes only. They live in execute, so a stack
 // instruction works out its memory address and steps its pointer in the same tick:
@@ -50,6 +54,8 @@ module stackregs (
     input  wire        en,             // 1: the instruction in execute takes effect
 
     input  wire [1:0]  sel,            // 00 = PSP, 01 = RSP, 10 = FP
+    input  wire        bank,           // the PSP and RSP of this instruction: 0 or 1
+    input  wire        cur,            // the bank in use (I): psp, rsp
     input  wire [2:0]  op,             // BASE, PUSH, POP, SET, ADD
     input  wire [31:0] offset,         // signed, for BASE and ADD
     input  wire [31:0] w_data,         // for SET
@@ -58,24 +64,29 @@ module stackregs (
     output reg  [31:0] addr,           // the memory address for memory access
 
     // always readable
-    output wire [31:0] psp,
+    output wire [31:0] psp,            // bank cur
     output wire [31:0] rsp,
-    output wire [31:0] fp
+    output wire [31:0] fp,
+    output wire [31:0] psp_o,          // the other bank
+    output wire [31:0] rsp_o
 );
     localparam [2:0] BASE = 3'd0, PUSH = 3'd1, POP = 3'd2, SET = 3'd3, ADD = 3'd4,
                      ENTER = 3'd5, LEAVE = 3'd6;
 
-    reg [31:0] ptrs [0:2];             // 0 = PSP, 1 = RSP, 2 = FP
-    initial begin
-        ptrs[0] = 32'h0;
-        ptrs[1] = 32'h0;
-        ptrs[2] = 32'h0;
-    end
+    reg [31:0] ptrs [0:4];             // 0 = PSP, 1 = RSP, 2 = FP, 3 = iPSP, 4 = iRSP
+    integer k;
+    initial for (k = 0; k < 5; k = k + 1) ptrs[k] = 32'h0;
 
-    assign psp   = ptrs[0];
-    assign rsp   = ptrs[1];
+    wire [2:0] i_p = bank ? 3'd3 : 3'd0;        // PSP of the bank
+    wire [2:0] i_r = bank ? 3'd4 : 3'd1;        // RSP of the bank
+    wire [2:0] i_s = (sel == 2'b00) ? i_p : (sel == 2'b01) ? i_r : 3'd2;
+
+    assign psp   = cur ? ptrs[3] : ptrs[0];
+    assign rsp   = cur ? ptrs[4] : ptrs[1];
+    assign psp_o = cur ? ptrs[0] : ptrs[3];
+    assign rsp_o = cur ? ptrs[1] : ptrs[4];
     assign fp    = ptrs[2];
-    assign value = (sel == 2'b11) ? 32'h0 : ptrs[sel];
+    assign value = (sel == 2'b11) ? 32'h0 : ptrs[i_s];
 
     // the new value of the selected register
     reg [31:0] next;
@@ -85,7 +96,7 @@ module stackregs (
             POP:     begin addr = value + 32'd4;  next = value + 32'd4;   end
             SET:     begin addr = value + offset; next = w_data;          end
             ADD:     begin addr = value + offset; next = value + offset;  end
-            ENTER:   begin addr = ptrs[1];         next = value;           end
+            ENTER:   begin addr = ptrs[i_r];       next = value;           end
             LEAVE:   begin addr = ptrs[2] + 32'd4; next = value;           end
             default: begin addr = value + offset; next = value;           end
         endcase
@@ -94,12 +105,12 @@ module stackregs (
     always @(posedge clk)
         if (en) begin
             if (op == ENTER) begin
-                ptrs[1] <= ptrs[1] - 32'd4 - offset;           // RSP: the push, then the frame
-                ptrs[2] <= ptrs[1] - 32'd4;                    // FP = RSP after the push
+                ptrs[i_r] <= ptrs[i_r] - 32'd4 - offset;       // RSP: the push, then the frame
+                ptrs[2]   <= ptrs[i_r] - 32'd4;                // FP = RSP after the push
             end else if (op == LEAVE) begin
-                ptrs[1] <= ptrs[2] + 32'd4;                    // RSP = FP, then the pop
-                ptrs[2] <= w_data;                             // FP = the old R
+                ptrs[i_r] <= ptrs[2] + 32'd4;                  // RSP = FP, then the pop
+                ptrs[2]   <= w_data;                           // FP = the old R
             end else if (sel != 2'b11)
-                ptrs[sel] <= next;
+                ptrs[i_s] <= next;
         end
 endmodule

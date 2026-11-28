@@ -4,11 +4,28 @@
 //   alu.v        the ALU (with mul.v, the on-chip multiplier)
 //   flags.v      C Z N V (also ST, the status register: the flags in bits 3..0)
 //   cond.v       the branch conditions
-//   stackregs.v  PSP, RSP, FP
+//   stackregs.v  PSP, RSP, FP (two PSP and RSP: the program's and the interrupts')
 //   scratch.v    TMP (for the two steps of ROT, DROT)
 //   tmplh.v      TMPL, TMPH
-//   (here)       HLIM, the heap limit of CONS; VEC, the vector table; I, the
-//                interrupt flag; PSPL, PSPH, RSPL, RSPH, the limits of the stacks
+//   (here)       HLIM, the heap limit of CONS; VEC, the vector table; E, interrupts
+//                enabled; I, in an interrupt; PSPL, PSPH, RSPL, RSPH, the limits of
+//                the stacks (two sets of them, as PSP and RSP)
+//
+// ---------------------------------------------------------------- the two banks
+// PSP, RSP, PSPL, PSPH, RSPL, RSPH are there twice: bank 0 for the program, bank 1 for
+// the interrupts (iPSP, iRSP, iPSPL, ...). I says which bank is in use: every push and
+// pop, ENTER, LEAVE and the stack check work on bank I. The names swap with I: with
+// I = 1, PSP (and the others) is bank 1 and iPSP bank 0, so a handler can reach the
+// program's stacks (d_ralt, d_walt: the register read or written is an i-name;
+// bank = I xor it).
+//
+// A device's interrupt (d_hw, taken) sets I and clears E. Its push of R already goes
+// onto bank 1's return stack (bank = I or d_hw), and the return address it leaves in
+// R has the old I in bit 31. RTI (d_rti) jumps to R with bit 31 cleared, sets I from
+// R[31] and E = 1, and pops R from the bank in use (still the interrupts'). So the
+// program's stacks are never touched by an interrupt; nested interrupts stay on
+// bank 1. (Code that may be interrupted must run below $8000_0000: bit 31 of its
+// address is taken for I.) INTR and EXC from a program change neither I nor bit 31.
 //
 // and stage 3's output registers x_* for stage 4, and the redirect for fetch.
 //
@@ -29,7 +46,7 @@
 //
 //   the stage 3 value (s3) and the result (r)
 //   d_s3        s3 = 0: d_imm, 1: TMPL, 2: TMPH,
-//               3: ST = {27'h0, I, the flags V N Z C}, 4: PSP, 5: RSP, 6: FP (read
+//               3: ST = {26'h0, I, E, the flags V N Z C}, 4: PSP, 5: RSP, 6: FP (read
 //               from `stackregs`' own outputs, not through sel: so an instruction can
 //               read one of them and write another, e.g. MOV2 FP, PSP), 7: HLIM,
 //               8: VEC, 9: PSPL, 10: PSPH, 11: RSPL, 12: RSPH
@@ -61,8 +78,11 @@
 //   d_hl_we             HLIM = r (the heap limit; reset clears it)
 //   d_vec_we            VEC = r, bits 9..0 dropped (the vector table: 1 KB aligned)
 //   d_lim_we            PSPL, PSPH, RSPL, RSPH = r (bits 0 .. 3; reset clears them)
-//   d_ie                I = 0 (01: CLI), 1 (10: SEI, RTI) or r[4] (11: POPF); reset
+//   d_ie                E = 0 (01: CLI), 1 (10: SEI, RTI) or r[4] (11: POPF); reset
 //                       clears it
+//   d_rti               RTI: the jump to operand A (R) with bit 31 cleared, I = A[31]
+//   d_ralt, d_walt      the register of stage 3 read (s3) / written or used by the
+//                       `stackregs` op is an i-name (iPSP .. iRSPH): the other bank
 //
 //   jumps
 //   d_jump, d_cond      a jump if the condition holds (cond.v; TZ: operand B == 0)
@@ -197,6 +217,9 @@ module execute #(
     input  wire        d_vec,
     input  wire        d_hw,
     input  wire [1:0]  d_ie,
+    input  wire        d_rti,
+    input  wire        d_ralt,
+    input  wire        d_walt,
     input  wire        d_vec_we,
     input  wire [3:0]  d_lim_we,
     input  wire [1:0]  d_chk,
@@ -241,8 +264,10 @@ module execute #(
 
     // ---- the registers of stage 3, to look at
     output wire [3:0]  flags_out,      // {V, N, Z, C}
-    output wire [31:0] psp,
+    output wire [31:0] psp,            // the bank in use (I)
     output wire [31:0] rsp,
+    output wire [31:0] psp_o,          // the other bank
+    output wire [31:0] rsp_o,
     output wire [31:0] fp,
     output wire [31:0] tmpl,
     output wire [31:0] tmph,
@@ -252,7 +277,8 @@ module execute #(
     output wire [31:0] psph,
     output wire [31:0] rspl,
     output wire [31:0] rsph,
-    output wire        ie,             // the I flag: interrupts on
+    output wire        ie,             // the E flag: interrupts enabled
+    output wire        ii,             // the I flag: in an interrupt (bank 1 in use)
     output wire        ie_off,         // an INTR from a device or CLI is here: I may go to 0
     output wire        irq_ack,        // a device's INTR is taken at this edge ...
     output wire [7:0]  irq_ack_num     // ... with this number (for the controller's in-service bits)
@@ -263,6 +289,7 @@ module execute #(
     reg [3:0]  e_lim_we;   reg [1:0] e_chk;    reg e_wait;         reg [31:0] e_pc;
     reg [31:0] e_imm;
     reg        e_vec, e_hw, e_vec_we;  reg [1:0] e_ie;
+    reg        e_rti, e_ralt, e_walt;
     reg        e_wen;      reg [5:0] e_rd;
     reg        e_x2_wen;   reg [1:0] e_x2_sel; reg [1:0] e_x2;
     reg        e_load, e_store, e_signed, e_wdata, e_addr;         reg [1:0] e_size;
@@ -311,6 +338,7 @@ module execute #(
             e_jump <= d_jump;      e_cond <= d_cond;      e_tgt <= d_tgt;
             e_trap <= d_trap;      e_hl_we <= d_hl_we;    e_loop <= d_loop;
             e_vec <= d_vec;        e_hw <= d_hw;          e_ie <= d_ie;     e_vec_we <= d_vec_we;
+            e_rti <= d_rti;        e_ralt <= d_ralt;      e_walt <= d_walt;
             e_lim_we <= d_lim_we;  e_chk <= d_chk;        e_wait <= d_wait; e_pc <= d_pc;
             e_bsel <= d_b_s3 | d_b_imm;
             e_s3h  <= 13'b1 << d_s3;
@@ -324,7 +352,8 @@ module execute #(
 
     // CONS step 0: exception 4 when the ALU borrows on HLIM - L (wired below)
     wire trap;
-    reg        ie_r;                    // I (below)
+    reg        ie_r;                    // E (below)
+    reg        in_r;                    // I (below): the bank in use
     reg [31:10] vec_r;                  // VEC (below)
     // an INTR from fetch: taken only if the interrupt is still wanted (see d_hw)
     wire refuse = e_hw & !(irq & ie_r & (irq_num == e_a[9:2]));
@@ -353,10 +382,14 @@ module execute #(
     wire [3:0]  flags_a, flags_s;
     reg  [31:0] rs;                     // the short result, for the registers of stage 3
 
+    // the bank of the `stackregs` op: the one in use (an interrupt being entered:
+    // already bank 1), or the other one for an i-name
+    wire sp_bank = (in_r | e_hw) ^ e_walt;
     stackregs stack (
         .clk(clk), .en(go & act & !ltake), .sel(e_sp_sel), .op(e_sp_op),
-        .offset(e_b), .w_data(rs),
-        .value(sp_value), .addr(sp_addr), .psp(psp), .rsp(rsp), .fp(fp)
+        .bank(sp_bank), .cur(in_r), .offset(e_b), .w_data(rs),
+        .value(sp_value), .addr(sp_addr), .psp(psp), .rsp(rsp), .fp(fp),
+        .psp_o(psp_o), .rsp_o(rsp_o)
     );
 
     scratch scr (
@@ -391,16 +424,28 @@ module execute #(
         else if (go & act & e_vec_we) vec_r <= rs[31:10];
     assign vec = {vec_r, 10'h000};
 
-    // PSPL, PSPH, RSPL, RSPH: the limits of the stacks, bit 0 = the check on
-    wire [31:0] lim_r [0:3];            // four registers (not an array of them: a memory to yosys)
+    // PSPL, PSPH, RSPL, RSPH: the limits of the stacks, bit 0 = the check on; two sets,
+    // lim_b[0 .. 3] bank 0, lim_b[4 .. 7] bank 1. lim_r: the bank in use (the check),
+    // lim_s: the bank an instruction reads (I xor d_ralt)
+    wire [31:0] lim_b [0:7];            // eight registers (not an array of them: a memory to yosys)
+    wire        lim_wb = in_r ^ e_walt; // the bank written
     genvar li;
     generate
-        for (li = 0; li < 4; li = li + 1) begin : lim
+        for (li = 0; li < 8; li = li + 1) begin : lim
             reg [31:0] v;
             always @(posedge clk)
-                if (reset)                          v <= 32'h0;
-                else if (go & act & e_lim_we[li])   v <= rs;
-            assign lim_r[li] = v;
+                if (reset)                                                  v <= 32'h0;
+                else if (go & act & e_lim_we[li % 4] & (lim_wb == (li / 4)))  v <= rs;
+            assign lim_b[li] = v;
+        end
+    endgenerate
+    wire        lim_rb = in_r ^ e_ralt; // the bank read
+    wire [31:0] lim_r [0:3];
+    wire [31:0] lim_s [0:3];
+    generate
+        for (li = 0; li < 4; li = li + 1) begin : limsel
+            assign lim_r[li] = in_r   ? lim_b[li + 4] : lim_b[li];
+            assign lim_s[li] = lim_rb ? lim_b[li + 4] : lim_b[li];
         end
     endgenerate
     assign pspl = lim_r[0];
@@ -431,8 +476,16 @@ module execute #(
     assign strap   = (sn != 8'd0);
     assign strap_n = sn;
 
-    // I: interrupts on. An INTR taken for a device clears it; CLI clears it, SEI and
-    // RTI set it.
+    // I: in an interrupt, bank 1 in use. An INTR taken for a device sets it; RTI puts
+    // it back from bit 31 of the return address (operand A, R).
+    always @(posedge clk)
+        if (reset)                              in_r <= 1'b0;
+        else if (go & e_hw & !refuse)           in_r <= 1'b1;
+        else if (go & act & e_rti)              in_r <= e_a[31];
+    assign ii = in_r;
+
+    // E: interrupts enabled. An INTR taken for a device clears it; CLI clears it, SEI
+    // and RTI set it; POPF takes it from bit 4.
     always @(posedge clk)
         if (reset)                              ie_r <= 1'b0;
         else if (go & e_hw & !refuse)           ie_r <= 1'b0;
@@ -455,16 +508,16 @@ module execute #(
     wire [31:0] s3 = ({32{e_s3h[0]}} & e_imm)             // d_imm
                    | ({32{e_s3h[1]}} & tmpl)
                    | ({32{e_s3h[2]}} & tmph)
-                   | ({32{e_s3h[3]}} & {27'h0, ie_r, f})  // ST
-                   | ({32{e_s3h[4]}} & psp)
-                   | ({32{e_s3h[5]}} & rsp)
+                   | ({32{e_s3h[3]}} & {26'h0, in_r, ie_r, f})  // ST
+                   | ({32{e_s3h[4]}} & (e_ralt ? psp_o : psp))
+                   | ({32{e_s3h[5]}} & (e_ralt ? rsp_o : rsp))
                    | ({32{e_s3h[6]}} & fp)
                    | ({32{e_s3h[7]}} & hlim_r)
                    | ({32{e_s3h[8]}} & {vec_r, 10'h000})
-                   | ({32{e_s3h[9]}}  & lim_r[0])
-                   | ({32{e_s3h[10]}} & lim_r[1])
-                   | ({32{e_s3h[11]}} & lim_r[2])
-                   | ({32{e_s3h[12]}} & lim_r[3]);
+                   | ({32{e_s3h[9]}}  & lim_s[0])
+                   | ({32{e_s3h[10]}} & lim_s[1])
+                   | ({32{e_s3h[11]}} & lim_s[2])
+                   | ({32{e_s3h[12]}} & lim_s[3]);
 
     reg cin;
     always @*
@@ -490,7 +543,8 @@ module execute #(
             4'd3: r = s3;
             4'd4: r = tmp;
             4'd6: r = {28'h0, flags_a};                 // CMP3 (a SUB)
-            4'd7: r = e_imm;                            // a return address (CONS's trap, INTR, EXC)
+            4'd7: r = e_hw ? {in_r, e_imm[30:0]} : e_imm;  // a return address (CONS's trap, INTR,
+                                                        // EXC; a device's: the old I in bit 31)
             4'd8: r = take ? e_a : 32'h0;               // SET, SET2
             default: r = {y[31:1], y[0] | tmpl[31]};   // DIVS
         endcase
@@ -525,7 +579,7 @@ module execute #(
     assign redirect_pc = strap  ? e_pc :                               // back to the instruction: EXC n
                          e_trap ? e_imm :                              // back to the CONS: EXC 4
                          e_vec  ? (refuse ? e_imm : {vec_r, e_a[9:0]}) :
-                         e_loop ? e_imm : e_tgt ? ya : e_a;
+                         e_loop ? e_imm : e_rti ? {1'b0, e_a[30:0]} : e_tgt ? ya : e_a;
 
     // ================================================================ to stage 4
     always @(posedge clk)

@@ -165,9 +165,12 @@ image is reported, and the next place is tried.
 
 With a good image the loader waits until the serial port has sent everything, then:
 VEC = load, r1 = where it came from (1 the flash, 2 the card, 3 the serial port), r2 =
-size, and it jumps to entry. I = 0, and no device has its interrupt on. The stacks
-(PSP, RSP) still point into the block RAM: the operating system sets up its own
-first. The loader does not clear the operating system's BSS. INTR 0 then starts the
+size, and it jumps to entry. E = 0, I = 0, and no device has its interrupt on. The
+stacks (PSP, RSP) still point into the block RAM: the operating system sets up its
+own first, and the interrupts' stacks (iPSP, iRSP) before it sets E: a device's
+handler runs on those (`../cpu/isa.md`, The interrupt stacks). Code that can be
+interrupted must run below $8000_0000 (bit 31 of a return address is the I flag): the
+loader in the boot RAM runs with E = 0. The loader does not clear the operating system's BSS. INTR 0 then starts the
 operating system again (its entry 0), not the loader; S1 starts the loader.
 
 Errors that should not happen in the loader (an undefined opcode, an exception, an
@@ -213,10 +216,11 @@ vector 16 + k, and the lower the line, the higher its priority:
 | 7 | 23 | timer 1, the slow one | the same, its CTRL |
 
 A line asks while its device's irq is 1. With its bit in MASK set it interrupts the
-processor when I = 1, unless a line of the same or a higher priority is in service.
-The handler ends with EOI (a write to +12) and RTI; a handler that sets I again in
-between can be interrupted, but only by a more urgent line. See `../cpu/isa.md`,
-Interrupts and exceptions.
+processor when E = 1, unless a line of the same or a higher priority is in service.
+The handler runs on the interrupts' stacks (I = 1), saves every register it uses, and
+ends with EOI (a write to +12) and RTI; a handler that sets E again in between can be
+interrupted, but only by a more urgent line. See `../cpu/isa.md`, Interrupts and
+exceptions.
 
 The display: the line interrupt comes at the end of the visible pixels of line
 IRQ_LINE (or of every line, with IRQ_CTRL bit 2), in time to change the palette or a
