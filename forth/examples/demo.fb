@@ -1,0 +1,22 @@
+demo.fb: an example of FORTH source written on the PC, sent to the board as blocks.
+
+  make blocks FB=examples/demo.fb FIRST=1024 PORT=COM4
+  on the board:  1024 RECEIVE   1024 LIST   1024 LOAD   DEMO
+
+These lines, before the first @block, are a comment: they do not go to the board.
+
+@block title="demo" type=app
+// demo: the application; LOAD goes on with block 1026 (its parts)
+DECIMAL
+: HELLO ( -- )  CR ." hello from block 1024" ;
+@shadow
+HELLO    prints a greeting on a line of its own
+DEMO     (block 1026) the whole demo: HELLO, then the squares of 0 .. 9
+
+@block title="demo: the squares" type=part
+// a part of the demo
+: SQUARES ( n -- )  CR 0 ?DO I I * . LOOP ;
+: DEMO ( -- )  HELLO 10 SQUARES ;
+@shadow
+SQUARES ( n -- )  the squares of 0 .. n-1 on one line
+DEMO ( -- )       HELLO, then 10 SQUARES

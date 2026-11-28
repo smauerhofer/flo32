@@ -131,8 +131,10 @@ OPERATOR's.
 An example, once it is there:
 
     TASK TIMER
+    ALSO SYSTEM                 \ FRAMES is in the vocabulary SYSTEM
     : TICKER  TIMER ACTIVATE  BEGIN  FRAMES @ 60 MOD 0= IF  [CHAR] . EMIT  THEN
               PAUSE  AGAIN ;
+    PREVIOUS
     TICKER                      \ a dot every second, while OPERATOR goes on
     TIMER HALT
 

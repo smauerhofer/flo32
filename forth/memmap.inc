@@ -87,6 +87,9 @@ SRC_NEXT    = 36                ; the block LOAD goes on with (CHAIN), 0 none
 SRC_SHADOW  = 40                ; the block that documents this one (SHADOW, DOC), 0 none
 SRC_VERSION = 44                ; + 1 each time it is written (0: never, no CRC)
 SRC_CRC     = 48                ; the CRC-32 of the text, as it was written
+SRC_TIME    = 52                ; last modified: written then, the seconds since 1970-01-01
+SRC_TYPE    = 56                ; a byte: 0 an ordinary block, 1 a part of a larger program,
+                                ; 2 a whole application (APPS finds them); 57 .. 63 free
                                 ; (52 .. 63: not defined yet)
 
 ; the volume block: FORTH's block 0 describes the card
@@ -176,6 +179,7 @@ G_CLOCK     = $D0 - $80         ; CLOCK: the seconds since midnight (0 .. 86399)
 G_VRATE     = $D4 - $80         ; VSYNC-RATE: the frames a second (60), a second's jiffies
 G_DAY       = $D8 - $80         ; 86400, the seconds of a day (for the handler: no LIT)
 G_DAYS      = $DC - $80         ; DAYS: the date, the days since 1970-01-01 (+ 1 at midnight)
+G_SYSWL     = $E0 - $80         ; the word list SYSTEM: its newest word (SYSTEM_LAST)
 
 ; ---------------------------------------------------------------- the user area (r31)
 ; the scheduler's cells first: PAUSE uses them

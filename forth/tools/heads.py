@@ -18,13 +18,22 @@ a label difference), so this script does. It also checks the line
     KERNEL_LAST = xt
 
 after the last word: where the FORTH word list starts after COLD.
+
+The words go into more than one word list: a comment line
+
+    ; @chain SYSTEM
+
+makes the words after it a chain of their own (prev: the word before in that chain,
+0 for its first), until "; @chain FORTH" goes back. Each chain other than FORTH has
+its own last line, SYSTEM_LAST = xt (FORTH's is KERNEL_LAST).
 """
 import re
 import sys
 
 MACROS = ("HEAD", "USERV", "GLOBV")
 LINE = re.compile(r'^(\s*)(HEAD|USERV|GLOBV)(\s+)(.*)$')
-LAST = re.compile(r'^(\s*KERNEL_LAST\s*=\s*)(\S+)(.*)$')
+LAST = re.compile(r'^(\s*(\w+)_LAST\s*=\s*)(\S+)(.*)$')
+CHAIN = re.compile(r'^\s*;\s*@chain\s+(\S+)')
 
 
 def split_args(s):
@@ -73,7 +82,8 @@ def main():
         sys.exit(__doc__)
     path = files[0]
     lines = open(path, encoding="utf-8").read().split("\n")
-    prev, errors, words, last_line = "0", 0, 0, None
+    prev = {"FORTH": "0"}           # the newest word of each chain
+    chain, errors, words, last_lines = "FORTH", 0, 0, {}
     in_macro = False
     for i, line in enumerate(lines):
         first = line.split(";")[0].split()
@@ -85,38 +95,47 @@ def main():
             continue
         if in_macro:
             continue
+        c = CHAIN.match(line)
+        if c:
+            chain = c.group(1).upper()
+            prev.setdefault(chain, "0")
+            continue
         m = LINE.match(line)
         if m:
             args, comment = split_args(m.group(4))
             xt, p, name, ln = args[0], args[1], args[2], args[3]
             want = str(name_len(name))
-            if p != prev or ln != want:
+            if p != prev[chain] or ln != want:
                 if fix:
-                    args[1], args[3] = prev, want
+                    args[1], args[3] = prev[chain], want
                     lines[i] = m.group(1) + m.group(2) + m.group(3) + ", ".join(args) + \
                         (("    " + comment) if comment else "")
                 else:
                     errors += 1
                     print("%s(%d): %s: prev %s (should be %s), len %s (should be %s)"
-                          % (path, i + 1, name, p, prev, ln, want))
-            prev = xt
+                          % (path, i + 1, name, p, prev[chain], ln, want))
+            prev[chain] = xt
             words += 1
             continue
         m = LAST.match(line)
         if m:
-            last_line = i
-    if last_line is None:
-        print("%s: no KERNEL_LAST = <xt> line" % path)
-        errors += 1
-    else:
-        m = LAST.match(lines[last_line])
-        if m.group(2) != prev:
+            name = m.group(2).upper()
+            last_lines["FORTH" if name == "KERNEL" else name] = i
+    for ch in prev:
+        label = "KERNEL_LAST" if ch == "FORTH" else ch + "_LAST"
+        if ch not in last_lines:
+            print("%s: no %s = <xt> line" % (path, label))
+            errors += 1
+            continue
+        k = last_lines[ch]
+        m = LAST.match(lines[k])
+        if m.group(3) != prev[ch]:
             if fix:
-                lines[last_line] = m.group(1) + prev + m.group(3)
+                lines[k] = m.group(1) + prev[ch] + m.group(4)
             else:
                 errors += 1
-                print("%s(%d): KERNEL_LAST = %s (should be %s)" % (path, last_line + 1,
-                                                                   m.group(2), prev))
+                print("%s(%d): %s = %s (should be %s)" % (path, k + 1, label,
+                                                          m.group(3), prev[ch]))
     if fix:
         open(path, "w", encoding="utf-8", newline="\n").write("\n".join(lines))
         print("heads: %d words in %s" % (words, path))
@@ -124,7 +143,8 @@ def main():
     if errors:
         print("heads: %d error(s); python tools/heads.py --fix %s" % (errors, path))
         return 1
-    print("heads: %d words, all linked" % words)
+    print("heads: %d words in %d word lists (%s), all linked"
+          % (words, len(prev), " ".join(prev)))
     return 0
 
 

@@ -556,6 +556,8 @@ cold:   CLI
         STR3    r20, r30, G_BOOTED
         LIT     KERNEL_LAST
         STR3    T, r30, G_FORTHWL
+        LIT     SYSTEM_LAST
+        STR3    T, r30, G_SYSWL
         LIT     LEAVES
         STR3    T, r30, G_LSP
         LIT     -$FF00                  ; $FFFF_0100: the SD card, not started yet
@@ -629,9 +631,11 @@ cold:   CLI
         LIT     OP_PAD
         STR3    T, r31, U_PAD
         LIT     GLOBALS + $38           ; G_FORTHWL's address: the FORTH word list
-        STR3    T, r31, U_CURRENT
-        STR3    T, r31, U_CONTEXT
-        MOVI2   r0, 1
+        STR3    T, r31, U_CURRENT       ; editor.fs defines into FORTH, and finds
+        STR3    T, r31, U_CONTEXT + 4   ; the system's variables: the search order
+        LIT     GLOBALS + $80 + G_SYSWL ; SYSTEM FORTH (COLD makes it FORTH alone
+        STR3    T, r31, U_CONTEXT       ; after it)
+        MOVI2   r0, 2
         STR3    r0, r31, U_NORDER
         LIT     w_pkey
         STR3    T, r31, U_KEY
@@ -1533,6 +1537,21 @@ buf_save:
         LDA     r2, SRC_MAGIC
         CMP2    r1, r2
         B       NE, @write
+@stamp: LDR3    r3, r30, G_DAYS         ; last modified: now, DAYS * 86400 + CLOCK
+        DUP                             ; (T, S kept: what is pushed is popped)
+        MOVR    T, r3
+        DUP
+        LDR3    T, r30, G_DAY
+        MUL                             ; T = the low cell of DAYS * 86400
+        NIP
+        MOVR    r2, T
+        DROP
+        LDR3    r1, r30, G_CLOCK
+        LDR3    r4, r30, G_DAYS         ; midnight came between: again
+        CMP2    r3, r4
+        B       NE, @stamp
+        ADD2    r2, r1
+        STR3    r2, r14, SRC_TIME
         LDR3    r1, r14, SRC_VERSION
         INCR    r1
         STR3    r1, r14, SRC_VERSION
@@ -2397,7 +2416,10 @@ cmove_down:
         USERV   w_base, w_fill, "BASE", 4, U_BASE
         USERV   w_state, w_base, "STATE", 5, U_STATE
         USERV   w_toin, w_state, ">IN", 3, U_IN
-        GLOBV   w_frames, w_toin, "FRAMES", 6, G_FRAMES
+; @chain SYSTEM
+; the system's variables: in the word list SYSTEM (ALSO SYSTEM finds them), a chain of
+; their own (SYSTEM_LAST)
+        GLOBV   w_frames, 0, "FRAMES", 6, G_FRAMES
         GLOBV   w_jiffies, w_frames, "JIFFIES", 7, G_FRAMES
         GLOBV   w_clockj, w_jiffies, "CLOCK-JIFFY", 11, G_JIFFY
         GLOBV   w_clock, w_clockj, "CLOCK", 5, G_CLOCK
@@ -2406,8 +2428,10 @@ cmove_down:
         USERV   w_context, w_days, "CONTEXT", 7, U_CONTEXT
         USERV   w_norder, w_context, "#ORDER", 6, U_NORDER
         USERV   w_current, w_norder, "CURRENT", 7, U_CURRENT
-        GLOBV   w_forthwl, w_current, "FORTH-WORDLIST", 14, G_FORTHWL
-        HEAD    w_hex, w_forthwl, "HEX", 3, 0, 0
+; @chain FORTH
+        GLOBV   w_forthwl, w_toin, "FORTH-WORDLIST", 14, G_FORTHWL
+        GLOBV   w_syswl, w_forthwl, "SYSTEM-WORDLIST", 15, G_SYSWL
+        HEAD    w_hex, w_syswl, "HEX", 3, 0, 0
         MOVI2   r0, 16
         STR3    r0, r31, U_BASE
         RET
@@ -5522,3 +5546,4 @@ fs_text:
 fs_end:
 
 KERNEL_LAST = w_install
+SYSTEM_LAST = w_current                 ; the newest word of the word list SYSTEM

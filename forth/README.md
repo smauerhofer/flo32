@@ -56,6 +56,8 @@ LED0 .. LED2 are the loader's phases; LED3 goes on when FORTH runs.
 | `forth_tb.v` | the test bench: the whole computer boots the kernel from the flash's model |
 | `reference.md` | every word, alphabetically: its stack effect and what it does |
 | `tools/reference.py` | makes `reference.md` from `forth.s` and `editor.fs` |
+| `tools/blocks.py` | makes source blocks of a text file (`.fb`) for `RECEIVE` (`make blocks`) |
+| `source/` | FORTH source for the card, as `.fb` files: `demo.fb`, the mp32 demo (blocks 1024 .., `1024 LOAD` runs it) |
 | `tools/heads.py` | fills in and checks the headers' links and lengths in `forth.s` |
 
 ## The kernel
@@ -132,24 +134,25 @@ LED0 .. LED2 are the loader's phases; LED3 goes on when FORTH runs.
 | arithmetic | `+ - AND OR XOR INVERT NEGATE 1+ 1- 2* 2/ CELL+ CELLS CHAR+ CHARS ABS MIN MAX LSHIFT RSHIFT * UM* M* S>D UM/MOD SM/REM FM/MOD /MOD / MOD */MOD */` |
 | comparisons | `= <> < > <= >= U< U> U<= U>= 0= 0<> 0< 0> 0<= 0>= WITHIN TRUE FALSE BL` |
 | memory | `@ ! C@ C! +! 2@ 2! COUNT /STRING CMOVE CMOVE> MOVE FILL` |
-| variables | `BASE STATE >IN FRAMES JIFFIES HEX DECIMAL PAD SOURCE` |
-| the clock | `CLOCK CLOCK-JIFFY VSYNC-RATE TIME@ TIME! .TIME DAYS DATE@ DATE! .DATE TIME&DATE DAYS>DATE DATE>DAYS` |
+| variables | `BASE STATE >IN HEX DECIMAL PAD SOURCE` |
+| the system's variables (vocabulary SYSTEM) | `FRAMES JIFFIES CLOCK CLOCK-JIFFY VSYNC-RATE DAYS CONTEXT #ORDER CURRENT VOC-LINK` |
+| the clock | `TIME@ TIME! .TIME DATE@ DATE! .DATE TIME&DATE DAYS>DATE DATE>DAYS` |
 | dictionary | `HERE ALLOT ALIGN ALIGNED , C, UNUSED >BODY EXECUTE` |
 | tasks | `PAUSE STOP WAKE SLEEP` |
 | terminal | `EMIT KEY KEY? EKEY TYPE CR SPACE SPACES PAGE AT-XY TEXT-WINDOW TEXT-WINDOW@ ACCEPT SCREEN-SAVE SCREEN-RESTORE` (and `(EMIT) (KEY)`, the vectors' defaults) |
 | keys (`EKEY`) | `K-UP K-DOWN K-RIGHT K-LEFT K-HOME K-END K-INSERT K-DELETE K-PRIOR K-NEXT K-F1` (Fn is `K-F1 n + 1-`) |
-| text and graphics | `CLS CLG T-ROW G-ROW T-COL G-COL T-XY G-XY TEXT GRAPHIC T-WINDOW T! P! P@ P-HLINE P-VLINE P-LINE` |
+| text and graphics | `CLS CLG T-ROW G-ROW T-COL G-COL T-XY G-XY TEXT GRAPHIC T-WINDOW T! P! P@ P-HLINE P-VLINE P-LINE P-RECT G-RECT` |
 | numbers out | `HOLD <# # #S #> SIGN . U. .R U.R ? .S DUMP` |
 | numbers in, parsing | `NUMBER? PARSE-NAME PARSE WORD CHAR ( // /* .(` |
 | finding | `(FIND) FIND ' WORDS` |
-| word lists | `FORTH-WORDLIST WORDLIST SEARCH-WORDLIST GET-ORDER SET-ORDER GET-CURRENT SET-CURRENT ONLY ALSO PREVIOUS FORTH DEFINITIONS ORDER VOCABULARY CONTEXT #ORDER CURRENT` |
+| word lists | `FORTH-WORDLIST SYSTEM-WORDLIST WORDLIST SEARCH-WORDLIST GET-ORDER SET-ORDER GET-CURRENT SET-CURRENT ONLY ALSO PREVIOUS FORTH SYSTEM DEFINITIONS ORDER VOCABULARY` |
 | interpreter | `INTERPRET EVALUATE CATCH THROW ABORT QUIT COLD` |
 | defining | `HEADER : ; IMMEDIATE CREATE VARIABLE CONSTANT DOES>` |
 | compiling | `[ ] COMPILE, LITERAL RECURSE ['] [CHAR] POSTPONE EXIT` |
 | control | `IF ELSE THEN BEGIN UNTIL AGAIN WHILE REPEAT DO ?DO LEAVE LOOP +LOOP UNLOOP I J FOR NEXT` |
 | strings | `S" ." ABORT"` |
 | the SD card | `SD-INIT SD-INFO SD-BLOCKS BLOCKS SD-CSD SD-CID SD-READ SD-WRITE BLOCK BUFFER UPDATE SAVE-BUFFERS EMPTY-BUFFERS FLUSH BLK SCR NEW-SOURCE LINE LOAD THRU LIST FONT` |
-| source blocks | `TITLE CHAIN SHADOW DOC INDEX EDIT` |
+| source blocks | `TITLE CHAIN SHADOW DOC INDEX EDIT BLOCK-TYPE BLOCK-TYPE@ MODIFIED@ TYPE-INDEX APPS SOURCE-BLOCK? .STAMP` |
 | the volume | `NEW-VOLUME VOLUME RANGE SET-RANGE STARTUP RECEIVE INSTALL` |
 
 **Text and graphics.** Each 8 x 8 block of the screen shows text or pixels, as the
@@ -173,6 +176,8 @@ y 0 .. 479, one byte each, a colour of the palette. What lies outside is left ou
 | `P-HLINE` | ( x0 x1 y colour -- ) | a horizontal line |
 | `P-VLINE` | ( x y0 y1 colour -- ) | a vertical line |
 | `P-LINE` | ( x0 y0 x1 y1 colour -- ) | any line (Bresenham) |
+| `P-RECT` | ( x y w h colour -- ) | a rectangle's outline: x y its top left corner, w h its size |
+| `G-RECT` | ( x y w h colour -- ) | a filled rectangle (a row at a time with `FILL`) |
 
     > 50 10 T-WINDOW  CLG                       // text in rows 50 .. 59, graphics above
     > 0 0 639 399 82 P-LINE  0 639 200 15 P-HLINE
@@ -205,7 +210,9 @@ shows bold.
 | 40 .. 43 | the shadow block, which documents this one (`SHADOW`, `DOC`; 0 none) |
 | 44 .. 47 | the version: + 1 each time the block is written |
 | 48 .. 51 | the CRC-32 of the text, written with it, checked when it is read |
-| 52 .. 63 | not defined yet (0) |
+| 52 .. 55 | last modified: when it was last written, the seconds since 1970-01-01 (the clock, `DAYS` × 86400 + `CLOCK`; put there with the version) |
+| 56 | the type: 0 an ordinary block, 1 a part of a larger program, 2 a whole application (`BLOCK-TYPE`) |
+| 57 .. 63 | not defined yet (0) |
 | 64 .. 4095 | the text: 56 lines of 72 characters |
 
 56 lines of 72 fit the screen (80 x 60): `LIST` shows the whole block at once, each
@@ -225,6 +232,40 @@ On the words for the header (all on the block SCR): `TITLE` ( addr n -- ), `CHAI
 header in its first line: `[1024] hello  version 1`. A block whose CRC does not match
 the text is **damaged**: `LIST` and `LOAD` refuse it (`source block damaged (its
 CRC)`).
+
+**Types and the last change.** Each source block has a type: 0 an ordinary block, 1 a
+part of a larger program, 2 a whole application. `2 BLOCK-TYPE` sets it for the block
+SCR (`F7` in the editor), `u BLOCK-TYPE@` gives it (-1: not a source block). Writing a
+block puts the time into it (last modified: the clock, so set it first with `TIME!`
+and `DATE!` after a reset); `u MODIFIED@` gives it, `.STAMP` shows it. `from to n
+TYPE-INDEX` lists the source blocks of type n (number, last modified, title), `from to
+APPS` the applications:
+
+    > 1024 2047 APPS
+      1024  2026-11-28 21:30  graphics demo
+      1040  2026-11-27 18:02  the game ok
+
+**Source blocks from the PC.** Write the FORTH source on the PC as a text file of
+blocks (`.fb`): a line `@block` starts a source block, `@shadow` its shadow block, the
+lines after it are the text (56 lines of 72 characters at most):
+
+    @block title="graphics demo" type=app
+    // the words for the demo
+    : BOX ( x y w h c -- ) ... ;
+    @shadow
+    BOX draws a box: x y its corner, w h its size, c its colour
+    @block title="graphics demo 2" type=part
+    ...
+
+`make blocks FB=demo.fb FIRST=1024 PORT=COM4` makes `build/demo.blk` of it
+(`tools/blocks.py`) and starts the terminal; type `1024 RECEIVE` on the board and the
+file goes over the serial port into the blocks 1024, 1025, ...: each source block on an
+even number, its shadow block after it (empty when there is no `@shadow`), each
+`@block` going on (`next`) with the following one, the last with none. FIRST must be
+the block given to RECEIVE. Writing them puts in the version, the CRC and the time
+(last modified). The options: `title="..."`, `type=` `block` / `part` / `app` (0 / 1 /
+2), `next=` `auto` / `0` / a number; `@shadow title="..."`. What was in those blocks
+is overwritten.
 
 **The volume.** `S" mycard" NEW-VOLUME` writes block 0 (do it once, on a new card):
 the name and the ranges (`memory.md`, the SD card):
@@ -255,14 +296,16 @@ asks (a file that is not an image gets a header of its own):
 The errors: `no such range` (-260), `source block damaged (its CRC)` (-261), `no
 volume (NEW-VOLUME makes one)` (-262), `bad image` (-263), `no shadow block` (-264).
 
-`FRAMES` counts the display's frames (60 a second).
+`FRAMES` counts the display's frames (60 a second). It and the other variables of the
+system are in the vocabulary SYSTEM: `ALSO SYSTEM` first (see Word lists).
 
 **The clock.** The frame interrupt counts `JIFFIES` (the same as `FRAMES`: one each
 vertical sync) and the time of day: `CLOCK-JIFFY` counts up to `VSYNC-RATE` (60, the
 frames a second), then is 0 again and `CLOCK`, the seconds since midnight, goes on by 1
 (0 again at 86400). COLD starts it at 00:00:00 (there is no battery clock).
 `TIME@` ( -- sec min hour ), `TIME!` ( sec min hour -- ) sets it (the second starts
-then), `.TIME` shows it as hh:mm:ss. Another vertical sync rate: `50 VSYNC-RATE !`.
+then), `.TIME` shows it as hh:mm:ss. Another vertical sync rate:
+`ALSO SYSTEM 50 VSYNC-RATE ! PREVIOUS`.
 
 **The date.** `DAYS` is the date as the days since 1970-01-01 (0 at COLD); when the
 clock goes from 23:59:59 to 00:00:00 the handler adds 1. `DATE@` ( -- day month year
@@ -284,15 +327,22 @@ task's user area. COLD makes it `ONLY FORTH DEFINITIONS` (also when `editor.fs`
 stopped with an error). `VOCABULARY name` makes a word list with a name: `name` puts it
 in place of the first of the search order, `ALSO` keeps the first twice so the next
 vocabulary goes in front, `PREVIOUS` takes the first out again (not the last one),
-`ORDER` shows it all. There are two vocabularies: **FORTH** (the kernel and everything
-else) and **EDITOR** (the block editor's own words, `ED-...`; `EDIT` itself is in
-FORTH):
+`ORDER` shows it all. There are three vocabularies:
+
+| vocabulary | what |
+|---|---|
+| **FORTH** | the kernel and everything else, the standard's variables too (`BASE STATE >IN BLK SCR`) |
+| **SYSTEM** | the system's own variables: `FRAMES JIFFIES CLOCK CLOCK-JIFFY VSYNC-RATE DAYS CONTEXT #ORDER CURRENT VOC-LINK` (its word list: `SYSTEM-WORDLIST`, a chain of its own in `forth.s`) |
+| **EDITOR** | the block editor's own words, `ED-...` (`EDIT` itself is in FORTH) |
+
+COLD compiles `editor.fs` with the search order SYSTEM FORTH, then makes it FORTH alone:
 
     > ALSO EDITOR ORDER
     search: EDITOR FORTH
     definitions: FORTH  ok
     > WORDS            // the editor's words
     > PREVIOUS         // FORTH alone again
+    > ALSO SYSTEM  CLOCK @ .  PREVIOUS
 
 `WORDS` lists the first word list of the search order. A vocabulary of your own:
 `VOCABULARY GAME  ALSO GAME DEFINITIONS ... PREVIOUS DEFINITIONS`. The errors:
@@ -321,8 +371,8 @@ shadow blocks).
  1 |: BOX ( x y w h c -- ) ...                                               |
    ...
 55 |                                                                         |
- INS  line  1  col 12  v   3  shadow    13  written
-1Title 2Save 3Restore 4Next 5+Line 6-Line 10Exit 11Shad# 12Shadow   PgUp/PgDn
+ INS   1:12  v   3  shadow    13  app    modified 2026-11-28 21:30
+1Title 2Save 3Restore 4Next 5+Line 6-Line 7Type 10Exit 11Shad# 12Shadow PgUp/Dn
 ```
 
 | row | what |
@@ -330,7 +380,7 @@ shadow blocks).
 | 0 | the block, its title (32 characters, edited in place), the block `LOAD` goes on with (`CHAIN`), CHANGED while there are changes not written |
 | 1 | a ruler over the 72 columns; the cursor's column marked |
 | 2 .. 57 | the 56 lines, their numbers on the left (the cursor's marked), between two bars |
-| 58 | insert or overwrite, the cursor's line and column, the block's version, its shadow block (a shadow block: `source` and its source block); a message |
+| 58 | insert or overwrite, the cursor's line:column, the block's version, its shadow block (a shadow block: `source` and its source block), its type (`block`, `part`, `app`); on the right a message (until the next key), or when the block was last written |
 | 59 | the function keys |
 
 | key | what |
@@ -340,6 +390,7 @@ shadow blocks).
 | F3 | restore: the block as it is on the card, the changes lost |
 | F4 | the next block: the number typed in row 58, Enter (it starts with the one there is: a digit replaces it, Backspace edits it; 0: none; Esc: no change) |
 | F5, F6 | insert a blank line at the cursor (the last line must be blank), delete the cursor's line |
+| F7 | the block's type: ordinary, part, application, ordinary again |
 | Page Up, Page Down | the block 2 before, 2 after (not while there are changes: F2 or F3 first) |
 | Insert | insert or overwrite |
 | F10 | exit (with changes not written: press it twice) |

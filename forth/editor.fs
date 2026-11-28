@@ -1,0 +1,663 @@
+// editor.fs: words written in FORTH, part of the kernel. The kernel holds this text
+// (.incbin in forth.s) and COLD compiles it (EVALUATE) before the banner.
+//
+//   VOCABULARY ALSO ONLY ORDER ...   word lists and the search order (FORTH 2012)
+//   TIME@ TIME! .TIME   the time of day clock (CLOCK, counted by the frame interrupt)
+//   DATE@ DATE! .DATE TIME&DATE   the date (DAYS, + 1 at midnight)
+//   BLOCK-TYPE MODIFIED@ TYPE-INDEX APPS   a source block's type and last change
+//   P-RECT G-RECT   a rectangle's outline, a filled rectangle
+//   EKEY ( -- x )   a key: a character 0 .. 255, or a key without one (K-UP, K-F1, ..)
+//   EDIT ( u -- )   the block editor: source block u on the whole screen
+//
+// EDIT is in the FORTH vocabulary, the editor's own words (ED-...) in EDITOR: ALSO
+// EDITOR finds them. VOC-LINK is in SYSTEM, with the kernel's system variables (FRAMES,
+// CLOCK, CONTEXT, ...): ALSO SYSTEM finds them. Everything else here is in FORTH. COLD
+// compiles this with the search order SYSTEM FORTH, then makes it FORTH alone.
+//
+// Every word has a comment line in front of it, "// NAME ( stack ) what it does":
+// tools/reference.py makes reference.md of them. Comments: // to the end of a line.
+
+DECIMAL
+
+// ================================================================ word lists
+// A word list (wid) is one cell: the xt of its newest word (0: none). The search order
+// is CONTEXT (8 cells, CONTEXT @ searched first) and #ORDER, the definitions go into
+// CURRENT. COLD makes it ONLY FORTH DEFINITIONS. A vocabulary is a word list with a
+// name: its body is the wid, then VOC-LINK's link, then the name (for ORDER).
+
+// GET-CURRENT ( -- wid ) the word list new definitions go into
+: GET-CURRENT ( -- wid )  CURRENT @ ;
+// SET-CURRENT ( wid -- ) new definitions go into the word list wid
+: SET-CURRENT ( wid -- )  CURRENT ! ;
+// GET-ORDER ( -- widn .. wid1 n ) the search order, wid1 searched first
+: GET-ORDER ( -- widn .. wid1 n )
+    #ORDER @ 0 ?DO  #ORDER @ I - 1- CELLS CONTEXT + @  LOOP  #ORDER @ ;
+// SET-ORDER ( widn .. wid1 n -- ) the search order wid1 .. widn (n -1: ONLY FORTH;
+// more than 8: search-order overflow, -49)
+: SET-ORDER ( widn .. wid1 n -- )
+    DUP -1 = IF DROP FORTH-WORDLIST 1 THEN
+    DUP 8 > IF -49 THROW THEN
+    DUP #ORDER !  0 ?DO I CELLS CONTEXT + ! LOOP ;
+// WORDLIST ( -- wid ) a new word list, empty
+: WORDLIST ( -- wid )  ALIGN HERE 0 , ;
+// (VOC) ( wid -- ) the word list wid in place of the first of the search order
+: (VOC) ( wid -- )  CONTEXT !  #ORDER @ 0= IF 1 #ORDER ! THEN ;
+// FORTH ( -- ) the FORTH word list in place of the first of the search order
+: FORTH ( -- )  FORTH-WORDLIST (VOC) ;
+// SYSTEM ( -- ) the word list SYSTEM (the system's variables) in place of the first of
+// the search order
+: SYSTEM ( -- )  SYSTEM-WORDLIST (VOC) ;
+// ONLY ( -- ) the search order FORTH alone
+: ONLY ( -- )  -1 SET-ORDER ;
+// ALSO ( -- ) the first of the search order twice (the next vocabulary replaces one)
+: ALSO ( -- )  #ORDER @ 0= IF -50 THROW THEN  GET-ORDER OVER SWAP 1+ SET-ORDER ;
+// PREVIOUS ( -- ) the first of the search order out (not the last one: -50)
+: PREVIOUS ( -- )  #ORDER @ 2 < IF -50 THROW THEN  GET-ORDER NIP 1- SET-ORDER ;
+// DEFINITIONS ( -- ) new definitions go into the first word list of the search order
+: DEFINITIONS ( -- )  CONTEXT @ SET-CURRENT ;
+// SEARCH-WORDLIST ( a n wid -- 0 | xt 1 | xt -1 ) the word a n in word list wid only:
+// 1 immediate, -1 not
+: SEARCH-WORDLIST ( a n wid -- 0 | xt 1 | xt -1 )
+    CONTEXT @ >R  #ORDER @ >R  CONTEXT !  1 #ORDER !
+    (FIND)  R> #ORDER !  R> CONTEXT !
+    IF 1 AND IF 1 ELSE -1 THEN ELSE 2DROP 0 THEN ;
+SYSTEM-WORDLIST SET-CURRENT            // VOC-LINK into SYSTEM
+// VOC-LINK ( -- a ) the newest vocabulary's body (0: none); each body links to the one
+// before
+VARIABLE VOC-LINK
+FORTH-WORDLIST SET-CURRENT
+// VOCABULARY ( "name" -- ) a vocabulary: name puts its word list in place of the first
+// of the search order
+: VOCABULARY ( "name" -- )
+    >IN @ PARSE-NAME ROT >IN !  CREATE  ( a n: the name, for ORDER )
+    HERE >R  0 ,  VOC-LINK @ ,  R> VOC-LINK !
+    DUP C,  HERE OVER ALLOT SWAP MOVE  ALIGN
+    DOES> (VOC) ;
+// .VOC ( wid -- ) a word list's name (a vocabulary's, FORTH), else its address
+: .VOC ( wid -- )
+    DUP FORTH-WORDLIST = IF DROP ." FORTH " EXIT THEN
+    DUP SYSTEM-WORDLIST = IF DROP ." SYSTEM " EXIT THEN
+    VOC-LINK @
+    BEGIN DUP WHILE
+        2DUP = IF NIP 2 CELLS + COUNT TYPE SPACE EXIT THEN
+        CELL+ @
+    REPEAT
+    DROP U. ;
+// ORDER ( -- ) the search order (searched first on the left) and where definitions go
+: ORDER ( -- )
+    ." search: " GET-ORDER 0 ?DO .VOC LOOP  CR ." definitions: " GET-CURRENT .VOC ;
+
+// ================================================================ the clock
+// The frame interrupt counts JIFFIES (one each vertical sync) and the clock: after
+// VSYNC-RATE jiffies (60) CLOCK-JIFFY is 0 again and CLOCK, the seconds since midnight,
+// + 1 (0 again at 86400). COLD starts it at 00:00:00.
+
+// At midnight (23:59:59 to 00:00:00) the handler adds 1 to DAYS, the days since
+// 1970-01-01: the date. DAYS>DATE and DATE>DAYS are the Gregorian calendar (years
+// 1 .. 5,000,000, as H. Hinnant's days_from_civil, civil_from_days).
+
+// TIME@ ( -- sec min hour ) the time of day
+: TIME@ ( -- sec min hour )  CLOCK @ 60 /MOD 60 /MOD ;
+// TIME! ( sec min hour -- ) set the clock; the second starts now
+: TIME! ( sec min hour -- )  60 * + 60 * +  86400 MOD  0 CLOCK-JIFFY !  CLOCK ! ;
+// .00 ( u -- ) u in two decimal digits (with a leading 0)
+: .00 ( u -- )  BASE @ >R DECIMAL  0 <# # # #> TYPE  R> BASE ! ;
+// .TIME ( -- ) the time of day: hh:mm:ss
+: .TIME ( -- )  TIME@ .00 [CHAR] : EMIT .00 [CHAR] : EMIT .00 ;
+
+// DAYS>DATE ( days -- day month year ) a date of DAYS: the days since 1970-01-01
+: DAYS>DATE ( days -- day month year )
+    719468 +  146097 /MOD  400 * SWAP                      ( y0 doe )
+    DUP DUP 1460 / - OVER 36524 / + OVER 146096 / - 365 /   ( y0 doe yoe )
+    ROT OVER + -ROT                                         ( y doe yoe )
+    DUP 365 * OVER 4 / + SWAP 100 / - -                     ( y doy )
+    DUP 5 * 2 + 153 /                                       ( y doy mp )
+    DUP 153 * 2 + 5 / ROT SWAP - 1+                         ( y mp day )
+    SWAP DUP 10 < IF 3 + ELSE 9 - THEN                      ( y day month )
+    ROT OVER 3 < IF 1+ THEN ;
+// DATE>DAYS ( day month year -- days ) the days since 1970-01-01 of a date
+: DATE>DAYS ( day month year -- days )
+    OVER 3 < IF 1- THEN  400 /MOD 146097 * >R              ( day month yoe )
+    SWAP DUP 2 > IF 3 - ELSE 9 + THEN 153 * 2 + 5 /         ( day yoe doy0 )
+    ROT + 1-                                                ( yoe doy )
+    SWAP DUP 365 * OVER 4 / + SWAP 100 / - +                ( doe )
+    R> + 719468 - ;
+// DATE@ ( -- day month year ) the date
+: DATE@ ( -- day month year )  DAYS @ DAYS>DATE ;
+// DATE! ( day month year -- ) set the date (the time stays)
+: DATE! ( day month year -- )  DATE>DAYS DAYS ! ;
+// .0R ( u w -- ) u in w decimal digits, with leading 0s
+: .0R ( u w -- )  BASE @ >R DECIMAL  >R 0 <# R> 0 ?DO # LOOP #> TYPE  R> BASE ! ;
+// (.DATE) ( day month year -- ) a date: yyyy-mm-dd
+: (.DATE) ( day month year -- )  4 .0R [CHAR] - EMIT 2 .0R [CHAR] - EMIT 2 .0R ;
+// .DATE ( -- ) the date: yyyy-mm-dd
+: .DATE ( -- )  DATE@ (.DATE) ;
+// .STAMP ( secs -- ) a time stamp (the seconds since 1970-01-01): yyyy-mm-dd hh:mm
+: .STAMP ( secs -- )
+    0 86400 UM/MOD DAYS>DATE (.DATE) SPACE  60 / 60 /MOD 2 .0R [CHAR] : EMIT 2 .0R ;
+// TIME&DATE ( -- sec min hour day month year ) the time and the date of one moment:
+// read again when midnight came between
+: TIME&DATE ( -- sec min hour day month year )
+    BEGIN DAYS @ CLOCK @ OVER DAYS @ <> WHILE 2DROP REPEAT  ( days secs )
+    SWAP >R 60 /MOD 60 /MOD R> DAYS>DATE ;
+
+// ================================================================ rectangles
+// The pixels: x 0 .. 639, y 0 .. 479, a byte each at $790000 + 640 y + x (the screen
+// is write-through: what is stored there shows). What lies outside is left out.
+
+// P-RECT ( x y w h colour -- ) a rectangle's outline: x y its top left corner, w h
+// its size (nothing when w or h is below 1)
+: P-RECT ( x y w h colour -- )
+    >R
+    OVER 1 < OVER 1 < OR IF 2DROP 2DROP R> DROP EXIT THEN
+    2OVER ROT + 1- -ROT + 1- SWAP           ( x y x1 y1 )
+    3 PICK 2 PICK 4 PICK R@ P-HLINE         // the top
+    3 PICK 2 PICK 2 PICK R@ P-HLINE         // the bottom
+    3 PICK 3 PICK 2 PICK R@ P-VLINE         // the left
+    OVER 3 PICK 2 PICK R@ P-VLINE           // the right
+    2DROP 2DROP R> DROP ;
+// G-RECT ( x y w h colour -- ) a filled rectangle: x y its top left corner, w h its
+// size; FILL a row of it at a time
+: G-RECT ( x y w h colour -- )
+    >R  SWAP 2SWAP >R                ( h w x  R: colour y )
+    TUCK + 640 MIN SWAP 0 MAX               ( h x1 x0 )
+    TUCK -                                  ( h x0 n )
+    ROT R>  TUCK + 480 MIN SWAP 0 MAX       ( x0 n y1 y0 )
+    R> -ROT                                 ( x0 n colour y1 y0 )
+    3 PICK 0> >R  2DUP > R> AND IF
+        ?DO  2 PICK I 640 * + $790000 +  2 PICK 2 PICK FILL  LOOP
+    ELSE 2DROP THEN
+    DROP 2DROP ;
+
+// ================================================================ source blocks
+// The header of a source block (64 bytes): +0 the magic $900DF00D, +4 the title (32
+// characters), +36 the block LOAD goes on with, +40 the shadow block, +44 the version,
+// +48 the CRC of the text, +52 last modified (the seconds since 1970-01-01: the block
+// write puts the clock there, with the version), +56 the type (a byte), +57 .. +63
+// free. The types: 0 an ordinary block, 1 a part of a larger program, 2 a whole
+// application. TYPE-INDEX finds the blocks of one type, APPS the applications.
+
+// SOURCE-BLOCK? ( a -- f ) the block (its buffer a) is a source block
+: SOURCE-BLOCK? ( a -- f )  @ $900DF00D = ;
+// BLOCK-TYPE ( n -- ) the type of block SCR: 0 ordinary, 1 a part of a larger program,
+// 2 an application
+: BLOCK-TYPE ( n -- )
+    SCR @ BLOCK DUP SOURCE-BLOCK? 0= IF -259 THROW THEN  56 + C! UPDATE ;
+// BLOCK-TYPE@ ( u -- n ) the type of block u (-1: not a source block)
+: BLOCK-TYPE@ ( u -- n )  BLOCK DUP SOURCE-BLOCK? IF 56 + C@ ELSE DROP -1 THEN ;
+// MODIFIED@ ( u -- secs ) when block u was last written: the seconds since 1970-01-01
+// (0: never, or not a source block)
+: MODIFIED@ ( u -- secs )
+    BLOCK DUP SOURCE-BLOCK? IF DUP 44 + @ IF 52 + @ EXIT THEN THEN DROP 0 ;
+// TYPE-INDEX ( from to n -- ) a line for each source block from .. to of type n: its
+// number, when it was last written, its title
+: TYPE-INDEX ( from to n -- )
+    -ROT 1+ SWAP ?DO
+        I BLOCK DUP SOURCE-BLOCK? IF
+            DUP 56 + C@ 2 PICK = IF
+                CR I 6 .R 2 SPACES
+                DUP 44 + @ IF DUP 52 + @ .STAMP ELSE 16 SPACES THEN
+                2 SPACES 4 + 32 TYPE
+            ELSE DROP THEN
+        ELSE DROP THEN
+    LOOP DROP ;
+// APPS ( from to -- ) the applications (source blocks of type 2) from .. to
+: APPS ( from to -- )  2 TYPE-INDEX ;
+
+// ================================================================ keys
+// The keyboard sends the keys without a character as an xterm does (the kernel's
+// kbd_special), and a terminal on the serial port sends the same: ESC [ A for Up,
+// ESC O P for F1, ESC [ 15 ~ for F5, ... EKEY makes one key of such a sequence.
+
+// K-UP ( -- x ) the key Up, as EKEY gives it
+$100 CONSTANT K-UP
+// K-DOWN ( -- x ) the key Down
+$101 CONSTANT K-DOWN
+// K-RIGHT ( -- x ) the key Right
+$102 CONSTANT K-RIGHT
+// K-LEFT ( -- x ) the key Left
+$103 CONSTANT K-LEFT
+// K-HOME ( -- x ) the key Home
+$104 CONSTANT K-HOME
+// K-END ( -- x ) the key End
+$105 CONSTANT K-END
+// K-INSERT ( -- x ) the key Insert
+$106 CONSTANT K-INSERT
+// K-DELETE ( -- x ) the key Delete
+$107 CONSTANT K-DELETE
+// K-PRIOR ( -- x ) the key Page Up
+$108 CONSTANT K-PRIOR
+// K-NEXT ( -- x ) the key Page Down
+$109 CONSTANT K-NEXT
+// K-F1 ( -- x ) the key F1; F2 .. F12 follow it: K-F1 n + 1- is Fn
+$111 CONSTANT K-F1
+
+// ESC-TABLE ( -- a ) EKEY's table: the keys of ESC [ n ~, n 0 .. 24 (0: none)
+CREATE ESC-TABLE
+    0 ,  K-HOME ,  K-INSERT ,  K-DELETE ,  K-END ,  K-PRIOR ,  K-NEXT ,  K-HOME ,
+    K-END ,  0 ,  0 ,
+    K-F1 ,  K-F1 1 + ,  K-F1 2 + ,  K-F1 3 + ,  K-F1 4 + ,  0 ,
+    K-F1 5 + ,  K-F1 6 + ,  K-F1 7 + ,  K-F1 8 + ,  K-F1 9 + ,  0 ,
+    K-F1 10 + ,  K-F1 11 + ,
+// ESC-LETTERS ( -- a ) EKEY's table: the keys of ESC [ c and ESC O c, c 'A' .. 'S'
+CREATE ESC-LETTERS
+    K-UP ,  K-DOWN ,  K-RIGHT ,  K-LEFT ,  0 ,  K-END ,  0 ,  K-HOME ,
+    0 ,  0 ,  0 ,  0 ,  0 ,  0 ,  0 ,
+    K-F1 ,  K-F1 1 + ,  K-F1 2 + ,  K-F1 3 + ,
+
+// DIGIT? ( c -- f ) c is '0' .. '9'
+: DIGIT? ( c -- f )  [CHAR] 0 [CHAR] 9 1+ WITHIN ;
+// ESC-WAIT ( -- f ) after an ESC: does another byte come (within 3 frames, 50 ms)?
+: ESC-WAIT ( -- f )
+    FRAMES @
+    BEGIN
+        KEY? IF DROP TRUE EXIT THEN
+        PAUSE
+        FRAMES @ OVER - 3 >
+    UNTIL
+    DROP FALSE ;
+// ESC-LETTER ( c -- x ) the key of ESC [ c or ESC O c (0: none)
+: ESC-LETTER ( c -- x )
+    [CHAR] A -  DUP 0 19 WITHIN IF CELLS ESC-LETTERS + @ ELSE DROP 0 THEN ;
+// ESC-CSI ( -- x ) the rest of ESC [ ...: the number, ; and more numbers, the final byte
+: ESC-CSI ( -- x )
+    0 BEGIN KEY DUP DIGIT? WHILE [CHAR] 0 - SWAP 10 * + REPEAT      ( n c )
+    DUP [CHAR] ; = IF DROP BEGIN KEY DUP DIGIT? WHILE DROP REPEAT THEN  // a modifier
+    DUP [CHAR] ~ = IF
+        DROP DUP 0 25 WITHIN IF CELLS ESC-TABLE + @ ELSE DROP 0 THEN
+    ELSE
+        NIP DUP $40 < IF DROP 0 ELSE ESC-LETTER THEN
+    THEN ;
+// EKEY ( -- x ) the next key: a character (0 .. 255), or a key without one: K-UP,
+// K-F1, ... (0: a sequence it does not know). ESC alone (nothing after it within
+// 50 ms) is 27.
+: EKEY ( -- x )
+    KEY DUP 27 <> IF EXIT THEN
+    ESC-WAIT 0= IF EXIT THEN
+    DROP KEY
+    DUP [CHAR] [ = IF DROP ESC-CSI EXIT THEN
+    DUP [CHAR] O = IF DROP KEY ESC-LETTER EXIT THEN ;
+
+// ================================================================ the editor's words
+// from here to EDIT: in the vocabulary EDITOR (ALSO EDITOR finds them)
+
+// EDITOR ( -- ) the vocabulary of the editor's words (ED-...)
+VOCABULARY EDITOR
+ALSO EDITOR DEFINITIONS
+
+// ================================================================ the screen
+// The editor writes the text memory itself (the whole screen is text, the text window
+// is all 60 rows and not scrolled): row r, column c at $780000 + (80 r + c) * 4.
+
+// ED-ATTR ( -- a ) the colours the editor writes in: ink << 24 + paper << 16 (font 0)
+VARIABLE ED-ATTR
+// ED-X ( -- a ) where the editor writes next: the column
+VARIABLE ED-X
+// ED-Y ( -- a ) where the editor writes next: the row
+VARIABLE ED-Y
+// ED-COLOURS ( ink paper -- ) the colours to write in (of the palette)
+: ED-COLOURS ( ink paper -- )  16 LSHIFT SWAP 24 LSHIFT OR ED-ATTR ! ;
+// ED-NORMAL ( -- ) write in green on black
+: ED-NORMAL ( -- )  82 0 ED-COLOURS ;
+// ED-INVERSE ( -- ) write in black on green
+: ED-INVERSE ( -- )  0 82 ED-COLOURS ;
+// ED-DIM ( -- ) write in dark green on black
+: ED-DIM ( -- )  28 0 ED-COLOURS ;
+// ED-BRIGHT ( -- ) write in yellow on black (the messages)
+: ED-BRIGHT ( -- )  226 0 ED-COLOURS ;
+// ED-AT ( col row -- ) write there next
+: ED-AT ( col row -- )  ED-Y ! ED-X ! ;
+// ED-EMIT ( c -- ) the character c at ED-X ED-Y (a control code as a space; past
+// column 79 nothing); then the next column
+: ED-EMIT ( c -- )
+    255 AND DUP BL < IF DROP BL THEN  ED-ATTR @ OR
+    ED-X @ 80 < IF ED-Y @ 80 * ED-X @ + CELLS $780000 + ! ELSE DROP THEN
+    1 ED-X +! ;
+// ED-TYPE ( a n -- ) a string with ED-EMIT
+: ED-TYPE ( a n -- )  0 ?DO DUP I + C@ ED-EMIT LOOP DROP ;
+// ED-SPACES ( n -- ) n spaces (none for n < 1)
+: ED-SPACES ( n -- )  0 MAX 0 ?DO BL ED-EMIT LOOP ;
+// ED-.R ( u w -- ) u in decimal, right-aligned in w columns
+: ED-.R ( u w -- )  >R 0 <# #S #> R> OVER - ED-SPACES ED-TYPE ;
+// ED-EOL ( -- ) spaces to the end of the row
+: ED-EOL ( -- )  80 ED-X @ - ED-SPACES ;
+
+// ================================================================ the block
+// The editor works on a copy of the block (ED-BUF): F2 writes it back, F3 takes the
+// block again. A source block: a header of 64 bytes (+0 $900DF00D, +4 the title, 32
+// characters, +36 the block LOAD goes on with, +40 the shadow block, +44 the
+// version, +52 last modified, +56 the type), then 56 lines of 72 characters.
+//
+// Source blocks are even, shadow blocks odd: block u's shadow block is mostly u + 1.
+// A new even block gets u + 1 as its shadow block; a block with none (0) still has
+// one for F12: an even block u + 1, an odd block u - 1, the source block it documents.
+// F11 sets another one, F12 goes there (and back), Page Up / Page Down step by 2, so
+// they stay with the source blocks (or with the shadow blocks).
+
+// ED-BUF ( -- a ) the copy of the block being edited, 4 KB
+CREATE ED-BUF 4096 ALLOT
+// ED-SCREEN ( -- a ) the screen as EDIT found it (SCREEN-SAVE), 19,944 bytes
+CREATE ED-SCREEN 19944 ALLOT
+// ED-BLK ( -- a ) the block being edited
+VARIABLE ED-BLK
+// ED-COL ( -- a ) the cursor in the text: its column, 0 .. 71
+VARIABLE ED-COL
+// ED-ROW ( -- a ) the cursor in the text: its line, 0 .. 55
+VARIABLE ED-ROW
+// ED-TCOL ( -- a ) the cursor in the title: 0 .. 31
+VARIABLE ED-TCOL
+// ED-TITLE? ( -- a ) true: the keys go to the title, false: to the text
+VARIABLE ED-TITLE?
+// ED-INSERT? ( -- a ) true: a character goes in before the cursor, false: over it
+VARIABLE ED-INSERT?
+// ED-CHANGED? ( -- a ) true: ED-BUF has changes not written to the card
+VARIABLE ED-CHANGED?
+// ED-ALL? ( -- a ) true: draw all 56 lines next time (else the cursor's lines only)
+VARIABLE ED-ALL?
+// ED-OLDROW ( -- a ) the cursor's line when it was drawn last
+VARIABLE ED-OLDROW
+// ED-DONE? ( -- a ) true: EDIT ends
+VARIABLE ED-DONE?
+// ED-ARMED? ( -- a ) true: F10 was pressed with changes: once more ends without them
+VARIABLE ED-ARMED?
+// ED-MSG ( -- a ) the message in the status row: its address and length (2 cells)
+CREATE ED-MSG 0 , 0 ,
+
+// ED-SAY ( a n -- ) the message to show in the status row (until the next key)
+: ED-SAY ( a n -- )  ED-MSG CELL+ ! ED-MSG ! ;
+// ED-CHANGE ( -- ) ED-BUF was changed
+: ED-CHANGE ( -- )  TRUE ED-CHANGED? ! ;
+// ED-LINE ( l -- a ) line l of ED-BUF
+: ED-LINE ( l -- a )  72 * ED-BUF 64 + + ;
+// ED-TITLE ( -- a ) the title in ED-BUF (32 characters)
+: ED-TITLE ( -- a )  ED-BUF 4 + ;
+// ED-SHADOW@ ( -- u ) the shadow block in ED-BUF's header (0: none)
+: ED-SHADOW@ ( -- u )  ED-BUF 40 + @ ;
+// ED-PARTNER ( -- u ) where F12 goes: the shadow block, or with none the other block of
+// the pair (even u: u + 1, odd u: u - 1)
+: ED-PARTNER ( -- u )  ED-SHADOW@ ?DUP 0= IF ED-BLK @ 1 XOR THEN ;
+// ED-SHADOW? ( -- f ) the block is a shadow block: odd and no shadow block of its own
+: ED-SHADOW? ( -- f )  ED-BLK @ 1 AND IF ED-SHADOW@ 0= ELSE FALSE THEN ;
+// ED-NEW ( u -- ) ED-BUF a new source block u: the magic, the header 0 (an even block:
+// its shadow block u + 1), the title and the text blank
+: ED-NEW ( u -- )
+    ED-BUF 64 0 FILL  $900DF00D ED-BUF !
+    DUP 1 AND IF DROP ELSE 1+ ED-BUF 40 + ! THEN
+    ED-TITLE 32 BL FILL  0 ED-LINE 4032 BL FILL ;
+// ED-LOAD ( u -- ) block u into ED-BUF (not a source block: a new one), the cursor at
+// its start; SCR = u
+: ED-LOAD ( u -- )
+    DUP BLOCK
+    DUP @ $900DF00D = IF
+        ED-BUF 4096 MOVE  0 0 ED-SAY
+    ELSE
+        DROP DUP ED-NEW  S" not a source block: F2 makes it one" ED-SAY
+    THEN
+    ED-TITLE 32 0 DO DUP I + C@ BL < IF BL OVER I + C! THEN LOOP DROP
+    DUP ED-BLK !  SCR !
+    0 ED-COL !  0 ED-ROW !  0 ED-TCOL !  FALSE ED-TITLE? !
+    FALSE ED-CHANGED? !  TRUE ED-ALL? ! ;
+// (ED-SAVE) ( -- ) ED-BUF onto the card as block ED-BLK, then read back (its new
+// version and CRC)
+: (ED-SAVE) ( -- )
+    ED-BLK @ BUFFER ED-BUF SWAP 4096 MOVE UPDATE FLUSH
+    ED-BLK @ BLOCK ED-BUF 4096 MOVE ;
+// ED-SAVE ( -- ) F2: write the block
+: ED-SAVE ( -- )
+    ['] (ED-SAVE) CATCH IF
+        S" card error: not written" ED-SAY
+    ELSE
+        FALSE ED-CHANGED? !  S" written" ED-SAY
+    THEN
+    TRUE ED-ALL? ! ;
+// ED-RESTORE ( -- ) F3: the block again as it is on the card (the changes lost)
+: ED-RESTORE ( -- )
+    ED-BLK @ ['] ED-LOAD CATCH IF DROP S" card error" ED-SAY ELSE S" restored" ED-SAY THEN ;
+// ED-GO? ( u -- f ) edit block u instead (refused while there are changes); f: done
+: ED-GO? ( u -- f )
+    ED-CHANGED? @ IF DROP S" changed: F2 writes, F3 restores" ED-SAY FALSE EXIT THEN
+    ['] ED-LOAD CATCH IF DROP S" no such block" ED-SAY FALSE ELSE TRUE THEN ;
+// ED-GO ( u -- ) edit block u instead (refused while there are changes)
+: ED-GO ( u -- )  ED-GO? DROP ;
+// ED-BACK ( -- ) Page Up: the block 2 before (a source block's source block before it)
+: ED-BACK ( -- )
+    ED-BLK @ 2 - DUP 0< IF DROP S" no block before" ED-SAY ELSE ED-GO THEN ;
+// ED-ON ( -- ) Page Down: the block 2 after
+: ED-ON ( -- )  ED-BLK @ 2 + ED-GO ;
+// ED-FLIP ( -- ) F12: the shadow block, from a shadow block back to its source block;
+// the cursor stays on its line and column (a shadow line documents the same line)
+: ED-FLIP ( -- )
+    ED-ROW @ ED-COL @  ED-PARTNER ED-GO? IF ED-COL ! ED-ROW ! ELSE 2DROP THEN ;
+
+// ================================================================ drawing
+// row 0       the header: the block, the title (editable), the next block, changed
+// row 1       a ruler over the text, the cursor's column marked
+// rows 2..57  the 56 lines: their number, the 72 characters between two bars
+// row 58      the status: insert / overwrite, line:column, version, the shadow block
+//             (a shadow block: "source", its source block), the type; on the right a
+//             message, or when the block was last written
+// row 59      the function keys
+
+// ED-TITLE-COL ( -- a ) the screen column of the title's first character (ED-HEADER
+// sets it)
+VARIABLE ED-TITLE-COL
+// ED-HEADER ( -- ) draw row 0
+: ED-HEADER ( -- )
+    0 0 ED-AT ED-INVERSE  S"  BLOCK " ED-TYPE  ED-BLK @ 7 ED-.R  S"   TITLE " ED-TYPE
+    ED-X @ ED-TITLE-COL !  ED-NORMAL ED-TITLE 32 ED-TYPE
+    ED-INVERSE S"   NEXT " ED-TYPE  ED-BUF 36 + @ 7 ED-.R
+    ED-CHANGED? @ IF S"  CHANGED" ELSE S"         " THEN ED-TYPE  ED-EOL ;
+// ED-RULER-CHAR ( i -- c ) the ruler over column i: the tens, + at the fives, dots
+: ED-RULER-CHAR ( i -- c )
+    1+ DUP 10 MOD 0= IF 10 / 10 MOD [CHAR] 0 + EXIT THEN
+    5 MOD 0= IF [CHAR] + ELSE [CHAR] . THEN ;
+// ED-RULER ( -- ) draw row 1
+: ED-RULER ( -- )
+    0 1 ED-AT ED-DIM 4 ED-SPACES
+    72 0 DO
+        I ED-COL @ = ED-TITLE? @ 0= AND IF ED-INVERSE ELSE ED-DIM THEN
+        I ED-RULER-CHAR ED-EMIT
+    LOOP
+    ED-DIM ED-EOL ;
+// ED-DRAW-LINE ( l -- ) draw line l (screen row l + 2)
+: ED-DRAW-LINE ( l -- )
+    DUP 2 + 0 SWAP ED-AT
+    DUP ED-ROW @ = ED-TITLE? @ 0= AND IF ED-INVERSE ELSE ED-DIM THEN  DUP 2 ED-.R
+    ED-DIM BL ED-EMIT [CHAR] | ED-EMIT
+    ED-NORMAL ED-LINE 72 ED-TYPE
+    ED-DIM [CHAR] | ED-EMIT ED-EOL ;
+// ED-.0R ( u w -- ) u in w decimal digits, with leading 0s
+: ED-.0R ( u w -- )  >R 0 <# R> 0 ?DO # LOOP #> ED-TYPE ;
+// ED-STAMP ( secs -- ) a time stamp (the seconds since 1970-01-01): yyyy-mm-dd hh:mm
+: ED-STAMP ( secs -- )
+    0 86400 UM/MOD DAYS>DATE
+    4 ED-.0R [CHAR] - ED-EMIT 2 ED-.0R [CHAR] - ED-EMIT 2 ED-.0R BL ED-EMIT
+    60 / 60 /MOD 2 ED-.0R [CHAR] : ED-EMIT 2 ED-.0R ;
+// ED-TYPE-NAME ( n -- a n ) the name of a block type, 5 characters
+: ED-TYPE-NAME ( n -- a n )
+    DUP 0= IF DROP S" block" EXIT THEN
+    DUP 1 = IF DROP S" part " EXIT THEN
+    2 = IF S" app  " ELSE S" ?    " THEN ;
+// ED-STATUS ( -- ) draw row 58
+: ED-STATUS ( -- )
+    0 58 ED-AT ED-DIM
+    ED-INSERT? @ IF S"  INS" ELSE S"  OVR" THEN ED-TYPE
+    2 ED-SPACES ED-ROW @ 2 ED-.R [CHAR] : ED-EMIT ED-COL @ 2 ED-.0R
+    S"   v" ED-TYPE ED-BUF 44 + @ 4 ED-.R
+    ED-SHADOW? IF S"   source " ELSE S"   shadow " THEN ED-TYPE ED-PARTNER 5 ED-.R
+    2 ED-SPACES ED-BUF 56 + C@ ED-TYPE-NAME ED-TYPE
+    2 ED-SPACES
+    ED-MSG CELL+ @ IF
+        ED-BRIGHT ED-MSG 2@ SWAP ED-TYPE
+    ELSE
+        ED-BUF 44 + @ IF
+            S" modified " ED-TYPE ED-BUF 52 + @ ED-STAMP
+        ELSE S" never written" ED-TYPE THEN
+    THEN  ED-EOL ;
+// ED-FKEY ( a n u -- ) the function key u in the bottom row: its number, its name
+: ED-FKEY ( a n u -- )  ED-NORMAL DUP 10 < IF 1 ELSE 2 THEN ED-.R  ED-INVERSE ED-TYPE  ED-DIM BL ED-EMIT ;
+// ED-KEYS ( -- ) draw row 59
+: ED-KEYS ( -- )
+    0 59 ED-AT
+    S" Title" 1 ED-FKEY  S" Save" 2 ED-FKEY  S" Restore" 3 ED-FKEY  S" Next" 4 ED-FKEY
+    S" +Line" 5 ED-FKEY  S" -Line" 6 ED-FKEY  S" Type" 7 ED-FKEY
+    S" Exit" 10 ED-FKEY  S" Shad#" 11 ED-FKEY  S" Shadow" 12 ED-FKEY
+    ED-DIM S"  PgUp/Dn" ED-TYPE  ED-EOL ;      // 80 columns (ED-EMIT cuts the rest)
+// ED-DRAW ( -- ) draw what changed: the rows around the text always, the lines all or
+// only the cursor's (and the one it left)
+: ED-DRAW ( -- )
+    ED-HEADER ED-RULER
+    ED-ALL? @ IF
+        56 0 DO I ED-DRAW-LINE LOOP  ED-KEYS  FALSE ED-ALL? !
+    ELSE
+        ED-OLDROW @ ED-DRAW-LINE  ED-ROW @ ED-DRAW-LINE
+    THEN
+    ED-ROW @ ED-OLDROW !  ED-STATUS ;
+// ED-CURSOR ( -- ) the screen's cursor (KEY shows it) where the editor's is
+: ED-CURSOR ( -- )
+    ED-TITLE? @ IF ED-TCOL @ ED-TITLE-COL @ + 0 ELSE ED-COL @ 4 + ED-ROW @ 2 + THEN AT-XY ;
+
+// ================================================================ editing
+// ED-PRINTABLE? ( x -- f ) a character that goes into the text (32 .. 126, 160 .. 255)
+: ED-PRINTABLE? ( x -- f )  DUP 32 127 WITHIN SWAP 160 256 WITHIN OR ;
+// ED-LAST ( a n -- u ) the index after the last character (not a space) of a n
+: ED-LAST ( a n -- u )
+    BEGIN DUP WHILE 2DUP 1- + C@ BL > IF NIP EXIT THEN 1- REPEAT NIP ;
+// ED-HERE ( -- a ) the cursor's character in ED-BUF
+: ED-HERE ( -- a )  ED-ROW @ ED-LINE ED-COL @ + ;
+// ED-PUT ( c -- ) a character at the cursor (inserted or over it), the cursor on
+: ED-PUT ( c -- )
+    ED-INSERT? @ IF
+        ED-ROW @ ED-LINE 71 + C@ BL <> IF DROP S" the line is full" ED-SAY EXIT THEN
+        ED-HERE DUP 1+ 71 ED-COL @ - MOVE
+    THEN
+    ED-HERE C!  ED-COL @ 1+ 71 MIN ED-COL !  ED-CHANGE ;
+// ED-DEL ( -- ) the character at the cursor out, the rest of the line to the left
+: ED-DEL ( -- )
+    ED-HERE DUP 1+ SWAP 71 ED-COL @ - MOVE  BL ED-ROW @ ED-LINE 71 + C!  ED-CHANGE ;
+// ED-BS ( -- ) backspace: the character left of the cursor out (overwrite: blank)
+: ED-BS ( -- )
+    ED-COL @ 0= IF EXIT THEN
+    -1 ED-COL +!  ED-INSERT? @ IF ED-DEL ELSE BL ED-HERE C! ED-CHANGE THEN ;
+// ED-BLANK? ( l -- f ) line l all spaces
+: ED-BLANK? ( l -- f )  ED-LINE 72 ED-LAST 0= ;
+// ED-INS-LINE ( -- ) F5: a blank line at the cursor, the lines below one down (the
+// last line must be blank)
+: ED-INS-LINE ( -- )
+    55 ED-BLANK? 0= IF S" the last line is not blank" ED-SAY EXIT THEN
+    ED-ROW @ ED-LINE DUP 72 + 55 ED-ROW @ - 72 * MOVE
+    ED-ROW @ ED-LINE 72 BL FILL  ED-CHANGE TRUE ED-ALL? ! ;
+// ED-DEL-LINE ( -- ) F6: the cursor's line out, the lines below one up
+: ED-DEL-LINE ( -- )
+    ED-ROW @ ED-LINE DUP 72 + SWAP 55 ED-ROW @ - 72 * MOVE
+    55 ED-LINE 72 BL FILL  ED-CHANGE TRUE ED-ALL? ! ;
+// ED-FRESH? ( -- a ) true: ED-ASK shows its first number, the first digit replaces it
+VARIABLE ED-FRESH?
+// ED-ASK ( a n u0 -- u true | false ) a number typed in the status row after the
+// prompt a n, u0 to start with (a digit first replaces it, Backspace edits it): Enter
+// takes it, Esc gives up
+: ED-ASK ( a n u0 -- u true | false )
+    >R  TRUE ED-FRESH? !
+    BEGIN
+        0 58 ED-AT ED-BRIGHT 2DUP ED-TYPE  ED-NORMAL R@ 0 ED-.R
+        ED-X @ ED-EOL 58 AT-XY
+        EKEY
+        DUP 13 = IF DROP 2DROP R> TRUE EXIT THEN
+        DUP 27 = IF DROP 2DROP R> DROP FALSE EXIT THEN
+        DUP 8 = OVER 127 = OR IF DROP R> 10 / >R ELSE
+        DUP DIGIT? IF
+            ED-FRESH? @ IF R> DROP 0 >R THEN
+            R@ 100000000 < IF [CHAR] 0 - R> 10 * + >R ELSE DROP THEN
+        ELSE DROP THEN THEN
+        FALSE ED-FRESH? !
+    AGAIN ;
+// ED-SET ( a n u0 offset -- ) F4, F11: ask for a block number (u0 to start with), into
+// the header at offset (a change only when it differs)
+: ED-SET ( a n u0 offset -- )
+    >R ED-ASK IF
+        ED-BUF R@ + 2DUP @ <> IF ! ED-CHANGE ELSE 2DROP THEN
+    THEN R> DROP ;
+// ED-SHADOW-U0 ( -- u ) F11 starts with: the shadow block; none: an even block u + 1
+: ED-SHADOW-U0 ( -- u )
+    ED-SHADOW@ ?DUP IF EXIT THEN  ED-BLK @ DUP 1 AND IF DROP 0 ELSE 1+ THEN ;
+// ED-NEXT-TYPE ( -- ) F7: the block's type, the next one: 0 ordinary, 1 a part, 2 an
+// application, 0 again
+: ED-NEXT-TYPE ( -- )
+    ED-BUF 56 + DUP C@ 1+ DUP 2 > IF DROP 0 THEN SWAP C!  ED-CHANGE ;
+// ED-EXIT ( -- ) F10: end (with changes: only when pressed twice)
+: ED-EXIT ( -- )
+    ED-CHANGED? @ ED-ARMED? @ 0= AND IF
+        TRUE ED-ARMED? !  S" not written: F10 again to exit" ED-SAY
+    ELSE
+        TRUE ED-DONE? !
+    THEN ;
+// ED-TEXT-KEY ( x -- ) a key for the text
+: ED-TEXT-KEY ( x -- )
+    DUP K-UP = IF DROP ED-ROW @ IF -1 ED-ROW +! ELSE TRUE ED-TITLE? ! THEN EXIT THEN
+    DUP K-DOWN = IF DROP ED-ROW @ 1+ 55 MIN ED-ROW ! EXIT THEN
+    DUP K-LEFT = IF DROP ED-COL @ 1- 0 MAX ED-COL ! EXIT THEN
+    DUP K-RIGHT = IF DROP ED-COL @ 1+ 71 MIN ED-COL ! EXIT THEN
+    DUP K-HOME = IF DROP 0 ED-COL ! EXIT THEN
+    DUP K-END = IF DROP ED-ROW @ ED-LINE 72 ED-LAST 71 MIN ED-COL ! EXIT THEN
+    DUP K-DELETE = IF DROP ED-DEL EXIT THEN
+    DUP 13 = IF DROP 0 ED-COL ! ED-ROW @ 1+ 55 MIN ED-ROW ! EXIT THEN
+    DUP 9 = IF DROP ED-COL @ 8 + -8 AND 71 MIN ED-COL ! EXIT THEN
+    DUP 8 = OVER 127 = OR IF DROP ED-BS EXIT THEN
+    DUP ED-PRINTABLE? IF ED-PUT EXIT THEN
+    DROP ;
+// ED-T-DEL ( -- ) the title's character at the cursor out, the rest to the left
+: ED-T-DEL ( -- )
+    ED-TITLE ED-TCOL @ + DUP 1+ SWAP 31 ED-TCOL @ - MOVE  BL ED-TITLE 31 + C!  ED-CHANGE ;
+// ED-TITLE-KEY ( x -- ) a key for the title (always over the character)
+: ED-TITLE-KEY ( x -- )
+    DUP K-LEFT = IF DROP ED-TCOL @ 1- 0 MAX ED-TCOL ! EXIT THEN
+    DUP K-RIGHT = IF DROP ED-TCOL @ 1+ 31 MIN ED-TCOL ! EXIT THEN
+    DUP K-HOME = IF DROP 0 ED-TCOL ! EXIT THEN
+    DUP K-END = IF DROP ED-TITLE 32 ED-LAST 31 MIN ED-TCOL ! EXIT THEN
+    DUP K-DOWN = OVER 13 = OR IF DROP FALSE ED-TITLE? ! EXIT THEN
+    DUP K-DELETE = IF DROP ED-T-DEL EXIT THEN
+    DUP 8 = OVER 127 = OR IF DROP ED-TCOL @ IF -1 ED-TCOL +! ED-T-DEL THEN EXIT THEN
+    DUP ED-PRINTABLE? IF ED-TITLE ED-TCOL @ + C!  ED-TCOL @ 1+ 31 MIN ED-TCOL !  ED-CHANGE EXIT THEN
+    DROP ;
+// ED-KEY ( x -- ) a key: the function keys, Insert, Page Up / Down, then the title's
+// or the text's keys
+: ED-KEY ( x -- )
+    0 0 ED-SAY
+    DUP K-F1 9 + <> IF FALSE ED-ARMED? ! THEN
+    DUP K-F1 = IF DROP ED-TITLE? @ 0= ED-TITLE? ! EXIT THEN
+    DUP K-F1 1 + = IF DROP ED-SAVE EXIT THEN
+    DUP K-F1 2 + = IF DROP ED-RESTORE EXIT THEN
+    DUP K-F1 3 + = IF DROP S" next block (0: none): " ED-BUF 36 + @ 36 ED-SET EXIT THEN
+    DUP K-F1 4 + = IF DROP ED-INS-LINE EXIT THEN
+    DUP K-F1 5 + = IF DROP ED-DEL-LINE EXIT THEN
+    DUP K-F1 6 + = IF DROP ED-NEXT-TYPE EXIT THEN
+    DUP K-PRIOR = IF DROP ED-BACK EXIT THEN
+    DUP K-NEXT = IF DROP ED-ON EXIT THEN
+    DUP K-INSERT = IF DROP ED-INSERT? @ 0= ED-INSERT? ! EXIT THEN
+    DUP K-F1 9 + = IF DROP ED-EXIT EXIT THEN
+    DUP K-F1 10 + = IF DROP S" shadow block (0: none): " ED-SHADOW-U0 40 ED-SET EXIT THEN
+    DUP K-F1 11 + = IF DROP ED-FLIP EXIT THEN
+    ED-TITLE? @ IF ED-TITLE-KEY ELSE ED-TEXT-KEY THEN ;
+// ED-LOOP ( -- ) draw, wait for a key, do it; until F10
+: ED-LOOP ( -- )
+    FALSE ED-DONE? !  FALSE ED-ARMED? !
+    BEGIN ED-DRAW ED-CURSOR EKEY ED-KEY ED-DONE? @ UNTIL ;
+FORTH-WORDLIST SET-CURRENT            // EDIT into FORTH, EDITOR still searched
+
+// EDIT ( u -- ) edit source block u on the whole screen. F1 title / text, F2 write the
+// block, F3 restore it from the card, F4 the next block (LOAD goes on with it), F5 F6
+// insert / delete a line, F7 the block's type, Page Up / Page Down the block 2
+// before / after, Insert
+// insert / overwrite, F10 exit, F11 set the shadow block, F12 go to it (from a shadow block:
+// back to its source block). The screen comes back as it was.
+: EDIT ( u -- )
+    DUP BLOCK DROP                      // a block that is not there: the error now
+    BASE @ >R DECIMAL                   // the numbers in decimal (BASE back after)
+    ED-SCREEN SCREEN-SAVE
+    TEXT 0 60 TEXT-WINDOW
+    TRUE ED-INSERT? !  0 ED-OLDROW !
+    ['] ED-LOAD CATCH ?DUP 0= IF ['] ED-LOOP CATCH THEN
+    ED-SCREEN SCREEN-RESTORE
+    R> BASE !  THROW ;
+
+ONLY FORTH DEFINITIONS

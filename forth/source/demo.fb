@@ -1,0 +1,295 @@
+demo.fb: the mp32 demo, its graphics and text mixed in blocks of 8 x 8.
+
+  make blocks FB=source/demo.fb FIRST=1024 PORT=COM4
+  on the board:  1024 RECEIVE   then  1024 LOAD   (loads it and starts it)
+
+Seven pictures: the title, the palette, lines, circles, boxes, the screen
+split (graphics above, a text window below that scrolls in hardware), and
+the 8 x 8 blocks switched between text and graphics, then from the
+start again: it runs until ESC. A key: the next picture. DEMO starts it
+again. Its words are in the vocabulary DEMOS
+(ALSO DEMOS finds them), DEMO itself in FORTH.
+
+These lines, before the first @block, are a comment: they stay on the PC.
+
+@block title="mp32 demo" type=app
+// mp32 demo: the vocabulary, the variables, waiting for the frames
+DECIMAL
+VOCABULARY DEMOS
+ALSO DEMOS DEFINITIONS              // the demo's words into DEMOS
+ALSO SYSTEM                         // FRAMES
+
+VARIABLE D-QUIT   VARIABLE D-SKIP   VARIABLE SEED
+VARIABLE TX  VARIABLE TY  VARIABLE TI  VARIABLE TP     // the text
+VARIABLE K   VARIABLE LC  VARIABLE LN
+VARIABLE CX  VARIABLE CY  VARIABLE CC                   // a circle
+VARIABLE VX  VARIABLE VY  VARIABLE VD
+VARIABLE BX  VARIABLE BY  VARIABLE DX  VARIABLE DY      // the ball
+
+: D-KEY? ( -- f )   // a key? then it is taken; ESC: the end
+    KEY? DUP IF DROP EKEY 27 = IF TRUE D-QUIT ! THEN TRUE THEN ;
+: TICK ( n -- )     // wait n frames (60 a second), less after a key
+    D-SKIP @ IF DROP EXIT THEN
+    FRAMES @ +
+    BEGIN
+        PAUSE D-KEY? IF TRUE D-SKIP ! THEN
+        D-SKIP @  FRAMES @ 2 PICK - 0>=  OR
+    UNTIL DROP ;
+: SKIP? ( -- f )  D-SKIP @ ;
+: PACE ( i -- )  3 AND 0= IF 1 TICK THEN ;   // a frame each 4th
+: RND ( n -- u )   // a random number 0 .. n-1
+    SEED @ 1103515245 * 12345 + DUP SEED !
+    15 RSHIFT 65535 AND SWAP MOD ;
+@shadow
+the mp32 demo: block 1024 starts it, LOAD goes on with 1026, 1028, ...
+
+VOCABULARY DEMOS: the demo's words, apart from FORTH's; ALSO SYSTEM
+for FRAMES, the frame counter (60 a second) of the vertical sync.
+
+D-QUIT   ESC was pressed: no more pictures
+D-SKIP   a key was pressed: this picture ends (its loops LEAVE)
+D-KEY?   ( -- f ) a key? it is taken (EKEY), ESC sets D-QUIT
+TICK     ( n -- ) waits for n frames: the drawing goes in step with the
+         screen; a key ends the wait (and every one after it in the
+         picture)
+SKIP?    ( -- f ) the picture is to end
+PACE     ( i -- ) a frame every 4th i: the drawing can be watched
+RND      ( n -- u ) a random number 0 .. n-1 (a linear congruential
+         generator; DEMO seeds it from FRAMES)
+
+@block title="mp32 demo: drawing" type=part
+// drawing: text in its colours, areas of blocks (the rectangles are
+// FORTH's: P-RECT the outline, G-RECT filled, both x y w h colour)
+: INK ( ink paper -- )  TP ! TI ! ;
+: AT ( col row -- )  TY ! TX ! ;
+: CH ( c -- )  TY @ TX @ TI @ TP @ T!  1 TX +! ;
+: TXT ( a n -- )  0 ?DO DUP I + C@ CH LOOP DROP ;
+: CTR ( a n row -- )  OVER 2/ 40 SWAP - SWAP AT TXT ;  // centred
+: BLANKS ( col row w h -- )   // spaces in the colours of INK
+    0 ?DO DUP 0 ?DO 2 PICK I + 2 PICK J + AT BL CH LOOP LOOP
+    DROP 2DROP ;
+: T-AREA ( col row w h -- )   // these blocks show text
+    0 ?DO DUP 0 ?DO 2 PICK I + 2 PICK J + T-XY LOOP LOOP
+    DROP 2DROP ;
+: LABEL ( a n -- )   // the bottom row: text, white on dark grey
+    59 T-ROW  1 11 INK  0 59 80 1 BLANKS  59 CTR ;
+: FRESH ( -- )   // a new picture: all graphics, black, no text
+    FALSE D-SKIP !  GRAPHIC  0 60 TEXT-WINDOW  CLS CLG ;
+: COL+ ( -- c )  LC @ 1+ DUP LC !  216 MOD 16 + ;  // the colour cube
+@shadow
+The rectangles are FORTH's own words: P-RECT ( x y w h c -- ) the
+outline, G-RECT ( x y w h c -- ) filled (a row at a time with FILL:
+the pixels are bytes at $790000, 640 a row, the screen write-through);
+both leave out what is off the screen.
+INK      ( ink paper -- ) the colours for CH (palette numbers)
+AT       ( col row -- ) where CH writes next
+CH       ( c -- ) a character there, in the colours of INK (T!)
+TXT      ( a n -- ) a string with CH
+CTR      ( a n row -- ) a string centred in a row
+BLANKS   ( col row w h -- ) an area of spaces in the colours of INK
+T-AREA   ( col row w h -- ) an area of 8 x 8 blocks shows text (T-XY);
+         the rest of the screen stays graphics
+LABEL    ( a n -- ) the bottom row text, the string in it
+FRESH    ( -- ) a new picture: every block graphics, the text window
+         all 60 rows, text and pixels blank
+COL+     ( -- c ) the next colour of the 6 x 6 x 6 cube (16 .. 231)
+
+The palette: 0 .. 15 the C64's colours (0 black, 1 white, 7 yellow,
+11 dark grey, 12 grey, 13 light green, 14 light blue), 16 .. 231 the
+cube 16 + 36 r + 6 g + b (each 0 .. 5), 232 .. 255 greys.
+
+@block title="mp32 demo: circles, title" type=part
+// circles (the midpoint algorithm), the title picture
+: PLOT ( dx dy -- )  CY @ + SWAP CX @ + SWAP CC @ P! ;
+: 4P ( x y -- )   // the four mirror images of a point
+    2DUP PLOT  2DUP NEGATE PLOT
+    2DUP SWAP NEGATE SWAP PLOT  SWAP NEGATE SWAP NEGATE PLOT ;
+: 8P ( x y -- )  2DUP 4P SWAP 4P ;
+: CIRCLE ( xc yc r c -- )
+    CC ! ROT CX ! SWAP CY !
+    DUP VY !  0 VX !  1 SWAP - VD !
+    BEGIN VX @ VY @ <= WHILE
+        VX @ VY @ 8P
+        VD @ 0< IF
+            VX @ 2* 3 + VD +!
+        ELSE
+            VX @ VY @ - 2* 5 + VD +!  -1 VY +!
+        THEN
+        1 VX +!
+    REPEAT ;
+
+: S-TITLE ( -- )
+    FRESH
+    60 0 DO   // 60 rectangles, one inside the other
+        I 4 * K !  K @ K @ 640 K @ 2* - 480 K @ 2* - I 3 * 16 + P-RECT
+        1 TICK  SKIP? IF LEAVE THEN
+    LOOP
+    12 19 56 22 T-AREA  0 0 INK 12 19 56 22 BLANKS
+    7 0 INK   S" m p 3 2" 22 CTR
+    1 0 INK
+    S" a 32-bit computer of its own, on a Tang Nano 20K" 25 CTR
+    14 0 INK
+    S" 640 x 480 pixels, 256 colours, 80 x 60 characters" 27 CTR
+    S" text and graphics mixed, in blocks of 8 x 8 pixels" 28 CTR
+    13 0 INK
+    S" written in FORTH: source blocks 1024 .. on the card" 32 CTR
+    S" (these letters are text blocks inside the picture)" 33 CTR
+    12 0 INK  S" a key: the next picture      ESC: the end" 38 CTR
+    600 TICK ;
+@shadow
+PLOT     ( dx dy -- ) the point at CX + dx, CY + dy in the colour CC
+4P 8P    the points of a circle mirrored into its 4 / 8 parts
+CIRCLE   ( xc yc r c -- ) a circle: the midpoint algorithm walks one
+         eighth of it (x from 0 up to y), VD the error term, 8P draws
+         the other seven parts; P! leaves out what is off the screen
+
+S-TITLE  the title: 60 rectangles drawn one a frame (P-RECT), then
+         an area of 56 x 22 blocks in the middle made text (T-AREA)
+         and written in colours (T!): the letters lie
+         inside the picture, which goes on around them
+
+@block title="mp32 demo: palette, lines" type=part
+// the palette, the lines
+: SWATCH ( i j -- )   // colour 16 j + i as a box of 36 x 24
+    2DUP 16 * + >R  SWAP 40 * 2 +  SWAP 27 * 48 +  36 24 R> G-RECT ;
+: S-PALETTE ( -- )
+    FRESH  0 0 80 6 T-AREA
+    1 0 INK   S" the palette: 256 colours" 1 CTR
+    12 0 INK
+    S" 0 .. 15 the C64's colours,  16 .. 231 a cube of 6 x 6 x 6," 3 CTR
+    S" 232 .. 255 greys;  each pixel is one byte" 4 CTR
+    16 0 DO
+        16 0 DO I J SWATCH LOOP
+        1 TICK  SKIP? IF LEAVE THEN
+    LOOP
+    400 TICK ;
+
+: RAY ( x y -- )  >R >R 320 236 R> R> COL+ P-LINE ;  // from the middle
+: S-LINES ( -- )
+    FRESH  S" lines: P-LINE draws any slope (Bresenham)" LABEL
+    80 0 DO I 8 * 0 RAY        I PACE  SKIP? IF LEAVE THEN LOOP
+    59 0 DO 639 I 8 * RAY      I PACE  SKIP? IF LEAVE THEN LOOP
+    80 0 DO 632 I 8 * - 471 RAY  I PACE  SKIP? IF LEAVE THEN LOOP
+    59 0 DO 0 464 I 8 * - RAY  I PACE  SKIP? IF LEAVE THEN LOOP
+    400 TICK ;
+@shadow
+SWATCH     ( i j -- ) one colour of the palette as a box, in a grid
+           of 16 x 16 below the text rows
+S-PALETTE  the palette: the rows 0 .. 5 text (T-AREA), the rest the
+           256 colours, a row of 16 a frame
+
+RAY        ( x y -- ) a line from the middle to x y, the next colour
+S-LINES    rays to every 8th point of the edge, 4 a frame, all the
+           colours of the cube in turn; the bottom row is text (LABEL)
+
+@block title="mp32 demo: circles, boxes" type=part
+// random circles and boxes
+: S-CIRCLES ( -- )
+    FRESH
+    S" circles: the midpoint algorithm, a P! for each point" LABEL
+    300 0 DO
+        640 RND  472 RND  110 RND 6 +  216 RND 16 +  CIRCLE
+        I 1 AND IF 1 TICK THEN  SKIP? IF LEAVE THEN
+    LOOP
+    300 TICK ;
+: S-BOXES ( -- )
+    FRESH  S" boxes: G-RECT fills them, P-RECT draws the outlines" LABEL
+    600 0 DO
+        640 RND  472 RND  48 RND 4 +  36 RND 4 +  256 RND
+        I 3 AND IF G-RECT ELSE P-RECT THEN
+        I PACE  SKIP? IF LEAVE THEN
+    LOOP
+    300 TICK ;
+@shadow
+S-CIRCLES  300 circles at random, 2 a frame: CIRCLE ( xc yc r c )
+S-BOXES    600 boxes at random, 4 a frame: 3 of 4 filled (G-RECT),
+           the 4th an outline (P-RECT); what lies past the edge is
+           left out
+
+@block title="mp32 demo: split screen" type=part
+// graphics above, a text window below that scrolls in hardware
+: STEP-X ( -- )
+    BX @ DX @ +  DUP 8 < OVER 607 > OR IF
+        DROP DX @ NEGATE DX !  BX @ DX @ +
+    THEN BX ! ;
+: STEP-Y ( -- )
+    BY @ DY @ +  DUP 8 < OVER 287 > OR IF
+        DROP DY @ NEGATE DY !  BY @ DY @ +
+    THEN BY ! ;
+: S-SPLIT ( -- )
+    FRESH  40 20 T-WINDOW     // rows 40 .. 59 text, the window
+    0 0 640 320 82 P-RECT     // around the picture (rows 0 .. 39)
+    100 BX !  50 BY !  3 DX !  2 DY !  0 LN !
+    1200 0 DO
+        BX @ BY @ 24 24 0 G-RECT  STEP-X STEP-Y
+        BX @ BY @ 24 24 I 216 MOD 16 + G-RECT
+        I 30 MOD 0= IF
+            CR ." line " LN @ .  1 LN +!
+            ." : rows 40 .. 59 scroll in hardware, the picture stays"
+        THEN
+        1 TICK  SKIP? IF LEAVE THEN
+    LOOP ;
+@shadow
+STEP-X STEP-Y  the ball moves on by DX, DY; at an edge it turns back
+S-SPLIT  T-WINDOW makes the rows 40 .. 59 text and the text window,
+         the rows above graphics: a ball bounces in the picture, a
+         frame at a time (erased, moved, drawn), while CR and ." write
+         lines into the window, which scrolls: the video unit's SCROLL
+         register moves it, no text is copied, and the graphics above
+         do not move
+
+@block title="mp32 demo: blocks, DEMO" type=part
+// every 8 x 8 block text or graphics, both kept; DEMO
+: TEXT-FILL ( -- )   // every text cell, while the blocks show pixels
+    60 0 DO
+        0 I AT  I 36 MOD 196 + 0 INK
+        80 0 DO S" mp32 " DROP I 5 MOD + C@ CH LOOP
+    LOOP ;
+: CHECKER ( phase -- )   // squares of 4 x 4 blocks, text or graphics
+    59 0 DO 80 0 DO
+        I 4 / J 4 / + OVER + 1 AND IF I J T-XY ELSE I J G-XY THEN
+    LOOP LOOP DROP ;
+: S-BLOCKS ( -- )
+    FRESH
+    12 0 DO
+        16 0 DO I 40 * J 40 * 40 40 I J 7 * + 216 MOD 16 + G-RECT LOOP
+        1 TICK  SKIP? IF LEAVE THEN
+    LOOP
+    TEXT-FILL
+    S" each 8 x 8 block shows text or pixels; both are kept" LABEL
+    60 TICK
+    80 0 DO I T-COL  1 TICK  SKIP? IF LEAVE THEN LOOP  60 TICK
+    80 0 DO I G-COL  1 TICK  SKIP? IF LEAVE THEN LOOP  59 T-ROW
+    8 0 DO I CHECKER  30 TICK  SKIP? IF LEAVE THEN LOOP
+    200 TICK ;
+: S-END ( -- )  TEXT 0 60 TEXT-WINDOW CLS ;
+: SCENE ( xt -- )  D-QUIT @ IF DROP ELSE EXECUTE THEN ;
+: (DEMO) ( -- )   // the pictures, again and again until ESC
+    FALSE D-QUIT !  FRAMES @ SEED !
+    BEGIN
+        ['] S-TITLE SCENE  ['] S-PALETTE SCENE  ['] S-LINES SCENE
+        ['] S-CIRCLES SCENE  ['] S-BOXES SCENE  ['] S-SPLIT SCENE
+        ['] S-BLOCKS SCENE
+    D-QUIT @ UNTIL ;
+
+FORTH-WORDLIST SET-CURRENT      // DEMO into FORTH, DEMOS searched
+: DEMO ( -- )   // the demo; ESC ends it; the screen is text after it
+    ['] (DEMO) CATCH  S-END  THROW
+    CR ." the end of the mp32 demo: DEMO shows it again" ;
+ONLY FORTH DEFINITIONS
+DEMO
+@shadow
+TEXT-FILL  writes every text cell ("mp32 mp32 ...", a colour a row)
+           while every block shows pixels: the text is there, unseen
+CHECKER    ( phase -- ) squares of 4 x 4 blocks: text and graphics
+S-BLOCKS   a picture of tiles, then the hidden text: T-COL turns it on
+           a column at a time, G-COL off again, then checkerboards;
+           the mode RAM says text or pixels for each 8 x 8 block, and
+           switching it back shows what was there: nothing is redrawn
+S-END      every block text, the text window all 60 rows, blank
+SCENE      ( xt -- ) a picture, unless ESC was pressed
+(DEMO)     the pictures one after the other, round and round, until
+           ESC (D-QUIT): then the scenes left are passed over
+DEMO       in FORTH: the demo; whatever happens (an error too) the
+           screen is text again after it. The last line of this block
+           starts it: 1024 LOAD loads the demo and runs it.

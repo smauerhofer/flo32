@@ -22,6 +22,10 @@
 #   make install PORT=COM4
 #                   the terminal; type INSTALL: build/forth.img goes onto the card
 #                   (the range BOOT), which then boots it
+#   make blocks FB=demo.fb [FIRST=1024] PORT=COM4
+#                   FORTH source written here (demo.fb, tools/blocks.py: @block and
+#                   @shadow sections) as source blocks: build/demo.blk, then the
+#                   terminal; type 1024 RECEIVE: the blocks go to 1024, 1025, ...
 #   make fonts PORT=COM4
 #                   the terminal; type 256 RECEIVE: ../computer/build/fonts.bin goes
 #                   onto the card (the range FONTS)
@@ -44,6 +48,7 @@ LD       = $(TOOLS)/mp32ld
 IMG      = $(TOOLS)/mp32img
 PYTHON  ?= python
 PORT    ?= COM4
+FIRST   ?= 1024
 WAIT    ?= 30
 COMP     = ../computer
 OS_FLASH = 0x400000
@@ -133,6 +138,14 @@ term:
 install: $(BUILD)/forth.img
 	$(PYTHON) $(COMP)/boot_serial.py --port $(PORT) --terminal-only --send $(BUILD)/forth.img
 
+BLK_OUT = $(BUILD)/$(notdir $(basename $(FB))).blk
+
+blocks:
+	@test -n "$(FB)" || { echo "make blocks FB=file.fb [FIRST=1024] PORT=COM4"; exit 1; }
+	mkdir -p $(BUILD)
+	$(PYTHON) tools/blocks.py --first $(FIRST) -o $(BLK_OUT) $(FB)
+	$(PYTHON) $(COMP)/boot_serial.py --port $(PORT) --terminal-only --send $(BLK_OUT)
+
 fonts:
 	$(PYTHON) $(COMP)/boot_serial.py --port $(PORT) --terminal-only --send $(COMP)/build/fonts.bin
 
@@ -142,5 +155,5 @@ burn: $(BUILD)/forth.img
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all heads reference test test-quick test-edit boot-serial send term install fonts burn clean
+.PHONY: all heads reference test test-quick test-edit boot-serial send term install blocks fonts burn clean
 .PRECIOUS: $(BUILD)/forth.o $(BUILD)/forth.bin

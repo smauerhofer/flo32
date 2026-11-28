@@ -131,7 +131,8 @@ it, change `SYSTEM` in `memmap.inc`.
 | `00D4` | 84 | `VSYNC-RATE` | the vertical sync rate: the jiffies a second (60, COLD) |
 | `00D8` | 88 | `G_DAY` | 86400: the seconds of a day (for the frame handler) |
 | `00DC` | 92 | `DAYS` | the date: the days since 1970-01-01, + 1 at midnight |
-| `00E0 - 03FF` | | | free |
+| `00E0` | 96 | `SYSTEM-WORDLIST` | the word list SYSTEM: its newest word (the system's variables) |
+| `00E4 - 03FF` | | | free |
 
 ### The drivers' state (SYSTEM + `0C00`, `G_DRV`)
 

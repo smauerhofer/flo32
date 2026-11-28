@@ -81,7 +81,11 @@ The search order (`CONTEXT`, `#ORDER`) and `CURRENT` are in the user area; FORTH
 2012's word lists (`WORDLIST`, `SET-ORDER`, `VOCABULARY`, ...) are in `editor.fs`. A
 `WORDLIST` is a cell at HERE; a `VOCABULARY`'s body is its word list's cell, then a
 link to the vocabulary before (`VOC-LINK`), then its name (for `ORDER`). The kernel's
-words and `editor.fs` are in FORTH, the editor's own words in EDITOR.
+words and `editor.fs` are in FORTH, the editor's own words in EDITOR, the system's
+variables in SYSTEM. In `forth.s` a line `; @chain SYSTEM` makes the headers after it
+a chain of their own (each links to the word before it in that chain, the first to 0)
+until `; @chain FORTH`; `SYSTEM_LAST` is its newest word, as `KERNEL_LAST` is FORTH's,
+and COLD puts it into SYSTEM-WORDLIST's cell. `tools/heads.py` checks each chain.
 
 ## Compiling
 

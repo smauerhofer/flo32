@@ -3,6 +3,8 @@ build/
 *.vvp
 *.vcd
 *.fs
+!forth/*.fs
+*.blk
 *.json
 
 # the C# toolchain: what Visual Studio and dotnet build

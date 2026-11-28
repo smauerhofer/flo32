@@ -116,6 +116,7 @@ KERNEL = {
 "#ORDER":("-- a","User variable: how many word lists of CONTEXT are searched (1 .. 8)."),
 "CURRENT":("-- a","User variable: the word list new definitions go into (GET-CURRENT, SET-CURRENT)."),
 "FORTH-WORDLIST":("-- wid","The FORTH word list: the kernel's words and the rest of the system."),
+"SYSTEM-WORDLIST":("-- wid","The word list SYSTEM: the system's variables (FRAMES, CLOCK, CONTEXT, ...)."),
 "DAYS":("-- a","Variable: the date, the days since 1970-01-01 (0 at COLD); + 1 when CLOCK goes from 23:59:59 to 00:00:00."),
 "VSYNC-RATE":("-- a","Variable: the vertical sync rate, the jiffies a second (60): the clock counts a second each VSYNC-RATE jiffies."),
 "HEX":("--","Set BASE to 16."),
@@ -288,14 +289,23 @@ VOC_RE = re.compile(r'(\S+)\s+(?:DEFINITIONS|SET-CURRENT)\b')
 FLAGS = {"0": "", "F_IMMEDIATE": "I", "F_COMPILE": "C", "F_IC": "I C"}
 
 
+CHAIN_RE = re.compile(r'^\s*;\s*@chain\s+(\S+)')
+
+
 def kernel_words(path):
-    words = []
+    """(name, flags, vocabulary) of every kernel word; "; @chain X" switches the
+    vocabulary (as tools/heads.py)."""
+    words, voc = [], "FORTH"
     for line in open(path, encoding="latin-1"):
+        c = CHAIN_RE.match(line)
+        if c:
+            voc = c.group(1).upper()
+            continue
         m = HEAD_RE.match(line)
         if m:
             name = m.group(2).replace('\\"', '"')
             flags = m.group(3).strip() if m.group(1) == "HEAD" else "0"
-            words.append((name, flags))
+            words.append((name, flags, voc))
     return words
 
 
@@ -321,7 +331,8 @@ def forth_words(path):
         if lines[k][:1] not in ("", " ", ":", "/"):
             v = VOC_RE.search(lines[k].split("//")[0])
         if v:
-            voc = "FORTH" if v.group(1) in ("FORTH", "FORTH-WORDLIST") else v.group(1).upper()
+            w = v.group(1).upper()
+            voc = w[:-len("-WORDLIST")] if w.endswith("-WORDLIST") else w
         k += 1
     names = [n for n, _ in defined]
     missing = [n for n in names if n not in docs]
@@ -338,28 +349,36 @@ def cell(s):
 def main():
     fs, ed, out = sys.argv[1:4]
     kw = kernel_words(fs)
-    missing = [n for n, _ in kw if n not in KERNEL]
-    extra = set(KERNEL) - {n for n, _ in kw}
+    missing = [n for n, _, _ in kw if n not in KERNEL]
+    extra = set(KERNEL) - {n for n, _, _ in kw}
     if missing or extra:
         sys.exit(f"reference: no description for {missing}, no word for {sorted(extra)}")
-    rows = [(n, KERNEL[n][0], FLAGS[f], KERNEL[n][1], "") for n, f in kw]
-    rows += [(n, s, "", d, "F" if v == "FORTH" else "F " + v[0]) for n, s, d, v in forth_words(ed)]
+    # each row: name, stack, flags, description, vocabulary
+    rows = [(n, KERNEL[n][0], FLAGS[f], KERNEL[n][1], v) for n, f, v in kw]
+    rows += [(n, s, "F", d, v) for n, s, d, v in forth_words(ed)]
+    vocs = ["FORTH"] + sorted({r[4] for r in rows} - {"FORTH"})
+    count = {v: sum(1 for r in rows if r[4] == v) for v in vocs}
     lines = ["# mp32 FORTH word reference", "",
-             f"Every word, {len(rows)} in all, in alphabetical order (ASCII: symbols, then",
-             "digits, then letters). Names are case-insensitive. Made by `tools/reference.py`",
-             "from `forth.s` (the kernel's words) and `editor.fs` (the words written in FORTH,",
-             "which COLD compiles: marked **F**). All are in the FORTH vocabulary but those",
-             "marked **E**: the editor's, in the EDITOR vocabulary (`ALSO EDITOR` finds them).", "",
+             f"Every word, {len(rows)} in all, by vocabulary: "
+             + ", ".join(f"{v} ({count[v]})" for v in vocs) + ".",
+             "In each, the words are in alphabetical order (ASCII: symbols, then digits, then",
+             "letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`",
+             "(the kernel's words) and `editor.fs` (the words written in FORTH, which COLD",
+             "compiles: marked **F**). FORTH is searched after COLD; the words of another",
+             "vocabulary are found after `ALSO name` (e.g. `ALSO EDITOR`).", "",
              "Flags: **I** immediate (runs while compiling), **C** compile only, **F** written in",
-             "FORTH, **E** in the EDITOR vocabulary. Stack effects: `n` signed, `u` unsigned, `x` any cell, `d`/`ud` double (64",
+             "FORTH. Stack effects: `n` signed, `u` unsigned, `x` any cell, `d`/`ud` double (64",
              "bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,",
              "`\"name\"` parsed from the input. Screen rows 0..59, columns 0..79; pixels x",
-             "0..639, y 0..479.", "",
-             "| word | stack | flags | description |", "|---|---|---|---|"]
-    for n, s, f, d, src in sorted(rows, key=lambda r: r[0].upper()):
-        fl = " ".join(x for x in (f, src) if x)
-        lines.append(f"| `{cell(n)}` | `( {cell(s)} )` | {fl} | {cell(d)} |")
-    open(out, "w", encoding="latin-1", newline="\n").write("\n".join(lines) + "\n")
+             "0..639, y 0..479.", ""]
+    for v in vocs:
+        lines += [f"## {v}", "",
+                  f"{count[v]} words.", "",
+                  "| word | stack | flags | description |", "|---|---|---|---|"]
+        for n, s, f, d, _ in sorted((r for r in rows if r[4] == v), key=lambda r: r[0].upper()):
+            lines.append(f"| `{cell(n)}` | `( {cell(s)} )` | {f} | {cell(d)} |")
+        lines.append("")
+    open(out, "w", encoding="latin-1", newline="\n").write("\n".join(lines))
     print(f"reference: {len(rows)} words")
 
 
