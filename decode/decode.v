@@ -1,7 +1,7 @@
 // decode.v: the processor's 32-bit address space, cut into the parts that answer.
 //
 //   0x0000_0000 - 0x007F_FFFF   SDRAM, 8 MB, through the cache (../cache/cache.v)
-//   0xF000_0000 - 0xF003_FFFF   the video unit (../display2/video.v), its own
+//   0xF000_0000 - 0xF003_FFFF   the video unit (../display/video.v), its own
 //                               addresses plus 0xF000_0000:
 //       0xF002_0000 -              font RAM (2,048 bytes a font, 4 rows a word)
 //       0xF003_0020                text_base

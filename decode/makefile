@@ -5,7 +5,7 @@
 
 BUILD ?= build
 CACHE  = ../cache
-VIDEO  = ../display2
+VIDEO  = ../display
 
 BLOCKS = decode.v $(CACHE)/cache.v $(CACHE)/sdram.v $(VIDEO)/video.v
 MODELS = $(CACHE)/sdram_model.v

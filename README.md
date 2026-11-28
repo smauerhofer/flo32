@@ -29,8 +29,7 @@ mp32 FORTH, 2080656 bytes free
 | `cpu` | The processor: one folder per pipeline stage (`stage1` fetch ... `stage5`), the interrupt controller, the instruction set (`isa.md`) and its design (`cpu.md`) |
 | `cache` | The cache and the SDRAM controller, with a model of the SDRAM |
 | `decode` | The instruction decoder |
-| `display2` | The video unit: 80 x 60 cells, each 8 x 8 block text or 8-bit graphics, a 256-colour palette, four fonts, lines read from the SDRAM in bursts |
-| `display` | The first video unit, kept for reference |
+| `display` | The video unit: 80 x 60 cells, each 8 x 8 block text or 8-bit graphics, a 256-colour palette, four fonts, lines read from the SDRAM in bursts |
 | `keyboard` | USB keyboard and mouse through a CH9350 module, both ways (the LEDs go back to the keyboard) |
 | `audio` | Sound through the board's I2S amplifier: two banks of samples, an interrupt when one is played |
 | `uart` | The serial port |
@@ -73,5 +72,5 @@ MIT: the text is in the `LICENSE` file.
 Code from other people keeps its own terms:
 
 - `computer/raster.v`, `computer/tmds.v`, `computer/serializer.v` and font 3 are copies from *Our Own 6502, Gate by Gate* (https://yvesrobert.com/6502), MIT, copyright (c) 2026 Yves Robert. Other parts start from the book's code too.
-- `display2/font8x8_ext_latin.h` (font 0, Latin-1) is public domain, by Daniel Hepper after Marcel Sondaar and the IBM VGA fonts.
+- `display/font8x8_ext_latin.h` (font 0, Latin-1) is public domain, by Daniel Hepper after Marcel Sondaar and the IBM VGA fonts.
 - Fonts 1 and 2 recreate the PETSCII character sets of the Commodore PET. They are not covered by the MIT license; their rights, if any remain, belong to their owners.

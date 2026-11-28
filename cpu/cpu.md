@@ -773,7 +773,7 @@ critical path is from TMPL / the stack pointers through the ALU's adder to
   clock, for the HDMI serializer): 126 / 3. Divide it in the PLL (the rPLL's
   `CLKOUTD3`, its fixed divide by 3), not with a flip-flop in the logic, so it is a
   real clock. (For 63 MHz later: `CLKOUTD` with `SDIV` = 2.)
-- The video unit (`display2/video.v`) already has the processor's clock `cpu_clk`
+- The video unit (`display/video.v`) already has the processor's clock `cpu_clk`
   apart from its pixel clock, with the handover between them; its SDRAM port is on
   `cpu_clk`.
 - The SDRAM at 42 MHz: the inverted clock is enough (`EXT_CLK` = 0, sdram.v). At 63
@@ -793,7 +793,7 @@ critical path is from TMPL / the stack pointers through the ALU's adder to
   after the boot loader; it says "heap full" and stops).
 - 63 MHz: see Timing. It would need a deeper pipeline; the registered `mem_stall` (a
   tick per memory access) is not done.
-- `display2`: at 42 and 54 MHz (`make test-clocks`) the video test bench reports 78
+- `display`: at 42 and 54 MHz (`make test-clocks`) the video test bench reports 78
   wrong pixels in scrolled.bmp (at 100 MHz none): that picture reads 5 lines past the
   demo pixels, which the processor's random traffic has not written into the SDRAM
   at the slower clocks. The test bench's model, not the video unit; to be fixed there.

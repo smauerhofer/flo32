@@ -63,7 +63,7 @@
 ;   $FFFF_0500  SPI flash: as the microSD
 ;   $0078_0000  the screen's text: 60 rows of 80 words (code, font, paper, ink); the
 ;               code is the character itself, Latin-1 (font 0,
-;               ../display2/tools/make_startfonts.py)
+;               ../display/tools/make_startfonts.py)
 ;
 ; Registers kept across the whole loader:
 ;   r9  $100  r10 UART  r11 text  r12 column * 4  r13 LEDs  r14 the row's address

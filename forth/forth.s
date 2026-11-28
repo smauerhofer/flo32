@@ -33,6 +33,8 @@
 ;     made with NEW-SOURCE, its lines at LINE; what the card is (SD-INFO, SD-BLOCKS, BLOCKS, SD-CSD,
 ;     SD-CID) and FONT (a font from the card into the font RAM).
 ;   - QUIT asks for each line with "> " and ends it with " ok".
+;   - text and graphics: the mode RAM per block (T-ROW, G-COL, T-WINDOW, ...), T! a
+;     character, P! P@ P-LINE P-HLINE P-VLINE the pixels, CLS, CLG.
 ;
 ; ---------------------------------------------------------------- the registers
 ;   T, S, R     the stacks' tops
@@ -877,6 +879,108 @@ cursor_flip:                            ; uses r0 .. r4
         XOR2    r1, r2                  ; ... and the ink the paper
         STR     r1, r0
 cursor_ret:
+        RET
+
+; ---------------------------------------------------------------- text and graphics
+; The pixels (PIXELS + y * 640 + x) and the mode RAM (MODES + row * 12 + 4 * (col / 32),
+; bit col % 32: 1 graphics, 0 text) are the screen's own: they do not scroll. A text
+; cell is reached through text_row, as the cursor's is.
+
+; pix_addr: r0 = x, r1 = y: r2 = the pixel's address, r3 = 0; outside the screen
+; (x >= 640 or y >= 480, unsigned: a negative one too) r3 = -1. Uses r4, r5.
+pix_addr:
+        MOVI2   r3, -1
+        MOVI2   r4, 5
+        MOVI2   r5, 7
+        LSL2    r4, r5                  ; 640
+        CMP2    r0, r4
+        B       HS, @ret
+        MOVI2   r4, 15
+        MOVI2   r5, 5
+        LSL2    r4, r5                  ; 480
+        CMP2    r1, r4
+        B       HS, @ret
+        MOVI2   r4, 9
+        LSL3    r2, r1, r4              ; y * 512
+        MOVI2   r4, 7
+        LSL3    r5, r1, r4              ; y * 128
+        ADD2    r2, r5
+        ADD2    r2, r0
+        MOVI2   r4, PIXELS >> 16
+        MOVI2   r5, 16
+        LSL2    r4, r5
+        ADD2    r2, r4
+        MOVI2   r3, 0
+@ret:   RET
+
+; plot: the pixel r0, r1 (x, y) in the colour r7; outside the screen nothing.
+; Uses r2 .. r5.
+plot:   CALL    pix_addr
+        CMPI2   r3, 0
+        B       NE, @ret
+        STRB    r7, r2
+@ret:   RET
+
+; mode_row: row r1's 80 blocks graphics (r0 = -1) or text (r0 = 0); a row >= 60:
+; nothing. Uses r2, r3, r10, r13.
+mode_row:
+        CMPI2   r1, 60
+        B       HS, @ret
+        LDA     r10, MODES
+        MOVI2   r2, 2
+        LSL3    r3, r1, r2              ; 4 * row
+        ADD2    r10, r3
+        ADD2    r10, r3
+        ADD2    r10, r3                 ; + 12 * row
+        STR     r0, r10
+        STR3    r0, r10, 4
+        STR3    r0, r10, 8              ; (its bits 31..16 do not count)
+@ret:   RET
+
+; mode_all: every block graphics (r0 = -1) or text (r0 = 0). Uses r7, r10, r13.
+mode_all:
+        LDA     r10, MODES
+        LDA     r7, 179                 ; 180 words
+@l:     STR     r0, r10
+        INCWR   r10
+        NEXT    r7, @l
+        RET
+
+; mode_cell: the block of row r1, column r2 graphics (r0 not 0) or text (r0 = 0);
+; outside the screen nothing. Uses r3 .. r5, r10, r13.
+mode_cell:
+        CMPI2   r1, 60
+        B       HS, @ret
+        CMPI2   r2, 80
+        B       HS, @ret
+        LDA     r10, MODES
+        MOVI2   r4, 2
+        LSL3    r5, r1, r4              ; 4 * row
+        ADD2    r10, r5
+        ADD2    r10, r5
+        ADD2    r10, r5                 ; + 12 * row
+        MOVI2   r4, 5
+        LSR3    r5, r2, r4              ; col / 32
+        MOVI2   r4, 2
+        LSL2    r5, r4
+        ADD2    r10, r5                 ; + 4 * (col / 32)
+        MOVI2   r3, 1
+        LSL2    r3, r2                  ; the bit: 1 << (col % 32)
+        LDR     r4, r10
+        OR2     r4, r3                  ; graphics ...
+        CMPI2   r0, 0
+        B       NE, @st
+        XOR2    r4, r3                  ; ... or text
+@st:    STR     r4, r10
+@ret:   RET
+
+; mode_col: column r2 of every row graphics (r0 not 0) or text (r0 = 0).
+; Uses r1, r3 .. r5, r10, r11, r13.
+mode_col:
+        MOVI2   r11, 59
+@l:     MOV2    r1, r11
+        CALL    mode_cell
+        NEXT    r11, @l
         RET
 
 ; ================================================================ small helpers
@@ -2448,7 +2552,285 @@ cmove_down:
         DUP
         LDR3    T, r30, G_WROWS
         RET
-        HEAD    w_accept, w_twinat, "ACCEPT", 6, 0, 0
+; ---------------------------------------------------------------- text and graphics
+; The mode RAM says which 8 x 8 blocks show text and which show pixels; the text and
+; the pixels are both kept, whatever is shown. Rows and columns are the screen's
+; (0 .. 59, 0 .. 79), pixels x 0 .. 639, y 0 .. 479; what lies outside is left out.
+; CLS ( -- ): all 60 rows of text blank (a space in the colours), the text window
+; not scrolled, the cursor at its top
+        HEAD    w_cls, w_twinat, "CLS", 3, 0, 0
+        MOVI2   r0, 0
+        STR3    r0, r30, G_WOFF
+        CALL    set_scroll
+        MOVI2   r4, TEXT >> 16
+        MOVI2   r2, 16
+        LSL2    r4, r2
+        LDA     r7, 60 * 80 - 1
+        CALL    blank_words
+        MOVI2   r0, 0
+        STR3    r0, r30, G_COL
+        STR3    r0, r30, G_CURSOR
+        LDR3    r0, r30, G_WTOP
+        STR3    r0, r30, G_ROW
+        RET
+; CLG ( -- ): all the pixels in the paper colour
+        HEAD    w_clg, w_cls, "CLG", 3, 0, 0
+        LDR3    r1, r30, G_COLOURS      ; the paper: byte 2
+        MOVI2   r2, 8
+        LSL2    r1, r2
+        MOVI2   r2, 24
+        LSR2    r1, r2
+        MOVI2   r2, 8
+        LSL3    r3, r1, r2
+        OR2     r1, r3                  ; in bytes 0, 1
+        MOVI2   r2, 16
+        LSL3    r3, r1, r2
+        OR2     r1, r3                  ; in all four
+        MOVI2   r4, PIXELS >> 16
+        LSL2    r4, r2
+        LDA     r7, 480 * 640 / 4 - 1
+@l:     STR     r1, r4
+        INCWR   r4
+        NEXT    r7, @l
+        RET
+; T-ROW ( row -- ), G-ROW ( row -- ): a row of blocks text, graphics
+        HEAD    w_trow, w_clg, "T-ROW", 5, 0, 0
+        MOVR    r1, T
+        DROP
+        MOVI2   r0, 0
+        B       A, mode_row
+        HEAD    w_grow, w_trow, "G-ROW", 5, 0, 0
+        MOVR    r1, T
+        DROP
+        MOVI2   r0, -1
+        B       A, mode_row
+; T-COL ( col -- ), G-COL ( col -- ): a column of blocks text, graphics
+        HEAD    w_tcol, w_grow, "T-COL", 5, 0, 0
+        MOVR    r2, T
+        DROP
+        MOVI2   r0, 0
+        B       A, mode_col
+        HEAD    w_gcol, w_tcol, "G-COL", 5, 0, 0
+        MOVR    r2, T
+        DROP
+        MOVI2   r0, -1
+        B       A, mode_col
+; T-XY ( col row -- ), G-XY ( col row -- ): one 8 x 8 block text, graphics (col row
+; as AT-XY)
+        HEAD    w_txy, w_gcol, "T-XY", 4, 0, 0
+        MOVR    r1, T
+        DROP
+        MOVR    r2, T
+        DROP
+        MOVI2   r0, 0
+        B       A, mode_cell
+        HEAD    w_gxy, w_txy, "G-XY", 4, 0, 0
+        MOVR    r1, T
+        DROP
+        MOVR    r2, T
+        DROP
+        MOVI2   r0, -1
+        B       A, mode_cell
+; T-ALL ( -- ), G-ALL ( -- ): every block text, graphics
+        HEAD    w_tall, w_gxy, "T-ALL", 5, 0, 0
+        MOVI2   r0, 0
+        B       A, mode_all
+        HEAD    w_gall, w_tall, "G-ALL", 5, 0, 0
+        MOVI2   r0, -1
+        B       A, mode_all
+; T-WINDOW ( top rows -- ): a stripe of text: rows top .. top + rows - 1 text and the
+; text window (TEXT-WINDOW: then blank, the cursor at its top), every other row
+; graphics
+        HEAD    w_twindow, w_gall, "T-WINDOW", 8, 0, 0
+        CALL    w_twin
+        LDR3    r8, r30, G_WTOP
+        LDR3    r9, r30, G_WROWS
+        ADD2    r9, r8                  ; the row below the stripe
+        MOVI2   r11, 59
+@l:     MOV2    r1, r11
+        MOVI2   r0, -1
+        CMP2    r1, r8
+        B       LO, @g
+        CMP2    r1, r9
+        B       HS, @g
+        MOVI2   r0, 0
+@g:     CALL    mode_row
+        NEXT    r11, @l
+        RET
+; T! ( c row col ink paper -- ): the character c into the text at row, col, in the
+; colours ink (foreground) and paper (background), the font of the cursor's colours
+        HEAD    w_tstore, w_twindow, "T!", 2, 0, 0
+        MOVR    r5, T                   ; paper
+        DROP
+        MOVR    r6, T                   ; ink
+        DROP
+        MOVR    r7, T                   ; col
+        DROP
+        MOVR    r8, T                   ; row
+        DROP
+        MOVR    r9, T                   ; c
+        DROP
+        CMPI2   r7, 80
+        B       HS, @ret
+        CMPI2   r8, 60
+        B       HS, @ret
+        MOVI2   r2, 24
+        LSL2    r9, r2
+        LSR2    r9, r2                  ; byte 0: the code
+        LSL2    r6, r2                  ; byte 3: the ink
+        OR2     r9, r6
+        LSL2    r5, r2
+        MOVI2   r2, 8
+        LSR2    r5, r2                  ; byte 2: the paper
+        OR2     r9, r5
+        LDR3    r1, r30, G_COLOURS      ; byte 1: the font
+        MOVI2   r2, 16
+        LSL2    r1, r2
+        MOVI2   r2, 24
+        LSR2    r1, r2
+        MOVI2   r2, 8
+        LSL2    r1, r2
+        OR2     r9, r1
+        MOV2    r1, r8
+        CALL    text_row
+        CALL    row_addr
+        MOVI2   r2, 2
+        LSL2    r7, r2
+        ADD2    r0, r7
+        STR     r9, r0
+@ret:   RET
+; P! ( x y colour -- ): a pixel
+        HEAD    w_pixstore, w_tstore, "P!", 2, 0, 0
+        MOVR    r7, T
+        DROP
+        MOVR    r1, T
+        DROP
+        MOVR    r0, T
+        DROP
+        B       A, plot
+; P@ ( x y -- colour ): a pixel's colour (0 outside the screen)
+        HEAD    w_pixfetch, w_pixstore, "P@", 2, 0, 0
+        MOVR    r1, T
+        DROP
+        MOVR    r0, T
+        CALL    pix_addr
+        MOVI2   T, 0
+        CMPI2   r3, 0
+        B       NE, @ret
+        LDRB    T, r2
+@ret:   RET
+; P-HLINE ( x0 x1 y colour -- ): a horizontal line from x0 to x1 (either way round)
+        HEAD    w_phline, w_pixfetch, "P-HLINE", 7, 0, 0
+        MOVR    r7, T
+        DROP
+        MOVR    r1, T                   ; y
+        DROP
+        MOVR    r9, T                   ; x1
+        DROP
+        MOVR    r8, T                   ; x0
+        DROP
+        MOV2    r10, r8
+        MIN2    r8, r9                  ; r8 the left end ...
+        MAX2    r9, r10                 ; ... r9 the right end
+        MOVI2   r10, 0
+        MAX2    r8, r10                 ; cut to 0 .. 639
+        MOVI2   r10, 5
+        MOVI2   r11, 7
+        LSL2    r10, r11
+        DECR    r10
+        MIN2    r9, r10
+        CMP2    r8, r9
+        B       GT, @ret                ; all of it outside
+        MOV2    r0, r8
+        CALL    pix_addr
+        CMPI2   r3, 0
+        B       NE, @ret                ; y outside
+        SUB3    r11, r9, r8
+@l:     STRB    r7, r2
+        INCR    r2
+        NEXT    r11, @l
+@ret:   RET
+; P-VLINE ( x y0 y1 colour -- ): a vertical line from y0 to y1 (either way round)
+        HEAD    w_pvline, w_phline, "P-VLINE", 7, 0, 0
+        MOVR    r7, T
+        DROP
+        MOVR    r9, T                   ; y1
+        DROP
+        MOVR    r8, T                   ; y0
+        DROP
+        MOVR    r0, T                   ; x
+        DROP
+        MOV2    r10, r8
+        MIN2    r8, r9                  ; r8 the top ...
+        MAX2    r9, r10                 ; ... r9 the bottom
+        MOVI2   r10, 0
+        MAX2    r8, r10                 ; cut to 0 .. 479
+        MOVI2   r10, 15
+        MOVI2   r11, 5
+        LSL2    r10, r11
+        DECR    r10
+        MIN2    r9, r10
+        CMP2    r8, r9
+        B       GT, @ret                ; all of it outside
+        MOV2    r1, r8
+        CALL    pix_addr
+        CMPI2   r3, 0
+        B       NE, @ret                ; x outside
+        SUB3    r11, r9, r8
+        MOVI2   r12, 5
+        MOVI2   r10, 7
+        LSL2    r12, r10                ; 640: the next line
+@l:     STRB    r7, r2
+        ADD2    r2, r12
+        NEXT    r11, @l
+@ret:   RET
+; P-LINE ( x0 y0 x1 y1 colour -- ): a line from x0 y0 to x1 y1 (Bresenham), the
+; pixels outside the screen left out
+        HEAD    w_pline, w_pvline, "P-LINE", 6, 0, 0
+        MOVR    r7, T
+        DROP
+        MOVR    r17, T                  ; y1
+        DROP
+        MOVR    r16, T                  ; x1
+        DROP
+        MOVR    r15, T                  ; y0: y
+        DROP
+        MOVR    r14, T                  ; x0: x
+        DROP
+        SUB3    r18, r16, r14
+        ABS     r18, r18                ; dx = |x1 - x0|
+        SUB3    r19, r17, r15
+        ABS     r19, r19
+        MOVI2   r0, 0
+        SUB3    r19, r0, r19            ; dy = -|y1 - y0|
+        MOVI2   r20, 1                  ; sx
+        CMP2    r14, r16
+        B       LT, @sx
+        MOVI2   r20, -1
+@sx:    MOVI2   r21, 1                  ; sy
+        CMP2    r15, r17
+        B       LT, @sy
+        MOVI2   r21, -1
+@sy:    ADD3    r22, r18, r19           ; err = dx + dy
+@l:     MOV2    r0, r14
+        MOV2    r1, r15
+        CALL    plot
+        CMP2    r14, r16
+        B       NE, @go
+        CMP2    r15, r17
+        B       EQ, @ret                ; at the end
+@go:    ADD3    r23, r22, r22           ; e2 = 2 err
+        CMP2    r23, r19
+        B       LT, @y
+        ADD2    r22, r19                ; e2 >= dy: a step in x
+        ADD2    r14, r20
+@y:     CMP2    r23, r18
+        B       GT, @l
+        ADD2    r22, r18                ; e2 <= dx: a step in y
+        ADD2    r15, r21
+        B       A, @l
+@ret:   RET
+        HEAD    w_accept, w_pline, "ACCEPT", 6, 0, 0
         OVER                            ; ( a n -- n' ): a line, edited with BS
         ADD
         OVER                            ; ( a end p )

@@ -222,7 +222,7 @@ The display: the line interrupt comes at the end of the visible pixels of line
 IRQ_LINE (or of every line, with IRQ_CTRL bit 2), in time to change the palette or a
 base for the next line in the horizontal blank (6.35 us); the frame interrupt at the
 end of line 479, at the start of the vertical blank. Each has a flag in IRQ_STATUS
-that holds it until the handler clears it. See `../display2/video.v`.
+that holds it until the handler clears it. See `../display/video.v`.
 
 ## The buttons
 
@@ -279,7 +279,7 @@ so a program gets 1 ms as FREQ / 1000 without knowing the clock.
 
 ## The fonts
 
-The video unit starts with `../display2/startfonts.hex` (`tools/make_startfonts.py`).
+The video unit starts with `../display/startfonts.hex` (`tools/make_startfonts.py`).
 A cell's byte 1 picks the font:
 
 | font | what | the code byte |
@@ -287,7 +287,7 @@ A cell's byte 1 picks the font:
 | 0 | **Latin-1** (ISO 8859-1): ASCII and `$A0 - $FF` (£ © é ü ß ...); `$00 - $1F`, `$7F - $9F` blank | the character itself |
 | 1 | PETSCII, the PET's graphics set: capitals and the 64 graphics characters | a PET screen code |
 | 2 | PETSCII, the PET's text set: small letters and capitals | a PET screen code |
-| 3 | the book's font (`../display2/font.hex`): ASCII, `$80 - $FF` the same inverted | the character |
+| 3 | the book's font (`../display/font.hex`): ASCII, `$80 - $FF` the same inverted | the character |
 
 The PET's screen codes (fonts 1 and 2):
 
@@ -303,13 +303,13 @@ as on the PET, in font 0: `putc` puts the byte into the cell as it is, so the sc
 shows small letters and the Latin-1 characters. FORTH's cursor swaps a cell's ink and
 paper.
 
-ASCII and the PET's letters come from `../display2/font.hex` (font8x8_basic, Daniel
-Hepper, public domain), the Latin-1 characters from `../display2/font8x8_ext_latin.h`
+ASCII and the PET's letters come from `../display/font.hex` (font8x8_basic, Daniel
+Hepper, public domain), the Latin-1 characters from `../display/font8x8_ext_latin.h`
 (the same author, public domain); £, the arrows and the graphics characters are drawn
 in `make_startfonts.py`, after the PET's sets (what each character is, not its ROM bit
-for bit). `../display2/preview-startfonts.png` shows the four fonts.
+for bit). `../display/preview-startfonts.png` shows the four fonts.
 
-**The old fonts** (`../display2/fonts.hex`: normal, bold, italic, underlined, from
+**The old fonts** (`../display/fonts.hex`: normal, bold, italic, underlined, from
 `font.hex` with `make_fonts.py`) are no longer in the bitstream; the video unit's own
 test bench still uses them. They go onto the SD card, for FORTH to load into the font
 RAM:
@@ -324,7 +324,7 @@ FORTH writes them: type `256 RECEIVE` at FORTH's terminal while `make fonts PORT
 (in `../forth`) runs, which sends `build/fonts.bin` when FORTH asks for it.
 
 A font is 2,048 bytes as the font RAM holds them: 8 a character, the top row first,
-bit 7 the pixel on the left (`../display2/tools/font_bin.py`).
+bit 7 the pixel on the left (`../display/tools/font_bin.py`).
 
 ## The keyboard and the mouse
 

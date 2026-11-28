@@ -37,7 +37,7 @@
 //                               +24 T1COUNT, +32 FREQ
 //   0xFFFF_C000 - 0xFFFF_CFFF   the sound's sample memory: two banks of 1024 samples,
 //                               two to a word (bank 0 at C000, bank 1 at C800)
-//   0xFFFF_8000 - 0xFFFF_BFFF   the video unit (../display2/video.v), whose own
+//   0xFFFF_8000 - 0xFFFF_BFFF   the video unit (../display/video.v), whose own
 //                               addresses (18 bits) are mapped so:
 //                               0xFFFF_8000 - 0x9FFF  font RAM      video 0x20000 - 0x21FFF
 //                               0xFFFF_A000 - 0xAFFF  registers     video 0x30000 - 0x30FFF

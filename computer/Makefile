@@ -23,7 +23,7 @@
 # The serial port goes through boot_serial.py (pyserial: python -m pip install
 # pyserial): on Windows, stty cannot put the board's port into raw mode. PORT takes
 # COM4 or /dev/ttyS3 (COMn is /dev/ttyS(n-1)); no terminal may have it open.
-#   make fonts-sd   build/fonts.bin: the four old fonts (../display2/fonts.hex: normal,
+#   make fonts-sd   build/fonts.bin: the four old fonts (../display/fonts.hex: normal,
 #                   bold, italic, underlined), raw, 8 KB, for the SD card at FONT_LBA
 #                   (see README.md, the fonts); build/startfonts.bin, the 4 fonts the
 #                   computer starts with (Latin-1, PETSCII, PETSCII text, the book's)
@@ -61,7 +61,7 @@ MEM = ../cpu/stage4/memsys.v ../cpu/stage4/membus.v ../cpu/stage4/bram.v \
       ../cache/cache.v ../cache/sdram.v
 DEV = iodec.v ../uart/uart.v ../uart/uart_rx.v ../uart/uart_tx.v ../uart/fifo.v \
       ../sdcard/sdcard.v ../audio/audio.v ../keyboard/keyboard.v ../timer/timer.v \
-      ../display2/video.v raster.v tmds.v
+      ../display/video.v raster.v tmds.v
 COMPUTER = computer.v $(CPU) $(MEM) $(DEV)
 BOARD    = top.v pll.v serializer.v $(COMPUTER)
 DATA     = $(BUILD)/boot.hex $(BUILD)/startfonts.hex $(BUILD)/palette.hex
@@ -93,16 +93,16 @@ $(BUILD)/os.img: $(BUILD)/os.bin
 	$(IMG) -o $@ $<
 	$(IMG) --info $@
 
-$(BUILD)/%.hex: ../display2/%.hex
+$(BUILD)/%.hex: ../display/%.hex
 	mkdir -p $(BUILD)
 	cp $< $@
 
 # ---------------------------------------------------------------- fonts for the SD card
 fonts-sd: $(BUILD)/fonts.bin $(BUILD)/startfonts.bin
 
-$(BUILD)/%.bin: ../display2/%.hex ../display2/tools/font_bin.py
+$(BUILD)/%.bin: ../display/%.hex ../display/tools/font_bin.py
 	mkdir -p $(BUILD)
-	$(PYTHON) ../display2/tools/font_bin.py $< $@
+	$(PYTHON) ../display/tools/font_bin.py $< $@
 
 # ---------------------------------------------------------------- simulation
 test: $(BUILD)/computer_tb.vvp $(DATA) $(BUILD)/os.img

@@ -8,7 +8,7 @@
 // cpu_clk comes from the rPLL's CLKOUTD3, its divide-by-3 output. If the tools do
 // not take CLKOUTD3, set CPU_PLL = 1: a second rPLL makes 42 MHz from 27 MHz on its
 // own (27 / 9 * 14), not in step with the other two; the video unit hands over
-// between its two clocks either way (see ../display2/video.v).
+// between its two clocks either way (see ../display/video.v).
 module pll #(
     parameter CPU_PLL = 0               // 0: CLKOUTD3 of the first rPLL, 1: a second rPLL
 ) (

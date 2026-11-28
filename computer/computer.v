@@ -12,7 +12,7 @@
 //   ../keyboard/keyboard.v       the keyboard and the mouse: a CH9350L module on a
 //                                serial line both ways (reports in, the LEDs out)
 //   ../timer/timer.v             two timers: regular interrupts, fast and slow
-//   ../display2/video.v          the picture: text and graphics from the SDRAM
+//   ../display/video.v          the picture: text and graphics from the SDRAM
 //   raster.v, tmds.v             the raster and the HDMI encoders (the book's)
 //
 // Two clocks:

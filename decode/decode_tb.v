@@ -1,5 +1,5 @@
 // decode_tb.v: tests decode.v with the real parts behind it: the cache and the SDRAM
-// controller (../cache), the SDRAM model, and the video unit (../display2), whose
+// controller (../cache), the SDRAM model, and the video unit (../display), whose
 // display runs on its own pixel clock all the while.
 //
 //   make test        (see the makefile)

@@ -99,6 +99,7 @@ TEXT        = $780000           ; 60 rows of 80 cells
 TEXT_END    = TEXT + 60 * 80 * 4
 PIXELS      = $790000           ; 480 lines of 640 bytes
 V_SCROLL    = $38               ; the video unit's SCROLL: TOP, ROWS << 8, OFFSET << 16
+MODES       = $FFFFB000         ; the mode RAM: 3 words a row, bit c%32 of word r*3 + c/32: 1 graphics
 FONTRAM     = $FFFF8000         ; font f at FONTRAM + 2048 * f; 0 Latin-1, 1 .. 2 PETSCII, 3 the book's
 INK_GREEN   = 82                ; $5FFF00, the PET's green
 PAPER_BLACK = 0
