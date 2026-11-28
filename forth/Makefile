@@ -5,8 +5,11 @@
 #                   from the flash's model, and the test bench talks to it over the
 #                   serial port and the keyboard (about half an hour)
 #   make test-quick only the boot and the screen (a few minutes)
+#   make test-edit  only the boot and the block editor EDIT
 #   make heads      fill in the headers' links and lengths in forth.s (tools/heads.py;
 #                   make checks them before every build)
+#   make reference  reference.md: every word (tools/reference.py, from forth.s and
+#                   editor.fs)
 #   make boot-serial PORT=COM4
 #                   start the board again (the bitstream of ../computer, as there) and
 #                   boot build/forth.img over the serial port, then a terminal: what
@@ -68,7 +71,10 @@ all: $(BUILD)/forth.img
 heads:
 	$(PYTHON) tools/heads.py --fix forth.s
 
-$(BUILD)/forth.o: forth.s memmap.inc tools/heads.py
+reference: forth.s editor.fs tools/reference.py
+	$(PYTHON) tools/reference.py forth.s editor.fs reference.md
+
+$(BUILD)/forth.o: forth.s memmap.inc editor.fs tools/heads.py
 	mkdir -p $(BUILD)
 	$(PYTHON) tools/heads.py forth.s
 	$(AS) -o $@ -l $(BUILD)/forth.lst $<
@@ -96,6 +102,13 @@ test-quick: $(BUILD)/forth_quick.vvp $(DATA) $(BUILD)/forth.img
 $(BUILD)/forth_quick.vvp: forth_tb.v $(COMPUTER) $(MODELS)
 	mkdir -p $(BUILD)
 	iverilog -g2005 -DMP32_SIM -DSCREEN_ONLY -s forth_tb -o $@ $^
+
+test-edit: $(BUILD)/forth_edit.vvp $(DATA) $(BUILD)/forth.img
+	cd $(BUILD) && vvp forth_edit.vvp
+
+$(BUILD)/forth_edit.vvp: forth_tb.v $(COMPUTER) $(MODELS)
+	mkdir -p $(BUILD)
+	iverilog -g2005 -DMP32_SIM -DEDIT_ONLY -s forth_tb -o $@ $^
 
 $(BUILD)/boot.hex: $(COMP)/boot.s $(COMP)/boot.cfg
 	mkdir -p $(BUILD)
@@ -129,5 +142,5 @@ burn: $(BUILD)/forth.img
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all heads test test-quick boot-serial send term install fonts burn clean
+.PHONY: all heads reference test test-quick test-edit boot-serial send term install fonts burn clean
 .PRECIOUS: $(BUILD)/forth.o $(BUILD)/forth.bin

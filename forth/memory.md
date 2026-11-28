@@ -124,7 +124,8 @@ it, change `SYSTEM` in `memmap.inc`.
 | `00BC` | 60 | `G_WTOP` | the text window's first row (`TEXT-WINDOW`) |
 | `00C0` | 64 | `G_WROWS` | its rows |
 | `00C4` | 68 | `G_WOFF` | how far it has scrolled: the video unit's SCROLL OFFSET |
-| `00C8 - 03FF` | | | free |
+| `00C8` | 72 | `G_KSPEC` | the keyboard's escape sequences (`kbd_special`) |
+| `00CC - 03FF` | | | free |
 
 ### The drivers' state (SYSTEM + `0C00`, `G_DRV`)
 

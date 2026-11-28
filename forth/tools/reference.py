@@ -1,0 +1,347 @@
+#!/usr/bin/env python3
+"""reference.py: the word reference of the mp32 FORTH, every word in alphabetical order.
+
+  python tools/reference.py forth.s editor.fs reference.md
+
+The kernel's words (HEAD, USERV, GLOBV in forth.s) are described in KERNEL below; the
+words written in FORTH (editor.fs) by the comment line in front of each of them:
+
+    // NAME ( stack ) what it does
+    // (more lines of it)
+    : NAME ...      (or CREATE NAME, VARIABLE NAME, n CONSTANT NAME)
+
+It stops with an error when a word has no description, or a description no word.
+"""
+import re
+import sys
+
+# the kernel's words: name -> (stack effect, description)
+KERNEL = {
+
+"DUP":("x -- x x","Copy the top of the stack."),
+"DROP":("x --","Remove the top of the stack."),
+"SWAP":("a b -- b a","Exchange the top two items."),
+"OVER":("a b -- a b a","Copy the second item to the top."),
+"NIP":("a b -- b","Remove the second item."),
+"TUCK":("a b -- b a b","Copy the top item below the second."),
+"ROT":("a b c -- b c a","Rotate the third item to the top."),
+"-ROT":("a b c -- c a b","Rotate the top item down to third place."),
+"2DUP":("a b -- a b a b","Copy the top pair."),
+"2DROP":("a b --","Remove the top pair."),
+"2SWAP":("a b c d -- c d a b","Exchange the top two pairs."),
+"2OVER":("a b c d -- a b c d a b","Copy the second pair to the top."),
+"?DUP":("x -- 0 | x x","Copy x only if it is not 0."),
+"PICK":("xu .. x0 u -- xu .. x0 xu","Copy the u-th item (0 PICK = DUP)."),
+"DEPTH":("-- n","The number of items on the parameter stack."),
+">R":("x --  R: -- x","Move x to the return stack."),
+"R>":("-- x  R: x --","Move x from the return stack."),
+"R@":("-- x  R: x -- x","Copy the top of the return stack."),
+"2>R":("a b --  R: -- a b","Move a pair to the return stack."),
+"2R>":("-- a b  R: a b --","Move a pair from the return stack."),
+"+":("n1 n2 -- n3","Add."),
+"-":("n1 n2 -- n3","Subtract: n1 - n2."),
+"AND":("x1 x2 -- x3","Bitwise and."),
+"OR":("x1 x2 -- x3","Bitwise or."),
+"XOR":("x1 x2 -- x3","Bitwise exclusive or."),
+"INVERT":("x -- ~x","Invert all bits."),
+"NEGATE":("n -- -n","Change the sign."),
+"1+":("n -- n+1","Add 1."),
+"1-":("n -- n-1","Subtract 1."),
+"2*":("n -- n*2","Shift left by one bit."),
+"2/":("n -- n/2","Arithmetic shift right by one bit (the sign is kept)."),
+"CELL+":("a -- a+4","Add the size of a cell (4 bytes)."),
+"CELLS":("n -- n*4","Bytes in n cells."),
+"CHAR+":("a -- a+1","Add the size of a character (1 byte)."),
+"CHARS":("n -- n","Bytes in n characters (no change)."),
+"ABS":("n -- u","Absolute value."),
+"MIN":("n1 n2 -- n","The smaller (signed)."),
+"MAX":("n1 n2 -- n","The larger (signed)."),
+"LSHIFT":("x u -- x'","Shift left by u bits."),
+"RSHIFT":("x u -- x'","Logical shift right by u bits (0s shifted in)."),
+"*":("n1 n2 -- n3","Multiply (the low 32 bits)."),
+"UM*":("u1 u2 -- ud","Unsigned 32 x 32 multiply, 64-bit result."),
+"M*":("n1 n2 -- d","Signed 32 x 32 multiply, 64-bit result."),
+"S>D":("n -- d","Sign-extend a single to a double."),
+"UM/MOD":("ud u -- urem uquot","Unsigned divide of a double by a single."),
+"SM/REM":("d n -- rem quot","Signed divide, symmetric (rounded toward 0)."),
+"FM/MOD":("d n -- rem quot","Signed divide, floored (rounded toward minus infinity)."),
+"/MOD":("n1 n2 -- rem quot","Divide (symmetric); division by 0 is THROW -10."),
+"/":("n1 n2 -- quot","Divide (symmetric)."),
+"MOD":("n1 n2 -- rem","Remainder (symmetric)."),
+"*/MOD":("n1 n2 n3 -- rem quot","n1 * n2 / n3, the product kept in 64 bits."),
+"*/":("n1 n2 n3 -- quot","n1 * n2 / n3, the product kept in 64 bits."),
+"=":("x1 x2 -- f","True (-1) if equal."),
+"<>":("x1 x2 -- f","True if not equal."),
+"<":("n1 n2 -- f","True if n1 < n2 (signed)."),
+">":("n1 n2 -- f","True if n1 > n2 (signed)."),
+"<=":("n1 n2 -- f","True if n1 <= n2 (signed)."),
+">=":("n1 n2 -- f","True if n1 >= n2 (signed)."),
+"U<":("u1 u2 -- f","True if u1 < u2 (unsigned)."),
+"U>":("u1 u2 -- f","True if u1 > u2 (unsigned)."),
+"U<=":("u1 u2 -- f","True if u1 <= u2 (unsigned)."),
+"U>=":("u1 u2 -- f","True if u1 >= u2 (unsigned)."),
+"0=":("x -- f","True if x is 0."),
+"0<>":("x -- f","True if x is not 0."),
+"0<":("n -- f","True if n is negative."),
+"0>":("n -- f","True if n is positive."),
+"0<=":("n -- f","True if n <= 0."),
+"0>=":("n -- f","True if n >= 0."),
+"WITHIN":("x lo hi -- f","True if lo <= x < hi (computed as x-lo U< hi-lo, so it also works for unsigned ranges and ranges that wrap)."),
+"TRUE":("-- -1","The true flag."),
+"FALSE":("-- 0","The false flag."),
+"BL":("-- 32","The space character."),
+"@":("a -- x","Fetch a cell."),
+"!":("x a --","Store a cell."),
+"C@":("a -- c","Fetch a byte."),
+"C!":("c a --","Store a byte."),
+"+!":("n a --","Add n to the cell at a."),
+"2@":("a -- x1 x2","Fetch a pair: x2 from a, x1 from a+4."),
+"2!":("x1 x2 a --","Store a pair: x2 at a, x1 at a+4."),
+"COUNT":("c-addr -- a n","The text and length of a counted string."),
+"/STRING":("a n u -- a+u n-u","Drop u characters from the start of a string."),
+"CMOVE":("from to n --","Copy n bytes, lowest address first."),
+"CMOVE>":("from to n --","Copy n bytes, highest address first."),
+"MOVE":("from to n --","Copy n bytes; correct even if the areas overlap."),
+"FILL":("a n c --","Fill n bytes at a with c."),
+"BASE":("-- a","User variable: the number base for input and output."),
+"STATE":("-- a","User variable: 0 interpreting, -1 compiling."),
+">IN":("-- a","User variable: the offset of the parse position in the input."),
+"FRAMES":("-- a","Variable: the number of video frames since COLD (counted by the frame interrupt, 60 per second)."),
+"HEX":("--","Set BASE to 16."),
+"DECIMAL":("--","Set BASE to 10."),
+"PAD":("-- a","A scratch buffer of the task (512 bytes for OPERATOR)."),
+"SOURCE":("-- a n","The current input: address and length."),
+"HERE":("-- a","The next free address of the dictionary."),
+"ALLOT":("n --","Reserve n bytes of the dictionary (negative: give back)."),
+"ALIGN":("--","Align HERE to a cell."),
+"ALIGNED":("a -- a'","Round a up to a cell boundary."),
+",":("x --","Store a cell at HERE (aligned) and advance HERE."),
+"C,":("c --","Store a byte at HERE and advance HERE."),
+"UNUSED":("-- u","Bytes left in the dictionary."),
+">BODY":("xt -- a","The data field of a word made with CREATE."),
+"EXECUTE":("xt --","Run the word xt."),
+"PAUSE":("--","Let the other tasks run (round robin); returns when this task's turn comes again. With no task awake the CPU WAITs for an interrupt."),
+"STOP":("--","Put the running task to sleep and PAUSE; it runs again after WAKE."),
+"WAKE":("task --","Wake a task (it runs at its next turn)."),
+"SLEEP":("task --","Put a task to sleep."),
+"EMIT":("c --","Output a character through the task's 'EMIT vector (default (EMIT))."),
+"KEY":("-- c","Wait for a character through the task's 'KEY vector (default (KEY))."),
+"KEY?":("-- f","True if a character is waiting in the input queue."),
+"(EMIT)":("c --","The default EMIT: into the serial port's output queue (sleeps while it is full) and onto the screen at the cursor. CR, LF and BS move the cursor; the text window scrolls at its bottom."),
+"(KEY)":("-- c","The default KEY: the next character from the input queue (serial port and keyboard alike); sleeps, showing the cursor, while it is empty."),
+"TYPE":("a n --","Output a string."),
+"CR":("--","Output a new line (CR LF)."),
+"SPACE":("--","Output a space."),
+"SPACES":("n --","Output n spaces."),
+"PAGE":("--","Clear the text window and put the cursor at its top-left; rows outside it stay."),
+"AT-XY":("col row --","Move the cursor (clamped to 0..79, 0..59)."),
+"TEXT-WINDOW":("top rows --","Make rows top .. top+rows-1 the text window, the rows that scroll (in hardware); then PAGE. Rows outside it keep their text and do not scroll."),
+"TEXT-WINDOW@":("-- top rows","The current text window."),
+"CLS":("--","Blank all 60 rows of text (a space in the current colours); the text window unscrolled, the cursor at its top."),
+"CLG":("--","Fill every pixel with the current paper colour."),
+"T-ROW":("row --","Make a row of 8x8 blocks show text."),
+"G-ROW":("row --","Make a row of 8x8 blocks show graphics."),
+"T-COL":("col --","Make a column of blocks (all 60 rows) show text."),
+"G-COL":("col --","Make a column of blocks show graphics."),
+"T-XY":("col row --","Make one 8x8 block show text."),
+"G-XY":("col row --","Make one 8x8 block show graphics."),
+"TEXT":("--","Make the whole screen show text (every block)."),
+"GRAPHIC":("--","Make the whole screen show graphics (every block)."),
+"T-WINDOW":("top rows --","A stripe of text: those rows show text and become the text window (TEXT-WINDOW, so they are cleared), every other row shows graphics."),
+"T!":("c row col ink paper --","Put character c at row, col in the colours ink (foreground) and paper (background), in the current font. The row is the screen row, as with AT-XY."),
+"P!":("x y colour --","Set a pixel (x 0..639, y 0..479; outside: nothing)."),
+"P@":("x y -- colour","A pixel's colour (0 outside the screen)."),
+"P-HLINE":("x0 x1 y colour --","Draw a horizontal line from x0 to x1 (either order), clipped to the screen."),
+"P-VLINE":("x y0 y1 colour --","Draw a vertical line from y0 to y1 (either order), clipped to the screen."),
+"P-LINE":("x0 y0 x1 y1 colour --","Draw a line between two points (Bresenham); pixels outside the screen are left out."),
+"ACCEPT":("a n1 -- n2","Read a line of at most n1 characters into a, with echo and backspace editing; n2 is its length."),
+"HOLD":("c --","Add a character in front of the number being converted (<# ... #>)."),
+"<#":("--","Start converting a number to text."),
+"#":("ud -- ud'","Convert one digit (in BASE)."),
+"#S":("ud -- 0 0","Convert all remaining digits (at least one)."),
+"#>":("ud -- a n","End the conversion: the text."),
+"SIGN":("n --","Add a '-' if n is negative."),
+".":("n --","Print a signed number and a space."),
+"U.":("u --","Print an unsigned number and a space."),
+".R":("n w --","Print a signed number right-aligned in w columns."),
+"U.R":("u w --","Print an unsigned number right-aligned in w columns."),
+"?":("a --","Print the cell at a."),
+".S":("--","Print the stack, bottom first, without changing it."),
+"DUMP":("a n --","Print n bytes from a in hex."),
+"NUMBER?":("a n -- x -1 | 0","Convert a string to a number: in BASE, with - in front, $ # % prefixes for hex, decimal, binary, or 'c' for a character."),
+"PARSE-NAME":("\"name\" -- a n","The next blank-delimited word of the input (length 0 at the end)."),
+"PARSE":("c \"ccc<c>\" -- a n","The input up to the delimiter c (or the end)."),
+"WORD":("c \"ccc<c>\" -- c-addr","Parse up to c, skipping leading c's; a counted string in the WORD buffer."),
+"CHAR":("\"c\" -- c","The first character of the next word."),
+"(":("\"ccc)\" --","Comment up to ')' (within a line)."),
+"//":("--","Comment to the end of the line (in a block: of its 72-character line)."),
+"/*":("--","C-style comment up to */, may span lines; at the terminal more lines are read until */ comes."),
+".(":("\"ccc)\" --","Print the text up to ')' immediately."),
+"(FIND)":("a n -- a n 0 | xt h -1","Look a name up in the search order (case-insensitive); h is its header cell."),
+"FIND":("c-addr -- c-addr 0 | xt 1 | xt -1","Look up a counted string: 1 immediate, -1 not."),
+"'":("\"name\" -- xt","The execution token of a word (THROW -13 if not found)."),
+"WORDS":("--","List the words of the first word list of the search order."),
+"INTERPRET":("--","Interpret the current input until it ends."),
+"EVALUATE":("a n --","Interpret a string; the previous input is restored after."),
+"CATCH":("xt -- 0 | n","Run xt; 0 if it ended normally, else the THROW code, with the stack depth restored."),
+"THROW":("n --","0: nothing; else return to the innermost CATCH with n (no CATCH: the message and QUIT)."),
+"ABORT":("--","THROW -1: empty the stacks and go back to QUIT, silently."),
+"QUIT":("--","The interpreter loop: empty the return stack, prompt '> ', read a line, interpret it under CATCH, ' ok'."),
+"COLD":("--","Start FORTH again from scratch (the dictionary back to the kernel)."),
+"HEADER":("a n --","Make a header named a n in CURRENT; HERE is its xt."),
+":":("\"name\" --","Start a colon definition (hidden until ;)."),
+";":("--","End a colon definition; a last call becomes a jump."),
+"IMMEDIATE":("--","Make the newest word immediate."),
+"CREATE":("\"name\" --","Make a word that pushes the address of its data field."),
+"VARIABLE":("\"name\" --","Make a variable (one cell, inlined when used)."),
+"CONSTANT":("x \"name\" --","Make a constant."),
+"DOES>":("--","In a defining word: the code after it becomes the run-time action of the words it CREATEs."),
+"(DOES>)":("--","Run-time part of DOES>: point the newest CREATEd word at the code that follows."),
+"[":("--","Switch to interpreting."),
+"]":("--","Switch to compiling."),
+"COMPILE,":("xt --","Compile a call to xt (or inline its code)."),
+"LITERAL":("x --","Compile x as a literal."),
+"RECURSE":("--","Compile a call of the word being defined."),
+"[']":("\"name\" --","Compile the xt of name as a literal."),
+"[CHAR]":("\"c\" --","Compile a character as a literal."),
+"POSTPONE":("\"name\" --","Compile the compilation behaviour of name."),
+"EXIT":("--","Return from the current definition."),
+"IF":("f --","Run the following code only if f is true (... ELSE ... THEN)."),
+"ELSE":("--","The other branch of an IF."),
+"THEN":("--","End an IF."),
+"BEGIN":("--","Start a loop."),
+"UNTIL":("f --","Loop back to BEGIN until f is true."),
+"AGAIN":("--","Loop back to BEGIN forever."),
+"WHILE":("f --","In BEGIN ... WHILE ... REPEAT: leave the loop when f is false."),
+"REPEAT":("--","Loop back to BEGIN."),
+"DO":("limit start --","Start a counted loop."),
+"?DO":("limit start --","As DO, but skip the loop if start = limit."),
+"LEAVE":("--","Leave the innermost DO loop at once."),
+"LOOP":("--","Add 1 to the index; loop until it reaches the limit."),
+"+LOOP":("n --","Add n to the index; loop until it crosses the limit."),
+"UNLOOP":("--","Drop the loop parameters (before EXIT inside a DO loop)."),
+"I":("-- n","The index of the innermost loop."),
+"J":("-- n","The index of the next outer loop."),
+"FOR":("n --","Start a FOR ... NEXT loop: the body runs n + 1 times; R@ is the count, down to 0."),
+"NEXT":("--","End a FOR loop (UNEXT when the loop fits in a 16-byte line)."),
+"S\"":("\"ccc\"\" -- a n","A string; compiled into a definition, or into a buffer while interpreting."),
+"(S\")":("-- a n","Run-time part of S\": the string compiled after the call."),
+".\"":("\"ccc\"\" --","Compile a string to print."),
+"(.\")":("--","Run-time part of .\": print the string after the call."),
+"ABORT\"":("f \"ccc\"\" --","If f is true: THROW -2 with the message."),
+"(ABORT\")":("f --","Run-time part of ABORT\"."),
+"SD-READ":("addr lba -- ior","Read the card's 512-byte block lba to addr; ior 0 if it worked."),
+"SD-WRITE":("addr lba -- ior","Write 512 bytes from addr to the card's block lba."),
+"BLOCK":("u -- addr","FORTH block u (4 KB) in a buffer, read from the card if needed."),
+"BUFFER":("u -- addr","A buffer for block u, not read."),
+"UPDATE":("--","Mark the last BLOCK / BUFFER as changed."),
+"SAVE-BUFFERS":("--","Write the changed buffers to the card."),
+"EMPTY-BUFFERS":("--","Forget all buffers, changed or not."),
+"FLUSH":("--","SAVE-BUFFERS, then EMPTY-BUFFERS."),
+"BLK":("-- a","Variable: the block being LOADed (0: none)."),
+"SCR":("-- a","Variable: the block LIST showed last (or NEW-SOURCE made)."),
+"LOAD":("u --","Interpret source block u (and the blocks it CHAINs to)."),
+"THRU":("u1 u2 --","LOAD blocks u1 to u2."),
+"LIST":("u --","Show source block u: 56 lines of 72 characters; sets SCR."),
+"NEW-SOURCE":("u --","Make block u a new, blank source block (the magic, the header cleared); sets SCR."),
+"LINE":("n -- addr","Address of line n (0..55) of block SCR."),
+"SD-INIT":("-- ior","Start the card (again, e.g. after changing it)."),
+"SD-BLOCKS":("-- u","The card's capacity in 512-byte blocks (0: no card)."),
+"BLOCKS":("-- u","The number of FORTH blocks (4 KB) on the card."),
+"SD-CSD":("-- addr","The card's CSD register (16 bytes)."),
+"SD-CID":("-- addr","The card's CID register (16 bytes)."),
+"SD-INFO":("--","Print the card's type, capacity, maker, product, serial and date."),
+"FONT":("n f --","Load font n from the card (the range FONTS) into font f of the font RAM."),
+"TITLE":("addr n --","Set the title of block SCR (32 characters at most)."),
+"CHAIN":("u --","LOAD of block SCR continues with block u (0: none)."),
+"SHADOW":("u --","Block u documents block SCR (0: none)."),
+"DOC":("u --","LIST the shadow block of block u."),
+"INDEX":("from to --","One line per source block in the range: its number and title."),
+"NEW-VOLUME":("addr n --","Make block 0 a new volume block named addr n, with the default ranges BOOT, FONTS, SYSTEM, SOURCE, DATA."),
+"VOLUME":("--","Print the volume: its name, the startup block, the ranges."),
+"RANGE":("\"name\" -- u n","First block and size of a range of the volume."),
+"SET-RANGE":("u n \"name\" --","Add or change a range of the volume."),
+"STARTUP":("u --","COLD loads block u at start (0: none)."),
+"RECEIVE":("u --","Receive an image over the serial port; its payload goes into blocks u, u+1, ..."),
+"INSTALL":("--","Receive a boot image over the serial port into the range BOOT; the loader then boots it from the card."),
+
+"SCREEN-SAVE":("a --","The whole screen into 19,944 bytes at a: the text (60 rows of 80 cells), the mode RAM, the text window and its scroll, the cursor, the colours."),
+"SCREEN-RESTORE":("a --","Put a screen saved by SCREEN-SAVE back, exactly as it was."),
+}
+
+HEAD_RE = re.compile(r'\s*(HEAD|USERV|GLOBV)\s+\w+,\s*\w+,\s*"((?:[^"\\]|\\.)*)",\s*\d+,\s*([^,;]+)')
+DOC_RE = re.compile(r'^//\s+(\S+)\s+\(\s*(.*?)\s*\)\s*(.*)$')
+DEF_RE = re.compile(r'^\s*(?::\s+(\S+)|CREATE\s+(\S+)|VARIABLE\s+(\S+)|\S+\s+CONSTANT\s+(\S+))')
+FLAGS = {"0": "", "F_IMMEDIATE": "I", "F_COMPILE": "C", "F_IC": "I C"}
+
+
+def kernel_words(path):
+    words = []
+    for line in open(path, encoding="latin-1"):
+        m = HEAD_RE.match(line)
+        if m:
+            name = m.group(2).replace('\\"', '"')
+            flags = m.group(3).strip() if m.group(1) == "HEAD" else "0"
+            words.append((name, flags))
+    return words
+
+
+def forth_words(path):
+    """(name, stack, description) of every word editor.fs defines."""
+    lines = open(path, encoding="latin-1").read().split("\n")
+    docs, defined = {}, []
+    k = 0
+    while k < len(lines):
+        m = DOC_RE.match(lines[k])
+        if m:
+            name, stack, text = m.group(1), m.group(2), [m.group(3)]
+            k += 1
+            while k < len(lines) and lines[k].startswith("//") and not DOC_RE.match(lines[k]):
+                text.append(lines[k][2:].strip())
+                k += 1
+            docs[name.upper()] = (stack, " ".join(t for t in text if t))
+            continue
+        d = DEF_RE.match(lines[k])
+        if d:
+            defined.append(next(g for g in d.groups() if g).upper())
+        k += 1
+    missing = [n for n in defined if n not in docs]
+    extra = [n for n in docs if n not in defined]
+    if missing or extra:
+        sys.exit(f"reference: {path}: no description for {missing}, no word for {extra}")
+    return [(n, docs[n][0], docs[n][1]) for n in defined]
+
+
+def cell(s):
+    return s.replace("|", "\\|")
+
+
+def main():
+    fs, ed, out = sys.argv[1:4]
+    kw = kernel_words(fs)
+    missing = [n for n, _ in kw if n not in KERNEL]
+    extra = set(KERNEL) - {n for n, _ in kw}
+    if missing or extra:
+        sys.exit(f"reference: no description for {missing}, no word for {sorted(extra)}")
+    rows = [(n, KERNEL[n][0], FLAGS[f], KERNEL[n][1], "") for n, f in kw]
+    rows += [(n, s, "", d, "F") for n, s, d in forth_words(ed)]
+    lines = ["# mp32 FORTH word reference", "",
+             f"Every word, {len(rows)} in all, in alphabetical order (ASCII: symbols, then",
+             "digits, then letters). Names are case-insensitive. Made by `tools/reference.py`",
+             "from `forth.s` (the kernel's words) and `editor.fs` (the words written in FORTH,",
+             "which COLD compiles: marked **F**).", "",
+             "Flags: **I** immediate (runs while compiling), **C** compile only, **F** written in",
+             "FORTH. Stack effects: `n` signed, `u` unsigned, `x` any cell, `d`/`ud` double (64",
+             "bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,",
+             "`\"name\"` parsed from the input. Screen rows 0..59, columns 0..79; pixels x",
+             "0..639, y 0..479.", "",
+             "| word | stack | flags | description |", "|---|---|---|---|"]
+    for n, s, f, d, src in sorted(rows, key=lambda r: r[0].upper()):
+        fl = " ".join(x for x in (f, src) if x)
+        lines.append(f"| `{cell(n)}` | `( {cell(s)} )` | {fl} | {cell(d)} |")
+    open(out, "w", encoding="latin-1", newline="\n").write("\n".join(lines) + "\n")
+    print(f"reference: {len(rows)} words")
+
+
+if __name__ == "__main__":
+    main()

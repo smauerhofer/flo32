@@ -33,8 +33,10 @@ sd card: no card
 serial port: send the image
 loading 000034CC bytes to 00000000 ok, start at 00000000
 mp32 FORTH, 2080656 bytes free
-> : SQ DUP * ;  ok
-> 7 SQ . 49  ok
+> : SQ DUP * ;
+ ok
+> 7 SQ .
+49  ok
 > 
 ```
 
@@ -45,6 +47,7 @@ LED0 .. LED2 are the loader's phases; LED3 goes on when FORTH runs.
 | file | what |
 |---|---|
 | `forth.s` | the kernel: the vector table, the interrupt handlers, COLD, the words |
+| `editor.fs` | words written in FORTH, part of the kernel (`.incbin`): COLD compiles them; `EKEY`, the block editor `EDIT` |
 | `memmap.inc` | the memory's numbers, the globals' and the user area's offsets (the kernel includes it) |
 | `forth.cfg` | the linker's configuration: the image at 0 |
 | `memory.md` | the memory: the system area, the globals, a task's area, the stacks |
@@ -52,6 +55,7 @@ LED0 .. LED2 are the loader's phases; LED3 goes on when FORTH runs.
 | `tasks.md` | the tasks and PAUSE |
 | `forth_tb.v` | the test bench: the whole computer boots the kernel from the flash's model |
 | `reference.md` | every word, alphabetically: its stack effect and what it does |
+| `tools/reference.py` | makes `reference.md` from `forth.s` and `editor.fs` |
 | `tools/heads.py` | fills in and checks the headers' links and lengths in `forth.s` |
 
 ## The kernel
@@ -60,6 +64,9 @@ LED0 .. LED2 are the loader's phases; LED3 goes on when FORTH runs.
   (`JSRS`, `JSR`, `JSRL`, the shortest that reaches) of the words it uses, the
   primitives copied in (`DUP`, `+`, `@`, `>R`, `I`, a `VARIABLE`, a `CONSTANT`, ...),
   literals as `DUP LIT8 / LIT16 / LIT24 (+ LITH)`. `;` makes a last call a jump.
+- **Words written in FORTH**: `editor.fs` is in the kernel's image as text, and COLD
+  compiles it (`EVALUATE`) before the banner, in about 0.3 s (most of it `(FIND)`
+  going through the word list). An error in it is shown, and FORTH starts all the same.
 - **Every word's code starts at a 16-byte line**, the header right in front of it
   (`dictionary.md`); the compiler keeps the line rule.
 - **The stacks**: T, S and R are registers; the hardware checks both stacks against
@@ -67,7 +74,11 @@ LED0 .. LED2 are the loader's phases; LED3 goes on when FORTH runs.
   even in the middle of a word. OPERATOR has 4096 cells of each.
 - **Input**: one queue of 1 KB that the serial port's interrupt (vector 19) and the
   keyboard's (vector 20: USB key codes to characters, the **US layout**, Shift, Caps
-  Lock, Ctrl) fill. `KEY` takes from it; with nothing there the task sleeps in
+  Lock, Ctrl) fill. The keys without a character (F1 .. F12, the arrows, Insert,
+  Delete, Home, End, Page Up, Page Down) go in as the escape sequences an xterm sends
+  (`ESC [ A`, `ESC O P`, `ESC [ 15 ~`, ...), so the keyboard and a terminal on the
+  serial port give the same bytes: `EKEY` makes one key of them, `ACCEPT` leaves them
+  out (`boot_serial.py` sends them from a Windows console too). `KEY` takes from it; with nothing there the task sleeps in
   `PAUSE`, and with no task awake the processor `WAIT`s for an interrupt.
 - **Output**: `EMIT` writes to the screen and into a 1 KB queue that the serial port's
   TX interrupt empties. The screen goes on below the loader's lines (the row the
@@ -98,7 +109,8 @@ LED0 .. LED2 are the loader's phases; LED3 goes on when FORTH runs.
   its CSD and CID then) and again after an error. A card that the boot loader left in
   the middle of a block (loaders before this one read only block 0's header) still
   sends the rest of it: FORTH repeats CMD0 until the card answers.
-- **The prompt**: `> ` in front of every line, ` ok` at its end.
+- **The prompt**: `> ` in front of every line; Enter starts a new line, so what the
+  line prints begins below it, then ` ok`.
 - **Comments**: `( ... )` (FORTH's own, within a line), `// ...` to the end of the
   line (as in C++; in a block: to the end of its 72-character line) and `/* ... */`
   (as in C), which may go over lines: in a block over its lines, at the terminal
@@ -117,8 +129,9 @@ LED0 .. LED2 are the loader's phases; LED3 goes on when FORTH runs.
 | variables | `BASE STATE >IN FRAMES HEX DECIMAL PAD SOURCE` |
 | dictionary | `HERE ALLOT ALIGN ALIGNED , C, UNUSED >BODY EXECUTE` |
 | tasks | `PAUSE STOP WAKE SLEEP` |
-| terminal | `EMIT KEY KEY? TYPE CR SPACE SPACES PAGE AT-XY TEXT-WINDOW TEXT-WINDOW@ ACCEPT` (and `(EMIT) (KEY)`, the vectors' defaults) |
-| text and graphics | `CLS CLG T-ROW G-ROW T-COL G-COL T-XY G-XY T-ALL G-ALL T-WINDOW T! P! P@ P-HLINE P-VLINE P-LINE` |
+| terminal | `EMIT KEY KEY? EKEY TYPE CR SPACE SPACES PAGE AT-XY TEXT-WINDOW TEXT-WINDOW@ ACCEPT SCREEN-SAVE SCREEN-RESTORE` (and `(EMIT) (KEY)`, the vectors' defaults) |
+| keys (`EKEY`) | `K-UP K-DOWN K-RIGHT K-LEFT K-HOME K-END K-INSERT K-DELETE K-PRIOR K-NEXT K-F1` (Fn is `K-F1 n + 1-`) |
+| text and graphics | `CLS CLG T-ROW G-ROW T-COL G-COL T-XY G-XY TEXT GRAPHIC T-WINDOW T! P! P@ P-HLINE P-VLINE P-LINE` |
 | numbers out | `HOLD <# # #S #> SIGN . U. .R U.R ? .S DUMP` |
 | numbers in, parsing | `NUMBER? PARSE-NAME PARSE WORD CHAR ( // /* .(` |
 | finding | `(FIND) FIND ' WORDS` |
@@ -128,7 +141,7 @@ LED0 .. LED2 are the loader's phases; LED3 goes on when FORTH runs.
 | control | `IF ELSE THEN BEGIN UNTIL AGAIN WHILE REPEAT DO ?DO LEAVE LOOP +LOOP UNLOOP I J FOR NEXT` |
 | strings | `S" ." ABORT"` |
 | the SD card | `SD-INIT SD-INFO SD-BLOCKS BLOCKS SD-CSD SD-CID SD-READ SD-WRITE BLOCK BUFFER UPDATE SAVE-BUFFERS EMPTY-BUFFERS FLUSH BLK SCR NEW-SOURCE LINE LOAD THRU LIST FONT` |
-| source blocks | `TITLE CHAIN SHADOW DOC INDEX` |
+| source blocks | `TITLE CHAIN SHADOW DOC INDEX EDIT` |
 | the volume | `NEW-VOLUME VOLUME RANGE SET-RANGE STARTUP RECEIVE INSTALL` |
 
 **Text and graphics.** Each 8 x 8 block of the screen shows text or pixels, as the
@@ -144,7 +157,7 @@ y 0 .. 479, one byte each, a colour of the palette. What lies outside is left ou
 | `T-ROW` `G-ROW` | ( row -- ) | a row of blocks text / graphics |
 | `T-COL` `G-COL` | ( col -- ) | a column of blocks text / graphics |
 | `T-XY` `G-XY` | ( col row -- ) | one block text / graphics (as `AT-XY`) |
-| `T-ALL` `G-ALL` | ( -- ) | every block text / graphics |
+| `TEXT` `GRAPHIC` | ( -- ) | every block text / graphics |
 | `T-WINDOW` | ( top rows -- ) | a stripe: those rows text and the text window (`TEXT-WINDOW`), every other row graphics |
 | `T!` | ( c row col ink paper -- ) | a character in its colours (the font of the cursor's colours) |
 | `P!` | ( x y colour -- ) | a pixel |
@@ -237,11 +250,56 @@ volume (NEW-VOLUME makes one)` (-262), `bad image` (-263), `no shadow block` (-2
 `FRAMES` counts the display's frames (60 a second). `FOR ... NEXT` runs its body n + 1
 times, with `R@` the count going down to 0, as the processor's `NEXT` does.
 
+## The block editor
+
+`u EDIT` edits source block u on the whole screen: it makes every block text, the
+text window all 60 rows, and gives the screen back as it found it when it ends
+(`SCREEN-SAVE`, `SCREEN-RESTORE`). It works on a copy of the block: nothing goes to
+the card until F2. A block that is not a source block starts blank (F2 makes it one:
+what was in it is lost).
+
+```
+ BLOCK      12  TITLE graphics demo                       NEXT      13 CHANGED
+    .....+....1....+....2....+....3....+....4....+....5....+....6....+....7..
+ 0 |// the words for the demo                                                |
+ 1 |: BOX ( x y w h c -- ) ...                                               |
+   ...
+55 |                                                                         |
+ INS  line  1  col 12  v   3  shadow     0  written
+1Title 2Save 3Restore 4Next 5+Line 6-Line 7<Blk 8Blk> 9Ins 10Exit 11Shadow
+```
+
+| row | what |
+|---|---|
+| 0 | the block, its title (32 characters, edited in place), the block `LOAD` goes on with (`CHAIN`), CHANGED while there are changes not written |
+| 1 | a ruler over the 72 columns; the cursor's column marked |
+| 2 .. 57 | the 56 lines, their numbers on the left (the cursor's marked), between two bars |
+| 58 | insert or overwrite, the cursor's line and column, the block's version, its shadow block; a message |
+| 59 | the function keys |
+
+| key | what |
+|---|---|
+| F1 | the title or the text (also Up on line 0, Down or Enter in the title) |
+| F2 | write the block onto the card (its version + 1, its CRC) |
+| F3 | restore: the block as it is on the card, the changes lost |
+| F4 | the next block: the number typed in row 58, Enter (0: none; Esc: no change) |
+| F5, F6 | insert a blank line at the cursor (the last line must be blank), delete the cursor's line |
+| F7, F8 | the block before, after (not while there are changes: F2 or F3 first) |
+| F9, Insert | insert or overwrite |
+| F10 | exit (with changes not written: press it twice) |
+| F11 | the shadow block (as F4) |
+| arrows, Home, End, Page Up, Page Down | move: End after the line's last character, Page Up / Down the first / last line |
+| Backspace, Delete | the character left of the cursor, at it |
+| Enter, Tab | the next line's start, the next multiple of 8 |
+
+The editor draws on the screen only (not on the serial port), but the keys can come
+from the keyboard or from the terminal (`make term`).
+
 ## Not yet
 
 - the multitasking words: `TASK`, `TERMINAL`, `ACTIVATE`, `GET`, `RELEASE`, ...
   (`tasks.md`); `MS` on the timers
-- an editor for the blocks; `ALLOCATE`
+- `ALLOCATE`; keys that repeat while held down (the keyboard sends each press once)
 - the card's waits (a write can take up to a second) do not `PAUSE` yet
 - word lists (`WORDLIST`, `SET-ORDER`): the search order is there, with FORTH alone
 - doubles beyond `UM*`, `UM/MOD`, `M*`, `S>D`; `VALUE`, `CASE`, `:NONAME`

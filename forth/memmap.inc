@@ -163,6 +163,7 @@ G_SDBLKS    = $B8 - $80         ; the card's capacity in blocks of 512 bytes (0:
 G_WTOP      = $BC - $80         ; its first row (0 .. 59)
 G_WROWS     = $C0 - $80         ; its rows (1 .. 60 - WTOP)
 G_WOFF      = $C4 - $80         ; how far it has scrolled (0 .. WROWS - 1)
+G_KSPEC     = $C8 - $80         ; the keyboard's escape sequences (kbd_special)
 
 ; ---------------------------------------------------------------- the user area (r31)
 ; the scheduler's cells first: PAUSE uses them

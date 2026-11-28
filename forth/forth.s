@@ -35,6 +35,9 @@
 ;   - QUIT asks for each line with "> " and ends it with " ok".
 ;   - text and graphics: the mode RAM per block (T-ROW, G-COL, T-WINDOW, ...), T! a
 ;     character, P! P@ P-LINE P-HLINE P-VLINE the pixels, CLS, CLG.
+;   - words written in FORTH: editor.fs, in the image as text (fs_text), compiled by
+;     COLD (EVALUATE) before the banner: EKEY (a key, the escape sequences of the
+;     function keys and the arrows made one) and the block editor EDIT.
 ;
 ; ---------------------------------------------------------------- the registers
 ;   T, S, R     the stacks' tops
@@ -253,7 +256,10 @@ inq_put:
 ; Each report (KEYS0, KEYS1: the modifiers and six key codes) is compared with the one
 ; before: a key code that is new is a key just pressed. It becomes a character (the
 ; US layout, kbd_table), with Shift, Caps Lock and Ctrl. Caps Lock also lights its
-; LED on the keyboard. Keys without a character (F1, the arrows, ...) are left out.
+; LED on the keyboard. F1 .. F12, the arrows, Insert, Delete, Home, End, Page Up and
+; Page Down become the escape sequences an xterm sends (kbd_special: ESC [ A, ESC O P,
+; ESC [ 15 ~, ...), so the keyboard and a terminal on the serial port give the same
+; bytes; EKEY reads them as one key, ACCEPT leaves them out.
 ; The handler needs more registers: r0 .. r7 are kept in DRIVERS while it runs.
 irq_kbd:
         PUSHF
@@ -324,7 +330,7 @@ kbd_press:
         STR3    r4, r25, 20
         RET
 @char:  CMPI2   r5, KBD_KEYS - 1
-        B       HI, @ret                ; no character
+        B       HI, @spec               ; no character: a function key?
         LDR3    r4, r30, G_KTAB
         MOVI2   r6, $22                 ; Shift: the second table
         AND2    r6, r1
@@ -350,6 +356,28 @@ kbd_press:
         AND2    r7, r6
 @put:   MOV2    r29, r7
         B       A, inq_put
+@spec:  CMPI2   r5, KSPEC_FIRST         ; F1 .. Up: ESC and its sequence
+        B       LO, @ret
+        CMPI2   r5, KSPEC_LAST
+        B       HI, @ret
+        LDR3    r4, r30, G_KSPEC
+        MOV2    r6, r5
+        ADDI2   r6, -KSPEC_FIRST
+        ADD2    r6, r6
+        ADD2    r6, r6
+        ADD2    r4, r6                  ; its 4 bytes
+        LDRB    r7, r4
+        CMPI2   r7, 0
+        B       EQ, @ret                ; none (Print Screen, Scroll Lock, Pause)
+        MOVI2   r29, 27
+        CALL    inq_put
+        MOVI2   r6, 3
+@sq:    LDRB    r29, r4
+        CMPI2   r29, 0
+        B       EQ, @ret
+        CALL    inq_put
+        INCR    r4
+        NEXT    r6, @sq
 @ret:   RET
 
 ; ================================================================ the exceptions
@@ -451,6 +479,8 @@ cold:   CLI
         STR3    T, r30, G_DRV
         LIT     kbd_table
         STR3    T, r30, G_KTAB
+        LIT     kbd_special
+        STR3    T, r30, G_KSPEC
         LIT     (INK_GREEN << 24) + (PAPER_BLACK << 16)
         STR3    T, r30, G_COLOURS
         LIT     HEAP0
@@ -577,7 +607,16 @@ cold:   CLI
         STR     r1, r0                  ; LED3 too: FORTH runs
         SEI
 
-        ZDOTQ   "mp32 FORTH, "
+        PUSHL   fsource                 ; the words written in FORTH (editor.fs)
+        CALL    w_catch
+        CMPI2   T, 0
+        B       EQ, @fok
+        CALL    error_msg               ; (what went wrong, and on)
+        LDR3    r0, r31, U_S0
+        MOV2    PSP, r0
+        B       A, @fdone
+@fok:   DROP
+@fdone: ZDOTQ   "mp32 FORTH, "
         CALL    w_unused
         CALL    w_udot
         ZDOTQ   "bytes free"
@@ -591,6 +630,14 @@ cold:   CLI
         B       A, w_quit
 @ok:    DROP
         B       A, w_quit
+
+; fsource: the FORTH source in the kernel (editor.fs) EVALUATEd, its words compiled
+fsource:
+        DUP
+        LIT     fs_text
+        DUP
+        LIT     fs_end - fs_text
+        B       A, w_evaluate
 
 ; autoload: the volume's startup block, LOADed; nothing with S2 held at reset, or
 ; without a card or a volume
@@ -2631,17 +2678,17 @@ cmove_down:
         DROP
         MOVI2   r0, -1
         B       A, mode_cell
-; T-ALL ( -- ), G-ALL ( -- ): every block text, graphics
-        HEAD    w_tall, w_gxy, "T-ALL", 5, 0, 0
+; TEXT ( -- ), GRAPHIC ( -- ): every block text, graphics
+        HEAD    w_text, w_gxy, "TEXT", 4, 0, 0
         MOVI2   r0, 0
         B       A, mode_all
-        HEAD    w_gall, w_tall, "G-ALL", 5, 0, 0
+        HEAD    w_graphic, w_text, "GRAPHIC", 7, 0, 0
         MOVI2   r0, -1
         B       A, mode_all
 ; T-WINDOW ( top rows -- ): a stripe of text: rows top .. top + rows - 1 text and the
 ; text window (TEXT-WINDOW: then blank, the cursor at its top), every other row
 ; graphics
-        HEAD    w_twindow, w_gall, "T-WINDOW", 8, 0, 0
+        HEAD    w_twindow, w_graphic, "T-WINDOW", 8, 0, 0
         CALL    w_twin
         LDR3    r8, r30, G_WTOP
         LDR3    r9, r30, G_WROWS
@@ -2830,11 +2877,83 @@ cmove_down:
         ADD2    r15, r21
         B       A, @l
 @ret:   RET
-        HEAD    w_accept, w_pline, "ACCEPT", 6, 0, 0
+; SCREEN-SAVE ( a -- ): the whole screen into 19,944 bytes at a: the text (60 rows of
+; 80 cells, as they are in the memory: 19,200 bytes), the mode RAM (720), the text
+; window with its scroll, the cursor, the colours (24). SCREEN-RESTORE ( a -- ) puts
+; it all back: a program can take the screen and leave it as it found it (EDIT).
+        HEAD    w_scrsave, w_pline, "SCREEN-SAVE", 11, 0, 0
+        MOVR    r0, T
+        DROP
+        MOVI2   r4, TEXT >> 16
+        MOVI2   r2, 16
+        LSL2    r4, r2
+        LDA     r7, 60 * 80 - 1
+@t:     LDR     r1, r4
+        STR     r1, r0
+        INCWR   r4
+        INCWR   r0
+        NEXT    r7, @t
+        LDA     r4, MODES
+        LDA     r7, 179
+@m:     LDR     r1, r4
+        STR     r1, r0
+        INCWR   r4
+        INCWR   r0
+        NEXT    r7, @m
+        LDR3    r1, r30, G_WTOP
+        STR3    r1, r0, 0
+        LDR3    r1, r30, G_WROWS
+        STR3    r1, r0, 4
+        LDR3    r1, r30, G_WOFF
+        STR3    r1, r0, 8
+        LDR3    r1, r30, G_COL
+        STR3    r1, r0, 12
+        LDR3    r1, r30, G_ROW
+        STR3    r1, r0, 16
+        LDR3    r1, r30, G_COLOURS
+        STR3    r1, r0, 20
+        RET
+        HEAD    w_scrrestore, w_scrsave, "SCREEN-RESTORE", 14, 0, 0
+        MOVR    r0, T
+        DROP
+        MOVI2   r4, TEXT >> 16
+        MOVI2   r2, 16
+        LSL2    r4, r2
+        LDA     r7, 60 * 80 - 1
+@t:     LDR     r1, r0
+        STR     r1, r4
+        INCWR   r4
+        INCWR   r0
+        NEXT    r7, @t
+        LDA     r4, MODES
+        LDA     r7, 179
+@m:     LDR     r1, r0
+        STR     r1, r4
+        INCWR   r4
+        INCWR   r0
+        NEXT    r7, @m
+        LDR3    r1, r0, 0
+        STR3    r1, r30, G_WTOP
+        LDR3    r1, r0, 4
+        STR3    r1, r30, G_WROWS
+        LDR3    r1, r0, 8
+        STR3    r1, r30, G_WOFF
+        LDR3    r1, r0, 12
+        STR3    r1, r30, G_COL
+        LDR3    r1, r0, 16
+        STR3    r1, r30, G_ROW
+        LDR3    r1, r0, 20
+        STR3    r1, r30, G_COLOURS
+        MOVI2   r1, 0
+        STR3    r1, r30, G_CURSOR
+        B       A, set_scroll
+        HEAD    w_accept, w_scrrestore, "ACCEPT", 6, 0, 0
         OVER                            ; ( a n -- n' ): a line, edited with BS
         ADD
         OVER                            ; ( a end p )
 @loop:  CALL    w_key                   ; ( a end p c )
+@got:   CMPI2   T, 27
+        B       EQ, @esc
         CMPI2   T, 13
         B       EQ, @cr
         CMPI2   T, 10
@@ -2856,6 +2975,20 @@ cmove_down:
         B       A, @loop
 @drop:  DROP
         B       A, @loop
+@esc:   DROP                            ; an escape sequence (a function key, an
+        CALL    w_key                   ; arrow): left out
+        CMPI2   T, '['
+        B       EQ, @csi
+        CMPI2   T, 'O'
+        B       NE, @got                ; ESC alone: what follows counts
+        DROP
+        CALL    w_key                   ; ESC O x
+        B       A, @drop
+@csi:   DROP                            ; ESC [ parameters, then a final byte
+        CALL    w_key                   ; ($40 .. $7E)
+        CMPI2   T, $40
+        B       LO, @csi
+        B       A, @drop
 @bs:    DROP                            ; ( a end p )
         LDR3    r0, PSP, 4              ; a
         CMP2    T, r0
@@ -2880,8 +3013,7 @@ cmove_down:
         NIP
         SWAP
         SUB                             ; p - a
-        PUSHL   ' '
-        B       A, w_emit
+        B       A, w_cr                 ; the output starts on the next line
 
 ; ---------------------------------------------------------------- numbers out
         HEAD    w_hold, w_accept, "HOLD", 4, 0, 0
@@ -3285,13 +3417,25 @@ hexdot: LDR3    r0, r31, U_BASE
         DROP
         DROP
         RET
-; // a line comment (as in C++): to the end of the line
+; // a line comment (as in C++): to the end of the line (in a block: of its 72
+; characters; in a source of several lines, EVALUATE: up to the next LF or CR)
         HEAD    w_slashslash, w_paren, "//", 2, F_IMMEDIATE, 0
         LDR3    r0, r30, G_BLK          ; LOADing a block: to the end of its line
         CMPI2   r0, 0
         B       NE, @blk
-        LDR3    r0, r31, U_NSOURCE      ; else: to the end of the source
-        STR3    r0, r31, U_IN
+        LDR3    r0, r31, U_SOURCE       ; else: past the next LF or CR, or to the
+        LDR3    r1, r31, U_NSOURCE      ; end of the source
+        LDR3    r2, r31, U_IN
+@s:     CMP2    r2, r1
+        B       HS, @e
+        ADD3    r3, r0, r2
+        LDRB    r3, r3
+        INCR    r2
+        CMPI2   r3, 10
+        B       EQ, @e
+        CMPI2   r3, 13
+        B       NE, @s
+@e:     STR3    r2, r31, U_IN
         RET
 @blk:   LDR3    r0, r31, U_IN           ; to the next multiple of SRC_COLS
         ADDI2   r0, SRC_COLS - 1
@@ -3739,7 +3883,12 @@ errword:
         CMPI2   r0, 0
         B       NE, @comp
         ZDOTQ   " ok"
-@comp:  CALL    w_cr
+        CALL    w_cr
+        B       A, @line
+@comp:  LDR3    r0, r30, G_COL          ; compiling: no " ok", and a new line only
+        CMPI2   r0, 0                   ; when the line printed something (ACCEPT
+        B       EQ, @line               ; has ended the echo with one)
+        CALL    w_cr
         B       A, @line
 @err:   CALL    error_msg
         LDR3    r0, r31, U_S0           ; the stack empty, interpreting
@@ -5209,5 +5358,42 @@ kbd_table:
         .ascii  "!@#$%^&*()"
         .byte   13, 27, 8, 9, ' '
         .ascii  "_+{}|~:\"~<>?"
+
+; the keys without a character, USB key codes KSPEC_FIRST .. KSPEC_LAST: the bytes
+; after ESC that an xterm sends for them, 4 each (0 after them; none: all 0)
+KSPEC_FIRST = $3A
+KSPEC_LAST  = $52
+        .align  4
+kbd_special:
+        .byte   'O', 'P', 0, 0          ; $3A F1
+        .byte   'O', 'Q', 0, 0          ; $3B F2
+        .byte   'O', 'R', 0, 0          ; $3C F3
+        .byte   'O', 'S', 0, 0          ; $3D F4
+        .byte   '[', '1', '5', '~'      ; $3E F5
+        .byte   '[', '1', '7', '~'      ; $3F F6
+        .byte   '[', '1', '8', '~'      ; $40 F7
+        .byte   '[', '1', '9', '~'      ; $41 F8
+        .byte   '[', '2', '0', '~'      ; $42 F9
+        .byte   '[', '2', '1', '~'      ; $43 F10
+        .byte   '[', '2', '3', '~'      ; $44 F11
+        .byte   '[', '2', '4', '~'      ; $45 F12
+        .byte   0, 0, 0, 0              ; $46 Print Screen
+        .byte   0, 0, 0, 0              ; $47 Scroll Lock
+        .byte   0, 0, 0, 0              ; $48 Pause
+        .byte   '[', '2', '~', 0        ; $49 Insert
+        .byte   '[', 'H', 0, 0          ; $4A Home
+        .byte   '[', '5', '~', 0        ; $4B Page Up
+        .byte   '[', '3', '~', 0        ; $4C Delete
+        .byte   '[', 'F', 0, 0          ; $4D End
+        .byte   '[', '6', '~', 0        ; $4E Page Down
+        .byte   '[', 'C', 0, 0          ; $4F Right
+        .byte   '[', 'D', 0, 0          ; $50 Left
+        .byte   '[', 'B', 0, 0          ; $51 Down
+        .byte   '[', 'A', 0, 0          ; $52 Up
+
+; the FORTH source COLD compiles (EVALUATE): the words written in FORTH
+fs_text:
+        .incbin "editor.fs"
+fs_end:
 
 KERNEL_LAST = w_install

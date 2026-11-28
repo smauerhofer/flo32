@@ -8,7 +8,7 @@
 // The serial port and the keyboard's line run at 42 MHz / 16 here (2.6 Mbaud), so the
 // bytes do not take long; everything else is as on the board. The test bench sends a
 // line (and a CR, as a terminal does), and waits for what FORTH answers: the echo of
-// the line, then what it prints, then " ok". It checks:
+// the line and a new line, then what it prints, then " ok". It checks:
 //
 //   - the banner on the serial port and on the screen (below the loader's lines)
 //   - the interpreter, numbers in all bases, the stacks, arithmetic and division
@@ -27,6 +27,12 @@
 //   - the prompt "> " in front of every line
 //   - the comments ( ), //, /* */ (over lines at the terminal and in a block)
 //   - the screen: the echo and the answers in green on black, PAGE, AT-XY, scrolling
+//   - the block editor EDIT (editor.fs, compiled by COLD): its screen, typing, the
+//     title, the next block, a line inserted, the keys of the keyboard and of a
+//     terminal (escape sequences), writing the block, exit with and without changes,
+//     the screen back as it was; ACCEPT leaves escape sequences out
+//
+//   make test-edit      only the boot and the editor (-DEDIT_ONLY)
 
 `timescale 1ns/1ps
 
@@ -92,6 +98,11 @@ module forth_tb;
     localparam [15:0] CRLF = {8'd13, 8'd10};
 
     integer errors = 0;
+
+`ifdef PROGRESS
+    // every 10 ms: the time and the PC (a long simulation: is it still going?)
+    always begin #10000000; $display("[%0.0f ms] pc %h", $realtime / 1.0e6, pc); $fflush; end
+`endif
 
     // ---------------------------------------------------------------- the PC's side
     reg [7:0] log [0:262143];
@@ -278,6 +289,167 @@ module forth_tb;
         font_byte = (k * 7 + 3) & 255;
     endfunction
 
+
+    // ---------------------------------------------------------------- the editor
+    // bytes sent as they are (no CR): a terminal's escape sequence, characters
+    task send_str(input [8*16-1:0] s);
+        integer k, n;
+        begin
+            n = 16;
+            while (n > 0 && s[8*(n-1) +: 8] == 8'h00) n = n - 1;
+            for (k = n - 1; k >= 0; k = k - 1) send(s[8*k +: 8]);
+        end
+    endtask
+
+    // row r from column c shows text (n characters) in the colours ink, paper
+    task check_cells(input integer r, input integer c0, input [8*40-1:0] text, input integer n,
+                     input [7:0] ink, input [7:0] paper);
+        integer c;
+        reg [31:0] want;
+        begin
+            for (c = 0; c < n; c = c + 1) begin
+                want = {ink, paper, 8'd0, text[8*(n-1-c) +: 8]};
+                if (screen(r, c0 + c) !== want) begin
+                    errors = errors + 1;
+                    if (errors <= 40)
+                        $display("FAIL: screen row %0d column %0d: %h, expected %h", r, c0 + c, screen(r, c0 + c), want);
+                end
+            end
+        end
+    endtask
+
+    // wait until row r, column c shows the character ch (at most ms)
+    task wait_char(input integer r, input integer c, input [7:0] ch, input real ms);
+        real deadline;
+        begin
+            deadline = $time + ms * 1.0e6;
+            while (screen(r, c) % 256 !== ch && $time < deadline) #20000;
+            if (screen(r, c) % 256 !== ch) begin
+                errors = errors + 1;
+                $display("FAIL: row %0d column %0d: no %c after %0.0f ms (%h)", r, c, ch, ms, screen(r, c));
+            end
+        end
+    endtask
+
+    // the byte at a of the card is v
+    task card_byte(input integer a, input [7:0] v);
+        if (card.mem[a] !== v) begin
+            errors = errors + 1;
+            $display("FAIL: the card's byte %0d (block %0d + %0d): %h, expected %h",
+                     a, a / 4096, a % 4096, card.mem[a], v);
+        end
+    endtask
+
+    localparam [7:0] GREEN = 82, DARK = 28, YELLOW = 226;
+    integer e_row, e_w;
+    task edit_test;
+        integer k;
+        begin
+            // ACCEPT: an arrow (ESC [ A) and F1 (ESC O P) in a line are left out
+            send_str({8'd27, "[A1 ", 8'd27, "OP."});
+            send(8'd13);
+            expect({"1 .", CRLF, "1 "}, 30);
+            expect({" ok", CRLF}, 30);
+
+            // block 5: not a source block (all 0)
+            #200000;
+            e_row = dut.picture.scroll_top + 0;
+            e_w = screen(0, 0);
+            say("5 EDIT");
+            wait_char(58, 1, "I", 1000);                 // drawn: the status row last
+            #1000000;
+            check_cells(0, 0, " BLOCK       5  TITLE ", 22, 8'd0, GREEN);
+            check_cells(0, 22, "        ", 8, GREEN, 8'd0);       // the title, blank
+            check_cells(1, 4, ".", 1, 8'd0, GREEN);                  // the ruler: column 0
+            check_cells(1, 5, "...+....1", 9, DARK, 8'd0);
+            check_cells(2, 0, " 0", 2, 8'd0, GREEN);                 // the cursor's line
+            check_cells(2, 2, " |", 2, DARK, 8'd0);
+            check_cells(3, 0, " 1 |", 4, DARK, 8'd0);
+            check_cells(57, 0, "55 |", 4, DARK, 8'd0);
+            check_cells(58, 0, " INS  line  0  col  0", 21, DARK, 8'd0);
+            check_cells(58, 44, "not a source block", 18, YELLOW, 8'd0);
+            check_cells(59, 0, "1", 1, GREEN, 8'd0);
+            check_cells(59, 1, "Title", 5, 8'd0, GREEN);
+            if (dut.picture.scroll_top !== 0 || dut.picture.scroll_rows !== 60 || dut.picture.scroll_offset !== 0) begin
+                errors = errors + 1;
+                $display("FAIL: EDIT: the text window not the whole screen");
+            end
+
+            // typing over the serial port, then the keyboard: Down, x
+            send_str("abc");
+            wait_char(2, 6, "c", 50);
+            check_cells(2, 4, "abc ", 4, GREEN, 8'd0);
+            key(8'h51, 0);                               // Down
+            key(8'h1B, 0);                               // x
+            wait_char(3, 7, "x", 50);                    // line 1, column 3
+            send_str({8'd27, "[H"});                     // Home, then Q (inserted)
+            send_str("Q");
+            wait_char(3, 4, "Q", 50);
+            check_cells(3, 4, "Q   x ", 6, GREEN, 8'd0);
+            // the title: F1, "hello", F1
+            send_str({8'd27, "OP", "hello", 8'd27, "OP"});
+            wait_char(0, 26, "o", 50);
+            check_cells(0, 22, "hello ", 6, GREEN, 8'd0);
+            // F4: the next block, 7
+            send_str({8'd27, "OS"});
+            wait_char(58, 0, "n", 50);
+            send_str("7");
+            send(8'd13);
+            wait_char(0, 67, "7", 50);
+            check_cells(0, 68, " CHANGED", 8, 8'd0, GREEN);
+            // F5 on line 1: a blank line there, "Q   x" on line 2
+            send_str({8'd27, "[15~"});
+            wait_char(4, 4, "Q", 100);
+            check_cells(3, 4, "     ", 5, GREEN, 8'd0);
+            // F2: written
+            k = card.blocks_written;
+            send_str({8'd27, "OQ"});
+            wait_char(58, 44, "w", 200);
+            check_cells(58, 44, "written", 7, YELLOW, 8'd0);
+            if (card.blocks_written != k + 8) begin
+                errors = errors + 1;
+                $display("FAIL: F2: %0d blocks written, expected 8", card.blocks_written - k);
+            end
+            card_byte(5 * 4096, 8'h0D); card_byte(5 * 4096 + 3, 8'h90);       // the magic
+            card_byte(5 * 4096 + 4, "h"); card_byte(5 * 4096 + 8, "o");       // the title
+            card_byte(5 * 4096 + 9, " ");
+            card_byte(5 * 4096 + 36, 8'd7);                                   // next: 7
+            card_byte(5 * 4096 + 44, 8'd1);                                   // version 1
+            card_byte(5 * 4096 + 64, "a"); card_byte(5 * 4096 + 66, "c");
+            card_byte(5 * 4096 + 64 + 2 * 72, "Q"); card_byte(5 * 4096 + 64 + 2 * 72 + 4, "x");
+            card_byte(5 * 4096 + 64 + 72, " ");
+            check_cells(0, 68, "        ", 8, 8'd0, GREEN);       // not changed any more
+            // F10: the screen back as it was
+            send_str({8'd27, "[21~"});
+            expect({" ok", CRLF}, 100);
+            #200000;
+            if (screen(0, 0) !== e_w || dut.picture.scroll_top !== e_row) begin
+                errors = errors + 1;
+                $display("FAIL: EDIT: the screen not back: %h", screen(0, 0));
+            end
+            check("5 LIST", {"next 7 version 1", CRLF, " 0 abc"});
+
+            // a change, then F10: only the second F10 ends; the card unchanged
+            k = card.blocks_written;
+            say("5 EDIT");
+            wait_char(58, 1, "I", 1000);
+            #1000000;
+            send_str("z");
+            wait_char(2, 4, "z", 50);
+            send_str({8'd27, "[21~"});
+            wait_char(58, 44, "n", 50);
+            check_cells(58, 44, "not written: F10 again", 22, YELLOW, 8'd0);
+            send_str({8'd27, "[21~"});
+            expect({" ok", CRLF}, 100);
+            if (card.blocks_written != k || card.mem[5 * 4096 + 64] !== "a") begin
+                errors = errors + 1;
+                $display("FAIL: EDIT: the card changed without F2");
+            end
+            check_error("99999 EDIT", "invalid block number");
+            $display("the editor: typing, the title, the next block, a line, F2, F10; the screen back");
+        end
+    endtask
+
     // ---------------------------------------------------------------- the test
     integer t0, row0;
     initial begin
@@ -306,7 +478,7 @@ module forth_tb;
         // ================================================ the boot
         expect({"mp32 boot", CRLF, "flash: loading "}, 10);
         expect({" ok, start at 00000000", CRLF}, 40);
-        expect("mp32 FORTH, ", 20);
+        expect("mp32 FORTH, ", 1000);                 // (COLD compiles editor.fs first)
         expect({" bytes free", CRLF}, 20);
         $display("booted: the banner after %0.2f ms", ($time - t0) / 1.0e6);
         if (leds !== 6'h0F) begin errors = errors + 1; $display("FAIL: LEDs %b, expected 001111", leds); end
@@ -315,11 +487,15 @@ module forth_tb;
         check_row(0, "mp32 boot", 9);
         check_row(2, "mp32 FORTH, ", 12);
 
-`ifndef SCREEN_ONLY
+`ifdef EDIT_ONLY
+        edit_test;
+`elsif SCREEN_ONLY
+`else
         // ================================================ the interpreter
-        check("1 2 + .", "1 2 + . 3 ");
+        check("1 2 + .", {"1 2 + .", CRLF, "3 "});
         #100000;
-        check_row(3, "> 1 2 + . 3  ok", 15);                        // below the banner
+        check_row(3, "> 1 2 + .", 9);                              // below the banner
+        check_row(4, "3  ok", 5);                                   // the answer on the next row
         check("HEX FF DECIMAL .", "255 ");
         check("$10 #10 %10 + + .", "28 ");
         check("-5 ABS . 7 NEGATE .", "5 -7 ");
@@ -373,7 +549,7 @@ module forth_tb;
         expect("15 ", 30);
         expect({" ok", CRLF}, 30);
         say(": CC /* in a */ 9 // a definition 10 .");             // compiling: no ok
-        expect({"10 .", " ", CRLF}, 30);
+        expect({"10 .", CRLF, "> "}, 30);                    // no empty line
         check("; CC .", "9 ");
         check_error("[CHAR] Z .", "[CHAR] compile only");
 
@@ -393,12 +569,13 @@ module forth_tb;
         key(8'h1F, 0); key(8'h2C, 0); key(8'h20, 0); key(8'h2C, 0);  // 2 3
         key(8'h2E, 1); key(8'h2C, 0); key(8'h37, 0);                   // + .
         key(8'h28, 0);                                                 // Enter
-        expect("2 3 + . 5 ", 30);
+        expect({"2 3 + .", CRLF, "5 "}, 30);
         expect({" ok", CRLF}, 30);
         $display("the keyboard: \"2 3 + .\" typed, \"5\" answered");
 
         check("WORDS", "DUP ");
 `endif
+`ifndef EDIT_ONLY
 
         // a line longer than the screen is wide (it wraps there)
         check(".( xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx) 1 .", "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx1 ");
@@ -529,19 +706,25 @@ module forth_tb;
         check("5 .", "5 ");
         check("6 .", "6 ");
         #100000;
-        if (dut.picture.scroll_offset !== 6'd3) begin
+        // two rows a line (the echo, then the answer): 9 scrolls, 9 mod 5 = 4
+        if (dut.picture.scroll_offset !== 6'd4) begin
             errors = errors + 1;
-            $display("FAIL: the text window scrolled %0d rows, expected 3", dut.picture.scroll_offset);
+            $display("FAIL: the text window scrolled %0d rows, expected 4", dut.picture.scroll_offset);
         end
-        check_row(52, "> 5 . 5  ok", 11);
-        check_row(53, "> 6 . 6  ok", 11);
+        check_row(50, "> 5 .", 5);
+        check_row(51, "5  ok", 5);
+        check_row(52, "> 6 .", 5);
+        check_row(53, "6  ok", 5);
         check_row(54, "> ", 2);
         if (screen(49, 0) !== row0) begin
             errors = errors + 1;
             $display("FAIL: row 49, outside the text window, changed: %h", screen(49, 0));
         end
         check("0 60 TEXT-WINDOW", "");
-        $display("the text window: rows 50 .. 54 scrolled 3 rows in the video unit");
+        $display("the text window: rows 50 .. 54 scrolled in the video unit");
+
+        // ================================================ the editor
+        edit_test;
 
         // ================================================ the screen
         check("PAGE 0 59 AT-XY .( Z) CR .( Y)", {"Z", CRLF, "Y"});
@@ -565,6 +748,7 @@ module forth_tb;
             end
         check_row(0, "        ", 8);
 
+`endif
         show_log;
         $display("%0d bytes on the serial port, SDRAM: %0d reads, %0d writes", n_got, chip.reads, chip.writes);
         $display("simulated %0.2f ms", $time / 1.0e6);

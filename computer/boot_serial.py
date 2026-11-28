@@ -73,6 +73,18 @@ def as_image(data):
     return struct.pack("<8I", *head) + data
 
 
+# the keys without a character in a Windows console (msvcrt: "\x00" or "\xe0", then
+# this code): the bytes after ESC that an xterm sends for them, as the mp32's keyboard
+# does (forth.s, kbd_special). A Unix terminal sends them itself.
+WIN_KEYS = {
+    ";": "OP", "<": "OQ", "=": "OR", ">": "OS",                       # F1 .. F4
+    "?": "[15~", "@": "[17~", "A": "[18~", "B": "[19~", "C": "[20~", "D": "[21~",
+    "\x85": "[23~", "\x86": "[24~",                                    # F11, F12
+    "H": "[A", "P": "[B", "M": "[C", "K": "[D",                        # the arrows
+    "G": "[H", "O": "[F", "R": "[2~", "S": "[3~", "I": "[5~", "Q": "[6~",
+}
+
+
 def terminal(port, send_file=None):
     """What the board says on the screen, what you type to the board, until Ctrl-].
     send_file: sent whenever the board asks for an image."""
@@ -116,8 +128,10 @@ def terminal(port, send_file=None):
                 ch = msvcrt.getwch()
                 if ch == QUIT_KEY:
                     break
-                if ch in ("\x00", "\xe0"):      # an arrow, F1, ...: not for FORTH
-                    msvcrt.getwch()
+                if ch in ("\x00", "\xe0"):      # an arrow, F1, ...: as an xterm
+                    seq = WIN_KEYS.get(msvcrt.getwch())  # sends it (EKEY, EDIT)
+                    if seq:
+                        send("\x1b" + seq)
                     continue
                 send(ch)
         elif os.name != "nt" and sys.stdin.isatty():

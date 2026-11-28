@@ -1,12 +1,15 @@
 # mp32 FORTH word reference
 
-Every word of the kernel (`forth.s`), 246 in all, in alphabetical order (ASCII:
-symbols, then digits, then letters). Names are case-insensitive.
+Every word, 332 in all, in alphabetical order (ASCII: symbols, then
+digits, then letters). Names are case-insensitive. Made by `tools/reference.py`
+from `forth.s` (the kernel's words) and `editor.fs` (the words written in FORTH,
+which COLD compiles: marked **F**).
 
-Flags: **I** immediate (runs while compiling), **C** compile only. Stack effects:
-`n` signed, `u` unsigned, `x` any cell, `d`/`ud` double (64 bits), `f` flag (0 / -1),
-`a` address, `c` character, `xt` execution token, `"name"` parsed from the input.
-Screen rows 0..59, columns 0..79; pixels x 0..639, y 0..479.
+Flags: **I** immediate (runs while compiling), **C** compile only, **F** written in
+FORTH. Stack effects: `n` signed, `u` unsigned, `x` any cell, `d`/`ud` double (64
+bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
+`"name"` parsed from the input. Screen rows 0..59, columns 0..79; pixels x
+0..639, y 0..479.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -19,6 +22,7 @@ Screen rows 0..59, columns 0..79; pixels x 0..639, y 0..479.
 | `(.")` | `( -- )` |  | Run-time part of .": print the string after the call. |
 | `(ABORT")` | `( f -- )` |  | Run-time part of ABORT". |
 | `(DOES>)` | `( -- )` |  | Run-time part of DOES>: point the newest CREATEd word at the code that follows. |
+| `(ED-SAVE)` | `( -- )` | F | ED-BUF onto the card as block ED-BLK, then read back (its new version and CRC) |
 | `(EMIT)` | `( c -- )` |  | The default EMIT: into the serial port's output queue (sleeps while it is full) and onto the screen at the cursor. CR, LF and BS move the cursor; the text window scrolls at its bottom. |
 | `(FIND)` | `( a n -- a n 0 \| xt h -1 )` |  | Look a name up in the search order (case-insensitive); h is its header cell. |
 | `(KEY)` | `( -- c )` |  | The default KEY: the next character from the input queue (serial port and keyboard alike); sleeps, showing the cursor, while it is empty. |
@@ -115,15 +119,87 @@ Screen rows 0..59, columns 0..79; pixels x 0..639, y 0..479.
 | `CREATE` | `( "name" -- )` |  | Make a word that pushes the address of its data field. |
 | `DECIMAL` | `( -- )` |  | Set BASE to 10. |
 | `DEPTH` | `( -- n )` |  | The number of items on the parameter stack. |
+| `DIGIT?` | `( c -- f )` | F | c is '0' .. '9' |
 | `DO` | `( limit start -- )` | I C | Start a counted loop. |
 | `DOC` | `( u -- )` |  | LIST the shadow block of block u. |
 | `DOES>` | `( -- )` | I C | In a defining word: the code after it becomes the run-time action of the words it CREATEs. |
 | `DROP` | `( x -- )` |  | Remove the top of the stack. |
 | `DUMP` | `( a n -- )` |  | Print n bytes from a in hex. |
 | `DUP` | `( x -- x x )` |  | Copy the top of the stack. |
+| `ED-.R` | `( u w -- )` | F | u in decimal, right-aligned in w columns |
+| `ED-ALL?` | `( -- a )` | F | true: draw all 56 lines next time (else the cursor's lines only) |
+| `ED-ARMED?` | `( -- a )` | F | true: F10 was pressed with changes: once more ends without them |
+| `ED-ASK` | `( a n -- u true \| false )` | F | a number typed in the status row after the prompt a n: Enter takes it (none: 0), Esc gives up |
+| `ED-AT` | `( col row -- )` | F | write there next |
+| `ED-ATTR` | `( -- a )` | F | the colours the editor writes in: ink << 24 + paper << 16 (font 0) |
+| `ED-BLANK?` | `( l -- f )` | F | line l all spaces |
+| `ED-BLK` | `( -- a )` | F | the block being edited |
+| `ED-BRIGHT` | `( -- )` | F | write in yellow on black (the messages) |
+| `ED-BS` | `( -- )` | F | backspace: the character left of the cursor out (overwrite: blank) |
+| `ED-BUF` | `( -- a )` | F | the copy of the block being edited, 4 KB |
+| `ED-CHANGE` | `( -- )` | F | ED-BUF was changed |
+| `ED-CHANGED?` | `( -- a )` | F | true: ED-BUF has changes not written to the card |
+| `ED-COL` | `( -- a )` | F | the cursor in the text: its column, 0 .. 71 |
+| `ED-COLOURS` | `( ink paper -- )` | F | the colours to write in (of the palette) |
+| `ED-CURSOR` | `( -- )` | F | the screen's cursor (KEY shows it) where the editor's is |
+| `ED-DEL` | `( -- )` | F | the character at the cursor out, the rest of the line to the left |
+| `ED-DEL-LINE` | `( -- )` | F | F6: the cursor's line out, the lines below one up |
+| `ED-DIM` | `( -- )` | F | write in dark green on black |
+| `ED-DONE?` | `( -- a )` | F | true: EDIT ends |
+| `ED-DRAW` | `( -- )` | F | draw what changed: the rows around the text always, the lines all or only the cursor's (and the one it left) |
+| `ED-DRAW-LINE` | `( l -- )` | F | draw line l (screen row l + 2) |
+| `ED-EMIT` | `( c -- )` | F | the character c at ED-X ED-Y (a control code as a space); then the next column |
+| `ED-EOL` | `( -- )` | F | spaces to the end of the row |
+| `ED-EXIT` | `( -- )` | F | F10: end (with changes: only when pressed twice) |
+| `ED-FKEY` | `( a n u -- )` | F | the function key u in the bottom row: its number, its name |
+| `ED-GO` | `( u -- )` | F | F7, F8: edit block u instead (refused while there are changes) |
+| `ED-HEADER` | `( -- )` | F | draw row 0 |
+| `ED-HERE` | `( -- a )` | F | the cursor's character in ED-BUF |
+| `ED-INS-LINE` | `( -- )` | F | F5: a blank line at the cursor, the lines below one down (the last line must be blank) |
+| `ED-INSERT?` | `( -- a )` | F | true: a character goes in before the cursor, false: over it |
+| `ED-INVERSE` | `( -- )` | F | write in black on green |
+| `ED-KEY` | `( x -- )` | F | a key: the function keys, Insert, then the title's or the text's keys |
+| `ED-KEYS` | `( -- )` | F | draw row 59 |
+| `ED-LAST` | `( a n -- u )` | F | the index after the last character (not a space) of a n |
+| `ED-LINE` | `( l -- a )` | F | line l of ED-BUF |
+| `ED-LOAD` | `( u -- )` | F | block u into ED-BUF (not a source block: a new one), the cursor at its start; SCR = u |
+| `ED-LOOP` | `( -- )` | F | draw, wait for a key, do it; until F10 |
+| `ED-MSG` | `( -- a )` | F | the message in the status row: its address and length (2 cells) |
+| `ED-NEW` | `( -- )` | F | ED-BUF a new source block: the magic, the header 0, the title and the text blank |
+| `ED-NORMAL` | `( -- )` | F | write in green on black |
+| `ED-OLDROW` | `( -- a )` | F | the cursor's line when it was drawn last |
+| `ED-PRINTABLE?` | `( x -- f )` | F | a character that goes into the text (32 .. 126, 160 .. 255) |
+| `ED-PUT` | `( c -- )` | F | a character at the cursor (inserted or over it), the cursor on |
+| `ED-RESTORE` | `( -- )` | F | F3: the block again as it is on the card (the changes lost) |
+| `ED-ROW` | `( -- a )` | F | the cursor in the text: its line, 0 .. 55 |
+| `ED-RULER` | `( -- )` | F | draw row 1 |
+| `ED-RULER-CHAR` | `( i -- c )` | F | the ruler over column i: the tens, + at the fives, dots |
+| `ED-SAVE` | `( -- )` | F | F2: write the block |
+| `ED-SAY` | `( a n -- )` | F | the message to show in the status row (until the next key) |
+| `ED-SCREEN` | `( -- a )` | F | the screen as EDIT found it (SCREEN-SAVE), 19,944 bytes |
+| `ED-SET` | `( a n offset -- )` | F | F4, F11: ask for a block number, into the header at offset |
+| `ED-SPACES` | `( n -- )` | F | n spaces (none for n < 1) |
+| `ED-STATUS` | `( -- )` | F | draw row 58 |
+| `ED-T-DEL` | `( -- )` | F | the title's character at the cursor out, the rest to the left |
+| `ED-TCOL` | `( -- a )` | F | the cursor in the title: 0 .. 31 |
+| `ED-TEXT-KEY` | `( x -- )` | F | a key for the text |
+| `ED-TITLE` | `( -- a )` | F | the title in ED-BUF (32 characters) |
+| `ED-TITLE-COL` | `( -- a )` | F | the screen column of the title's first character (ED-HEADER sets it) |
+| `ED-TITLE-KEY` | `( x -- )` | F | a key for the title (always over the character) |
+| `ED-TITLE?` | `( -- a )` | F | true: the keys go to the title, false: to the text |
+| `ED-TYPE` | `( a n -- )` | F | a string with ED-EMIT |
+| `ED-X` | `( -- a )` | F | where the editor writes next: the column |
+| `ED-Y` | `( -- a )` | F | where the editor writes next: the row |
+| `EDIT` | `( u -- )` | F | edit source block u on the whole screen. F1 title / text, F2 write the block, F3 restore it from the card, F4 the next block (LOAD goes on with it), F5 F6 insert / delete a line, F7 F8 the block before / after, F9 (or Insert) insert / overwrite, F10 exit, F11 the shadow block. The screen comes back as it was. |
+| `EKEY` | `( -- x )` | F | the next key: a character (0 .. 255), or a key without one: K-UP, K-F1, ... (0: a sequence it does not know). ESC alone (nothing after it within 50 ms) is 27. |
 | `ELSE` | `( -- )` | I C | The other branch of an IF. |
 | `EMIT` | `( c -- )` |  | Output a character through the task's 'EMIT vector (default (EMIT)). |
 | `EMPTY-BUFFERS` | `( -- )` |  | Forget all buffers, changed or not. |
+| `ESC-CSI` | `( -- x )` | F | the rest of ESC [ ...: the number, ; and more numbers, the final byte |
+| `ESC-LETTER` | `( c -- x )` | F | the key of ESC [ c or ESC O c (0: none) |
+| `ESC-LETTERS` | `( -- a )` | F | EKEY's table: the keys of ESC [ c and ESC O c, c 'A' .. 'S' |
+| `ESC-TABLE` | `( -- a )` | F | EKEY's table: the keys of ESC [ n ~, n 0 .. 24 (0: none) |
+| `ESC-WAIT` | `( -- f )` | F | after an ESC: does another byte come (within 3 frames, 50 ms)? |
 | `EVALUATE` | `( a n -- )` |  | Interpret a string; the previous input is restored after. |
 | `EXECUTE` | `( xt -- )` |  | Run the word xt. |
 | `EXIT` | `( -- )` | I C | Return from the current definition. |
@@ -135,10 +211,10 @@ Screen rows 0..59, columns 0..79; pixels x 0..639, y 0..479.
 | `FONT` | `( n f -- )` |  | Load font n from the card (the range FONTS) into font f of the font RAM. |
 | `FOR` | `( n -- )` | I C | Start a FOR ... NEXT loop: the body runs n + 1 times; R@ is the count, down to 0. |
 | `FRAMES` | `( -- a )` |  | Variable: the number of video frames since COLD (counted by the frame interrupt, 60 per second). |
-| `G-ALL` | `( -- )` |  | Make the whole screen show graphics. |
 | `G-COL` | `( col -- )` |  | Make a column of blocks show graphics. |
 | `G-ROW` | `( row -- )` |  | Make a row of 8x8 blocks show graphics. |
 | `G-XY` | `( col row -- )` |  | Make one 8x8 block show graphics. |
+| `GRAPHIC` | `( -- )` |  | Make the whole screen show graphics (every block). |
 | `HEADER` | `( a n -- )` |  | Make a header named a n in CURRENT; HERE is its xt. |
 | `HERE` | `( -- a )` |  | The next free address of the dictionary. |
 | `HEX` | `( -- )` |  | Set BASE to 16. |
@@ -151,6 +227,17 @@ Screen rows 0..59, columns 0..79; pixels x 0..639, y 0..479.
 | `INTERPRET` | `( -- )` |  | Interpret the current input until it ends. |
 | `INVERT` | `( x -- ~x )` |  | Invert all bits. |
 | `J` | `( -- n )` | C | The index of the next outer loop. |
+| `K-DELETE` | `( -- x )` | F | the key Delete |
+| `K-DOWN` | `( -- x )` | F | the key Down |
+| `K-END` | `( -- x )` | F | the key End |
+| `K-F1` | `( -- x )` | F | the key F1; F2 .. F12 follow it: K-F1 n + 1- is Fn |
+| `K-HOME` | `( -- x )` | F | the key Home |
+| `K-INSERT` | `( -- x )` | F | the key Insert |
+| `K-LEFT` | `( -- x )` | F | the key Left |
+| `K-NEXT` | `( -- x )` | F | the key Page Down |
+| `K-PRIOR` | `( -- x )` | F | the key Page Up |
+| `K-RIGHT` | `( -- x )` | F | the key Right |
+| `K-UP` | `( -- x )` | F | the key Up, as EKEY gives it |
 | `KEY` | `( -- c )` |  | Wait for a character through the task's 'KEY vector (default (KEY)). |
 | `KEY?` | `( -- f )` |  | True if a character is waiting in the input queue. |
 | `LEAVE` | `( -- )` | I C | Leave the innermost DO loop at once. |
@@ -198,6 +285,8 @@ Screen rows 0..59, columns 0..79; pixels x 0..639, y 0..479.
 | `S>D` | `( n -- d )` |  | Sign-extend a single to a double. |
 | `SAVE-BUFFERS` | `( -- )` |  | Write the changed buffers to the card. |
 | `SCR` | `( -- a )` |  | Variable: the block LIST showed last (or NEW-SOURCE made). |
+| `SCREEN-RESTORE` | `( a -- )` |  | Put a screen saved by SCREEN-SAVE back, exactly as it was. |
+| `SCREEN-SAVE` | `( a -- )` |  | The whole screen into 19,944 bytes at a: the text (60 rows of 80 cells), the mode RAM, the text window and its scroll, the cursor, the colours. |
 | `SD-BLOCKS` | `( -- u )` |  | The card's capacity in 512-byte blocks (0: no card). |
 | `SD-CID` | `( -- addr )` |  | The card's CID register (16 bytes). |
 | `SD-CSD` | `( -- addr )` |  | The card's CSD register (16 bytes). |
@@ -218,11 +307,11 @@ Screen rows 0..59, columns 0..79; pixels x 0..639, y 0..479.
 | `STOP` | `( -- )` |  | Put the running task to sleep and PAUSE; it runs again after WAKE. |
 | `SWAP` | `( a b -- b a )` |  | Exchange the top two items. |
 | `T!` | `( c row col ink paper -- )` |  | Put character c at row, col in the colours ink (foreground) and paper (background), in the current font. The row is the screen row, as with AT-XY. |
-| `T-ALL` | `( -- )` |  | Make the whole screen show text. |
 | `T-COL` | `( col -- )` |  | Make a column of blocks (all 60 rows) show text. |
 | `T-ROW` | `( row -- )` |  | Make a row of 8x8 blocks show text. |
 | `T-WINDOW` | `( top rows -- )` |  | A stripe of text: those rows show text and become the text window (TEXT-WINDOW, so they are cleared), every other row shows graphics. |
 | `T-XY` | `( col row -- )` |  | Make one 8x8 block show text. |
+| `TEXT` | `( -- )` |  | Make the whole screen show text (every block). |
 | `TEXT-WINDOW` | `( top rows -- )` |  | Make rows top .. top+rows-1 the text window, the rows that scroll (in hardware); then PAGE. Rows outside it keep their text and do not scroll. |
 | `TEXT-WINDOW@` | `( -- top rows )` |  | The current text window. |
 | `THEN` | `( -- )` | I C | End an IF. |
