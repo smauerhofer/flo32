@@ -128,7 +128,7 @@ LED0 .. LED2 are the loader's phases; LED3 goes on when FORTH runs.
 
 | | |
 |---|---|
-| stacks | `DUP DROP SWAP OVER NIP TUCK ROT -ROT 2DUP 2DROP 2SWAP 2OVER ?DUP PICK DEPTH >R R> R@ 2>R 2R>` |
+| stacks | `DUP DROP SWAP OVER NIP TUCK ROT -ROT 2DUP 2DROP 2SWAP 2OVER ?DUP PICK DEPTH >R R> R@ 2>R 2R> RDUP RDROP` |
 | arithmetic | `+ - AND OR XOR INVERT NEGATE 1+ 1- 2* 2/ CELL+ CELLS CHAR+ CHARS ABS MIN MAX LSHIFT RSHIFT * UM* M* S>D UM/MOD SM/REM FM/MOD /MOD / MOD */MOD */` |
 | comparisons | `= <> < > <= >= U< U> U<= U>= 0= 0<> 0< 0> 0<= 0>= WITHIN TRUE FALSE BL` |
 | memory | `@ ! C@ C! +! 2@ 2! COUNT /STRING CMOVE CMOVE> MOVE FILL` |
@@ -142,6 +142,7 @@ LED0 .. LED2 are the loader's phases; LED3 goes on when FORTH runs.
 | numbers out | `HOLD <# # #S #> SIGN . U. .R U.R ? .S DUMP` |
 | numbers in, parsing | `NUMBER? PARSE-NAME PARSE WORD CHAR ( // /* .(` |
 | finding | `(FIND) FIND ' WORDS` |
+| word lists | `FORTH-WORDLIST WORDLIST SEARCH-WORDLIST GET-ORDER SET-ORDER GET-CURRENT SET-CURRENT ONLY ALSO PREVIOUS FORTH DEFINITIONS ORDER VOCABULARY CONTEXT #ORDER CURRENT` |
 | interpreter | `INTERPRET EVALUATE CATCH THROW ABORT QUIT COLD` |
 | defining | `HEADER : ; IMMEDIATE CREATE VARIABLE CONSTANT DOES>` |
 | compiling | `[ ] COMPILE, LITERAL RECURSE ['] [CHAR] POSTPONE EXIT` |
@@ -275,6 +276,28 @@ calendar, leap years as they are).
 
 `FOR ... NEXT` runs its body n + 1 times, with `R@` the count going down to 0, as the processor's `NEXT` does.
 
+## Word lists and vocabularies
+
+The search order and the word lists are FORTH 2012's: `CONTEXT` (8 cells) and
+`#ORDER` the search order, `CURRENT` the word list new words go into, all in the
+task's user area. COLD makes it `ONLY FORTH DEFINITIONS` (also when `editor.fs`
+stopped with an error). `VOCABULARY name` makes a word list with a name: `name` puts it
+in place of the first of the search order, `ALSO` keeps the first twice so the next
+vocabulary goes in front, `PREVIOUS` takes the first out again (not the last one),
+`ORDER` shows it all. There are two vocabularies: **FORTH** (the kernel and everything
+else) and **EDITOR** (the block editor's own words, `ED-...`; `EDIT` itself is in
+FORTH):
+
+    > ALSO EDITOR ORDER
+    search: EDITOR FORTH
+    definitions: FORTH  ok
+    > WORDS            // the editor's words
+    > PREVIOUS         // FORTH alone again
+
+`WORDS` lists the first word list of the search order. A vocabulary of your own:
+`VOCABULARY GAME  ALSO GAME DEFINITIONS ... PREVIOUS DEFINITIONS`. The errors:
+`search-order overflow` (-49, more than 8), `search-order underflow` (-50).
+
 ## The block editor
 
 `u EDIT` edits source block u on the whole screen: it makes every block text, the
@@ -335,6 +358,5 @@ from the keyboard or from the terminal (`make term`).
   (`tasks.md`); `MS` on the timers
 - `ALLOCATE`; keys that repeat while held down (the keyboard sends each press once)
 - the card's waits (a write can take up to a second) do not `PAUSE` yet
-- word lists (`WORDLIST`, `SET-ORDER`): the search order is there, with FORTH alone
 - doubles beyond `UM*`, `UM/MOD`, `M*`, `S>D`; `VALUE`, `CASE`, `:NONAME`
 - other keyboard layouts (the table `kbd_table` at the end of `forth.s`)

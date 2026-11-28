@@ -38,6 +38,8 @@ KERNEL = {
 "R@":("-- x  R: x -- x","Copy the top of the return stack."),
 "2>R":("a b --  R: -- a b","Move a pair to the return stack."),
 "2R>":("-- a b  R: a b --","Move a pair from the return stack."),
+"RDUP":("R: x -- x x","Copy the top of the return stack onto it (the opcode RDUP)."),
+"RDROP":("R: x --","Remove the top of the return stack (the opcode RDROP)."),
 "+":("n1 n2 -- n3","Add."),
 "-":("n1 n2 -- n3","Subtract: n1 - n2."),
 "AND":("x1 x2 -- x3","Bitwise and."),
@@ -110,6 +112,10 @@ KERNEL = {
 "JIFFIES":("-- a","Variable: the jiffies since COLD, one each vertical sync (the frame interrupt); the same as FRAMES."),
 "CLOCK-JIFFY":("-- a","Variable: the clock's jiffies into the current second (0 .. VSYNC-RATE - 1); at VSYNC-RATE it is 0 again and CLOCK + 1."),
 "CLOCK":("-- a","Variable: the time of day, the seconds since midnight (0 .. 86399); 0 at COLD."),
+"CONTEXT":("-- a","User variable: the search order, 8 cells; CONTEXT @ is searched first (GET-ORDER, SET-ORDER)."),
+"#ORDER":("-- a","User variable: how many word lists of CONTEXT are searched (1 .. 8)."),
+"CURRENT":("-- a","User variable: the word list new definitions go into (GET-CURRENT, SET-CURRENT)."),
+"FORTH-WORDLIST":("-- wid","The FORTH word list: the kernel's words and the rest of the system."),
 "DAYS":("-- a","Variable: the date, the days since 1970-01-01 (0 at COLD); + 1 when CLOCK goes from 23:59:59 to 00:00:00."),
 "VSYNC-RATE":("-- a","Variable: the vertical sync rate, the jiffies a second (60): the clock counts a second each VSYNC-RATE jiffies."),
 "HEX":("--","Set BASE to 16."),
@@ -276,7 +282,9 @@ KERNEL = {
 
 HEAD_RE = re.compile(r'\s*(HEAD|USERV|GLOBV)\s+\w+,\s*\w+,\s*"((?:[^"\\]|\\.)*)",\s*\d+,\s*([^,;]+)')
 DOC_RE = re.compile(r'^//\s+(\S+)\s+\(\s*(.*?)\s*\)\s*(.*)$')
-DEF_RE = re.compile(r'^\s*(?::\s+(\S+)|CREATE\s+(\S+)|VARIABLE\s+(\S+)|\S+\s+CONSTANT\s+(\S+))')
+DEF_RE = re.compile(r'^\s*(?::\s+(\S+)|CREATE\s+(\S+)|VARIABLE\s+(\S+)|\S+\s+CONSTANT\s+(\S+)|VOCABULARY\s+(\S+))')
+# a line that sets where the definitions go: ... EDITOR DEFINITIONS, or ... SET-CURRENT
+VOC_RE = re.compile(r'(\S+)\s+(?:DEFINITIONS|SET-CURRENT)\b')
 FLAGS = {"0": "", "F_IMMEDIATE": "I", "F_COMPILE": "C", "F_IC": "I C"}
 
 
@@ -292,9 +300,9 @@ def kernel_words(path):
 
 
 def forth_words(path):
-    """(name, stack, description) of every word editor.fs defines."""
+    """(name, stack, description, vocabulary) of every word editor.fs defines."""
     lines = open(path, encoding="latin-1").read().split("\n")
-    docs, defined = {}, []
+    docs, defined, voc = {}, [], "FORTH"
     k = 0
     while k < len(lines):
         m = DOC_RE.match(lines[k])
@@ -308,13 +316,19 @@ def forth_words(path):
             continue
         d = DEF_RE.match(lines[k])
         if d:
-            defined.append(next(g for g in d.groups() if g).upper())
+            defined.append((next(g for g in d.groups() if g).upper(), voc))
+        v = None   # only a line outside a definition (at column 0, not a colon definition)
+        if lines[k][:1] not in ("", " ", ":", "/"):
+            v = VOC_RE.search(lines[k].split("//")[0])
+        if v:
+            voc = "FORTH" if v.group(1) in ("FORTH", "FORTH-WORDLIST") else v.group(1).upper()
         k += 1
-    missing = [n for n in defined if n not in docs]
-    extra = [n for n in docs if n not in defined]
+    names = [n for n, _ in defined]
+    missing = [n for n in names if n not in docs]
+    extra = [n for n in docs if n not in names]
     if missing or extra:
         sys.exit(f"reference: {path}: no description for {missing}, no word for {extra}")
-    return [(n, docs[n][0], docs[n][1]) for n in defined]
+    return [(n, docs[n][0], docs[n][1], v) for n, v in defined]
 
 
 def cell(s):
@@ -329,14 +343,15 @@ def main():
     if missing or extra:
         sys.exit(f"reference: no description for {missing}, no word for {sorted(extra)}")
     rows = [(n, KERNEL[n][0], FLAGS[f], KERNEL[n][1], "") for n, f in kw]
-    rows += [(n, s, "", d, "F") for n, s, d in forth_words(ed)]
+    rows += [(n, s, "", d, "F" if v == "FORTH" else "F " + v[0]) for n, s, d, v in forth_words(ed)]
     lines = ["# mp32 FORTH word reference", "",
              f"Every word, {len(rows)} in all, in alphabetical order (ASCII: symbols, then",
              "digits, then letters). Names are case-insensitive. Made by `tools/reference.py`",
              "from `forth.s` (the kernel's words) and `editor.fs` (the words written in FORTH,",
-             "which COLD compiles: marked **F**).", "",
+             "which COLD compiles: marked **F**). All are in the FORTH vocabulary but those",
+             "marked **E**: the editor's, in the EDITOR vocabulary (`ALSO EDITOR` finds them).", "",
              "Flags: **I** immediate (runs while compiling), **C** compile only, **F** written in",
-             "FORTH. Stack effects: `n` signed, `u` unsigned, `x` any cell, `d`/`ud` double (64",
+             "FORTH, **E** in the EDITOR vocabulary. Stack effects: `n` signed, `u` unsigned, `x` any cell, `d`/`ud` double (64",
              "bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,",
              "`\"name\"` parsed from the input. Screen rows 0..59, columns 0..79; pixels x",
              "0..639, y 0..479.", "",

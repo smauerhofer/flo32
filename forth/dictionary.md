@@ -78,7 +78,10 @@ one load and a compare. Names are kept in capitals and compared without case: `d
 `DUP` are the same word.
 
 The search order (`CONTEXT`, `#ORDER`) and `CURRENT` are in the user area; FORTH
-2012's word lists (`WORDLIST`, `SET-ORDER`, ...) fit as they are.
+2012's word lists (`WORDLIST`, `SET-ORDER`, `VOCABULARY`, ...) are in `editor.fs`. A
+`WORDLIST` is a cell at HERE; a `VOCABULARY`'s body is its word list's cell, then a
+link to the vocabulary before (`VOC-LINK`), then its name (for `ORDER`). The kernel's
+words and `editor.fs` are in FORTH, the editor's own words in EDITOR.
 
 ## Compiling
 
@@ -105,6 +108,7 @@ Examples (bytes of code, `RET` not counted):
 | `DUP` `DROP` `SWAP` `OVER` `+` `AND` ... | the opcode | 1 |
 | `>R` | `PUSH DROP` | 2 |
 | `R>` | `DUP POP` | 2 |
+| `RDUP` `RDROP` | the opcode | 1 |
 | `2DUP` | `OVER OVER` | 2 |
 | a `VARIABLE` | `DUP LIT24 addr` | 5 |
 | a `CONSTANT` (fits 24 bits) | `DUP LIT24 n` | 5 |

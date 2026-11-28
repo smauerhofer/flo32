@@ -696,7 +696,12 @@ cold:   CLI
         MOV2    PSP, r0
         B       A, @fdone
 @fok:   DROP
-@fdone: ZDOTQ   "mp32 FORTH, "
+@fdone: LDA     r0, GLOBALS + $38       ; the search order FORTH alone, the definitions
+        STR3    r0, r31, U_CURRENT      ; into FORTH (ONLY FORTH DEFINITIONS), also
+        STR3    r0, r31, U_CONTEXT      ; when editor.fs stopped in the middle
+        MOVI2   r0, 1
+        STR3    r0, r31, U_NORDER
+        ZDOTQ   "mp32 FORTH, "
         CALL    w_unused
         CALL    w_udot
         ZDOTQ   "bytes free"
@@ -2010,9 +2015,15 @@ t_ploop_end:
         POP
         SWAP
         RET
+        HEAD    w_rdup, w_2rfrom, "RDUP", 4, F_COMPILE, 1
+        RDUP                            ; ( R: x -- x x ): DUP of the return stack
+        RET
+        HEAD    w_rdrop, w_rdup, "RDROP", 5, F_COMPILE, 1
+        RDROP                           ; ( R: x -- ): DROP of the return stack
+        RET
 
 ; ---------------------------------------------------------------- arithmetic, logic
-        HEAD    w_plus, w_2rfrom, "+", 1, 0, 1
+        HEAD    w_plus, w_rdrop, "+", 1, 0, 1
         ADD
         RET
         HEAD    w_minus, w_plus, "-", 1, 0, 1
@@ -2392,7 +2403,11 @@ cmove_down:
         GLOBV   w_clock, w_clockj, "CLOCK", 5, G_CLOCK
         GLOBV   w_vrate, w_clock, "VSYNC-RATE", 10, G_VRATE
         GLOBV   w_days, w_vrate, "DAYS", 4, G_DAYS
-        HEAD    w_hex, w_days, "HEX", 3, 0, 0
+        USERV   w_context, w_days, "CONTEXT", 7, U_CONTEXT
+        USERV   w_norder, w_context, "#ORDER", 6, U_NORDER
+        USERV   w_current, w_norder, "CURRENT", 7, U_CURRENT
+        GLOBV   w_forthwl, w_current, "FORTH-WORDLIST", 14, G_FORTHWL
+        HEAD    w_hex, w_forthwl, "HEX", 3, 0, 0
         MOVI2   r0, 16
         STR3    r0, r31, U_BASE
         RET
@@ -5421,6 +5436,8 @@ errtab: .word   -3, msg_m3
         .word   -33, msg_m33
         .word   -34, msg_m34
         .word   -35, msg_m35
+        .word   -49, msg_m49
+        .word   -50, msg_m50
         .word   -256, msg_m256
         .word   -257, msg_m257
         .word   -258, msg_m258
@@ -5441,6 +5458,8 @@ msg_m19:  .asciiz "name too long"
 msg_m33:  .asciiz "block read error (no card?)"
 msg_m34:  .asciiz "block write error"
 msg_m35:  .asciiz "invalid block number"
+msg_m49:  .asciiz "search-order overflow"
+msg_m50:  .asciiz "search-order underflow"
 msg_m256: .asciiz "undefined opcode"
 msg_m257: .asciiz "heap full"
 msg_m258: .asciiz "unexpected interrupt"
