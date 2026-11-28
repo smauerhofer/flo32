@@ -1,6 +1,6 @@
 # mp32 FORTH word reference
 
-Every word, 332 in all, in alphabetical order (ASCII: symbols, then
+Every word, 356 in all, in alphabetical order (ASCII: symbols, then
 digits, then letters). Names are case-insensitive. Made by `tools/reference.py`
 from `forth.s` (the kernel's words) and `editor.fs` (the words written in FORTH,
 which COLD compiles: marked **F**).
@@ -39,8 +39,11 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `.` | `( n -- )` |  | Print a signed number and a space. |
 | `."` | `( "ccc"" -- )` | I C | Compile a string to print. |
 | `.(` | `( "ccc)" -- )` | I | Print the text up to ')' immediately. |
+| `.00` | `( u -- )` | F | u in two decimal digits (with a leading 0) |
+| `.DATE` | `( -- )` | F | the date: yyyy-mm-dd |
 | `.R` | `( n w -- )` |  | Print a signed number right-aligned in w columns. |
 | `.S` | `( -- )` |  | Print the stack, bottom first, without changing it. |
+| `.TIME` | `( -- )` | F | the time of day: hh:mm:ss |
 | `/` | `( n1 n2 -- quot )` |  | Divide (symmetric). |
 | `/*` | `( -- )` | I | C-style comment up to */, may span lines; at the terminal more lines are read until */ comes. |
 | `//` | `( -- )` | I | Comment to the end of the line (in a block: of its 72-character line). |
@@ -108,6 +111,8 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `CHAR+` | `( a -- a+1 )` |  | Add the size of a character (1 byte). |
 | `CHARS` | `( n -- n )` |  | Bytes in n characters (no change). |
 | `CLG` | `( -- )` |  | Fill every pixel with the current paper colour. |
+| `CLOCK` | `( -- a )` |  | Variable: the time of day, the seconds since midnight (0 .. 86399); 0 at COLD. |
+| `CLOCK-JIFFY` | `( -- a )` |  | Variable: the clock's jiffies into the current second (0 .. VSYNC-RATE - 1); at VSYNC-RATE it is 0 again and CLOCK + 1. |
 | `CLS` | `( -- )` |  | Blank all 60 rows of text (a space in the current colours); the text window unscrolled, the cursor at its top. |
 | `CMOVE` | `( from to n -- )` |  | Copy n bytes, lowest address first. |
 | `CMOVE>` | `( from to n -- )` |  | Copy n bytes, highest address first. |
@@ -117,6 +122,11 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `COUNT` | `( c-addr -- a n )` |  | The text and length of a counted string. |
 | `CR` | `( -- )` |  | Output a new line (CR LF). |
 | `CREATE` | `( "name" -- )` |  | Make a word that pushes the address of its data field. |
+| `DATE!` | `( day month year -- )` | F | set the date (the time stays) |
+| `DATE>DAYS` | `( day month year -- days )` | F | the days since 1970-01-01 of a date |
+| `DATE@` | `( -- day month year )` | F | the date |
+| `DAYS` | `( -- a )` |  | Variable: the date, the days since 1970-01-01 (0 at COLD); + 1 when CLOCK goes from 23:59:59 to 00:00:00. |
+| `DAYS>DATE` | `( days -- day month year )` | F | a date of DAYS: the days since 1970-01-01 |
 | `DECIMAL` | `( -- )` |  | Set BASE to 10. |
 | `DEPTH` | `( -- n )` |  | The number of items on the parameter stack. |
 | `DIGIT?` | `( c -- f )` | F | c is '0' .. '9' |
@@ -129,9 +139,10 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `ED-.R` | `( u w -- )` | F | u in decimal, right-aligned in w columns |
 | `ED-ALL?` | `( -- a )` | F | true: draw all 56 lines next time (else the cursor's lines only) |
 | `ED-ARMED?` | `( -- a )` | F | true: F10 was pressed with changes: once more ends without them |
-| `ED-ASK` | `( a n -- u true \| false )` | F | a number typed in the status row after the prompt a n: Enter takes it (none: 0), Esc gives up |
+| `ED-ASK` | `( a n u0 -- u true \| false )` | F | a number typed in the status row after the prompt a n, u0 to start with (a digit first replaces it, Backspace edits it): Enter takes it, Esc gives up |
 | `ED-AT` | `( col row -- )` | F | write there next |
 | `ED-ATTR` | `( -- a )` | F | the colours the editor writes in: ink << 24 + paper << 16 (font 0) |
+| `ED-BACK` | `( -- )` | F | Page Up: the block 2 before (a source block's source block before it) |
 | `ED-BLANK?` | `( l -- f )` | F | line l all spaces |
 | `ED-BLK` | `( -- a )` | F | the block being edited |
 | `ED-BRIGHT` | `( -- )` | F | write in yellow on black (the messages) |
@@ -152,22 +163,27 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `ED-EOL` | `( -- )` | F | spaces to the end of the row |
 | `ED-EXIT` | `( -- )` | F | F10: end (with changes: only when pressed twice) |
 | `ED-FKEY` | `( a n u -- )` | F | the function key u in the bottom row: its number, its name |
-| `ED-GO` | `( u -- )` | F | F7, F8: edit block u instead (refused while there are changes) |
+| `ED-FLIP` | `( -- )` | F | F12: the shadow block, from a shadow block back to its source block; the cursor stays on its line and column (a shadow line documents the same line) |
+| `ED-FRESH?` | `( -- a )` | F | true: ED-ASK shows its first number, the first digit replaces it |
+| `ED-GO` | `( u -- )` | F | edit block u instead (refused while there are changes) |
+| `ED-GO?` | `( u -- f )` | F | edit block u instead (refused while there are changes); f: done |
 | `ED-HEADER` | `( -- )` | F | draw row 0 |
 | `ED-HERE` | `( -- a )` | F | the cursor's character in ED-BUF |
 | `ED-INS-LINE` | `( -- )` | F | F5: a blank line at the cursor, the lines below one down (the last line must be blank) |
 | `ED-INSERT?` | `( -- a )` | F | true: a character goes in before the cursor, false: over it |
 | `ED-INVERSE` | `( -- )` | F | write in black on green |
-| `ED-KEY` | `( x -- )` | F | a key: the function keys, Insert, then the title's or the text's keys |
+| `ED-KEY` | `( x -- )` | F | a key: the function keys, Insert, Page Up / Down, then the title's or the text's keys |
 | `ED-KEYS` | `( -- )` | F | draw row 59 |
 | `ED-LAST` | `( a n -- u )` | F | the index after the last character (not a space) of a n |
 | `ED-LINE` | `( l -- a )` | F | line l of ED-BUF |
 | `ED-LOAD` | `( u -- )` | F | block u into ED-BUF (not a source block: a new one), the cursor at its start; SCR = u |
 | `ED-LOOP` | `( -- )` | F | draw, wait for a key, do it; until F10 |
 | `ED-MSG` | `( -- a )` | F | the message in the status row: its address and length (2 cells) |
-| `ED-NEW` | `( -- )` | F | ED-BUF a new source block: the magic, the header 0, the title and the text blank |
+| `ED-NEW` | `( u -- )` | F | ED-BUF a new source block u: the magic, the header 0 (an even block: its shadow block u + 1), the title and the text blank |
 | `ED-NORMAL` | `( -- )` | F | write in green on black |
 | `ED-OLDROW` | `( -- a )` | F | the cursor's line when it was drawn last |
+| `ED-ON` | `( -- )` | F | Page Down: the block 2 after |
+| `ED-PARTNER` | `( -- u )` | F | where F12 goes: the shadow block, or with none the other block of the pair (even u: u + 1, odd u: u - 1) |
 | `ED-PRINTABLE?` | `( x -- f )` | F | a character that goes into the text (32 .. 126, 160 .. 255) |
 | `ED-PUT` | `( c -- )` | F | a character at the cursor (inserted or over it), the cursor on |
 | `ED-RESTORE` | `( -- )` | F | F3: the block again as it is on the card (the changes lost) |
@@ -177,7 +193,10 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `ED-SAVE` | `( -- )` | F | F2: write the block |
 | `ED-SAY` | `( a n -- )` | F | the message to show in the status row (until the next key) |
 | `ED-SCREEN` | `( -- a )` | F | the screen as EDIT found it (SCREEN-SAVE), 19,944 bytes |
-| `ED-SET` | `( a n offset -- )` | F | F4, F11: ask for a block number, into the header at offset |
+| `ED-SET` | `( a n u0 offset -- )` | F | F4, F11: ask for a block number (u0 to start with), into the header at offset (a change only when it differs) |
+| `ED-SHADOW-U0` | `( -- u )` | F | F11 starts with: the shadow block; none: an even block u + 1 |
+| `ED-SHADOW?` | `( -- f )` | F | the block is a shadow block: odd and no shadow block of its own |
+| `ED-SHADOW@` | `( -- u )` | F | the shadow block in ED-BUF's header (0: none) |
 | `ED-SPACES` | `( n -- )` | F | n spaces (none for n < 1) |
 | `ED-STATUS` | `( -- )` | F | draw row 58 |
 | `ED-T-DEL` | `( -- )` | F | the title's character at the cursor out, the rest to the left |
@@ -190,7 +209,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `ED-TYPE` | `( a n -- )` | F | a string with ED-EMIT |
 | `ED-X` | `( -- a )` | F | where the editor writes next: the column |
 | `ED-Y` | `( -- a )` | F | where the editor writes next: the row |
-| `EDIT` | `( u -- )` | F | edit source block u on the whole screen. F1 title / text, F2 write the block, F3 restore it from the card, F4 the next block (LOAD goes on with it), F5 F6 insert / delete a line, F7 F8 the block before / after, F9 (or Insert) insert / overwrite, F10 exit, F11 the shadow block. The screen comes back as it was. |
+| `EDIT` | `( u -- )` | F | edit source block u on the whole screen. F1 title / text, F2 write the block, F3 restore it from the card, F4 the next block (LOAD goes on with it), F5 F6 insert / delete a line, Page Up / Page Down the block 2 before / after, Insert insert / overwrite, F10 exit, F11 set the shadow block, F12 go to it (from a shadow block: back to its source block). The screen comes back as it was. |
 | `EKEY` | `( -- x )` | F | the next key: a character (0 .. 255), or a key without one: K-UP, K-F1, ... (0: a sequence it does not know). ESC alone (nothing after it within 50 ms) is 27. |
 | `ELSE` | `( -- )` | I C | The other branch of an IF. |
 | `EMIT` | `( c -- )` |  | Output a character through the task's 'EMIT vector (default (EMIT)). |
@@ -210,7 +229,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `FM/MOD` | `( d n -- rem quot )` |  | Signed divide, floored (rounded toward minus infinity). |
 | `FONT` | `( n f -- )` |  | Load font n from the card (the range FONTS) into font f of the font RAM. |
 | `FOR` | `( n -- )` | I C | Start a FOR ... NEXT loop: the body runs n + 1 times; R@ is the count, down to 0. |
-| `FRAMES` | `( -- a )` |  | Variable: the number of video frames since COLD (counted by the frame interrupt, 60 per second). |
+| `FRAMES` | `( -- a )` |  | Variable: the number of video frames since COLD (counted by the frame interrupt, VSYNC-RATE per second); JIFFIES is the same. |
 | `G-COL` | `( col -- )` |  | Make a column of blocks show graphics. |
 | `G-ROW` | `( row -- )` |  | Make a row of 8x8 blocks show graphics. |
 | `G-XY` | `( col row -- )` |  | Make one 8x8 block show graphics. |
@@ -227,6 +246,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `INTERPRET` | `( -- )` |  | Interpret the current input until it ends. |
 | `INVERT` | `( x -- ~x )` |  | Invert all bits. |
 | `J` | `( -- n )` | C | The index of the next outer loop. |
+| `JIFFIES` | `( -- a )` |  | Variable: the jiffies since COLD, one each vertical sync (the frame interrupt); the same as FRAMES. |
 | `K-DELETE` | `( -- x )` | F | the key Delete |
 | `K-DOWN` | `( -- x )` | F | the key Down |
 | `K-END` | `( -- x )` | F | the key End |
@@ -317,6 +337,9 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `THEN` | `( -- )` | I C | End an IF. |
 | `THROW` | `( n -- )` |  | 0: nothing; else return to the innermost CATCH with n (no CATCH: the message and QUIT). |
 | `THRU` | `( u1 u2 -- )` |  | LOAD blocks u1 to u2. |
+| `TIME!` | `( sec min hour -- )` | F | set the clock; the second starts now |
+| `TIME&DATE` | `( -- sec min hour day month year )` | F | the time and the date of one moment: read again when midnight came between |
+| `TIME@` | `( -- sec min hour )` | F | the time of day |
 | `TITLE` | `( addr n -- )` |  | Set the title of block SCR (32 characters at most). |
 | `TRUE` | `( -- -1 )` |  | The true flag. |
 | `TUCK` | `( a b -- b a b )` |  | Copy the top item below the second. |
@@ -335,6 +358,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `UPDATE` | `( -- )` |  | Mark the last BLOCK / BUFFER as changed. |
 | `VARIABLE` | `( "name" -- )` |  | Make a variable (one cell, inlined when used). |
 | `VOLUME` | `( -- )` |  | Print the volume: its name, the startup block, the ranges. |
+| `VSYNC-RATE` | `( -- a )` |  | Variable: the vertical sync rate, the jiffies a second (60): the clock counts a second each VSYNC-RATE jiffies. |
 | `WAKE` | `( task -- )` |  | Wake a task (it runs at its next turn). |
 | `WHILE` | `( f -- )` | I C | In BEGIN ... WHILE ... REPEAT: leave the loop when f is false. |
 | `WITHIN` | `( x lo hi -- f )` |  | True if lo <= x < hi (computed as x-lo U< hi-lo, so it also works for unsigned ranges and ranges that wrap). |

@@ -87,7 +87,7 @@ it, change `SYSTEM` in `memmap.inc`.
 | `0018` | -104 | `COL` | the cursor: column (0 .. 79) |
 | `001C` | -100 | `ROW` | the cursor: row (0 .. 59) |
 | `0020` | -96 | `COLOURS` | the text cell's upper bytes: font, paper, ink |
-| `0024` | -92 | `FRAMES` | counted by the frame interrupt (vector 17) |
+| `0024` | -92 | `FRAMES`, `JIFFIES` | counted by the frame interrupt (vector 17), one a vertical sync |
 | `0028` | -88 | `TICKS` | milliseconds, for `MS` (later) |
 | `002C` | -84 | `HEAP` | the start of the free memory |
 | `0030` | -80 | `DICT-END` | the end of the dictionary |
@@ -126,7 +126,12 @@ it, change `SYSTEM` in `memmap.inc`.
 | `00C0` | 64 | `G_WROWS` | its rows |
 | `00C4` | 68 | `G_WOFF` | how far it has scrolled: the video unit's SCROLL OFFSET |
 | `00C8` | 72 | `G_KSPEC` | the keyboard's escape sequences (`kbd_special`) |
-| `00CC - 03FF` | | | free |
+| `00CC` | 76 | `CLOCK-JIFFY` | the clock: the jiffies into this second (0 .. `VSYNC-RATE` - 1) |
+| `00D0` | 80 | `CLOCK` | the time of day: the seconds since midnight (0 .. 86399) |
+| `00D4` | 84 | `VSYNC-RATE` | the vertical sync rate: the jiffies a second (60, COLD) |
+| `00D8` | 88 | `G_DAY` | 86400: the seconds of a day (for the frame handler) |
+| `00DC` | 92 | `DAYS` | the date: the days since 1970-01-01, + 1 at midnight |
+| `00E0 - 03FF` | | | free |
 
 ### The drivers' state (SYSTEM + `0C00`, `G_DRV`)
 

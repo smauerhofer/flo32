@@ -132,7 +132,8 @@ LED0 .. LED2 are the loader's phases; LED3 goes on when FORTH runs.
 | arithmetic | `+ - AND OR XOR INVERT NEGATE 1+ 1- 2* 2/ CELL+ CELLS CHAR+ CHARS ABS MIN MAX LSHIFT RSHIFT * UM* M* S>D UM/MOD SM/REM FM/MOD /MOD / MOD */MOD */` |
 | comparisons | `= <> < > <= >= U< U> U<= U>= 0= 0<> 0< 0> 0<= 0>= WITHIN TRUE FALSE BL` |
 | memory | `@ ! C@ C! +! 2@ 2! COUNT /STRING CMOVE CMOVE> MOVE FILL` |
-| variables | `BASE STATE >IN FRAMES HEX DECIMAL PAD SOURCE` |
+| variables | `BASE STATE >IN FRAMES JIFFIES HEX DECIMAL PAD SOURCE` |
+| the clock | `CLOCK CLOCK-JIFFY VSYNC-RATE TIME@ TIME! .TIME DAYS DATE@ DATE! .DATE TIME&DATE DAYS>DATE DATE>DAYS` |
 | dictionary | `HERE ALLOT ALIGN ALIGNED , C, UNUSED >BODY EXECUTE` |
 | tasks | `PAUSE STOP WAKE SLEEP` |
 | terminal | `EMIT KEY KEY? EKEY TYPE CR SPACE SPACES PAGE AT-XY TEXT-WINDOW TEXT-WINDOW@ ACCEPT SCREEN-SAVE SCREEN-RESTORE` (and `(EMIT) (KEY)`, the vectors' defaults) |
@@ -253,8 +254,26 @@ asks (a file that is not an image gets a header of its own):
 The errors: `no such range` (-260), `source block damaged (its CRC)` (-261), `no
 volume (NEW-VOLUME makes one)` (-262), `bad image` (-263), `no shadow block` (-264).
 
-`FRAMES` counts the display's frames (60 a second). `FOR ... NEXT` runs its body n + 1
-times, with `R@` the count going down to 0, as the processor's `NEXT` does.
+`FRAMES` counts the display's frames (60 a second).
+
+**The clock.** The frame interrupt counts `JIFFIES` (the same as `FRAMES`: one each
+vertical sync) and the time of day: `CLOCK-JIFFY` counts up to `VSYNC-RATE` (60, the
+frames a second), then is 0 again and `CLOCK`, the seconds since midnight, goes on by 1
+(0 again at 86400). COLD starts it at 00:00:00 (there is no battery clock).
+`TIME@` ( -- sec min hour ), `TIME!` ( sec min hour -- ) sets it (the second starts
+then), `.TIME` shows it as hh:mm:ss. Another vertical sync rate: `50 VSYNC-RATE !`.
+
+**The date.** `DAYS` is the date as the days since 1970-01-01 (0 at COLD); when the
+clock goes from 23:59:59 to 00:00:00 the handler adds 1. `DATE@` ( -- day month year
+), `DATE!` ( day month year -- ) sets it (the time stays), `.DATE` shows it as
+yyyy-mm-dd, `TIME&DATE` ( -- sec min hour day month year ) gives both of the same
+moment (as the standard's word). `DAYS>DATE` and `DATE>DAYS` convert (Gregorian
+calendar, leap years as they are).
+
+    > 0 45 20 TIME!  28 11 2026 DATE!  .DATE SPACE .TIME
+    2026-11-28 20:45:00 ok
+
+`FOR ... NEXT` runs its body n + 1 times, with `R@` the count going down to 0, as the processor's `NEXT` does.
 
 ## The block editor
 
@@ -264,15 +283,23 @@ text window all 60 rows, and gives the screen back as it found it when it ends
 the card until F2. A block that is not a source block starts blank (F2 makes it one:
 what was in it is lost).
 
+**Shadow blocks.** Source blocks are even, shadow blocks odd: block u's shadow block
+is mostly u + 1. A new even block starts with u + 1 as its shadow block; F11 sets
+another one. A block with none (0) still has one for F12: an even block u + 1, an odd
+block u - 1, the source block it documents (row 58 then shows `source` instead of
+`shadow`). F12 goes to the shadow block and back, the cursor on the same line and
+column; Page Up and Page Down step by 2, so they stay with the source blocks (or the
+shadow blocks).
+
 ```
- BLOCK      12  TITLE graphics demo                       NEXT      13 CHANGED
+ BLOCK      12  TITLE graphics demo                       NEXT      14 CHANGED
     .....+....1....+....2....+....3....+....4....+....5....+....6....+....7..
  0 |// the words for the demo                                                |
  1 |: BOX ( x y w h c -- ) ...                                               |
    ...
 55 |                                                                         |
- INS  line  1  col 12  v   3  shadow     0  written
-1Title 2Save 3Restore 4Next 5+Line 6-Line 7<Blk 8Blk> 9Ins 10Exit 11Shadow
+ INS  line  1  col 12  v   3  shadow    13  written
+1Title 2Save 3Restore 4Next 5+Line 6-Line 10Exit 11Shad# 12Shadow   PgUp/PgDn
 ```
 
 | row | what |
@@ -280,7 +307,7 @@ what was in it is lost).
 | 0 | the block, its title (32 characters, edited in place), the block `LOAD` goes on with (`CHAIN`), CHANGED while there are changes not written |
 | 1 | a ruler over the 72 columns; the cursor's column marked |
 | 2 .. 57 | the 56 lines, their numbers on the left (the cursor's marked), between two bars |
-| 58 | insert or overwrite, the cursor's line and column, the block's version, its shadow block; a message |
+| 58 | insert or overwrite, the cursor's line and column, the block's version, its shadow block (a shadow block: `source` and its source block); a message |
 | 59 | the function keys |
 
 | key | what |
@@ -288,13 +315,14 @@ what was in it is lost).
 | F1 | the title or the text (also Up on line 0, Down or Enter in the title) |
 | F2 | write the block onto the card (its version + 1, its CRC) |
 | F3 | restore: the block as it is on the card, the changes lost |
-| F4 | the next block: the number typed in row 58, Enter (0: none; Esc: no change) |
+| F4 | the next block: the number typed in row 58, Enter (it starts with the one there is: a digit replaces it, Backspace edits it; 0: none; Esc: no change) |
 | F5, F6 | insert a blank line at the cursor (the last line must be blank), delete the cursor's line |
-| F7, F8 | the block before, after (not while there are changes: F2 or F3 first) |
-| F9, Insert | insert or overwrite |
+| Page Up, Page Down | the block 2 before, 2 after (not while there are changes: F2 or F3 first) |
+| Insert | insert or overwrite |
 | F10 | exit (with changes not written: press it twice) |
-| F11 | the shadow block (as F4) |
-| arrows, Home, End, Page Up, Page Down | move: End after the line's last character, Page Up / Down the first / last line |
+| F11 | set the shadow block (as F4; it starts with the one there is, with none an even block's u + 1) |
+| F12 | go to the shadow block, from a shadow block back to its source block; the cursor stays on its line and column (not while there are changes) |
+| arrows, Home, End | move: End after the line's last character |
 | Backspace, Delete | the character left of the cursor, at it |
 | Enter, Tab | the next line's start, the next multiple of 8 |
 

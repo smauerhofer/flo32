@@ -170,6 +170,12 @@ G_WTOP      = $BC - $80         ; its first row (0 .. 59)
 G_WROWS     = $C0 - $80         ; its rows (1 .. 60 - WTOP)
 G_WOFF      = $C4 - $80         ; how far it has scrolled (0 .. WROWS - 1)
 G_KSPEC     = $C8 - $80         ; the keyboard's escape sequences (kbd_special)
+; the time of day clock, counted by the frame interrupt (FRAMES = JIFFIES counts too)
+G_JIFFY     = $CC - $80         ; CLOCK-JIFFY: the jiffies into this second (0 .. VRATE - 1)
+G_CLOCK     = $D0 - $80         ; CLOCK: the seconds since midnight (0 .. 86399)
+G_VRATE     = $D4 - $80         ; VSYNC-RATE: the frames a second (60), a second's jiffies
+G_DAY       = $D8 - $80         ; 86400, the seconds of a day (for the handler: no LIT)
+G_DAYS      = $DC - $80         ; DAYS: the date, the days since 1970-01-01 (+ 1 at midnight)
 
 ; ---------------------------------------------------------------- the user area (r31)
 ; the scheduler's cells first: PAUSE uses them

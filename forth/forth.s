@@ -184,10 +184,29 @@ irq_frame:
         PUSHF
         ISAVE   r24
         ISAVE   r25
-        LDR3    r24, r30, G_FRAMES
+        LDR3    r24, r30, G_FRAMES      ; FRAMES (JIFFIES) + 1
         INCR    r24
         STR3    r24, r30, G_FRAMES
-        LDR3    r24, r30, G_VIDEO
+        LDR3    r24, r30, G_JIFFY       ; the clock: VSYNC-RATE jiffies make a second
+        INCR    r24
+        LDR3    r25, r30, G_VRATE
+        CMP2    r24, r25
+        B       LO, @jif
+        MOVI2   r24, 0
+        STR3    r24, r30, G_JIFFY
+        LDR3    r24, r30, G_CLOCK       ; CLOCK + 1: 0 again at midnight
+        INCR    r24
+        LDR3    r25, r30, G_DAY
+        CMP2    r24, r25
+        B       LO, @sec
+        LDR3    r24, r30, G_DAYS        ; midnight: DAYS + 1, the next date
+        INCR    r24
+        STR3    r24, r30, G_DAYS
+        MOVI2   r24, 0
+@sec:   STR3    r24, r30, G_CLOCK
+        B       A, @ack
+@jif:   STR3    r24, r30, G_JIFFY
+@ack:   LDR3    r24, r30, G_VIDEO
         MOVI2   r25, 2
         STR3    r25, r24, $30           ; IRQ_STATUS: FRAME cleared
         LDR3    r24, r30, G_IRQC
@@ -525,6 +544,11 @@ cold:   CLI
         STR3    T, r30, G_KSPEC
         LIT     (INK_GREEN << 24) + (PAPER_BLACK << 16)
         STR3    T, r30, G_COLOURS
+        LIT     60                      ; the clock: 60 frames a second, from midnight
+                                        ; of DAYS 0, 1970-01-01 (the globals are 0)
+        STR3    T, r30, G_VRATE
+        LIT     86400
+        STR3    T, r30, G_DAY
         LIT     HEAP0
         STR3    T, r30, G_HEAP
         LIT     DICT_END
@@ -2363,7 +2387,12 @@ cmove_down:
         USERV   w_state, w_base, "STATE", 5, U_STATE
         USERV   w_toin, w_state, ">IN", 3, U_IN
         GLOBV   w_frames, w_toin, "FRAMES", 6, G_FRAMES
-        HEAD    w_hex, w_frames, "HEX", 3, 0, 0
+        GLOBV   w_jiffies, w_frames, "JIFFIES", 7, G_FRAMES
+        GLOBV   w_clockj, w_jiffies, "CLOCK-JIFFY", 11, G_JIFFY
+        GLOBV   w_clock, w_clockj, "CLOCK", 5, G_CLOCK
+        GLOBV   w_vrate, w_clock, "VSYNC-RATE", 10, G_VRATE
+        GLOBV   w_days, w_vrate, "DAYS", 4, G_DAYS
+        HEAD    w_hex, w_days, "HEX", 3, 0, 0
         MOVI2   r0, 16
         STR3    r0, r31, U_BASE
         RET
