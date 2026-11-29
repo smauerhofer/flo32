@@ -210,20 +210,20 @@ $FFFFC000 CONSTANT SAMPLE-RAM
 // puts one sample into the hardware's queue (64 wait) at SAMPLE-RATE. The banks of
 // SAMPLE-RAM (a long sound played by an interrupt) are not used here yet.
 
-// VOLUME ( -- a ) the height of TONE's square wave: 0 .. 32767 (8000 at COLD)
-VARIABLE VOLUME  8000 VOLUME !
+// LOUDNESS ( -- a ) the height of TONE's square wave: 0 .. 32767 (8000 at COLD)
+VARIABLE LOUDNESS  8000 LOUDNESS !
 // SOUND-ON ( -- ) the amplifier on (TONE, NOTE do it)
 : SOUND-ON ( -- )  SOUND-IO 8 + DUP @ 1 OR SWAP ! ;
 // SOUND-OFF ( -- ) the tone stopped, the amplifier off
 : SOUND-OFF ( -- )  0 SOUND-IO 20 + !  SOUND-IO 8 + DUP @ -2 AND SWAP ! ;
 // SAMPLE-RATE ( -- u ) the samples a second: CPU-HZ / (128 DIV), 46,875 (DIV 7)
 : SAMPLE-RATE ( -- u )  CPU-HZ  SOUND-IO 12 + @ 255 AND 128 * / ;
-// TONE ( hz ms -- ) a square wave of hz (0: silence) for ms milliseconds, at VOLUME;
+// TONE ( hz ms -- ) a square wave of hz (0: silence) for ms milliseconds, at LOUDNESS;
 // it goes on by itself (TONE? tells whether it still sounds)
 : TONE ( hz ms -- )
     SOUND-ON  SAMPLE-RATE 1000 */ $FFFFFE MIN >R
     ?DUP IF SAMPLE-RATE SWAP 2* / 1 MAX $FFFF MIN ELSE 0 THEN
-    VOLUME @ 0 MAX 32767 MIN 16 LSHIFT OR  SOUND-IO 16 + !
+    LOUDNESS @ 0 MAX 32767 MIN 16 LSHIFT OR  SOUND-IO 16 + !
     R> SOUND-IO 20 + ! ;
 // TONE? ( -- f ) a tone still sounds
 : TONE? ( -- f )  SOUND-IO 4 + @ 16 AND 0<> ;

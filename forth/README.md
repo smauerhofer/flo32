@@ -139,7 +139,7 @@ LED0 .. LED2 are the loader's phases; LED3 goes on when FORTH runs.
 | the frames, the clock (COMPUTER) | `FRAMES JIFFIES CLOCK CLOCK-JIFFY VSYNC-RATE DAYS TIME@ TIME! .TIME DATE@ DATE! .DATE TIME&DATE DAYS>DATE DATE>DAYS .STAMP` |
 | the timers (COMPUTER) | `MILLIS MS CPU-HZ CYCLES T1-START T1-STOP T1? T1-WAIT` |
 | LEDs and buttons (COMPUTER) | `LEDS@ LEDS! LED-ON LED-OFF LED-TOGGLE BUTTONS@ BUTTON? S1-BUTTON S1-RESET` |
-| the sound (COMPUTER) | `SOUND-ON SOUND-OFF VOLUME SAMPLE-RATE TONE TONE? NOTE BEEP SAMPLE` |
+| the sound (COMPUTER) | `SOUND-ON SOUND-OFF LOUDNESS SAMPLE-RATE TONE TONE? NOTE BEEP SAMPLE` |
 | the device addresses (COMPUTER) | `TEXT-RAM PIXEL-RAM UART-IO SD-IO LEDS-IO SOUND-IO IRQC-IO FLASH-IO KBD-IO TIMER-IO FONT-RAM VIDEO-IO PALETTE MODE-RAM SAMPLE-RAM` |
 | dictionary | `HERE ALLOT ALIGN ALIGNED , C, UNUSED >BODY EXECUTE` |
 | tasks | `PAUSE STOP WAKE SLEEP` |
@@ -332,7 +332,7 @@ reset until `S1-BUTTON` makes it a button; `S1-RESET` makes it the reset again.
 
 **The sound.** A speaker on the board's 2-pin header. `TONE` ( hz ms -- ) plays a
 square wave made in the hardware and returns at once (`TONE?`: still sounding),
-`NOTE` ( hz ms -- ) plays it and waits (hz 0: a rest), `BEEP` a short one; `VOLUME`
+`NOTE` ( hz ms -- ) plays it and waits (hz 0: a rest), `BEEP` a short one; `LOUDNESS`
 (0 .. 32767) is how loud. `SAMPLE` ( n -- ) puts one 16-bit sample into the queue
 (it waits while 64 are waiting), at `SAMPLE-RATE` (46,875 a second); `SOUND-ON` first,
 `SOUND-OFF` stops it all. The sample banks (`SAMPLE-RAM`) are not used yet.

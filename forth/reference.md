@@ -323,6 +323,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `LEDS!` | `( x -- )` | F | set the board's LEDs: bits 5..0, 1 lit |
 | `LEDS-IO` | `( -- a )` | F | the board: +0 LEDS (bits 5..0, 1 lit), +4 BUTTONS (bit 0 S1, bit 1 S2), +8 TICKS, +12 CTRL (the buttons' interrupts) |
 | `LEDS@` | `( -- x )` | F | the board's LEDs: bits 5..0, 1 lit |
+| `LOUDNESS` | `( -- a )` | F | the height of TONE's square wave: 0 .. 32767 (8000 at COLD) |
 | `MILLIS` | `( -- a )` |  | Variable: the milliseconds since COLD, counted by timer 0's interrupt (vector 22); MS waits on it. |
 | `MODE-RAM` | `( -- a )` | F | the mode RAM: 3 cells a text row, bit c mod 32 of cell 3 r + c / 32 is 1: the 8 x 8 block at row r, column c shows pixels |
 | `MS` | `( u -- )` | F | wait u milliseconds (MILLIS); the other tasks run meanwhile |
@@ -370,11 +371,10 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `TIME&DATE` | `( -- sec min hour day month year )` | F | the time and the date of one moment: read again when midnight came between |
 | `TIME@` | `( -- sec min hour )` | F | the time of day |
 | `TIMER-IO` | `( -- a )` | F | the two timers: +0 T0CTRL, +4 T0PERIOD, +8 T0COUNT, +16 T1CTRL, +20 T1PERIOD, +24 T1COUNT, +32 FREQ |
-| `TONE` | `( hz ms -- )` | F | a square wave of hz (0: silence) for ms milliseconds, at VOLUME; it goes on by itself (TONE? tells whether it still sounds) |
+| `TONE` | `( hz ms -- )` | F | a square wave of hz (0: silence) for ms milliseconds, at LOUDNESS; it goes on by itself (TONE? tells whether it still sounds) |
 | `TONE?` | `( -- f )` | F | a tone still sounds |
 | `UART-IO` | `( -- a )` | F | the serial port: +0 DATA, +4 STATUS, +8 DIV, +12 CTRL |
 | `VIDEO-IO` | `( -- a )` | F | the video registers: +$20 text_base, +$24 pixel_base, +$28 IRQ_LINE, +$2C IRQ_CTRL, +$30 IRQ_STATUS, +$34 LINE, +$38 SCROLL |
-| `VOLUME` | `( -- a )` | F | the height of TONE's square wave: 0 .. 32767 (8000 at COLD) |
 | `VSYNC-RATE` | `( -- a )` |  | Variable: the vertical sync rate, the jiffies a second (60): the clock counts a second each VSYNC-RATE jiffies. |
 
 ## EDITOR
