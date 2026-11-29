@@ -1,11 +1,13 @@
 # mp32 FORTH word reference
 
-Every word, 396 in all, by vocabulary: FORTH (308), EDITOR (78), SYSTEM (10).
+Every word, 441 in all, by vocabulary: FORTH (257), COMPUTER (91), EDITOR (78), ROOT (11), SYSTEM (4).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words) and `editor.fs` (the words written in FORTH, which COLD
-compiles: marked **F**). FORTH is searched after COLD; the words of another
-vocabulary are found after `ALSO name` (e.g. `ALSO EDITOR`).
+compiles: marked **F**). After COLD FORTH is searched, then COMPUTER (the
+hardware's words), and after every search order ROOT (the search order's own
+words); the words of another vocabulary are found after `ALSO name` (e.g.
+`ALSO EDITOR`).
 
 Flags: **I** immediate (runs while compiling), **C** compile only, **F** written in
 FORTH. Stack effects: `n` signed, `u` unsigned, `x` any cell, `d`/`ud` double (64
@@ -15,7 +17,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## FORTH
 
-308 words.
+257 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -26,13 +28,13 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `'` | `( "name" -- xt )` |  | The execution token of a word (THROW -13 if not found). |
 | `(` | `( "ccc)" -- )` | I | Comment up to ')' (within a line). |
 | `(.")` | `( -- )` |  | Run-time part of .": print the string after the call. |
-| `(.DATE)` | `( day month year -- )` | F | a date: yyyy-mm-dd |
 | `(ABORT")` | `( f -- )` |  | Run-time part of ABORT". |
 | `(DOES>)` | `( -- )` |  | Run-time part of DOES>: point the newest CREATEd word at the code that follows. |
 | `(EMIT)` | `( c -- )` |  | The default EMIT: into the serial port's output queue (sleeps while it is full) and onto the screen at the cursor. CR, LF and BS move the cursor; the text window scrolls at its bottom. |
-| `(FIND)` | `( a n -- a n 0 \| xt h -1 )` |  | Look a name up in the search order (case-insensitive); h is its header cell. |
+| `(FIND)` | `( a n -- a n 0 \| xt h -1 )` |  | Look a name up in the search order, then in ROOT (case-insensitive); h is its header cell. |
 | `(KEY)` | `( -- c )` |  | The default KEY: the next character from the input queue (serial port and keyboard alike); sleeps, showing the cursor, while it is empty. |
 | `(S")` | `( -- a n )` |  | Run-time part of S": the string compiled after the call. |
+| `(SEARCH)` | `( a n wid -- a n 0 \| xt h -1 )` |  | Find the word a n in the word list wid only (not the search order, not ROOT); h its header cell (SEARCH-WORDLIST). |
 | `(VOC)` | `( wid -- )` | F | the word list wid in place of the first of the search order |
 | `*` | `( n1 n2 -- n3 )` |  | Multiply (the low 32 bits). |
 | `*/` | `( n1 n2 n3 -- quot )` |  | n1 * n2 / n3, the product kept in 64 bits. |
@@ -46,13 +48,8 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `.` | `( n -- )` |  | Print a signed number and a space. |
 | `."` | `( "ccc"" -- )` | I C | Compile a string to print. |
 | `.(` | `( "ccc)" -- )` | I | Print the text up to ')' immediately. |
-| `.00` | `( u -- )` | F | u in two decimal digits (with a leading 0) |
-| `.0R` | `( u w -- )` | F | u in w decimal digits, with leading 0s |
-| `.DATE` | `( -- )` | F | the date: yyyy-mm-dd |
 | `.R` | `( n w -- )` |  | Print a signed number right-aligned in w columns. |
 | `.S` | `( -- )` |  | Print the stack, bottom first, without changing it. |
-| `.STAMP` | `( secs -- )` | F | a time stamp (the seconds since 1970-01-01): yyyy-mm-dd hh:mm |
-| `.TIME` | `( -- )` | F | the time of day: hh:mm:ss |
 | `.VOC` | `( wid -- )` | F | a word list's name (a vocabulary's, FORTH), else its address |
 | `/` | `( n1 n2 -- quot )` |  | Divide (symmetric). |
 | `/*` | `( -- )` | I | C-style comment up to */, may span lines; at the terminal more lines are read until */ comes. |
@@ -101,7 +98,6 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `ALIGN` | `( -- )` |  | Align HERE to a cell. |
 | `ALIGNED` | `( a -- a' )` |  | Round a up to a cell boundary. |
 | `ALLOT` | `( n -- )` |  | Reserve n bytes of the dictionary (negative: give back). |
-| `ALSO` | `( -- )` | F | the first of the search order twice (the next vocabulary replaces one) |
 | `AND` | `( x1 x2 -- x3 )` |  | Bitwise and. |
 | `APPS` | `( from to -- )` | F | the applications (source blocks of type 2) from .. to |
 | `AT-XY` | `( col row -- )` |  | Move the cursor (clamped to 0..79, 0..59). |
@@ -124,22 +120,17 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `CHAR` | `( "c" -- c )` |  | The first character of the next word. |
 | `CHAR+` | `( a -- a+1 )` |  | Add the size of a character (1 byte). |
 | `CHARS` | `( n -- n )` |  | Bytes in n characters (no change). |
-| `CLG` | `( -- )` |  | Fill every pixel with the current paper colour. |
-| `CLS` | `( -- )` |  | Blank all 60 rows of text (a space in the current colours); the text window unscrolled, the cursor at its top. |
 | `CMOVE` | `( from to n -- )` |  | Copy n bytes, lowest address first. |
 | `CMOVE>` | `( from to n -- )` |  | Copy n bytes, highest address first. |
 | `COLD` | `( -- )` |  | Start FORTH again from scratch (the dictionary back to the kernel). |
 | `COMPILE,` | `( xt -- )` |  | Compile a call to xt (or inline its code). |
+| `COMPUTER` | `( -- )` | F | the word list COMPUTER (the hardware's words) in place of the first of the search order |
+| `COMPUTER-WORDLIST` | `( -- wid )` |  | The word list COMPUTER: the hardware's words (the screen, the SD card, the fonts, the frame counter, the clock, the device addresses); searched after FORTH. |
 | `CONSTANT` | `( x "name" -- )` |  | Make a constant. |
 | `COUNT` | `( c-addr -- a n )` |  | The text and length of a counted string. |
 | `CR` | `( -- )` |  | Output a new line (CR LF). |
 | `CREATE` | `( "name" -- )` |  | Make a word that pushes the address of its data field. |
-| `DATE!` | `( day month year -- )` | F | set the date (the time stays) |
-| `DATE>DAYS` | `( day month year -- days )` | F | the days since 1970-01-01 of a date |
-| `DATE@` | `( -- day month year )` | F | the date |
-| `DAYS>DATE` | `( days -- day month year )` | F | a date of DAYS: the days since 1970-01-01 |
 | `DECIMAL` | `( -- )` |  | Set BASE to 10. |
-| `DEFINITIONS` | `( -- )` | F | new definitions go into the first word list of the search order |
 | `DEPTH` | `( -- n )` |  | The number of items on the parameter stack. |
 | `DIGIT?` | `( c -- f )` | F | c is '0' .. '9' |
 | `DO` | `( limit start -- )` | I C | Start a counted loop. |
@@ -167,17 +158,8 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `FIND` | `( c-addr -- c-addr 0 \| xt 1 \| xt -1 )` |  | Look up a counted string: 1 immediate, -1 not. |
 | `FLUSH` | `( -- )` |  | SAVE-BUFFERS, then EMPTY-BUFFERS. |
 | `FM/MOD` | `( d n -- rem quot )` |  | Signed divide, floored (rounded toward minus infinity). |
-| `FONT` | `( n f -- )` |  | Load font n from the card (the range FONTS) into font f of the font RAM. |
 | `FOR` | `( n -- )` | I C | Start a FOR ... NEXT loop: the body runs n + 1 times; R@ is the count, down to 0. |
-| `FORTH` | `( -- )` | F | the FORTH word list in place of the first of the search order |
-| `FORTH-WORDLIST` | `( -- wid )` |  | The FORTH word list: the kernel's words and the rest of the system. |
-| `G-COL` | `( col -- )` |  | Make a column of blocks show graphics. |
-| `G-RECT` | `( x y w h colour -- )` | F | a filled rectangle: x y its top left corner, w h its size; FILL a row of it at a time |
-| `G-ROW` | `( row -- )` |  | Make a row of 8x8 blocks show graphics. |
-| `G-XY` | `( col row -- )` |  | Make one 8x8 block show graphics. |
 | `GET-CURRENT` | `( -- wid )` | F | the word list new definitions go into |
-| `GET-ORDER` | `( -- widn .. wid1 n )` | F | the search order, wid1 searched first |
-| `GRAPHIC` | `( -- )` |  | Make the whole screen show graphics (every block). |
 | `HEADER` | `( a n -- )` |  | Make a header named a n in CURRENT; HERE is its xt. |
 | `HERE` | `( -- a )` |  | The next free address of the dictionary. |
 | `HEX` | `( -- )` |  | Set BASE to 16. |
@@ -222,16 +204,8 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `NEXT` | `( -- )` | I C | End a FOR loop (UNEXT when the loop fits in a 16-byte line). |
 | `NIP` | `( a b -- b )` |  | Remove the second item. |
 | `NUMBER?` | `( a n -- x -1 \| 0 )` |  | Convert a string to a number: in BASE, with - in front, $ # % prefixes for hex, decimal, binary, or 'c' for a character. |
-| `ONLY` | `( -- )` | F | the search order FORTH alone |
 | `OR` | `( x1 x2 -- x3 )` |  | Bitwise or. |
-| `ORDER` | `( -- )` | F | the search order (searched first on the left) and where definitions go |
 | `OVER` | `( a b -- a b a )` |  | Copy the second item to the top. |
-| `P!` | `( x y colour -- )` |  | Set a pixel (x 0..639, y 0..479; outside: nothing). |
-| `P-HLINE` | `( x0 x1 y colour -- )` |  | Draw a horizontal line from x0 to x1 (either order), clipped to the screen. |
-| `P-LINE` | `( x0 y0 x1 y1 colour -- )` |  | Draw a line between two points (Bresenham); pixels outside the screen are left out. |
-| `P-RECT` | `( x y w h colour -- )` | F | a rectangle's outline: x y its top left corner, w h its size (nothing when w or h is below 1) |
-| `P-VLINE` | `( x y0 y1 colour -- )` |  | Draw a vertical line from y0 to y1 (either order), clipped to the screen. |
-| `P@` | `( x y -- colour )` |  | A pixel's colour (0 outside the screen). |
 | `PAD` | `( -- a )` |  | A scratch buffer of the task (512 bytes for OPERATOR). |
 | `PAGE` | `( -- )` |  | Clear the text window and put the cursor at its top-left; rows outside it stay. |
 | `PARSE` | `( c "ccc<c>" -- a n )` |  | The input up to the delimiter c (or the end). |
@@ -239,7 +213,6 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `PAUSE` | `( -- )` |  | Let the other tasks run (round robin); returns when this task's turn comes again. With no task awake the CPU WAITs for an interrupt. |
 | `PICK` | `( xu .. x0 u -- xu .. x0 xu )` |  | Copy the u-th item (0 PICK = DUP). |
 | `POSTPONE` | `( "name" -- )` | I C | Compile the compilation behaviour of name. |
-| `PREVIOUS` | `( -- )` | F | the first of the search order out (not the last one: -50) |
 | `QUIT` | `( -- )` |  | The interpreter loop: empty the return stack, prompt '> ', read a line, interpret it under CATCH, ' ok'. |
 | `R>` | `( -- x  R: x -- )` | C | Move x from the return stack. |
 | `R@` | `( -- x  R: x -- x )` | C | Copy the top of the return stack. |
@@ -255,18 +228,8 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `S>D` | `( n -- d )` |  | Sign-extend a single to a double. |
 | `SAVE-BUFFERS` | `( -- )` |  | Write the changed buffers to the card. |
 | `SCR` | `( -- a )` |  | Variable: the block LIST showed last (or NEW-SOURCE made). |
-| `SCREEN-RESTORE` | `( a -- )` |  | Put a screen saved by SCREEN-SAVE back, exactly as it was. |
-| `SCREEN-SAVE` | `( a -- )` |  | The whole screen into 19,944 bytes at a: the text (60 rows of 80 cells), the mode RAM, the text window and its scroll, the cursor, the colours. |
-| `SD-BLOCKS` | `( -- u )` |  | The card's capacity in 512-byte blocks (0: no card). |
-| `SD-CID` | `( -- addr )` |  | The card's CID register (16 bytes). |
-| `SD-CSD` | `( -- addr )` |  | The card's CSD register (16 bytes). |
-| `SD-INFO` | `( -- )` |  | Print the card's type, capacity, maker, product, serial and date. |
-| `SD-INIT` | `( -- ior )` |  | Start the card (again, e.g. after changing it). |
-| `SD-READ` | `( addr lba -- ior )` |  | Read the card's 512-byte block lba to addr; ior 0 if it worked. |
-| `SD-WRITE` | `( addr lba -- ior )` |  | Write 512 bytes from addr to the card's block lba. |
 | `SEARCH-WORDLIST` | `( a n wid -- 0 \| xt 1 \| xt -1 )` | F | the word a n in word list wid only: 1 immediate, -1 not |
 | `SET-CURRENT` | `( wid -- )` | F | new definitions go into the word list wid |
-| `SET-ORDER` | `( widn .. wid1 n -- )` | F | the search order wid1 .. widn (n -1: ONLY FORTH; more than 8: search-order overflow, -49) |
 | `SET-RANGE` | `( u n "name" -- )` |  | Add or change a range of the volume. |
 | `SHADOW` | `( u -- )` |  | Block u documents block SCR (0: none). |
 | `SIGN` | `( n -- )` |  | Add a '-' if n is negative. |
@@ -281,21 +244,10 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `STOP` | `( -- )` |  | Put the running task to sleep and PAUSE; it runs again after WAKE. |
 | `SWAP` | `( a b -- b a )` |  | Exchange the top two items. |
 | `SYSTEM` | `( -- )` | F | the word list SYSTEM (the system's variables) in place of the first of the search order |
-| `SYSTEM-WORDLIST` | `( -- wid )` |  | The word list SYSTEM: the system's variables (FRAMES, CLOCK, CONTEXT, ...). |
-| `T!` | `( c row col ink paper -- )` |  | Put character c at row, col in the colours ink (foreground) and paper (background), in the current font. The row is the screen row, as with AT-XY. |
-| `T-COL` | `( col -- )` |  | Make a column of blocks (all 60 rows) show text. |
-| `T-ROW` | `( row -- )` |  | Make a row of 8x8 blocks show text. |
-| `T-WINDOW` | `( top rows -- )` |  | A stripe of text: those rows show text and become the text window (TEXT-WINDOW, so they are cleared), every other row shows graphics. |
-| `T-XY` | `( col row -- )` |  | Make one 8x8 block show text. |
-| `TEXT` | `( -- )` |  | Make the whole screen show text (every block). |
-| `TEXT-WINDOW` | `( top rows -- )` |  | Make rows top .. top+rows-1 the text window, the rows that scroll (in hardware); then PAGE. Rows outside it keep their text and do not scroll. |
-| `TEXT-WINDOW@` | `( -- top rows )` |  | The current text window. |
+| `SYSTEM-WORDLIST` | `( -- wid )` |  | The word list SYSTEM: the system's variables (CONTEXT, #ORDER, CURRENT, VOC-LINK). |
 | `THEN` | `( -- )` | I C | End an IF. |
 | `THROW` | `( n -- )` |  | 0: nothing; else return to the innermost CATCH with n (no CATCH: the message and QUIT). |
 | `THRU` | `( u1 u2 -- )` |  | LOAD blocks u1 to u2. |
-| `TIME!` | `( sec min hour -- )` | F | set the clock; the second starts now |
-| `TIME&DATE` | `( -- sec min hour day month year )` | F | the time and the date of one moment: read again when midnight came between |
-| `TIME@` | `( -- sec min hour )` | F | the time of day |
 | `TITLE` | `( addr n -- )` |  | Set the title of block SCR (32 characters at most). |
 | `TRUE` | `( -- -1 )` |  | The true flag. |
 | `TUCK` | `( a b -- b a b )` |  | Copy the top item below the second. |
@@ -321,12 +273,109 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `WITHIN` | `( x lo hi -- f )` |  | True if lo <= x < hi (computed as x-lo U< hi-lo, so it also works for unsigned ranges and ranges that wrap). |
 | `WORD` | `( c "ccc<c>" -- c-addr )` |  | Parse up to c, skipping leading c's; a counted string in the WORD buffer. |
 | `WORDLIST` | `( -- wid )` | F | a new word list, empty |
-| `WORDS` | `( -- )` |  | List the words of the first word list of the search order. |
 | `XOR` | `( x1 x2 -- x3 )` |  | Bitwise exclusive or. |
 | `[` | `( -- )` | I | Switch to interpreting. |
 | `[']` | `( "name" -- )` | I C | Compile the xt of name as a literal. |
 | `[CHAR]` | `( "c" -- )` | I C | Compile a character as a literal. |
 | `]` | `( -- )` |  | Switch to compiling. |
+
+## COMPUTER
+
+91 words.
+
+| word | stack | flags | description |
+|---|---|---|---|
+| `(.DATE)` | `( day month year -- )` | F | a date: yyyy-mm-dd |
+| `.00` | `( u -- )` | F | u in two decimal digits (with a leading 0) |
+| `.0R` | `( u w -- )` | F | u in w decimal digits, with leading 0s |
+| `.DATE` | `( -- )` | F | the date: yyyy-mm-dd |
+| `.STAMP` | `( secs -- )` | F | a time stamp (the seconds since 1970-01-01): yyyy-mm-dd hh:mm |
+| `.TIME` | `( -- )` | F | the time of day: hh:mm:ss |
+| `BEEP` | `( -- )` | F | a short beep: 880 Hz, 100 ms (the program goes on) |
+| `BUTTON?` | `( n -- f )` | F | button n (1 S1, 2 S2) pressed since the last BUTTON? n; S1 only after S1-BUTTON |
+| `BUTTONS@` | `( -- x )` | F | the buttons as they are now: bit 0 S1, bit 1 S2 (1 pressed) |
+| `CLG` | `( -- )` |  | Fill every pixel with the current paper colour. |
+| `CLOCK` | `( -- a )` |  | Variable: the time of day, the seconds since midnight (0 .. 86399); 0 at COLD. |
+| `CLOCK-JIFFY` | `( -- a )` |  | Variable: the clock's jiffies into the current second (0 .. VSYNC-RATE - 1); at VSYNC-RATE it is 0 again and CLOCK + 1. |
+| `CLS` | `( -- )` |  | Blank all 60 rows of text (a space in the current colours); the text window unscrolled, the cursor at its top. |
+| `CPU-HZ` | `( -- u )` | F | the processor's ticks a second (the timers' FREQ: 42,000,000) |
+| `CYCLES` | `( -- u )` | F | the processor's ticks so far (the board's TICKS; round at 2^32: 102 s) |
+| `DATE!` | `( day month year -- )` | F | set the date (the time stays) |
+| `DATE>DAYS` | `( day month year -- days )` | F | the days since 1970-01-01 of a date |
+| `DATE@` | `( -- day month year )` | F | the date |
+| `DAYS` | `( -- a )` |  | Variable: the date, the days since 1970-01-01 (0 at COLD); + 1 when CLOCK goes from 23:59:59 to 00:00:00. |
+| `DAYS>DATE` | `( days -- day month year )` | F | a date of DAYS: the days since 1970-01-01 |
+| `FLASH-IO` | `( -- a )` | F | the SPI flash: +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE |
+| `FONT` | `( n f -- )` |  | Load font n from the card (the range FONTS) into font f of the font RAM. |
+| `FONT-RAM` | `( -- a )` | F | the font RAM: 4 fonts of 2 KB, font f at FONT-RAM + 2048 f |
+| `FRAMES` | `( -- a )` |  | Variable: the number of video frames since COLD (counted by the frame interrupt, VSYNC-RATE per second); JIFFIES is the same. |
+| `G-COL` | `( col -- )` |  | Make a column of blocks show graphics. |
+| `G-RECT` | `( x y w h colour -- )` | F | a filled rectangle: x y its top left corner, w h its size; FILL a row of it at a time |
+| `G-ROW` | `( row -- )` |  | Make a row of 8x8 blocks show graphics. |
+| `G-XY` | `( col row -- )` |  | Make one 8x8 block show graphics. |
+| `GRAPHIC` | `( -- )` |  | Make the whole screen show graphics (every block). |
+| `IRQC-IO` | `( -- a )` | F | the interrupt controller: +0 PENDING, +4 MASK, +8 NUMBER, +12 ISR / EOI |
+| `JIFFIES` | `( -- a )` |  | Variable: the jiffies since COLD, one each vertical sync (the frame interrupt); the same as FRAMES. |
+| `KBD-IO` | `( -- a )` | F | the keyboard and the mouse: +0 STATUS, +4 KEYS0, +8 KEYS1, +12 MOUSE, +16 BUTTONS, +20 LEDS, +24 CTRL |
+| `LED-OFF` | `( n -- )` | F | LED n (0 .. 5) off |
+| `LED-ON` | `( n -- )` | F | LED n (0 .. 5) on |
+| `LED-TOGGLE` | `( n -- )` | F | LED n (0 .. 5) the other way |
+| `LEDS!` | `( x -- )` | F | set the board's LEDs: bits 5..0, 1 lit |
+| `LEDS-IO` | `( -- a )` | F | the board: +0 LEDS (bits 5..0, 1 lit), +4 BUTTONS (bit 0 S1, bit 1 S2), +8 TICKS, +12 CTRL (the buttons' interrupts) |
+| `LEDS@` | `( -- x )` | F | the board's LEDs: bits 5..0, 1 lit |
+| `MILLIS` | `( -- a )` |  | Variable: the milliseconds since COLD, counted by timer 0's interrupt (vector 22); MS waits on it. |
+| `MODE-RAM` | `( -- a )` | F | the mode RAM: 3 cells a text row, bit c mod 32 of cell 3 r + c / 32 is 1: the 8 x 8 block at row r, column c shows pixels |
+| `MS` | `( u -- )` | F | wait u milliseconds (MILLIS); the other tasks run meanwhile |
+| `NOTE` | `( hz ms -- )` | F | TONE, and wait until it has sounded (a tune: NOTE after NOTE; hz 0 a rest) |
+| `P!` | `( x y colour -- )` |  | Set a pixel (x 0..639, y 0..479; outside: nothing). |
+| `P-HLINE` | `( x0 x1 y colour -- )` |  | Draw a horizontal line from x0 to x1 (either order), clipped to the screen. |
+| `P-LINE` | `( x0 y0 x1 y1 colour -- )` |  | Draw a line between two points (Bresenham); pixels outside the screen are left out. |
+| `P-RECT` | `( x y w h colour -- )` | F | a rectangle's outline: x y its top left corner, w h its size (nothing when w or h is below 1) |
+| `P-VLINE` | `( x y0 y1 colour -- )` |  | Draw a vertical line from y0 to y1 (either order), clipped to the screen. |
+| `P@` | `( x y -- colour )` |  | A pixel's colour (0 outside the screen). |
+| `PALETTE` | `( -- a )` | F | the palette: 256 colours, a cell each |
+| `PIXEL-RAM` | `( -- a )` | F | the pixels: 480 lines of 640 bytes, x y at PIXEL-RAM + 640 y + x |
+| `S1-BUTTON` | `( -- )` | F | S1 a button for BUTTON?, no longer the reset (S1-RESET: the reset again; until then only a new bitstream or power brings the reset back) |
+| `S1-RESET` | `( -- )` | F | S1 the reset again (held: the whole computer starts again) |
+| `SAMPLE` | `( n -- )` | F | one sample, -32768 .. 32767, into the sound's queue; waits while the queue is full (SOUND-ON first) |
+| `SAMPLE-RAM` | `( a long sound played by an interrupt )` | F | are not used here yet. |
+| `SAMPLE-RATE` | `( -- u )` | F | the samples a second: CPU-HZ / (128 DIV), 46,875 (DIV 7) |
+| `SCREEN-RESTORE` | `( a -- )` |  | Put a screen saved by SCREEN-SAVE back, exactly as it was. |
+| `SCREEN-SAVE` | `( a -- )` |  | The whole screen into 19,944 bytes at a: the text (60 rows of 80 cells), the mode RAM, the text window and its scroll, the cursor, the colours. |
+| `SD-BLOCKS` | `( -- u )` |  | The card's capacity in 512-byte blocks (0: no card). |
+| `SD-CID` | `( -- addr )` |  | The card's CID register (16 bytes). |
+| `SD-CSD` | `( -- addr )` |  | The card's CSD register (16 bytes). |
+| `SD-INFO` | `( -- )` |  | Print the card's type, capacity, maker, product, serial and date. |
+| `SD-INIT` | `( -- ior )` |  | Start the card (again, e.g. after changing it). |
+| `SD-IO` | `( -- a )` | F | the microSD card: +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE |
+| `SD-READ` | `( addr lba -- ior )` |  | Read the card's 512-byte block lba to addr; ior 0 if it worked. |
+| `SD-WRITE` | `( addr lba -- ior )` |  | Write 512 bytes from addr to the card's block lba. |
+| `SOUND-IO` | `( -- a )` | F | the sound: +0 DATA, +4 STATUS, +8 CTRL, +12 DIV, +16 TONE, +20 LEN, +24 BSTATUS, +28 BLEN, +32 READY |
+| `SOUND-OFF` | `( -- )` | F | the tone stopped, the amplifier off |
+| `SOUND-ON` | `( -- )` | F | the amplifier on (TONE, NOTE do it) |
+| `T!` | `( c row col ink paper -- )` |  | Put character c at row, col in the colours ink (foreground) and paper (background), in the current font. The row is the screen row, as with AT-XY. |
+| `T-COL` | `( col -- )` |  | Make a column of blocks (all 60 rows) show text. |
+| `T-ROW` | `( row -- )` |  | Make a row of 8x8 blocks show text. |
+| `T-WINDOW` | `( top rows -- )` |  | A stripe of text: those rows show text and become the text window (TEXT-WINDOW, so they are cleared), every other row shows graphics. |
+| `T-XY` | `( col row -- )` |  | Make one 8x8 block show text. |
+| `T1-START` | `( us -- )` | F | timer 1: a period of us microseconds (1 .. 50,000,000), from now on and again and again; T1? tells when one has passed |
+| `T1-STOP` | `( -- )` | F | timer 1 stopped |
+| `T1-WAIT` | `( -- )` | F | wait until a period of timer 1 has passed (a steady loop: T1-START once, then T1-WAIT each round); the other tasks run meanwhile |
+| `T1?` | `( -- f )` | F | a period of timer 1 has passed since the last T1? (or T1-START) |
+| `TEXT` | `( -- )` |  | Make the whole screen show text (every block). |
+| `TEXT-RAM` | `( -- a )` | F | the text: 60 rows of 80 cells, row r column c at TEXT-RAM + (80 r + c) * 4 (write-through: what is stored there shows) |
+| `TEXT-WINDOW` | `( top rows -- )` |  | Make rows top .. top+rows-1 the text window, the rows that scroll (in hardware); then PAGE. Rows outside it keep their text and do not scroll. |
+| `TEXT-WINDOW@` | `( -- top rows )` |  | The current text window. |
+| `TIME!` | `( sec min hour -- )` | F | set the clock; the second starts now |
+| `TIME&DATE` | `( -- sec min hour day month year )` | F | the time and the date of one moment: read again when midnight came between |
+| `TIME@` | `( -- sec min hour )` | F | the time of day |
+| `TIMER-IO` | `( -- a )` | F | the two timers: +0 T0CTRL, +4 T0PERIOD, +8 T0COUNT, +16 T1CTRL, +20 T1PERIOD, +24 T1COUNT, +32 FREQ |
+| `TONE` | `( hz ms -- )` | F | a square wave of hz (0: silence) for ms milliseconds, at VOLUME; it goes on by itself (TONE? tells whether it still sounds) |
+| `TONE?` | `( -- f )` | F | a tone still sounds |
+| `UART-IO` | `( -- a )` | F | the serial port: +0 DATA, +4 STATUS, +8 DIV, +12 CTRL |
+| `VIDEO-IO` | `( -- a )` | F | the video registers: +$20 text_base, +$24 pixel_base, +$28 IRQ_LINE, +$2C IRQ_CTRL, +$30 IRQ_STATUS, +$34 LINE, +$38 SCROLL |
+| `VOLUME` | `( -- a )` | F | the height of TONE's square wave: 0 .. 32767 (8000 at COLD) |
+| `VSYNC-RATE` | `( -- a )` |  | Variable: the vertical sync rate, the jiffies a second (60): the clock counts a second each VSYNC-RATE jiffies. |
 
 ## EDITOR
 
@@ -413,19 +462,31 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `ED-X` | `( -- a )` | F | where the editor writes next: the column |
 | `ED-Y` | `( -- a )` | F | where the editor writes next: the row |
 
+## ROOT
+
+11 words.
+
+| word | stack | flags | description |
+|---|---|---|---|
+| `ALSO` | `( -- )` | F | the first of the search order twice (the next vocabulary replaces one) |
+| `DEFINITIONS` | `( -- )` | F | new definitions go into the first word list of the search order |
+| `FORTH` | `( -- )` | F | the FORTH word list in place of the first of the search order |
+| `FORTH-WORDLIST` | `( -- wid )` |  | The FORTH word list: the kernel's words and the rest of the system. |
+| `GET-ORDER` | `( -- widn .. wid1 n )` | F | the search order, wid1 searched first (ROOT, always searched after it, is not in it) |
+| `ONLY` | `( -- )` | F | the search order the minimum: FORTH, then COMPUTER |
+| `ORDER` | `( -- )` | F | the search order (searched first on the left, ROOT always last) and where definitions go |
+| `PREVIOUS` | `( -- )` | F | the first of the search order out (not the last one: -50) |
+| `ROOT-WORDLIST` | `( -- wid )` |  | The word list ROOT: the search order's words (FORTH ONLY ALSO PREVIOUS DEFINITIONS ORDER WORDS ...); (FIND) always searches it after the search order. |
+| `SET-ORDER` | `( widn .. wid1 n -- )` | F | the search order wid1 .. widn (n -1: the minimum, FORTH COMPUTER; more than 8: search-order overflow, -49) |
+| `WORDS` | `( -- )` |  | List the words of the first word list of the search order. |
+
 ## SYSTEM
 
-10 words.
+4 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
 | `#ORDER` | `( -- a )` |  | User variable: how many word lists of CONTEXT are searched (1 .. 8). |
-| `CLOCK` | `( -- a )` |  | Variable: the time of day, the seconds since midnight (0 .. 86399); 0 at COLD. |
-| `CLOCK-JIFFY` | `( -- a )` |  | Variable: the clock's jiffies into the current second (0 .. VSYNC-RATE - 1); at VSYNC-RATE it is 0 again and CLOCK + 1. |
 | `CONTEXT` | `( -- a )` |  | User variable: the search order, 8 cells; CONTEXT @ is searched first (GET-ORDER, SET-ORDER). |
 | `CURRENT` | `( -- a )` |  | User variable: the word list new definitions go into (GET-CURRENT, SET-CURRENT). |
-| `DAYS` | `( -- a )` |  | Variable: the date, the days since 1970-01-01 (0 at COLD); + 1 when CLOCK goes from 23:59:59 to 00:00:00. |
-| `FRAMES` | `( -- a )` |  | Variable: the number of video frames since COLD (counted by the frame interrupt, VSYNC-RATE per second); JIFFIES is the same. |
-| `JIFFIES` | `( -- a )` |  | Variable: the jiffies since COLD, one each vertical sync (the frame interrupt); the same as FRAMES. |
 | `VOC-LINK` | `( -- a )` | F | the newest vocabulary's body (0: none); each body links to the one before |
-| `VSYNC-RATE` | `( -- a )` |  | Variable: the vertical sync rate, the jiffies a second (60): the clock counts a second each VSYNC-RATE jiffies. |

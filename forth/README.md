@@ -135,24 +135,29 @@ LED0 .. LED2 are the loader's phases; LED3 goes on when FORTH runs.
 | comparisons | `= <> < > <= >= U< U> U<= U>= 0= 0<> 0< 0> 0<= 0>= WITHIN TRUE FALSE BL` |
 | memory | `@ ! C@ C! +! 2@ 2! COUNT /STRING CMOVE CMOVE> MOVE FILL` |
 | variables | `BASE STATE >IN HEX DECIMAL PAD SOURCE` |
-| the system's variables (vocabulary SYSTEM) | `FRAMES JIFFIES CLOCK CLOCK-JIFFY VSYNC-RATE DAYS CONTEXT #ORDER CURRENT VOC-LINK` |
-| the clock | `TIME@ TIME! .TIME DATE@ DATE! .DATE TIME&DATE DAYS>DATE DATE>DAYS` |
+| the system's variables (vocabulary SYSTEM) | `CONTEXT #ORDER CURRENT VOC-LINK` |
+| the frames, the clock (COMPUTER) | `FRAMES JIFFIES CLOCK CLOCK-JIFFY VSYNC-RATE DAYS TIME@ TIME! .TIME DATE@ DATE! .DATE TIME&DATE DAYS>DATE DATE>DAYS .STAMP` |
+| the timers (COMPUTER) | `MILLIS MS CPU-HZ CYCLES T1-START T1-STOP T1? T1-WAIT` |
+| LEDs and buttons (COMPUTER) | `LEDS@ LEDS! LED-ON LED-OFF LED-TOGGLE BUTTONS@ BUTTON? S1-BUTTON S1-RESET` |
+| the sound (COMPUTER) | `SOUND-ON SOUND-OFF VOLUME SAMPLE-RATE TONE TONE? NOTE BEEP SAMPLE` |
+| the device addresses (COMPUTER) | `TEXT-RAM PIXEL-RAM UART-IO SD-IO LEDS-IO SOUND-IO IRQC-IO FLASH-IO KBD-IO TIMER-IO FONT-RAM VIDEO-IO PALETTE MODE-RAM SAMPLE-RAM` |
 | dictionary | `HERE ALLOT ALIGN ALIGNED , C, UNUSED >BODY EXECUTE` |
 | tasks | `PAUSE STOP WAKE SLEEP` |
-| terminal | `EMIT KEY KEY? EKEY TYPE CR SPACE SPACES PAGE AT-XY TEXT-WINDOW TEXT-WINDOW@ ACCEPT SCREEN-SAVE SCREEN-RESTORE` (and `(EMIT) (KEY)`, the vectors' defaults) |
+| terminal | `EMIT KEY KEY? EKEY TYPE CR SPACE SPACES PAGE AT-XY ACCEPT` (and `(EMIT) (KEY)`, the vectors' defaults) |
 | keys (`EKEY`) | `K-UP K-DOWN K-RIGHT K-LEFT K-HOME K-END K-INSERT K-DELETE K-PRIOR K-NEXT K-F1` (Fn is `K-F1 n + 1-`) |
-| text and graphics | `CLS CLG T-ROW G-ROW T-COL G-COL T-XY G-XY TEXT GRAPHIC T-WINDOW T! P! P@ P-HLINE P-VLINE P-LINE P-RECT G-RECT` |
+| text and graphics (COMPUTER) | `TEXT-WINDOW TEXT-WINDOW@ CLS CLG T-ROW G-ROW T-COL G-COL T-XY G-XY TEXT GRAPHIC T-WINDOW T! P! P@ P-HLINE P-VLINE P-LINE P-RECT G-RECT SCREEN-SAVE SCREEN-RESTORE` |
 | numbers out | `HOLD <# # #S #> SIGN . U. .R U.R ? .S DUMP` |
 | numbers in, parsing | `NUMBER? PARSE-NAME PARSE WORD CHAR ( // /* .(` |
 | finding | `(FIND) FIND ' WORDS` |
-| word lists | `FORTH-WORDLIST SYSTEM-WORDLIST WORDLIST SEARCH-WORDLIST GET-ORDER SET-ORDER GET-CURRENT SET-CURRENT ONLY ALSO PREVIOUS FORTH SYSTEM DEFINITIONS ORDER VOCABULARY` |
+| word lists | `FORTH-WORDLIST SYSTEM-WORDLIST COMPUTER-WORDLIST ROOT-WORDLIST WORDLIST SEARCH-WORDLIST (SEARCH) GET-ORDER SET-ORDER GET-CURRENT SET-CURRENT ONLY ALSO PREVIOUS FORTH SYSTEM COMPUTER DEFINITIONS ORDER VOCABULARY` |
 | interpreter | `INTERPRET EVALUATE CATCH THROW ABORT QUIT COLD` |
 | defining | `HEADER : ; IMMEDIATE CREATE VARIABLE CONSTANT DOES>` |
 | compiling | `[ ] COMPILE, LITERAL RECURSE ['] [CHAR] POSTPONE EXIT` |
 | control | `IF ELSE THEN BEGIN UNTIL AGAIN WHILE REPEAT DO ?DO LEAVE LOOP +LOOP UNLOOP I J FOR NEXT` |
 | strings | `S" ." ABORT"` |
-| the SD card | `SD-INIT SD-INFO SD-BLOCKS BLOCKS SD-CSD SD-CID SD-READ SD-WRITE BLOCK BUFFER UPDATE SAVE-BUFFERS EMPTY-BUFFERS FLUSH BLK SCR NEW-SOURCE LINE LOAD THRU LIST FONT` |
-| source blocks | `TITLE CHAIN SHADOW DOC INDEX EDIT BLOCK-TYPE BLOCK-TYPE@ MODIFIED@ TYPE-INDEX APPS SOURCE-BLOCK? .STAMP` |
+| the SD card (COMPUTER) | `SD-INIT SD-INFO SD-BLOCKS SD-CSD SD-CID SD-READ SD-WRITE FONT` |
+| blocks | `BLOCKS BLOCK BUFFER UPDATE SAVE-BUFFERS EMPTY-BUFFERS FLUSH BLK SCR NEW-SOURCE LINE LOAD THRU LIST` |
+| source blocks | `TITLE CHAIN SHADOW DOC INDEX EDIT BLOCK-TYPE BLOCK-TYPE@ MODIFIED@ TYPE-INDEX APPS SOURCE-BLOCK?` |
 | the volume | `NEW-VOLUME VOLUME RANGE SET-RANGE STARTUP RECEIVE INSTALL` |
 
 **Text and graphics.** Each 8 x 8 block of the screen shows text or pixels, as the
@@ -275,10 +280,12 @@ the name and the ranges (`memory.md`, the SD card):
       BOOT              1        255
       FONTS           256        256
       SYSTEM          512        512
-      SOURCE         1024      64512
-      DATA          65536  125108224
+      SOURCE         1024    1047552
+      DATA        1048576  124125184
 
-`RANGE SOURCE` ( -- u n ) gives a range, `700 10 SET-RANGE GAMES` adds one (or changes
+SOURCE has 1047552 blocks (4 GB, about 1 million) on a card of 8 GB or more, DATA the
+rest from block 1048576; a smaller card keeps SOURCE 1024 .. 65535. `RANGE SOURCE` (
+-- u n ) gives a range, `700 10 SET-RANGE GAMES` adds one (or changes
 it). `1024 STARTUP` makes `COLD` (and so every reset) load block 1024 (0: none); S2
 held at reset skips it (`S2: no startup block`), and the loader then passes over the
 flash and the card.
@@ -296,8 +303,9 @@ asks (a file that is not an image gets a header of its own):
 The errors: `no such range` (-260), `source block damaged (its CRC)` (-261), `no
 volume (NEW-VOLUME makes one)` (-262), `bad image` (-263), `no shadow block` (-264).
 
-`FRAMES` counts the display's frames (60 a second). It and the other variables of the
-system are in the vocabulary SYSTEM: `ALSO SYSTEM` first (see Word lists).
+`FRAMES` counts the display's frames (60 a second). It, the clock and every other word
+that uses the hardware are in the vocabulary COMPUTER, which is searched after FORTH:
+no `ALSO` needed (see Word lists).
 
 **The clock.** The frame interrupt counts `JIFFIES` (the same as `FRAMES`: one each
 vertical sync) and the time of day: `CLOCK-JIFFY` counts up to `VSYNC-RATE` (60, the
@@ -305,7 +313,31 @@ frames a second), then is 0 again and `CLOCK`, the seconds since midnight, goes 
 (0 again at 86400). COLD starts it at 00:00:00 (there is no battery clock).
 `TIME@` ( -- sec min hour ), `TIME!` ( sec min hour -- ) sets it (the second starts
 then), `.TIME` shows it as hh:mm:ss. Another vertical sync rate:
-`ALSO SYSTEM 50 VSYNC-RATE ! PREVIOUS`.
+`50 VSYNC-RATE !`.
+
+**The timers.** Timer 0 interrupts every millisecond (vector 22): `MILLIS` counts the
+milliseconds since COLD, `MS` ( u -- ) waits u of them (with `PAUSE`, so other tasks
+run). `CPU-HZ` is the processor's clock (42,000,000), `CYCLES` its ticks so far.
+Timer 1 is free for a program, polled: `T1-START` ( us -- ) a period, `T1?` whether
+one has passed since it last asked, `T1-WAIT` waits for the next one (a loop that
+runs at a steady rate), `T1-STOP`.
+
+    > 500000 T1-START  : BLINK 10 0 DO 5 LED-TOGGLE T1-WAIT LOOP ;  BLINK
+
+**LEDs and buttons.** `LEDS@` / `LEDS!` the six LEDs (bits 5..0, 1 lit; COLD lights
+0 .. 3), `LED-ON` `LED-OFF` `LED-TOGGLE` ( n -- ) one of them. `BUTTONS@` the buttons
+as they are (bit 0 S1, bit 1 S2), `BUTTON?` ( n -- f ) whether button n (1, 2) was
+pressed since it last asked (debounced, remembered by the hardware). S1 is the board's
+reset until `S1-BUTTON` makes it a button; `S1-RESET` makes it the reset again.
+
+**The sound.** A speaker on the board's 2-pin header. `TONE` ( hz ms -- ) plays a
+square wave made in the hardware and returns at once (`TONE?`: still sounding),
+`NOTE` ( hz ms -- ) plays it and waits (hz 0: a rest), `BEEP` a short one; `VOLUME`
+(0 .. 32767) is how loud. `SAMPLE` ( n -- ) puts one 16-bit sample into the queue
+(it waits while 64 are waiting), at `SAMPLE-RATE` (46,875 a second); `SOUND-ON` first,
+`SOUND-OFF` stops it all. The sample banks (`SAMPLE-RAM`) are not used yet.
+
+    > 440 300 NOTE  0 100 NOTE  660 300 NOTE
 
 **The date.** `DAYS` is the date as the days since 1970-01-01 (0 at COLD); when the
 clock goes from 23:59:59 to 00:00:00 the handler adds 1. `DATE@` ( -- day month year
@@ -324,25 +356,40 @@ calendar, leap years as they are).
 The search order and the word lists are FORTH 2012's: `CONTEXT` (8 cells) and
 `#ORDER` the search order, `CURRENT` the word list new words go into, all in the
 task's user area. COLD makes it `ONLY FORTH DEFINITIONS` (also when `editor.fs`
-stopped with an error). `VOCABULARY name` makes a word list with a name: `name` puts it
+stopped with an error): `ONLY` is the minimum search order FORTH COMPUTER, so the
+hardware's words are always found after FORTH's, and a word of FORTH with the same
+name comes first. After the search order, whatever it is, ROOT is searched: it holds
+the words to change the order, so `FORTH` or `ONLY FORTH` always gets you back. `VOCABULARY name` makes a word list with a name: `name` puts it
 in place of the first of the search order, `ALSO` keeps the first twice so the next
 vocabulary goes in front, `PREVIOUS` takes the first out again (not the last one),
-`ORDER` shows it all. There are three vocabularies:
+`ORDER` shows it all. There are five vocabularies:
 
 | vocabulary | what |
 |---|---|
 | **FORTH** | the kernel and everything else, the standard's variables too (`BASE STATE >IN BLK SCR`) |
-| **SYSTEM** | the system's own variables: `FRAMES JIFFIES CLOCK CLOCK-JIFFY VSYNC-RATE DAYS CONTEXT #ORDER CURRENT VOC-LINK` (its word list: `SYSTEM-WORDLIST`, a chain of its own in `forth.s`) |
+| **COMPUTER** | the words that use the hardware: the screen (text, graphics, the text window), the SD card, the fonts, the frame counter, the clock and the date, and the device addresses as constants (`TEXT-RAM PIXEL-RAM UART-IO SD-IO LEDS-IO SOUND-IO IRQC-IO FLASH-IO KBD-IO TIMER-IO FONT-RAM VIDEO-IO PALETTE MODE-RAM SAMPLE-RAM`); searched after FORTH (its word list: `COMPUTER-WORDLIST`, a chain of its own in `forth.s`) |
+| **ROOT** | the search order's own words: `FORTH ONLY ALSO PREVIOUS DEFINITIONS ORDER WORDS GET-ORDER SET-ORDER FORTH-WORDLIST ROOT-WORDLIST`; always searched last, not part of `GET-ORDER` (`ORDER` shows it as `(ROOT)`) |
+| **SYSTEM** | the system's own variables: `CONTEXT #ORDER CURRENT VOC-LINK` (its word list: `SYSTEM-WORDLIST`, a chain of its own in `forth.s`) |
 | **EDITOR** | the block editor's own words, `ED-...` (`EDIT` itself is in FORTH) |
 
-COLD compiles `editor.fs` with the search order SYSTEM FORTH, then makes it FORTH alone:
+COLD compiles `editor.fs` with the search order SYSTEM FORTH COMPUTER, then makes it
+FORTH COMPUTER:
 
+    > ORDER
+    search: FORTH COMPUTER (ROOT)
+    definitions: FORTH  ok
     > ALSO EDITOR ORDER
-    search: EDITOR FORTH
+    search: EDITOR FORTH COMPUTER (ROOT)
     definitions: FORTH  ok
     > WORDS            // the editor's words
-    > PREVIOUS         // FORTH alone again
-    > ALSO SYSTEM  CLOCK @ .  PREVIOUS
+    > PREVIOUS         // FORTH COMPUTER again
+    > ALSO COMPUTER WORDS PREVIOUS   // the hardware's words
+    > COMPUTER ORDER   // COMPUTER in place of FORTH: FORTH's words are not found ...
+    search: COMPUTER COMPUTER (ROOT)
+    definitions: FORTH  ok
+    > ONLY FORTH       // ... but ROOT's are: back to FORTH COMPUTER
+    > $0F LEDS-IO !    // four LEDs lit
+    > ALSO SYSTEM  #ORDER @ .  PREVIOUS
 
 `WORDS` lists the first word list of the search order. A vocabulary of your own:
 `VOCABULARY GAME  ALSO GAME DEFINITIONS ... PREVIOUS DEFINITIONS`. The errors:

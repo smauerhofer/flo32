@@ -88,7 +88,7 @@ it, change `SYSTEM` in `memmap.inc`.
 | `001C` | -100 | `ROW` | the cursor: row (0 .. 59) |
 | `0020` | -96 | `COLOURS` | the text cell's upper bytes: font, paper, ink |
 | `0024` | -92 | `FRAMES`, `JIFFIES` | counted by the frame interrupt (vector 17), one a vertical sync |
-| `0028` | -88 | `TICKS` | milliseconds, for `MS` (later) |
+| `0028` | -88 | `MILLIS` | the milliseconds since COLD, counted by timer 0 (vector 22); `MS` waits on it |
 | `002C` | -84 | `HEAP` | the start of the free memory |
 | `0030` | -80 | `DICT-END` | the end of the dictionary |
 | `0034` | -76 | `BOOTED` | where the image came from (1 flash, 2 card, 3 serial) |
@@ -131,8 +131,12 @@ it, change `SYSTEM` in `memmap.inc`.
 | `00D4` | 84 | `VSYNC-RATE` | the vertical sync rate: the jiffies a second (60, COLD) |
 | `00D8` | 88 | `G_DAY` | 86400: the seconds of a day (for the frame handler) |
 | `00DC` | 92 | `DAYS` | the date: the days since 1970-01-01, + 1 at midnight |
-| `00E0` | 96 | `SYSTEM-WORDLIST` | the word list SYSTEM: its newest word (the system's variables) |
-| `00E4 - 03FF` | | | free |
+| `00E0` | 96 | `SYSTEM-WORDLIST` | the word list SYSTEM: its newest word |
+| `00E4` | 100 | `COMPUTER-WORDLIST` | the word list COMPUTER: its newest word |
+| `00E8` | 104 | `ROOT-WORDLIST` | the word list ROOT: its newest word (searched after every search order) |
+| `00EC` | 108 | `G_TIMER` | `$FFFF_0700`: the timers (for timer 0's handler) |
+| `00F0` | 112 | `G_T0ACK` | `$303`: T0CTRL with F, OVR cleared and EN, IE kept |
+| `00F4 - 03FF` | | | free |
 
 ### The drivers' state (SYSTEM + `0C00`, `G_DRV`)
 
@@ -287,8 +291,8 @@ the boot image and the fonts too (over the serial port: `INSTALL`, `RECEIVE`).
 | 1 .. 255 | `BOOT` | the boot image (`INSTALL`): the loader boots it from card sector 8 (`SD_LBA`) |
 | 256 .. 511 | `FONTS` | the fonts (`RECEIVE`): font n in card sectors 8 * 256 + 4n .. + 3, two to a block |
 | 512 .. 1023 | `SYSTEM` | the system's source blocks |
-| 1024 .. 65535 | `SOURCE` | the user's source blocks |
-| 65536 .. | `DATA` | data (the rest of the card); 4 MB = 1024 blocks is the card's erase unit: data rewritten often is best kept in whole 4 MB pieces, 1024-aligned |
+| 1024 .. 1048575 | `SOURCE` | the user's source blocks: 1047552 blocks, 4 GB (a card below 8 GB: 1024 .. 65535) |
+| 1048576 .. | `DATA` | data (the rest of the card; below 8 GB from 65536); 4 MB = 1024 blocks is the card's erase unit: data rewritten often is best kept in whole 4 MB pieces, 1024-aligned |
 
 The **volume block** (block 0):
 

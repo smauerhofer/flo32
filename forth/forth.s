@@ -163,10 +163,12 @@ reset:  B       A, cold                 ; 0  reset
         .align  4
         B       A, irq_kbd              ; 20 the keyboard and the mouse
         .align  4
-        .rept   3
-        B       A, irq_other            ; 21 .. 23 the buttons, the timers (off)
+        B       A, irq_other            ; 21 the buttons (off)
         .align  4
-        .endr
+        B       A, irq_timer0           ; 22 timer 0: every millisecond
+        .align  4
+        B       A, irq_other            ; 23 timer 1 (off: polled, T1?)
+        .align  4
         .rept   232
         B       A, exc_other            ; 24 .. 255
         .align  4
@@ -209,6 +211,25 @@ irq_frame:
 @ack:   LDR3    r24, r30, G_VIDEO
         MOVI2   r25, 2
         STR3    r25, r24, $30           ; IRQ_STATUS: FRAME cleared
+        LDR3    r24, r30, G_IRQC
+        STR3    r24, r24, 12            ; EOI
+        IREST   r25
+        IREST   r24
+        POPF
+        RTI
+
+; ---------------------------------------------------------------- 22: timer 0
+; Every millisecond (COLD: T0PERIOD = FREQ / 1000): MILLIS + 1, for MS.
+irq_timer0:
+        PUSHF
+        ISAVE   r24
+        ISAVE   r25
+        LDR3    r24, r30, G_TICKS       ; MILLIS + 1
+        INCR    r24
+        STR3    r24, r30, G_TICKS
+        LDR3    r24, r30, G_TIMER
+        LDR3    r25, r30, G_T0ACK
+        STR3    r25, r24, 0             ; T0CTRL: F, OVR cleared (EN, IE kept)
         LDR3    r24, r30, G_IRQC
         STR3    r24, r24, 12            ; EOI
         IREST   r25
@@ -530,6 +551,10 @@ cold:   CLI
         STR3    T, r30, G_KBD
         LIT     -$FE00                  ; $FFFF_0200
         STR3    T, r30, G_LEDS
+        LIT     -$F900                  ; $FFFF_0700
+        STR3    T, r30, G_TIMER
+        LIT     $303
+        STR3    T, r30, G_T0ACK
         LIT     INQ
         STR3    T, r30, G_INQB
         LIT     OUTQ
@@ -558,6 +583,10 @@ cold:   CLI
         STR3    T, r30, G_FORTHWL
         LIT     SYSTEM_LAST
         STR3    T, r30, G_SYSWL
+        LIT     COMPUTER_LAST
+        STR3    T, r30, G_COMPWL
+        LIT     ROOT_LAST
+        STR3    T, r30, G_ROOTWL
         LIT     LEAVES
         STR3    T, r30, G_LSP
         LIT     -$FF00                  ; $FFFF_0100: the SD card, not started yet
@@ -632,10 +661,12 @@ cold:   CLI
         STR3    T, r31, U_PAD
         LIT     GLOBALS + $38           ; G_FORTHWL's address: the FORTH word list
         STR3    T, r31, U_CURRENT       ; editor.fs defines into FORTH, and finds
-        STR3    T, r31, U_CONTEXT + 4   ; the system's variables: the search order
-        LIT     GLOBALS + $80 + G_SYSWL ; SYSTEM FORTH (COLD makes it FORTH alone
-        STR3    T, r31, U_CONTEXT       ; after it)
-        MOVI2   r0, 2
+        STR3    T, r31, U_CONTEXT + 4   ; the system's variables and the hardware's
+        LIT     GLOBALS + $80 + G_SYSWL ; words: the search order SYSTEM FORTH
+        STR3    T, r31, U_CONTEXT       ; COMPUTER (COLD makes it FORTH COMPUTER
+        LIT     GLOBALS + $80 + G_COMPWL ; after it)
+        STR3    T, r31, U_CONTEXT + 8
+        MOVI2   r0, 3
         STR3    r0, r31, U_NORDER
         LIT     w_pkey
         STR3    T, r31, U_KEY
@@ -683,9 +714,19 @@ cold:   CLI
         LDR3    r0, r30, G_KBD
         MOVI2   r1, 5
         STR3    r1, r0, 24              ; CTRL: KIE, TXEN
+        LDR3    r5, r30, G_TIMER        ; timer 0: every millisecond (MILLIS)
+        MOVI2   r0, 0
+        STR3    r0, r5, 0               ; T0CTRL: stopped
+        LDR3    r0, r5, 32              ; FREQ: the processor's ticks a second
+        MOVI2   r1, 0
+        LDA     r2, 1000
+        CALL    udiv                    ; r0 = FREQ / 1000 (udiv keeps r5)
+        STR3    r0, r5, 4               ; T0PERIOD: 1 ms (the count starts again)
+        LDR3    r0, r30, G_T0ACK
+        STR3    r0, r5, 0               ; T0CTRL: F, OVR cleared; EN, IE
         LDR3    r0, r30, G_IRQC
-        MOVI2   r1, %11010
-        STR3    r1, r0, 4               ; MASK: lines 1, 3, 4
+        MOVI2   r1, %1011010
+        STR3    r1, r0, 4               ; MASK: lines 1, 3, 4, 6
         LDR3    r0, r30, G_LEDS
         MOVI2   r1, $0F
         STR     r1, r0                  ; LED3 too: FORTH runs
@@ -700,10 +741,12 @@ cold:   CLI
         MOV2    PSP, r0
         B       A, @fdone
 @fok:   DROP
-@fdone: LDA     r0, GLOBALS + $38       ; the search order FORTH alone, the definitions
-        STR3    r0, r31, U_CURRENT      ; into FORTH (ONLY FORTH DEFINITIONS), also
-        STR3    r0, r31, U_CONTEXT      ; when editor.fs stopped in the middle
-        MOVI2   r0, 1
+@fdone: LDA     r0, GLOBALS + $38       ; the search order FORTH COMPUTER, the
+        STR3    r0, r31, U_CURRENT      ; definitions into FORTH (ONLY FORTH
+        STR3    r0, r31, U_CONTEXT      ; DEFINITIONS), also when editor.fs stopped
+        LDA     r0, GLOBALS + $80 + G_COMPWL ; in the middle
+        STR3    r0, r31, U_CONTEXT + 4
+        MOVI2   r0, 2
         STR3    r0, r31, U_NORDER
         ZDOTQ   "mp32 FORTH, "
         CALL    w_unused
@@ -2416,22 +2459,32 @@ cmove_down:
         USERV   w_base, w_fill, "BASE", 4, U_BASE
         USERV   w_state, w_base, "STATE", 5, U_STATE
         USERV   w_toin, w_state, ">IN", 3, U_IN
-; @chain SYSTEM
-; the system's variables: in the word list SYSTEM (ALSO SYSTEM finds them), a chain of
-; their own (SYSTEM_LAST)
+; @chain COMPUTER
+; the hardware's words: in the word list COMPUTER (searched after FORTH), a chain of
+; their own (COMPUTER_LAST): the frame counter and the clock here, the screen, the SD
+; card and the fonts below
         GLOBV   w_frames, 0, "FRAMES", 6, G_FRAMES
         GLOBV   w_jiffies, w_frames, "JIFFIES", 7, G_FRAMES
         GLOBV   w_clockj, w_jiffies, "CLOCK-JIFFY", 11, G_JIFFY
         GLOBV   w_clock, w_clockj, "CLOCK", 5, G_CLOCK
         GLOBV   w_vrate, w_clock, "VSYNC-RATE", 10, G_VRATE
         GLOBV   w_days, w_vrate, "DAYS", 4, G_DAYS
-        USERV   w_context, w_days, "CONTEXT", 7, U_CONTEXT
+        GLOBV   w_millis, w_days, "MILLIS", 6, G_TICKS
+; @chain SYSTEM
+; the system's variables: in the word list SYSTEM (ALSO SYSTEM finds them), a chain of
+; their own (SYSTEM_LAST)
+        USERV   w_context, 0, "CONTEXT", 7, U_CONTEXT
         USERV   w_norder, w_context, "#ORDER", 6, U_NORDER
         USERV   w_current, w_norder, "CURRENT", 7, U_CURRENT
+; @chain ROOT
+; the words found whatever the search order is: (FIND) searches ROOT after it, a
+; chain of its own (ROOT_LAST); editor.fs adds FORTH ONLY ALSO PREVIOUS ORDER ...
+        GLOBV   w_forthwl, 0, "FORTH-WORDLIST", 14, G_FORTHWL
+        GLOBV   w_rootwl, w_forthwl, "ROOT-WORDLIST", 13, G_ROOTWL
 ; @chain FORTH
-        GLOBV   w_forthwl, w_toin, "FORTH-WORDLIST", 14, G_FORTHWL
-        GLOBV   w_syswl, w_forthwl, "SYSTEM-WORDLIST", 15, G_SYSWL
-        HEAD    w_hex, w_syswl, "HEX", 3, 0, 0
+        GLOBV   w_syswl, w_toin, "SYSTEM-WORDLIST", 15, G_SYSWL
+        GLOBV   w_compwl, w_syswl, "COMPUTER-WORDLIST", 17, G_COMPWL
+        HEAD    w_hex, w_compwl, "HEX", 3, 0, 0
         MOVI2   r0, 16
         STR3    r0, r31, U_BASE
         RET
@@ -2696,11 +2749,12 @@ cmove_down:
         STR3    r0, r30, G_COL
         STR3    r1, r30, G_ROW
         RET
+; @chain COMPUTER
 ; TEXT-WINDOW ( top rows -- ): rows top .. top + rows - 1 are the text window, the
 ; rows that scroll; then PAGE (the window blank, the cursor at its top). top 0 .. 59,
 ; rows 1 .. 60 - top (clamped). The rows outside it keep their text and do not
 ; scroll: graphics (the mode RAM), a status line, ...
-        HEAD    w_twin, w_atxy, "TEXT-WINDOW", 11, 0, 0
+        HEAD    w_twin, w_millis, "TEXT-WINDOW", 11, 0, 0
         MOVR    r1, T                   ; rows
         DROP
         MOVR    r0, T                   ; top
@@ -3071,7 +3125,8 @@ cmove_down:
         MOVI2   r1, 0
         STR3    r1, r30, G_CURSOR
         B       A, set_scroll
-        HEAD    w_accept, w_scrrestore, "ACCEPT", 6, 0, 0
+; @chain FORTH
+        HEAD    w_accept, w_atxy, "ACCEPT", 6, 0, 0
         OVER                            ; ( a n -- n' ): a line, edited with BS
         ADD
         OVER                            ; ( a end p )
@@ -3621,59 +3676,83 @@ refill: LDR3    r0, r31, U_TIB
         B       A, w_type
 
 ; ---------------------------------------------------------------- finding words
-; (FIND) ( a n -- a n 0 | xt h -1 ): the word named a n in the search order; h is its
-; header cell. Names are compared without case (they are kept in capitals).
+; (FIND) ( a n -- a n 0 | xt h -1 ): the word named a n in the search order, then in
+; ROOT (always searched last: FORTH, ONLY, ALSO, ORDER, ... are found whatever the
+; order is); h is its header cell. Names are compared without case (they are kept in
+; capitals).
         HEAD    w_sfind, w_dotparen, "(FIND)", 6, 0, 0
         MOVR    r1, T
         MOV2    r0, S
         LDR3    r9, r31, U_NORDER
         MOV2    r8, r31
         ADDI2   r8, U_CONTEXT
+        MOVI2   r12, 1                  ; ROOT still to be searched
         LDA     r11, H_LINK_MASK
-@wl:    CMPI2   r9, 0
-        B       EQ, @none
+sf_wl:  CMPI2   r9, 0
+        B       EQ, sf_root
         LDR     r2, r8
         LDR     r2, r2                  ; the word list's newest word
-@w:     CMPI2   r2, 0
-        B       EQ, @nextwl
+sf_w:   CMPI2   r2, 0
+        B       EQ, sf_nextwl
         LDR3    r3, r2, -4              ; its header cell
         MOVI2   r4, H_LEN_SHIFT
         LSR3    r4, r3, r4
         CMP2    r4, r1
-        B       NE, @link
+        B       NE, sf_link
         MOVI2   r4, F_HIDDEN
         AND2    r4, r3
-        B       NE, @link
+        B       NE, sf_link
         SUB3    r5, r2, r1              ; its name
         ADDI2   r5, -4
         MOV2    r6, r0
         MOV2    r7, r1
-@c:     LDRB    r4, r5
+sf_c:   LDRB    r4, r5
         LDRB    r10, r6
         CMPI2   r10, 'a'
-        B       LO, @f
+        B       LO, sf_f
         CMPI2   r10, 'z'
-        B       HI, @f
+        B       HI, sf_f
         ADDI2   r10, -32
-@f:     CMP2    r4, r10
-        B       NE, @link
+sf_f:   CMP2    r4, r10
+        B       NE, sf_link
         INCR    r5
         INCR    r6
         DECR    r7
-        B       NE, @c
+        B       NE, sf_c
         MOV2    S, r2                   ; found
         MOVR    T, r3
         PUSHL   -1
         RET
-@link:  AND3    r2, r3, r11
-        B       A, @w
-@nextwl:
+sf_link:
+        AND3    r2, r3, r11
+        B       A, sf_w
+sf_nextwl:
         INCWR   r8
         DECR    r9
-        B       A, @wl
-@none:  PUSHL   0
+        B       A, sf_wl
+sf_root:
+        CMPI2   r12, 0                  ; the order searched: now ROOT, once
+        B       EQ, sf_none
+        MOVI2   r12, 0
+        MOVI2   r9, 1                   ; one word list: sf_nextwl ends it
+        LDR3    r2, r30, G_ROOTWL
+        B       A, sf_w
+sf_none:
+        PUSHL   0
         RET
-        HEAD    w_find, w_sfind, "FIND", 4, 0, 0
+; (SEARCH) ( a n wid -- a n 0 | xt h -1 ): the word named a n in the word list wid
+; only (not the search order, not ROOT): SEARCH-WORDLIST
+        HEAD    w_search, w_sfind, "(SEARCH)", 8, 0, 0
+        MOVR    r2, T                   ; wid
+        DROP
+        MOVR    r1, T
+        MOV2    r0, S
+        LDR     r2, r2                  ; its newest word
+        MOVI2   r9, 1                   ; one word list, no ROOT after it
+        MOVI2   r12, 0
+        LDA     r11, H_LINK_MASK
+        B       A, sf_w
+        HEAD    w_find, w_search, "FIND", 4, 0, 0
         DUP                             ; ( c-addr -- c-addr 0 | xt 1 | xt -1 )
         CALL    w_count
         CALL    w_sfind
@@ -3711,7 +3790,8 @@ undefined:
         B       EQ, w_throw
         MOVI2   T, -13
         B       A, w_throw
-        HEAD    w_words, w_tick, "WORDS", 5, 0, 0
+; @chain ROOT
+        HEAD    w_words, w_rootwl, "WORDS", 5, 0, 0
         LDR3    r0, r31, U_CONTEXT      ; the first word list of the search order
         LDR     r0, r0
         DUP
@@ -3757,8 +3837,9 @@ undefined:
         DROP
         B       A, w_cr
 
+; @chain FORTH
 ; ---------------------------------------------------------------- the interpreter
-        HEAD    w_interpret, w_words, "INTERPRET", 9, 0, 0
+        HEAD    w_interpret, w_tick, "INTERPRET", 9, 0, 0
 @l:     CALL    w_parsename             ; ( a n )
         CMPI2   T, 0
         B       EQ, @done
@@ -4584,7 +4665,8 @@ c_string:
         B       A, w_throw
 
 ; ---------------------------------------------------------------- the SD card, blocks
-        HEAD    w_sdread, w_pabortq, "SD-READ", 7, 0, 0
+; @chain COMPUTER
+        HEAD    w_sdread, w_scrrestore, "SD-READ", 7, 0, 0
         MOVR    r9, T                   ; ( addr lba -- ior ): the card's block lba
         DROP                            ; (512 bytes) to addr; ior 0: done
         MOVR    r10, T
@@ -4598,7 +4680,8 @@ c_string:
         CALL    sd_write
         MOVR    T, r0
         RET
-        HEAD    w_block, w_sdwrite, "BLOCK", 5, 0, 0
+; @chain FORTH
+        HEAD    w_block, w_pabortq, "BLOCK", 5, 0, 0
         MOVR    r0, T                   ; ( u -- addr ): block u in a buffer, read
         MOVI2   r20, 1
 block_common:
@@ -4794,7 +4877,8 @@ src_check:
         ADD
         ADDI2   T, SRC_HEAD
         RET
-        HEAD    w_sdinit, w_line, "SD-INIT", 7, 0, 0
+; @chain COMPUTER
+        HEAD    w_sdinit, w_sdwrite, "SD-INIT", 7, 0, 0
         MOVI2   r0, -1                  ; ( -- ior ): start the card (again)
         STR3    r0, r30, G_SDHC
         CALL    sd_start
@@ -4810,11 +4894,13 @@ src_check:
 @r:     DUP
         MOVR    T, r0
         RET
-        HEAD    w_blocks, w_sdblocks, "BLOCKS", 6, 0, 0
+; @chain FORTH
+        HEAD    w_blocks, w_line, "BLOCKS", 6, 0, 0
         CALL    w_sdblocks              ; ( -- u ): FORTH's blocks on the card
         LSRI    BLK_SHIFT
         RET
-        HEAD    w_sdcsd, w_blocks, "SD-CSD", 6, 0, 5
+; @chain COMPUTER
+        HEAD    w_sdcsd, w_sdblocks, "SD-CSD", 6, 0, 5
         DUP                             ; ( -- addr ): the card's CSD, 16 bytes
         LIT     SD_CSD
         RET
@@ -4978,8 +5064,9 @@ no_range:
         LDA     r0, -260
         B       A, throw_r0
 
+; @chain FORTH
 ; ---------------------------------------------------------------- source blocks
-        HEAD    w_title, w_font, "TITLE", 5, 0, 0
+        HEAD    w_title, w_blocks, "TITLE", 5, 0, 0
         DUP                             ; ( addr n -- ): the title of block SCR
         LDR3    T, r30, G_SCR           ; (32 characters at most)
         CALL    w_block
@@ -5156,8 +5243,21 @@ range_find:
         INCWR   r2
         INCWR   r3
         NEXT    r4, @r
-        LDA     r2, 65536               ; DATA: the rest of the card
-        SUB2    r7, r2
+        LDA     r2, 65536               ; where DATA starts: 1048576 (4 GB) on a card
+        LDA     r3, 2097152             ; of 8 GB or more, SOURCE then 1024 .. 1048575
+        CMP2    r7, r3                  ; (1047552 blocks); a smaller card keeps
+        B       LO, @small              ; SOURCE 1024 .. 65535
+        LDA     r2, 1048576
+@small: LDA     r3, VOL_RANGES + (VOL_DEFAULTS - 1) * VOL_ENTRY + 8
+        ADD2    r3, r8
+        STR     r2, r3                  ; DATA's first block
+        MOV2    r5, r2
+        LDA     r4, 1024
+        SUB2    r5, r4
+        LDA     r3, VOL_RANGES + (VOL_DEFAULTS - 2) * VOL_ENTRY + 12
+        ADD2    r3, r8
+        STR     r5, r3                  ; SOURCE's size: up to DATA
+        SUB2    r7, r2                  ; DATA: the rest of the card
         B       PL, @d
         MOVI2   r7, 0
 @d:     LDA     r2, VOL_RANGES + (VOL_DEFAULTS - 1) * VOL_ENTRY + 12
@@ -5442,7 +5542,7 @@ vol_default:
         .ascii  "SYSTEM  "
         .word   512, 512
         .ascii  "SOURCE  "
-        .word   1024, 64512
+        .word   1024, 64512                 ; the size: NEW-VOLUME puts in the one for the card
         .ascii  "DATA    "
         .word   65536, 0
 str_boot:  .ascii "BOOT"
@@ -5547,3 +5647,5 @@ fs_end:
 
 KERNEL_LAST = w_install
 SYSTEM_LAST = w_current                 ; the newest word of the word list SYSTEM
+COMPUTER_LAST = w_font                  ; the newest word of the word list COMPUTER
+ROOT_LAST = w_words                     ; the newest word of the word list ROOT

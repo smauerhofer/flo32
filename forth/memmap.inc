@@ -124,7 +124,7 @@ G_COL       = $18 - $80         ; the cursor
 G_ROW       = $1C - $80
 G_COLOURS   = $20 - $80         ; font, paper, ink (the text cell's bytes 1..3)
 G_FRAMES    = $24 - $80         ; counted by the frame interrupt (vector 17)
-G_TICKS     = $28 - $80         ; ms, for MS (later)
+G_TICKS     = $28 - $80         ; MILLIS: the ms since COLD, counted by timer 0 (vector 22)
 G_HEAP      = $2C - $80         ; the start of the free memory
 G_DICTEND   = $30 - $80
 G_BOOTED    = $34 - $80         ; r1 of the loader: 1 flash, 2 card, 3 serial port
@@ -180,6 +180,10 @@ G_VRATE     = $D4 - $80         ; VSYNC-RATE: the frames a second (60), a second
 G_DAY       = $D8 - $80         ; 86400, the seconds of a day (for the handler: no LIT)
 G_DAYS      = $DC - $80         ; DAYS: the date, the days since 1970-01-01 (+ 1 at midnight)
 G_SYSWL     = $E0 - $80         ; the word list SYSTEM: its newest word (SYSTEM_LAST)
+G_COMPWL    = $E4 - $80         ; the word list COMPUTER: its newest word (COMPUTER_LAST)
+G_ROOTWL    = $E8 - $80         ; the word list ROOT: its newest word (ROOT_LAST), searched last
+G_TIMER     = $EC - $80         ; $FFFF_0700 the timers (for timer 0's handler)
+G_T0ACK     = $F0 - $80         ; $303: T0CTRL with F and OVR cleared, EN and IE kept
 
 ; ---------------------------------------------------------------- the user area (r31)
 ; the scheduler's cells first: PAUSE uses them

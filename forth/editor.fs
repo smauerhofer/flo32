@@ -10,9 +10,13 @@
 //   EDIT ( u -- )   the block editor: source block u on the whole screen
 //
 // EDIT is in the FORTH vocabulary, the editor's own words (ED-...) in EDITOR: ALSO
-// EDITOR finds them. VOC-LINK is in SYSTEM, with the kernel's system variables (FRAMES,
-// CLOCK, CONTEXT, ...): ALSO SYSTEM finds them. Everything else here is in FORTH. COLD
-// compiles this with the search order SYSTEM FORTH, then makes it FORTH alone.
+// EDITOR finds them. VOC-LINK is in SYSTEM, with the kernel's system variables
+// (CONTEXT, #ORDER, CURRENT): ALSO SYSTEM finds them. The words that use the hardware
+// (the screen, the SD card, the fonts, the frame counter and the clock, the device
+// addresses) are in COMPUTER, which is searched after FORTH. The words of the search
+// order itself, FORTH ONLY ALSO PREVIOUS DEFINITIONS ORDER GET-ORDER SET-ORDER, are in
+// ROOT, which is always searched last. Everything else here is in FORTH. COLD compiles this with the search order SYSTEM FORTH COMPUTER, then makes
+// it FORTH COMPUTER.
 //
 // Every word has a comment line in front of it, "// NAME ( stack ) what it does":
 // tools/reference.py makes reference.md of them. Comments: // to the end of a line.
@@ -22,32 +26,45 @@ DECIMAL
 // ================================================================ word lists
 // A word list (wid) is one cell: the xt of its newest word (0: none). The search order
 // is CONTEXT (8 cells, CONTEXT @ searched first) and #ORDER, the definitions go into
-// CURRENT. COLD makes it ONLY FORTH DEFINITIONS. A vocabulary is a word list with a
-// name: its body is the wid, then VOC-LINK's link, then the name (for ORDER).
+// CURRENT. COLD makes it ONLY FORTH DEFINITIONS: FORTH COMPUTER. After the search
+// order (FIND) always searches ROOT: the words to change the order (FORTH ONLY ALSO
+// PREVIOUS DEFINITIONS ORDER ...) are in ROOT, so they are found whatever the order
+// is. A vocabulary is a word list with a name: its body is the wid, then VOC-LINK's
+// link, then the name (for ORDER).
 
 // GET-CURRENT ( -- wid ) the word list new definitions go into
 : GET-CURRENT ( -- wid )  CURRENT @ ;
 // SET-CURRENT ( wid -- ) new definitions go into the word list wid
 : SET-CURRENT ( wid -- )  CURRENT ! ;
-// GET-ORDER ( -- widn .. wid1 n ) the search order, wid1 searched first
-: GET-ORDER ( -- widn .. wid1 n )
-    #ORDER @ 0 ?DO  #ORDER @ I - 1- CELLS CONTEXT + @  LOOP  #ORDER @ ;
-// SET-ORDER ( widn .. wid1 n -- ) the search order wid1 .. widn (n -1: ONLY FORTH;
-// more than 8: search-order overflow, -49)
-: SET-ORDER ( widn .. wid1 n -- )
-    DUP -1 = IF DROP FORTH-WORDLIST 1 THEN
-    DUP 8 > IF -49 THROW THEN
-    DUP #ORDER !  0 ?DO I CELLS CONTEXT + ! LOOP ;
 // WORDLIST ( -- wid ) a new word list, empty
 : WORDLIST ( -- wid )  ALIGN HERE 0 , ;
 // (VOC) ( wid -- ) the word list wid in place of the first of the search order
 : (VOC) ( wid -- )  CONTEXT !  #ORDER @ 0= IF 1 #ORDER ! THEN ;
-// FORTH ( -- ) the FORTH word list in place of the first of the search order
-: FORTH ( -- )  FORTH-WORDLIST (VOC) ;
 // SYSTEM ( -- ) the word list SYSTEM (the system's variables) in place of the first of
 // the search order
 : SYSTEM ( -- )  SYSTEM-WORDLIST (VOC) ;
-// ONLY ( -- ) the search order FORTH alone
+// COMPUTER ( -- ) the word list COMPUTER (the hardware's words) in place of the first
+// of the search order
+: COMPUTER ( -- )  COMPUTER-WORDLIST (VOC) ;
+// SEARCH-WORDLIST ( a n wid -- 0 | xt 1 | xt -1 ) the word a n in word list wid only:
+// 1 immediate, -1 not
+: SEARCH-WORDLIST ( a n wid -- 0 | xt 1 | xt -1 )
+    (SEARCH) IF 1 AND IF 1 ELSE -1 THEN ELSE 2DROP 0 THEN ;
+
+ROOT-WORDLIST SET-CURRENT              // the search order's words into ROOT
+// GET-ORDER ( -- widn .. wid1 n ) the search order, wid1 searched first (ROOT, always
+// searched after it, is not in it)
+: GET-ORDER ( -- widn .. wid1 n )
+    #ORDER @ 0 ?DO  #ORDER @ I - 1- CELLS CONTEXT + @  LOOP  #ORDER @ ;
+// SET-ORDER ( widn .. wid1 n -- ) the search order wid1 .. widn (n -1: the minimum,
+// FORTH COMPUTER; more than 8: search-order overflow, -49)
+: SET-ORDER ( widn .. wid1 n -- )
+    DUP -1 = IF DROP COMPUTER-WORDLIST FORTH-WORDLIST 2 THEN
+    DUP 8 > IF -49 THROW THEN
+    DUP #ORDER !  0 ?DO I CELLS CONTEXT + ! LOOP ;
+// FORTH ( -- ) the FORTH word list in place of the first of the search order
+: FORTH ( -- )  FORTH-WORDLIST (VOC) ;
+// ONLY ( -- ) the search order the minimum: FORTH, then COMPUTER
 : ONLY ( -- )  -1 SET-ORDER ;
 // ALSO ( -- ) the first of the search order twice (the next vocabulary replaces one)
 : ALSO ( -- )  #ORDER @ 0= IF -50 THROW THEN  GET-ORDER OVER SWAP 1+ SET-ORDER ;
@@ -55,12 +72,7 @@ DECIMAL
 : PREVIOUS ( -- )  #ORDER @ 2 < IF -50 THROW THEN  GET-ORDER NIP 1- SET-ORDER ;
 // DEFINITIONS ( -- ) new definitions go into the first word list of the search order
 : DEFINITIONS ( -- )  CONTEXT @ SET-CURRENT ;
-// SEARCH-WORDLIST ( a n wid -- 0 | xt 1 | xt -1 ) the word a n in word list wid only:
-// 1 immediate, -1 not
-: SEARCH-WORDLIST ( a n wid -- 0 | xt 1 | xt -1 )
-    CONTEXT @ >R  #ORDER @ >R  CONTEXT !  1 #ORDER !
-    (FIND)  R> #ORDER !  R> CONTEXT !
-    IF 1 AND IF 1 ELSE -1 THEN ELSE 2DROP 0 THEN ;
+FORTH-WORDLIST SET-CURRENT
 SYSTEM-WORDLIST SET-CURRENT            // VOC-LINK into SYSTEM
 // VOC-LINK ( -- a ) the newest vocabulary's body (0: none); each body links to the one
 // before
@@ -77,15 +89,152 @@ FORTH-WORDLIST SET-CURRENT
 : .VOC ( wid -- )
     DUP FORTH-WORDLIST = IF DROP ." FORTH " EXIT THEN
     DUP SYSTEM-WORDLIST = IF DROP ." SYSTEM " EXIT THEN
+    DUP COMPUTER-WORDLIST = IF DROP ." COMPUTER " EXIT THEN
+    DUP ROOT-WORDLIST = IF DROP ." ROOT " EXIT THEN
     VOC-LINK @
     BEGIN DUP WHILE
         2DUP = IF NIP 2 CELLS + COUNT TYPE SPACE EXIT THEN
         CELL+ @
     REPEAT
     DROP U. ;
-// ORDER ( -- ) the search order (searched first on the left) and where definitions go
+ROOT-WORDLIST SET-CURRENT              // ORDER into ROOT too
+// ORDER ( -- ) the search order (searched first on the left, ROOT always last) and
+// where definitions go
 : ORDER ( -- )
-    ." search: " GET-ORDER 0 ?DO .VOC LOOP  CR ." definitions: " GET-CURRENT .VOC ;
+    ." search: " GET-ORDER 0 ?DO .VOC LOOP  ." (ROOT)"
+    CR ." definitions: " GET-CURRENT .VOC ;
+FORTH-WORDLIST SET-CURRENT
+
+// ================================================================ the hardware
+// From here to the source blocks: the vocabulary COMPUTER. The device addresses
+// (../computer/README.md has their registers), then the clock and the rectangles.
+COMPUTER-WORDLIST SET-CURRENT          // the hardware's words into COMPUTER
+
+// TEXT-RAM ( -- a ) the text: 60 rows of 80 cells, row r column c at TEXT-RAM +
+// (80 r + c) * 4 (write-through: what is stored there shows)
+$780000 CONSTANT TEXT-RAM
+// PIXEL-RAM ( -- a ) the pixels: 480 lines of 640 bytes, x y at PIXEL-RAM + 640 y + x
+$790000 CONSTANT PIXEL-RAM
+// UART-IO ( -- a ) the serial port: +0 DATA, +4 STATUS, +8 DIV, +12 CTRL
+$FFFF0000 CONSTANT UART-IO
+// SD-IO ( -- a ) the microSD card: +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE
+$FFFF0100 CONSTANT SD-IO
+// LEDS-IO ( -- a ) the board: +0 LEDS (bits 5..0, 1 lit), +4 BUTTONS (bit 0 S1, bit 1
+// S2), +8 TICKS, +12 CTRL (the buttons' interrupts)
+$FFFF0200 CONSTANT LEDS-IO
+// SOUND-IO ( -- a ) the sound: +0 DATA, +4 STATUS, +8 CTRL, +12 DIV, +16 TONE, +20 LEN,
+// +24 BSTATUS, +28 BLEN, +32 READY
+$FFFF0300 CONSTANT SOUND-IO
+// IRQC-IO ( -- a ) the interrupt controller: +0 PENDING, +4 MASK, +8 NUMBER, +12 ISR /
+// EOI
+$FFFF0400 CONSTANT IRQC-IO
+// FLASH-IO ( -- a ) the SPI flash: +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE
+$FFFF0500 CONSTANT FLASH-IO
+// KBD-IO ( -- a ) the keyboard and the mouse: +0 STATUS, +4 KEYS0, +8 KEYS1, +12 MOUSE,
+// +16 BUTTONS, +20 LEDS, +24 CTRL
+$FFFF0600 CONSTANT KBD-IO
+// TIMER-IO ( -- a ) the two timers: +0 T0CTRL, +4 T0PERIOD, +8 T0COUNT, +16 T1CTRL,
+// +20 T1PERIOD, +24 T1COUNT, +32 FREQ
+$FFFF0700 CONSTANT TIMER-IO
+// FONT-RAM ( -- a ) the font RAM: 4 fonts of 2 KB, font f at FONT-RAM + 2048 f
+$FFFF8000 CONSTANT FONT-RAM
+// VIDEO-IO ( -- a ) the video registers: +$20 text_base, +$24 pixel_base, +$28
+// IRQ_LINE, +$2C IRQ_CTRL, +$30 IRQ_STATUS, +$34 LINE, +$38 SCROLL
+$FFFFA000 CONSTANT VIDEO-IO
+// PALETTE ( -- a ) the palette: 256 colours, a cell each
+$FFFFA400 CONSTANT PALETTE
+// MODE-RAM ( -- a ) the mode RAM: 3 cells a text row, bit c mod 32 of cell 3 r + c / 32
+// is 1: the 8 x 8 block at row r, column c shows pixels
+$FFFFB000 CONSTANT MODE-RAM
+// SAMPLE-RAM ( -- a ) the sound's sample memory (write only): bank 0 at +0, bank 1 at
+// +$800, 1024 samples each, two to a cell
+$FFFFC000 CONSTANT SAMPLE-RAM
+
+// ================================================================ the timers
+// Timer 0 interrupts every millisecond and counts MILLIS (the kernel's handler,
+// vector 22). Timer 1 is the program's: T1-START starts it, T1? asks whether its
+// period has passed (polled, no interrupt). CYCLES is the board's tick counter.
+
+// CPU-HZ ( -- u ) the processor's ticks a second (the timers' FREQ: 42,000,000)
+: CPU-HZ ( -- u )  TIMER-IO 32 + @ ;
+// CYCLES ( -- u ) the processor's ticks so far (the board's TICKS; round at 2^32: 102 s)
+: CYCLES ( -- u )  LEDS-IO 8 + @ ;
+// MS ( u -- ) wait u milliseconds (MILLIS); the other tasks run meanwhile
+: MS ( u -- )  MILLIS @ +  BEGIN PAUSE  MILLIS @ OVER - 0>= UNTIL  DROP ;
+// T1-START ( us -- ) timer 1: a period of us microseconds (1 .. 50,000,000), from now
+// on and again and again; T1? tells when one has passed
+: T1-START ( us -- )
+    CPU-HZ 1000000 */ 1 MAX  $300 TIMER-IO 16 + !
+    TIMER-IO 20 + !  $301 TIMER-IO 16 + ! ;
+// T1-STOP ( -- ) timer 1 stopped
+: T1-STOP ( -- )  $300 TIMER-IO 16 + ! ;
+// T1? ( -- f ) a period of timer 1 has passed since the last T1? (or T1-START)
+: T1? ( -- f )
+    TIMER-IO 16 + @ $100 AND  DUP IF $301 TIMER-IO 16 + ! THEN  0<> ;
+// T1-WAIT ( -- ) wait until a period of timer 1 has passed (a steady loop: T1-START
+// once, then T1-WAIT each round); the other tasks run meanwhile
+: T1-WAIT ( -- )  BEGIN PAUSE T1? UNTIL ;
+
+// ================================================================ LEDs and buttons
+// The board's six LEDs (LEDS-IO: bits 5..0, 1 lit; COLD lights 0 .. 3) and its two
+// buttons. S1 is the reset unless S1-BUTTON makes it a button; S2 held at COLD skips
+// the startup block. A press is debounced and remembered until BUTTON? takes it.
+
+// LEDS@ ( -- x ) the board's LEDs: bits 5..0, 1 lit
+: LEDS@ ( -- x )  LEDS-IO @ 63 AND ;
+// LEDS! ( x -- ) set the board's LEDs: bits 5..0, 1 lit
+: LEDS! ( x -- )  63 AND LEDS-IO ! ;
+// LED-ON ( n -- ) LED n (0 .. 5) on
+: LED-ON ( n -- )  1 SWAP LSHIFT LEDS@ OR LEDS! ;
+// LED-OFF ( n -- ) LED n (0 .. 5) off
+: LED-OFF ( n -- )  1 SWAP LSHIFT INVERT LEDS@ AND LEDS! ;
+// LED-TOGGLE ( n -- ) LED n (0 .. 5) the other way
+: LED-TOGGLE ( n -- )  1 SWAP LSHIFT LEDS@ XOR LEDS! ;
+// BUTTONS@ ( -- x ) the buttons as they are now: bit 0 S1, bit 1 S2 (1 pressed)
+: BUTTONS@ ( -- x )  LEDS-IO 4 + @ 3 AND ;
+// BUTTON? ( n -- f ) button n (1 S1, 2 S2) pressed since the last BUTTON? n; S1 only
+// after S1-BUTTON
+: BUTTON? ( n -- f )
+    7 + 1 SWAP LSHIFT  LEDS-IO 12 + @  2DUP AND IF
+        7 AND OR LEDS-IO 12 + !  TRUE
+    ELSE 2DROP FALSE THEN ;
+// S1-BUTTON ( -- ) S1 a button for BUTTON?, no longer the reset (S1-RESET: the reset
+// again; until then only a new bitstream or power brings the reset back)
+: S1-BUTTON ( -- )  LEDS-IO 12 + @ 6 AND  $101 OR  LEDS-IO 12 + ! ;
+// S1-RESET ( -- ) S1 the reset again (held: the whole computer starts again)
+: S1-RESET ( -- )  LEDS-IO 12 + @ 4 AND  LEDS-IO 12 + ! ;
+
+// ================================================================ the sound
+// The board's amplifier and speaker (SOUND-IO). TONE plays a square wave made in the
+// hardware, for a time, while the program goes on; NOTE plays it and waits. SAMPLE
+// puts one sample into the hardware's queue (64 wait) at SAMPLE-RATE. The banks of
+// SAMPLE-RAM (a long sound played by an interrupt) are not used here yet.
+
+// VOLUME ( -- a ) the height of TONE's square wave: 0 .. 32767 (8000 at COLD)
+VARIABLE VOLUME  8000 VOLUME !
+// SOUND-ON ( -- ) the amplifier on (TONE, NOTE do it)
+: SOUND-ON ( -- )  SOUND-IO 8 + DUP @ 1 OR SWAP ! ;
+// SOUND-OFF ( -- ) the tone stopped, the amplifier off
+: SOUND-OFF ( -- )  0 SOUND-IO 20 + !  SOUND-IO 8 + DUP @ -2 AND SWAP ! ;
+// SAMPLE-RATE ( -- u ) the samples a second: CPU-HZ / (128 DIV), 46,875 (DIV 7)
+: SAMPLE-RATE ( -- u )  CPU-HZ  SOUND-IO 12 + @ 255 AND 128 * / ;
+// TONE ( hz ms -- ) a square wave of hz (0: silence) for ms milliseconds, at VOLUME;
+// it goes on by itself (TONE? tells whether it still sounds)
+: TONE ( hz ms -- )
+    SOUND-ON  SAMPLE-RATE 1000 */ $FFFFFE MIN >R
+    ?DUP IF SAMPLE-RATE SWAP 2* / 1 MAX $FFFF MIN ELSE 0 THEN
+    VOLUME @ 0 MAX 32767 MIN 16 LSHIFT OR  SOUND-IO 16 + !
+    R> SOUND-IO 20 + ! ;
+// TONE? ( -- f ) a tone still sounds
+: TONE? ( -- f )  SOUND-IO 4 + @ 16 AND 0<> ;
+// NOTE ( hz ms -- ) TONE, and wait until it has sounded (a tune: NOTE after NOTE; hz
+// 0 a rest)
+: NOTE ( hz ms -- )  DUP >R TONE R> MS ;
+// BEEP ( -- ) a short beep: 880 Hz, 100 ms (the program goes on)
+: BEEP ( -- )  880 100 TONE ;
+// SAMPLE ( n -- ) one sample, -32768 .. 32767, into the sound's queue; waits while the
+// queue is full (SOUND-ON first)
+: SAMPLE ( n -- )  SOUND-IO ! ;
 
 // ================================================================ the clock
 // The frame interrupt counts JIFFIES (one each vertical sync) and the clock: after
@@ -142,7 +291,7 @@ FORTH-WORDLIST SET-CURRENT
     SWAP >R 60 /MOD 60 /MOD R> DAYS>DATE ;
 
 // ================================================================ rectangles
-// The pixels: x 0 .. 639, y 0 .. 479, a byte each at $790000 + 640 y + x (the screen
+// The pixels: x 0 .. 639, y 0 .. 479, a byte each at PIXEL-RAM + 640 y + x (the screen
 // is write-through: what is stored there shows). What lies outside is left out.
 
 // P-RECT ( x y w h colour -- ) a rectangle's outline: x y its top left corner, w h
@@ -165,9 +314,11 @@ FORTH-WORDLIST SET-CURRENT
     ROT R>  TUCK + 480 MIN SWAP 0 MAX       ( x0 n y1 y0 )
     R> -ROT                                 ( x0 n colour y1 y0 )
     3 PICK 0> >R  2DUP > R> AND IF
-        ?DO  2 PICK I 640 * + $790000 +  2 PICK 2 PICK FILL  LOOP
+        ?DO  2 PICK I 640 * + PIXEL-RAM +  2 PICK 2 PICK FILL  LOOP
     ELSE 2DROP THEN
     DROP 2DROP ;
+
+FORTH-WORDLIST SET-CURRENT             // the rest into FORTH again
 
 // ================================================================ source blocks
 // The header of a source block (64 bytes): +0 the magic $900DF00D, +4 the title (32
@@ -287,7 +438,7 @@ ALSO EDITOR DEFINITIONS
 
 // ================================================================ the screen
 // The editor writes the text memory itself (the whole screen is text, the text window
-// is all 60 rows and not scrolled): row r, column c at $780000 + (80 r + c) * 4.
+// is all 60 rows and not scrolled): row r, column c at TEXT-RAM + (80 r + c) * 4.
 
 // ED-ATTR ( -- a ) the colours the editor writes in: ink << 24 + paper << 16 (font 0)
 VARIABLE ED-ATTR
@@ -311,7 +462,7 @@ VARIABLE ED-Y
 // column 79 nothing); then the next column
 : ED-EMIT ( c -- )
     255 AND DUP BL < IF DROP BL THEN  ED-ATTR @ OR
-    ED-X @ 80 < IF ED-Y @ 80 * ED-X @ + CELLS $780000 + ! ELSE DROP THEN
+    ED-X @ 80 < IF ED-Y @ 80 * ED-X @ + CELLS TEXT-RAM + ! ELSE DROP THEN
     1 ED-X +! ;
 // ED-TYPE ( a n -- ) a string with ED-EMIT
 : ED-TYPE ( a n -- )  0 ?DO DUP I + C@ ED-EMIT LOOP DROP ;
