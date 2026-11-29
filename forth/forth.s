@@ -38,6 +38,11 @@
 ;   - words written in FORTH: editor.fs, in the image as text (fs_text), compiled by
 ;     COLD (EVALUATE) before the banner: EKEY (a key, the escape sequences of the
 ;     function keys and the arrows made one) and the block editor EDIT.
+;   - the system's source blocks: COLD LOADs the first block of the range SYSTEM (a
+;     source block) before the startup block: the vocabulary FILE, the directories
+;     (source/file.fb: DIR, CD, MKDIR, ADD-FILE, ...; directory blocks, DIR_MAGIC, in
+;     the range DIR at the start of DATA; the kernel writes and checks their CRC as a
+;     source block's).
 ;
 ; ---------------------------------------------------------------- the registers
 ;   T, S, R     the stacks' tops
@@ -741,20 +746,24 @@ cold:   CLI
         MOV2    PSP, r0
         B       A, @fdone
 @fok:   DROP
-@fdone: LDA     r0, GLOBALS + $38       ; the search order FORTH COMPUTER, the
-        STR3    r0, r31, U_CURRENT      ; definitions into FORTH (ONLY FORTH
-        STR3    r0, r31, U_CONTEXT      ; DEFINITIONS), also when editor.fs stopped
-        LDA     r0, GLOBALS + $80 + G_COMPWL ; in the middle
-        STR3    r0, r31, U_CONTEXT + 4
-        MOVI2   r0, 2
-        STR3    r0, r31, U_NORDER
+@fdone: CALL    only_forth              ; also when editor.fs stopped in the middle
         ZDOTQ   "mp32 FORTH, "
         CALL    w_unused
         CALL    w_udot
         ZDOTQ   "bytes free"
         CALL    w_cr
         CALL    crc_init
-        PUSHL   autoload                ; the card's startup block (under CATCH)
+        PUSHL   sysload                 ; the system's block: the vocabulary FILE
+        CALL    w_catch                 ; (under CATCH; an error is shown, and the
+        CMPI2   T, 0                    ; startup block still comes)
+        B       EQ, @sok
+        CALL    error_msg
+        LDR3    r0, r31, U_S0
+        MOV2    PSP, r0
+        CALL    only_forth
+        B       A, @sdone
+@sok:   DROP
+@sdone: PUSHL   autoload                ; the card's startup block (under CATCH)
         CALL    w_catch
         CMPI2   T, 0
         B       EQ, @ok
@@ -762,6 +771,58 @@ cold:   CLI
         B       A, w_quit
 @ok:    DROP
         B       A, w_quit
+
+; only_forth: the search order FORTH COMPUTER, the definitions into FORTH (ONLY FORTH
+; DEFINITIONS). Uses r0.
+only_forth:
+        LDA     r0, GLOBALS + $38
+        STR3    r0, r31, U_CURRENT
+        STR3    r0, r31, U_CONTEXT
+        LDA     r0, GLOBALS + $80 + G_COMPWL
+        STR3    r0, r31, U_CONTEXT + 4
+        MOVI2   r0, 2
+        STR3    r0, r31, U_NORDER
+        RET
+
+; sysload: the first block of the range SYSTEM LOADed, when it is a source block (the
+; vocabulary FILE: source/file.fb, make system); nothing with S2 held at reset, or
+; without a card, a volume, the range SYSTEM or a source block there
+sysload:
+        LDR3    r0, r30, G_LEDS         ; BUTTONS: S2
+        LDR3    r1, r0, 4
+        MOVI2   r2, 2
+        AND2    r1, r2
+        B       NE, @r
+        CALL    sd_start
+        CMPI2   r0, 0
+        B       NE, @r                  ; no card
+        PUSHL   0
+        CALL    w_block
+        LDR     r0, T
+        DROP
+        LDA     r1, VOL_MAGIC
+        CMP2    r0, r1
+        B       NE, @r                  ; no volume
+        PUSHL   str_system
+        PUSHL   6
+        CALL    range_find
+        CMPI2   T, 0
+        B       EQ, @drop               ; no range SYSTEM
+        LDR3    T, T, 8                 ; its first block
+        DUP
+        CALL    w_block
+        LDR     r0, T
+        DROP
+        LDA     r1, SRC_MAGIC
+        CMP2    r0, r1
+        B       NE, @drop               ; not a source block
+        ZDOTQ   "system block "
+        DUP
+        CALL    udot0
+        CALL    w_cr
+        B       A, w_load
+@drop:  DROP
+@r:     RET
 
 ; fsource: the FORTH source in the kernel (editor.fs) EVALUATEd, its words compiled
 fsource:
@@ -1576,8 +1637,11 @@ buf_save:
         AND2    r1, r2
         MOVI2   r0, 0
         B       EQ, @r
-        LDR     r1, r14                 ; a source block: its version + 1, its CRC
-        LDA     r2, SRC_MAGIC
+        LDR     r1, r14                 ; a source block (or a directory block):
+        LDA     r2, SRC_MAGIC           ; its version + 1, its CRC
+        CMP2    r1, r2
+        B       EQ, @stamp
+        LDA     r2, DIR_MAGIC
         CMP2    r1, r2
         B       NE, @write
 @stamp: LDR3    r3, r30, G_DAYS         ; last modified: now, DAYS * 86400 + CLOCK
@@ -1675,10 +1739,14 @@ block_get:
         B       NE, @rerr
         INCR    r9
         NEXT    r18, @rd
-        LDR     r1, r14                 ; a source block: is its text as written?
-        LDA     r2, SRC_MAGIC
+        LDR     r1, r14                 ; a source block (or a directory block):
+        LDA     r2, SRC_MAGIC           ; is its text as written?
+        CMP2    r1, r2
+        B       EQ, @crc
+        LDA     r2, DIR_MAGIC
         CMP2    r1, r2
         B       NE, @mine
+@crc:
         LDR3    r1, r14, SRC_VERSION
         CMPI2   r1, 0
         B       EQ, @mine               ; never written by FORTH: no CRC
@@ -4719,7 +4787,18 @@ block_common:
         B       A, empty_bufs
         GLOBV   w_blk, w_flush, "BLK", 3, G_BLK
         GLOBV   w_scr, w_blk, "SCR", 3, G_SCR
-        HEAD    w_load, w_scr, "LOAD", 4, 0, 0
+        GLOBV   w_received, w_scr, "RECEIVED", 8, G_RECVLEN
+        HEAD    w_damaged, w_received, "DAMAGED?", 8, 0, 0
+        DUP                             ; ( -- f ): the block of the last BLOCK did
+        LDR3    r16, r30, G_BCUR        ; not match its CRC when it was read (a
+        CALL    buf_ptrs                ; source block, a directory block)
+        LDR3    T, r15, 4
+        MOVI2   r1, 2
+        AND2    T, r1
+        SET     TZ
+        INV
+        RET
+        HEAD    w_load, w_damaged, "LOAD", 4, 0, 0
         LDR3    r0, r30, G_BLK          ; ( u -- ): interpret block u
         DUP
         MOVR    T, r0
@@ -5203,7 +5282,7 @@ range_find:
         HEAD    w_newvolume, w_index, "NEW-VOLUME", 10, 0, 0
         CALL    w_blocks                ; ( addr n -- ): block 0 a new volume block,
         PUSHL   0                       ; named addr n, with the ranges BOOT, FONTS,
-        CALL    w_buffer                ; SYSTEM, SOURCE, DATA; no startup block
+        CALL    w_buffer                ; SYSTEM, SOURCE, DIR, DATA; no startup block
         MOVR    r8, T                   ; ( addr n blocks vol )
         DROP
         MOVR    r7, T
@@ -5220,7 +5299,7 @@ range_find:
         NEXT    r4, @z
         LDA     r2, VOL_MAGIC
         STR     r2, r8
-        MOVI2   r2, 1
+        MOVI2   r2, 2
         STR3    r2, r8, VOL_VERSION
         MOVI2   r3, 32                  ; the name
         MINU2   r1, r3
@@ -5243,26 +5322,36 @@ range_find:
         INCWR   r2
         INCWR   r3
         NEXT    r4, @r
-        LDA     r2, 65536               ; where DATA starts: 1048576 (4 GB) on a card
+        LDA     r2, 65536               ; where DIR starts: 1048576 (4 GB) on a card
         LDA     r3, 2097152             ; of 8 GB or more, SOURCE then 1024 .. 1048575
         CMP2    r7, r3                  ; (1047552 blocks); a smaller card keeps
         B       LO, @small              ; SOURCE 1024 .. 65535
         LDA     r2, 1048576
-@small: LDA     r3, VOL_RANGES + (VOL_DEFAULTS - 1) * VOL_ENTRY + 8
-        ADD2    r3, r8
-        STR     r2, r3                  ; DATA's first block
-        MOV2    r5, r2
+@small: MOV2    r5, r2
         LDA     r4, 1024
         SUB2    r5, r4
-        LDA     r3, VOL_RANGES + (VOL_DEFAULTS - 2) * VOL_ENTRY + 12
+        LDA     r3, VOL_RANGES + (VOL_DEFAULTS - 3) * VOL_ENTRY + 12
         ADD2    r3, r8
-        STR     r5, r3                  ; SOURCE's size: up to DATA
-        SUB2    r7, r2                  ; DATA: the rest of the card
+        STR     r5, r3                  ; SOURCE's size: up to DIR
+        SUB2    r7, r2                  ; DIR and DATA: the rest of the card
         B       PL, @d
         MOVI2   r7, 0
-@d:     LDA     r2, VOL_RANGES + (VOL_DEFAULTS - 1) * VOL_ENTRY + 12
-        ADD2    r2, r8
-        STR     r7, r2
+@d:     MOV2    r6, r7                  ; DIR: 1/16 of it (6.25 %), in whole 4 MB
+        MOVI2   r1, 4                   ; (1024 blocks, the erase unit)
+        LSR2    r6, r1
+        LDA     r1, 1023
+        ADD2    r6, r1
+        LDA     r1, -1024
+        AND2    r6, r1
+        MINU2   r6, r7                  ; (not more than there is)
+        LDA     r3, VOL_RANGES + (VOL_DEFAULTS - 2) * VOL_ENTRY + 8
+        ADD2    r3, r8
+        STR     r2, r3                  ; DIR's first block
+        STR3    r6, r3, 4               ; how many
+        ADD2    r2, r6
+        SUB2    r7, r6
+        STR3    r2, r3, VOL_ENTRY       ; DATA's first block: after DIR
+        STR3    r7, r3, VOL_ENTRY + 4   ; how many: the rest
         CALL    w_update
         B       A, w_savebufs
         HEAD    w_volume, w_newvolume, "VOLUME", 6, 0, 0
@@ -5499,7 +5588,8 @@ blocks_put:
         HEAD    w_receive, w_startup, "RECEIVE", 7, 0, 0
         CALL    recv_image              ; ( u -- ): an image from the serial port: its
         ADDI2   T, -32                  ; payload (without the header) into blocks
-        SWAP                            ; u, u + 1, ...
+        STR3    T, r30, G_RECVLEN       ; u, u + 1, ...; its length: RECEIVED
+        SWAP
         ADDI2   T, 32
         SWAP
         ROT
@@ -5532,7 +5622,7 @@ blocks_put:
 
 ; ================================================================ data
 ; the volume's ranges at first (NEW-VOLUME): name, first block, how many
-VOL_DEFAULTS = 5
+VOL_DEFAULTS = 6
         .align  4
 vol_default:
         .ascii  "BOOT    "
@@ -5542,11 +5632,14 @@ vol_default:
         .ascii  "SYSTEM  "
         .word   512, 512
         .ascii  "SOURCE  "
-        .word   1024, 64512                 ; the size: NEW-VOLUME puts in the one for the card
+        .word   1024, 64512                 ; the sizes: NEW-VOLUME puts in the card's
+        .ascii  "DIR     "                  ; the directories (source/file.fb): 1/16
+        .word   65536, 0                    ; of what follows SOURCE
         .ascii  "DATA    "
         .word   65536, 0
 str_boot:  .ascii "BOOT"
 str_fonts: .ascii "FONTS"
+str_system: .ascii "SYSTEM"
 
 ; the error messages: code, text
         .align  4
@@ -5571,6 +5664,15 @@ errtab: .word   -3, msg_m3
         .word   -262, msg_m262
         .word   -263, msg_m263
         .word   -264, msg_m264
+        .word   -265, msg_m265
+        .word   -266, msg_m266
+        .word   -267, msg_m267
+        .word   -268, msg_m268
+        .word   -269, msg_m269
+        .word   -270, msg_m270
+        .word   -271, msg_m271
+        .word   -272, msg_m272
+        .word   -273, msg_m273
         .word   0, 0
 msg_m3:   .asciiz "stack overflow"
 msg_m4:   .asciiz "stack underflow"
@@ -5589,10 +5691,19 @@ msg_m257: .asciiz "heap full"
 msg_m258: .asciiz "unexpected interrupt"
 msg_m259: .asciiz "not a source block"
 msg_m260: .asciiz "no such range"
-msg_m261: .asciiz "source block damaged (its CRC)"
+msg_m261: .asciiz "block damaged (its CRC)"
 msg_m262: .asciiz "no volume (NEW-VOLUME makes one)"
 msg_m263: .asciiz "bad image"
 msg_m264: .asciiz "no shadow block"
+msg_m265: .asciiz "a directory block (DIR shows it)"
+msg_m266: .asciiz "no such file or directory"
+msg_m267: .asciiz "no free directory block (the range DIR)"
+msg_m268: .asciiz "that name is there already"
+msg_m269: .asciiz "a directory (RMDIR removes it)"
+msg_m270: .asciiz "directory not empty"
+msg_m271: .asciiz "no room for it in the range"
+msg_m272: .asciiz "not a program (RUN loads source blocks)"
+msg_m273: .asciiz "not that kind or format"
 
 ; the keyboard: USB key codes 0 .. KBD_KEYS - 1 to characters, the US layout; first
 ; without Shift, then with it (0: no character)

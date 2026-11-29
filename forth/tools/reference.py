@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """reference.py: the word reference of the mp32 FORTH, every word in alphabetical order.
 
-  python tools/reference.py forth.s editor.fs reference.md
+  python tools/reference.py forth.s editor.fs source/file.fb reference.md
 
 The kernel's words (HEAD, USERV, GLOBV in forth.s) are described in KERNEL below; the
-words written in FORTH (editor.fs) by the comment line in front of each of them:
+words written in FORTH (editor.fs, source/file.fb: as many as given) by the comment line in
+front of each of them:
 
     // NAME ( stack ) what it does
     // (more lines of it)
@@ -283,6 +284,8 @@ KERNEL = {
 
 "SCREEN-SAVE":("a --","The whole screen into 19,944 bytes at a: the text (60 rows of 80 cells), the mode RAM, the text window and its scroll, the cursor, the colours."),
 "SCREEN-RESTORE":("a --","Put a screen saved by SCREEN-SAVE back, exactly as it was."),
+"RECEIVED":("-- a","Variable: the length in bytes of the last RECEIVE's payload (a multiple of 4: the image pads it)."),
+"DAMAGED?":("-- f","The block of the last BLOCK did not match its CRC when it was read (a source block, a directory block)."),
 }
 
 HEAD_RE = re.compile(r'\s*(HEAD|USERV|GLOBV)\s+\w+,\s*\w+,\s*"((?:[^"\\]|\\.)*)",\s*\d+,\s*([^,;]+)')
@@ -314,8 +317,19 @@ def kernel_words(path):
 
 
 def forth_words(path):
-    """(name, stack, description, vocabulary) of every word editor.fs defines."""
+    """(name, stack, description, vocabulary) of every word a .fs file defines."""
     lines = open(path, encoding="latin-1").read().split("\n")
+    if path.endswith(".fb"):
+        # source blocks (tools/blocks.py): only the text of the @block sections, not
+        # the lines before the first, nor the @shadow sections (documentation)
+        keep, out = False, []
+        for line in lines:
+            if line.startswith("@block") or line.startswith("@shadow"):
+                keep = line.startswith("@block")
+                out.append("")
+            else:
+                out.append(line if keep else "")
+        lines = out
     docs, defined, voc = {}, [], "FORTH"
     k = 0
     while k < len(lines):
@@ -351,7 +365,9 @@ def cell(s):
 
 
 def main():
-    fs, ed, out = sys.argv[1:4]
+    if len(sys.argv) < 4:
+        sys.exit("usage: reference.py forth.s editor.fs [more.fs ...] reference.md")
+    fs, eds, out = sys.argv[1], sys.argv[2:-1], sys.argv[-1]
     kw = kernel_words(fs)
     missing = [n for n, _, _ in kw if n not in KERNEL]
     extra = set(KERNEL) - {n for n, _, _ in kw}
@@ -359,7 +375,8 @@ def main():
         sys.exit(f"reference: no description for {missing}, no word for {sorted(extra)}")
     # each row: name, stack, flags, description, vocabulary
     rows = [(n, KERNEL[n][0], FLAGS[f], KERNEL[n][1], v) for n, f, v in kw]
-    rows += [(n, s, "F", d, v) for n, s, d, v in forth_words(ed)]
+    for ed in eds:
+        rows += [(n, s, "F", d, v) for n, s, d, v in forth_words(ed)]
     vocs = ["FORTH"] + sorted({r[4] for r in rows} - {"FORTH"})
     count = {v: sum(1 for r in rows if r[4] == v) for v in vocs}
     lines = ["# mp32 FORTH word reference", "",
@@ -367,8 +384,9 @@ def main():
              + ", ".join(f"{v} ({count[v]})" for v in vocs) + ".",
              "In each, the words are in alphabetical order (ASCII: symbols, then digits, then",
              "letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`",
-             "(the kernel's words) and `editor.fs` (the words written in FORTH, which COLD",
-             "compiles: marked **F**). After COLD FORTH is searched, then COMPUTER (the",
+             "(the kernel's words), `editor.fs` and `source/file.fb` (the words written in",
+             "FORTH: COLD compiles `editor.fs` and loads `file.fb` from the card, the vocabulary",
+             "FILE: marked **F**). After COLD FORTH is searched, then COMPUTER (the",
              "hardware's words), and after every search order ROOT (the search order's own",
              "words); the words of another vocabulary are found after `ALSO name` (e.g.",
              "`ALSO EDITOR`).", "",

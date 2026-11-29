@@ -1,10 +1,11 @@
 # mp32 FORTH word reference
 
-Every word, 441 in all, by vocabulary: FORTH (257), COMPUTER (91), EDITOR (78), ROOT (11), SYSTEM (4).
+Every word, 530 in all, by vocabulary: FORTH (277), COMPUTER (91), EDITOR (78), FILE (69), ROOT (11), SYSTEM (4).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
-(the kernel's words) and `editor.fs` (the words written in FORTH, which COLD
-compiles: marked **F**). After COLD FORTH is searched, then COMPUTER (the
+(the kernel's words), `editor.fs` and `source/file.fb` (the words written in
+FORTH: COLD compiles `editor.fs` and loads `file.fb` from the card, the vocabulary
+FILE: marked **F**). After COLD FORTH is searched, then COMPUTER (the
 hardware's words), and after every search order ROOT (the search order's own
 words); the words of another vocabulary are found after `ALSO name` (e.g.
 `ALSO EDITOR`).
@@ -17,7 +18,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## FORTH
 
-257 words.
+277 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -45,9 +46,11 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `,` | `( x -- )` |  | Store a cell at HERE (aligned) and advance HERE. |
 | `-` | `( n1 n2 -- n3 )` |  | Subtract: n1 - n2. |
 | `-ROT` | `( a b c -- c a b )` |  | Rotate the top item down to third place. |
+| `-TRAILING` | `( a n -- a n' )` | F | the string without the spaces (and control characters) at its end |
 | `.` | `( n -- )` |  | Print a signed number and a space. |
 | `."` | `( "ccc"" -- )` | I C | Compile a string to print. |
 | `.(` | `( "ccc)" -- )` | I | Print the text up to ')' immediately. |
+| `.FORMATS` | `( -- )` | F | the kinds and the formats: the kind, its name, the format, its name (the extension EXT>KIND takes) |
 | `.R` | `( n w -- )` |  | Print a signed number right-aligned in w columns. |
 | `.S` | `( -- )` |  | Print the stack, bottom first, without changing it. |
 | `.VOC` | `( wid -- )` | F | a word list's name (a vocabulary's, FORTH), else its address |
@@ -94,6 +97,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `ABORT"` | `( f "ccc"" -- )` | I C | If f is true: THROW -2 with the message. |
 | `ABS` | `( n -- u )` |  | Absolute value. |
 | `ACCEPT` | `( a n1 -- n2 )` |  | Read a line of at most n1 characters into a, with echo and backspace editing; n2 is its length. |
+| `ADD-FILE` | `( u n len kind format "path" -- )` | F | a new entry: blocks u .. u + n - 1 that are on the card already, len bytes; kind -1: kind and format by the name's extension, .MP3: sound, MP3 |
 | `AGAIN` | `( -- )` | I C | Loop back to BEGIN forever. |
 | `ALIGN` | `( -- )` |  | Align HERE to a cell. |
 | `ALIGNED` | `( a -- a' )` |  | Round a up to a cell boundary. |
@@ -106,7 +110,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `BL` | `( -- 32 )` |  | The space character. |
 | `BLK` | `( -- a )` |  | Variable: the block being LOADed (0: none). |
 | `BLOCK` | `( u -- addr )` |  | FORTH block u (4 KB) in a buffer, read from the card if needed. |
-| `BLOCK-TYPE` | `( n -- )` | F | the type of block SCR: 0 ordinary, 1 a part of a larger program, 2 an application |
+| `BLOCK-TYPE` | `( n -- )` | F | the type of block SCR: 0 ordinary, 1 a part of a larger program, 2 an application, 4 documentation |
 | `BLOCK-TYPE@` | `( u -- n )` | F | the type of block u (-1: not a source block) |
 | `BLOCKS` | `( -- u )` |  | The number of FORTH blocks (4 KB) on the card. |
 | `BUFFER` | `( u -- addr )` |  | A buffer for block u, not read. |
@@ -114,6 +118,8 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `C,` | `( c -- )` |  | Store a byte at HERE and advance HERE. |
 | `C@` | `( a -- c )` |  | Fetch a byte. |
 | `CATCH` | `( xt -- 0 \| n )` |  | Run xt; 0 if it ended normally, else the THROW code, with the stack depth restored. |
+| `CD` | `( "path" -- )` | F | the current directory the one of the path (CD / the root, CD .. the one above) |
+| `CD..` | `( -- )` | F | the current directory the one above |
 | `CELL+` | `( a -- a+4 )` |  | Add the size of a cell (4 bytes). |
 | `CELLS` | `( n -- n*4 )` |  | Bytes in n cells. |
 | `CHAIN` | `( u -- )` |  | LOAD of block SCR continues with block u (0: none). |
@@ -130,16 +136,19 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `COUNT` | `( c-addr -- a n )` |  | The text and length of a counted string. |
 | `CR` | `( -- )` |  | Output a new line (CR LF). |
 | `CREATE` | `( "name" -- )` |  | Make a word that pushes the address of its data field. |
+| `DAMAGED?` | `( -- f )` |  | The block of the last BLOCK did not match its CRC when it was read (a source block, a directory block). |
 | `DECIMAL` | `( -- )` |  | Set BASE to 10. |
+| `DELETE` | `( "path" -- )` | F | a file's entry away (its blocks stay as they are, free for another file); a directory: -269 (RMDIR) |
 | `DEPTH` | `( -- n )` |  | The number of items on the parameter stack. |
 | `DIGIT?` | `( c -- f )` | F | c is '0' .. '9' |
+| `DIR` | `( -- )` | F | the current directory: its path, then a line for each entry: name, kind, format, first block, blocks, bytes, when added |
 | `DO` | `( limit start -- )` | I C | Start a counted loop. |
 | `DOC` | `( u -- )` |  | LIST the shadow block of block u. |
 | `DOES>` | `( -- )` | I C | In a defining word: the code after it becomes the run-time action of the words it CREATEs. |
 | `DROP` | `( x -- )` |  | Remove the top of the stack. |
 | `DUMP` | `( a n -- )` |  | Print n bytes from a in hex. |
 | `DUP` | `( x -- x x )` |  | Copy the top of the stack. |
-| `EDIT` | `( u -- )` | F | edit source block u on the whole screen. F1 title / text, F2 write the block, F3 restore it from the card, F4 the next block (LOAD goes on with it), F5 F6 insert / delete a line, F7 the block's type, Page Up / Page Down the block 2 before / after, Insert insert / overwrite, F10 exit, F11 set the shadow block, F12 go to it (from a shadow block: back to its source block). The screen comes back as it was. |
+| `EDIT` | `( u -- )` | F | edit source block u on the whole screen. F1 title / text, F2 write the block, F3 restore it from the card, F4 the next block (LOAD goes on with it), F5 F6 insert / delete a line, F7 the block's type, Page Up / Page Down the block 2 before / after, Insert insert / overwrite, F10 exit, F11 set the shadow block, F12 go to it (from a shadow block: back to its source block). The screen comes back as it was. A directory block (FILE): -265, it is not changed. |
 | `EDITOR` | `( -- )` | F | the vocabulary of the editor's words (ED-...) |
 | `EKEY` | `( -- x )` | F | the next key: a character (0 .. 255), or a key without one: K-UP, K-F1, ... (0: a sequence it does not know). ESC alone (nothing after it within 50 ms) is 27. |
 | `ELSE` | `( -- )` | I C | The other branch of an IF. |
@@ -154,11 +163,13 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `EXECUTE` | `( xt -- )` |  | Run the word xt. |
 | `EXIT` | `( -- )` | I C | Return from the current definition. |
 | `FALSE` | `( -- 0 )` |  | The false flag. |
+| `FILE` | `( -- )` | F | the vocabulary of the directories' helpers |
 | `FILL` | `( a n c -- )` |  | Fill n bytes at a with c. |
 | `FIND` | `( c-addr -- c-addr 0 \| xt 1 \| xt -1 )` |  | Look up a counted string: 1 immediate, -1 not. |
 | `FLUSH` | `( -- )` |  | SAVE-BUFFERS, then EMPTY-BUFFERS. |
 | `FM/MOD` | `( d n -- rem quot )` |  | Signed divide, floored (rounded toward minus infinity). |
 | `FOR` | `( n -- )` | I C | Start a FOR ... NEXT loop: the body runs n + 1 times; R@ is the count, down to 0. |
+| `FREE-RANGE` | `( n kind -- u )` | F | the first n blocks in a row that no file has, in SOURCE for kinds below 16, else in DATA (none: -271) |
 | `GET-CURRENT` | `( -- wid )` | F | the word list new definitions go into |
 | `HEADER` | `( a n -- )` |  | Make a header named a n in CURRENT; HERE is its xt. |
 | `HERE` | `( -- a )` |  | The next free address of the dictionary. |
@@ -195,6 +206,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `M*` | `( n1 n2 -- d )` |  | Signed 32 x 32 multiply, 64-bit result. |
 | `MAX` | `( n1 n2 -- n )` |  | The larger (signed). |
 | `MIN` | `( n1 n2 -- n )` |  | The smaller (signed). |
+| `MKDIR` | `( "path" -- )` | F | a new directory, empty (there already: -268) |
 | `MOD` | `( n1 n2 -- rem )` |  | Remainder (symmetric). |
 | `MODIFIED@` | `( u -- secs )` | F | when block u was last written: the seconds since 1970-01-01 (0: never, or not a source block) |
 | `MOVE` | `( from to n -- )` |  | Copy n bytes; correct even if the areas overlap. |
@@ -204,6 +216,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `NEXT` | `( -- )` | I C | End a FOR loop (UNEXT when the loop fits in a 16-byte line). |
 | `NIP` | `( a b -- b )` |  | Remove the second item. |
 | `NUMBER?` | `( a n -- x -1 \| 0 )` |  | Convert a string to a number: in BASE, with - in front, $ # % prefixes for hex, decimal, binary, or 'c' for a character. |
+| `OPEN` | `( "path" -- u n len kind format )` | F | a file's entry: its first block, how many blocks, its length in bytes, kind, format (none: -266) |
 | `OR` | `( x1 x2 -- x3 )` |  | Bitwise or. |
 | `OVER` | `( a b -- a b a )` |  | Copy the second item to the top. |
 | `PAD` | `( -- a )` |  | A scratch buffer of the task (512 bytes for OPERATOR). |
@@ -212,7 +225,9 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `PARSE-NAME` | `( "name" -- a n )` |  | The next blank-delimited word of the input (length 0 at the end). |
 | `PAUSE` | `( -- )` |  | Let the other tasks run (round robin); returns when this task's turn comes again. With no task awake the CPU WAITs for an interrupt. |
 | `PICK` | `( xu .. x0 u -- xu .. x0 xu )` |  | Copy the u-th item (0 PICK = DUP). |
+| `PLAY` | `( "path" -- )` | F | a sound of the mp32's own format (sound, PCM: 16-bit samples, signed, the low byte first, at SAMPLE-RATE); a key stops it. Between two blocks it is silent for a moment (the card). |
 | `POSTPONE` | `( "name" -- )` | I C | Compile the compilation behaviour of name. |
+| `PWD` | `( -- )` | F | the current directory's path |
 | `QUIT` | `( -- )` |  | The interpreter loop: empty the return stack, prompt '> ', read a line, interpret it under CATCH, ' ok'. |
 | `R>` | `( -- x  R: x -- )` | C | Move x from the return stack. |
 | `R@` | `( -- x  R: x -- x )` | C | Copy the top of the return stack. |
@@ -220,10 +235,14 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `RDROP` | `( R: x -- )` | C | Remove the top of the return stack (the opcode RDROP). |
 | `RDUP` | `( R: x -- x x )` | C | Copy the top of the return stack onto it (the opcode RDUP). |
 | `RECEIVE` | `( u -- )` |  | Receive an image over the serial port; its payload goes into blocks u, u+1, ... |
+| `RECEIVE-FILE` | `( u "path" -- )` | F | a file from the PC (an image of it, as RECEIVE) into blocks u, u + 1, ... (u 0: in DATA, after the last file there), and a new entry for it; kind and format by extension |
+| `RECEIVED` | `( -- a )` |  | Variable: the length in bytes of the last RECEIVE's payload (a multiple of 4: the image pads it). |
 | `RECURSE` | `( -- )` | I C | Compile a call of the word being defined. |
 | `REPEAT` | `( -- )` | I C | Loop back to BEGIN. |
+| `RMDIR` | `( "path" -- )` | F | a directory away: only an empty one (-270); not a directory: -266 |
 | `ROT` | `( a b c -- b c a )` |  | Rotate the third item to the top. |
 | `RSHIFT` | `( x u -- x' )` |  | Logical shift right by u bits (0s shifted in). |
+| `RUN` | `( "path" -- )` | F | LOAD a program's first block (kind 0 .. 2; else -272) |
 | `S"` | `( "ccc"" -- a n )` | I | A string; compiled into a definition, or into a buffer while interpreting. |
 | `S>D` | `( n -- d )` |  | Sign-extend a single to a double. |
 | `SAVE-BUFFERS` | `( -- )` |  | Write the changed buffers to the card. |
@@ -231,7 +250,9 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `SEARCH-WORDLIST` | `( a n wid -- 0 \| xt 1 \| xt -1 )` | F | the word a n in word list wid only: 1 immediate, -1 not |
 | `SET-CURRENT` | `( wid -- )` | F | new definitions go into the word list wid |
 | `SET-RANGE` | `( u n "name" -- )` |  | Add or change a range of the volume. |
+| `SET-SIZE` | `( w h "path" -- )` | F | a file's two cells for its kind: a picture's width and height for SHOW, a sound's samples a second, 0 |
 | `SHADOW` | `( u -- )` |  | Block u documents block SCR (0: none). |
+| `SHOW` | `( "path" -- )` | F | a picture of the mp32's own format (image, PIX: 1,024 bytes of PALETTE, then width x height pixels, a byte each; SET-SIZE) from the top left corner, cut at 640 x 480; it shows where the screen shows graphics (GRAPHIC) |
 | `SIGN` | `( n -- )` |  | Add a '-' if n is negative. |
 | `SLEEP` | `( task -- )` |  | Put a task to sleep. |
 | `SM/REM` | `( d n -- rem quot )` |  | Signed divide, symmetric (rounded toward 0). |
@@ -429,7 +450,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `ED-LOOP` | `( -- )` | F | draw, wait for a key, do it; until F10 |
 | `ED-MSG` | `( -- a )` | F | the message in the status row: its address and length (2 cells) |
 | `ED-NEW` | `( u -- )` | F | ED-BUF a new source block u: the magic, the header 0 (an even block: its shadow block u + 1), the title and the text blank |
-| `ED-NEXT-TYPE` | `( -- )` | F | F7: the block's type, the next one: 0 ordinary, 1 a part, 2 an application, 0 again |
+| `ED-NEXT-TYPE` | `( -- )` | F | F7: the block's type, the next one: 0 ordinary, 1 a part, 2 an application, 4 documentation, 0 again (3 is a directory's) |
 | `ED-NORMAL` | `( -- )` | F | write in green on black |
 | `ED-OLDROW` | `( -- a )` | F | the cursor's line when it was drawn last |
 | `ED-ON` | `( -- )` | F | Page Down: the block 2 after |
@@ -461,6 +482,82 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `ED-TYPE-NAME` | `( n -- a n )` | F | the name of a block type, 5 characters |
 | `ED-X` | `( -- a )` | F | where the editor writes next: the column |
 | `ED-Y` | `( -- a )` | F | where the editor writes next: the row |
+
+## FILE
+
+69 words.
+
+| word | stack | flags | description |
+|---|---|---|---|
+| `(ADD)` | `( u n len kind format a n d -- )` | F | a new entry named a n in directory d: blocks u .. u + n - 1, len bytes, that kind and format, added now (the name there already: -268); changed, not written |
+| `(CLASH)` | `( e -- )` | F | FREE-RANGE: ALLOC-AT past the file of entry e when it overlaps ALLOC-AT .. ALLOC-AT + ALLOC-N - 1 |
+| `(EACH)` | `( xt d -- )` | F | xt ( e -- ) for every entry of directory d and of the directories below it |
+| `(FREE)` | `( n lo hi -- u )` | F | the first n blocks in a row in lo .. hi - 1 that no file has; none: -271 |
+| `(FREE-DIR)` | `( hi lo -- u \| 0 )` | F | the first block of lo .. hi - 1 that is not a directory block (0: none) |
+| `(OPEN)` | `( a n -- e )` | F | the entry of a path (none: -266); its address until the next BLOCK |
+| `(PWD)` | `( d -- )` | F | the path of directory d below the root: /name/name |
+| `(READ)` | `( a off n -- )` | F | n bytes of the file at F-BLK from its byte off on, to a |
+| `(USED)` | `( e -- )` | F | USED-END: ALLOC-AT past the file of entry e, when it begins in ALLOC-LO .. ALLOC-HI - 1 |
+| `.ENTRY` | `( e -- )` | F | a line of DIR: name, kind, format, first block, blocks, bytes, when it was added |
+| `.L` | `( a n w -- )` | F | a string in a field of w characters: cut, or spaces after it |
+| `?FORMAT` | `( e kind format -- e )` | F | entry e is of that kind and format (else -273) |
+| `?NAME` | `( a n -- a n )` | F | a name for a new entry: not empty, not . or .. (-16), up to 32 characters, else -19 |
+| `ALLOC-AT` | `( -- a )` | F | FREE-RANGE, USED-END: the room found so far |
+| `ALLOC-HI` | `( -- a )` | F | FREE-RANGE, USED-END: the block after the range |
+| `ALLOC-LO` | `( -- a )` | F | USED-END: the range's first block |
+| `ALLOC-MOVED` | `( -- a )` | F | FREE-RANGE: ALLOC-AT moved on in this round |
+| `ALLOC-N` | `( -- a )` | F | FREE-RANGE: the blocks wanted |
+| `CWD` | `( -- a )` | F | the current directory's block (0: the root) |
+| `D-TITLE` | `( -- a )` | F | EXTEND-DIR: a directory's name, 32 characters |
+| `DIR-EMPTY?` | `( d -- f )` | F | directory d has no entries |
+| `DIR-ENTRIES` | `( -- n )` | F | the entries of a directory block: 63 of 64 bytes, from byte 64 |
+| `DIR-HINT` | `( -- a )` | F | FREE-DIR: where to look for a free block first |
+| `DIR-MAGIC` | `( -- x )` | F | the first cell of a directory block |
+| `DIR-NEXT` | `( u -- u' )` | F | the next block of a directory (0: none) |
+| `DIR-RANGE` | `( -- u n )` | F | the range DIR: its first block and how many (-260 without) |
+| `DIR-UP` | `( u -- u' )` | F | the directory above directory u (the root: the root) |
+| `E-COUNT` | `( e -- a )` | F | an entry's number of blocks |
+| `E-FIRST` | `( e -- a )` | F | an entry's first block |
+| `E-FORMAT` | `( e -- a )` | F | an entry's format (a byte) |
+| `E-H` | `( e -- a )` | F | an entry's second cell for its kind: a picture's height |
+| `E-KIND` | `( e -- a )` | F | an entry's kind (a byte) |
+| `E-LEN` | `( e -- a )` | F | an entry's length in bytes |
+| `E-TIME` | `( e -- a )` | F | when an entry was added: seconds since 1970-01-01 |
+| `E-W` | `( e -- a )` | F | an entry's first cell for its kind: a picture's width, a sound's samples a second |
+| `EACH-ENTRY` | `( xt -- )` | F | xt ( e -- ) for every entry of every directory, from the root down |
+| `ENTRY` | `( u i -- e )` | F | entry i of directory block u, its address in the block's buffer until the next BLOCK; a damaged block: -261 |
+| `EXT` | `( a n -- a' n' )` | F | a name's extension: what is after its last . (n' 0: none) |
+| `EXT>KIND` | `( a n -- kind format )` | F | the kind and the format of a file name, by its extension in FORMATS; one that is not there: binary, not known (21 0) |
+| `EXTEND-DIR` | `( u -- u' )` | F | a new block for the directory whose last block is u: the same name, the same directory above; u goes on with it |
+| `F-A` | `( -- a )` | F | FIND-ENTRY: the name looked for, its address |
+| `F-BLK` | `( -- a )` | F | (READ): the file's first block |
+| `F-CELL` | `( -- a )` | F | SHOW: a colour of the palette, read from the file |
+| `F-FMT` | `( -- a )` | F | RECEIVE-FILE: the file's format |
+| `F-KIND` | `( -- a )` | F | RECEIVE-FILE: the file's kind |
+| `F-N` | `( -- a )` | F | FIND-ENTRY: the name looked for, its length |
+| `FIND-ENTRY` | `( a n d -- u i -1 \| 0 )` | F | the entry named a n in directory d: entry i of its block u |
+| `FMT,` | `( kind format "name" -- )` | F | a record of FORMATS: the kind, the format, the name (a file's extension, up to 5 characters) |
+| `FORMAT-NAME` | `( kind format -- a n )` | F | the name of a format: - for 0, ? for one that is not in FORMATS |
+| `FORMATS` | `( -- a )` | F | the kinds and formats: 8 bytes each (FMT,), up to a kind of 255. The first name of a format is the one DIR shows. |
+| `FREE-CHAIN` | `( d -- )` | F | the blocks of directory d free: no longer directory blocks |
+| `FREE-DIR` | `( -- u )` | F | a block of the range DIR that is not a directory block: from DIR-HINT on, then from the start (all taken: -267) |
+| `FREE-ENTRY` | `( d -- u i )` | F | a free entry of directory d: entry i of its block u (a new block for the directory when all are taken) |
+| `HERE-DIR` | `( -- u )` | F | the current directory (the root when CWD is not a directory) |
+| `KIND-NAME` | `( kind -- a n )` | F | the name of a kind |
+| `KIND-RANGE` | `( kind -- lo hi )` | F | where files of a kind go: SOURCE for kinds below 16, DATA for the others |
+| `NAME-IS` | `( e -- f )` | F | entry e has the name F-A F-N |
+| `NAME=` | `( a1 n1 a2 n2 -- f )` | F | the two names are the same (case-insensitive) |
+| `NEW-DIR` | `( parent a n -- u )` | F | a new directory block, empty, named a n, below the directory parent (0: none, the root); changed, not written |
+| `NOW` | `( -- secs )` | F | the seconds since 1970-01-01 (read again when midnight came between) |
+| `P-DIR` | `( -- a )` | F | PATH: the directory reached so far |
+| `PATH` | `( a n -- d a' n' )` | F | a path: the directory its last name is in, and that name (no path: -16) |
+| `ROOT-DIR` | `( -- u )` | F | the root directory: the volume's (+12), made when there is none |
+| `S16` | `( x -- n )` | F | the low 16 bits of x, signed |
+| `SLASH` | `( a n -- i )` | F | where the first / is in a n (-1: none) |
+| `STEP` | `( a n d -- d' )` | F | from directory d to the one named a n in it: .. the one above, . or nothing d itself (no such directory: -266) |
+| `UPC` | `( c -- c' )` | F | a small letter a .. z as a capital |
+| `USED-END` | `( lo hi -- u )` | F | the first block after every file that begins in lo .. hi - 1 (lo: none) |
+| `VOL` | `( -- a )` | F | the volume block, block 0 (not a volume: -262) |
 
 ## ROOT
 

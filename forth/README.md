@@ -55,9 +55,9 @@ LED0 .. LED2 are the loader's phases; LED3 goes on when FORTH runs.
 | `tasks.md` | the tasks and PAUSE |
 | `forth_tb.v` | the test bench: the whole computer boots the kernel from the flash's model |
 | `reference.md` | every word, alphabetically: its stack effect and what it does |
-| `tools/reference.py` | makes `reference.md` from `forth.s` and `editor.fs` |
+| `tools/reference.py` | makes `reference.md` from `forth.s`, `editor.fs` and `source/file.fb` |
 | `tools/blocks.py` | makes source blocks of a text file (`.fb`) for `RECEIVE` (`make blocks`) |
-| `source/` | FORTH source for the card, as `.fb` files: `demo.fb`, the mp32 demo (blocks 1024 .., `1024 LOAD` runs it) |
+| `source/` | FORTH source for the card, as `.fb` files: `file.fb`, the vocabulary FILE, the directories (blocks 512 .., the range SYSTEM: COLD loads it; `make system`); `demo.fb`, the mp32 demo (blocks 1024 .., `1024 LOAD` runs it) |
 | `tools/heads.py` | fills in and checks the headers' links and lengths in `forth.s` |
 
 ## The kernel
@@ -158,7 +158,8 @@ LED0 .. LED2 are the loader's phases; LED3 goes on when FORTH runs.
 | the SD card (COMPUTER) | `SD-INIT SD-INFO SD-BLOCKS SD-CSD SD-CID SD-READ SD-WRITE FONT` |
 | blocks | `BLOCKS BLOCK BUFFER UPDATE SAVE-BUFFERS EMPTY-BUFFERS FLUSH BLK SCR NEW-SOURCE LINE LOAD THRU LIST` |
 | source blocks | `TITLE CHAIN SHADOW DOC INDEX EDIT BLOCK-TYPE BLOCK-TYPE@ MODIFIED@ TYPE-INDEX APPS SOURCE-BLOCK?` |
-| the volume | `NEW-VOLUME VOLUME RANGE SET-RANGE STARTUP RECEIVE INSTALL` |
+| the volume | `NEW-VOLUME VOLUME RANGE SET-RANGE STARTUP RECEIVE RECEIVED INSTALL` |
+| directories | `DIR PWD CD CD.. MKDIR RMDIR ADD-FILE OPEN SET-SIZE DELETE RUN FREE-RANGE RECEIVE-FILE SHOW PLAY .FORMATS` (the vocabulary FILE, from the card: `source/file.fb`; its helpers: `ALSO FILE`) |
 
 **Text and graphics.** Each 8 x 8 block of the screen shows text or pixels, as the
 mode RAM says; both are always kept, so switching a block back shows what was there.
@@ -238,8 +239,9 @@ header in its first line: `[1024] hello  version 1`. A block whose CRC does not 
 the text is **damaged**: `LIST` and `LOAD` refuse it (`source block damaged (its
 CRC)`).
 
-**Types and the last change.** Each source block has a type: 0 an ordinary block, 1 a
-part of a larger program, 2 a whole application. `2 BLOCK-TYPE` sets it for the block
+**Types and the last change.** Each source block has a type (its kind, byte 56): 0 an
+ordinary block, 1 a part of a larger program, 2 a whole application, 4 documentation
+(3 is a directory block's; byte 57 is the format, 58 the flags). `2 BLOCK-TYPE` sets it for the block
 SCR (`F7` in the editor), `u BLOCK-TYPE@` gives it (-1: not a source block). Writing a
 block puts the time into it (last modified: the clock, so set it first with `TIME!`
 and `DATE!` after a reset); `u MODIFIED@` gives it, `.STAMP` shows it. `from to n
@@ -268,27 +270,42 @@ file goes over the serial port into the blocks 1024, 1025, ...: each source bloc
 even number, its shadow block after it (empty when there is no `@shadow`), each
 `@block` going on (`next`) with the following one, the last with none. FIRST must be
 the block given to RECEIVE. Writing them puts in the version, the CRC and the time
-(last modified). The options: `title="..."`, `type=` `block` / `part` / `app` (0 / 1 /
-2), `next=` `auto` / `0` / a number; `@shadow title="..."`. What was in those blocks
+(last modified). The options: `title="..."`, `type=` `block` / `part` / `app` / `doc`
+(0 / 1 / 2 / 4), `next=` `auto` / `0` / a number; `@shadow title="..."` (a shadow
+block's type is 4, documentation). What was in those blocks
 is overwritten.
 
 **The volume.** `S" mycard" NEW-VOLUME` writes block 0 (do it once, on a new card):
 the name and the ranges (`memory.md`, the SD card):
 
     > VOLUME
-    volume mycard                           startup 0
+    volume mycard (32 GB)                   startup 0
       BOOT              1        255
       FONTS           256        256
       SYSTEM          512        512
       SOURCE         1024    1047552
-      DATA        1048576  124125184
+      DIR         1048576     421888
+      DATA        1470464    6321280
 
-SOURCE has 1047552 blocks (4 GB, about 1 million) on a card of 8 GB or more, DATA the
-rest from block 1048576; a smaller card keeps SOURCE 1024 .. 65535. `RANGE SOURCE` (
+SOURCE has 1047552 blocks (4 GB, about 1 million) on a card of 8 GB or more, the rest
+from block 1048576 is DIR and DATA (a smaller card keeps SOURCE 1024 .. 65535, the
+rest from 65536). DIR, the directory blocks, comes first: 1/16 of the rest (6.25 %),
+in whole 4 MB (1024 blocks); DATA is what follows it. `RANGE SOURCE` (
 -- u n ) gives a range, `700 10 SET-RANGE GAMES` adds one (or changes
 it). `1024 STARTUP` makes `COLD` (and so every reset) load block 1024 (0: none); S2
 held at reset skips it (`S2: no startup block`), and the loader then passes over the
 flash and the card.
+
+A card made by an older `NEW-VOLUME` has no `DIR`: `S" mycard" NEW-VOLUME` again lays
+it out anew (only block 0 is written; the startup block is 0 again), or by hand: `RANGE
+DATA` gives DATA, then e.g. `1048576 1024 SET-RANGE DIR` and `1049600 n SET-RANGE
+DATA`.
+
+**The system's blocks.** At every start COLD loads the first block of the range
+SYSTEM (512), when it is a source block, before the startup block: `system block 512`.
+`source/file.fb`, the vocabulary FILE (the directories), goes there once: `make system
+PORT=COM4`, then `512 RECEIVE` on the board. An error in it is shown and the startup
+block still comes; S2 held at reset skips both.
 
 **The boot image and the fonts go onto the card from FORTH**, over the serial port:
 `INSTALL` takes an image (`send the image`, as the loader asks) into the range
@@ -351,6 +368,75 @@ calendar, leap years as they are).
 
 `FOR ... NEXT` runs its body n + 1 times, with `R@` the count going down to 0, as the processor's `NEXT` does.
 
+## Directories
+
+FORTH has no file system; the vocabulary FILE (`source/file.fb`, loaded from the
+range SYSTEM at every start) gives it directories. A directory is a catalogue:
+entries with a name, each pointing at a range of blocks in a row (first block, how
+many) with its length in bytes, its **kind** and its **format**. The blocks themselves
+do not change: `LOAD`, `BLOCK` and `LIST` take them by number as before. Data files
+are only the file's bytes, no header in the blocks, so a sound or a picture streams
+straight from the card. The directory blocks are in the range `DIR` (at the start of
+DATA):
+the header of a source block with the magic `$900DF11E`, then 63 entries of 64 bytes
+(`memory.md`, the SD card); the kernel writes and checks their CRC as a source
+block's. The root is in the volume block (+12), made by the first word that needs it;
+a directory with more than 63 entries gets another block.
+
+Paths are names with `/` between them, from the current directory or, starting with
+`/`, from the root; `..` is the directory above. Names: up to 32 characters,
+case-insensitive.
+
+    > MKDIR music  MKDIR apps  MKDIR music/rock
+    > 1024 4 0 2 0 ADD-FILE apps/demo      // the demo's blocks: kind 2 (app), format 0
+    > CD music
+    > 0 RECEIVE-FILE song.mp3               // the PC: make file FILE=song.mp3 PORT=COM4
+    > DIR
+    /music
+    rock                     dir    -    1048578
+    song.mp3                 sound  MP3  1470464    94    384000 2026-11-29 18:20
+    > CD /  RUN apps/demo                   // LOADs block 1024
+
+`DIR` shows the current directory: name, kind, format, first block, blocks, bytes,
+when it was added. `PWD` its path, `CD path` (`CD /`, `CD ..`) and `CD..` change it.
+`MKDIR path` makes a directory, `RMDIR path` takes an empty one away. `u n len kind
+format ADD-FILE path` puts blocks that are on the card already into a directory (kind
+-1: the kind and the format by the name's extension); `OPEN path` ( -- u n len kind
+format ) gives an entry; `DELETE path` takes an entry away (the blocks stay, free for
+another file); `RUN path` LOADs a program's first block. `n kind FREE-RANGE` ( -- u )
+finds n free blocks in a row: in SOURCE for the kinds below 16, in DATA for the others
+(free: no entry of any directory has them).
+
+**Kinds and formats** (`.FORMATS` lists them; the extension in brackets):
+
+| kind | | formats |
+|---|---|---|
+| 0 1 2 4 | source, part, app, doc | 0 (`.fb`, `.blk`: an app) |
+| 3 | dir | 0 |
+| 16 | text | 1 TXT, 2 UTF8, 3 MD, 4 DOC, 5 DOCX, 6 PDF, 7 HTML (HTM), 8 CSV, 9 RTF |
+| 17 | image | 1 **PIX** (the mp32's own), 2 BMP, 3 PNG, 4 JPEG (JPG), 5 GIF |
+| 18 | sound | 1 **PCM** (the mp32's own), 2 WAV, 3 MP3 |
+| 19 | video | 1 **VID** (the mp32's own), 2 AVI, 3 MP4 |
+| 20 | font | 1 FNT (the mp32's 8 x 8) |
+| 21 | binary | 1 IMG (an mp32 image), 2 BIN; and every extension not in the table, format 0 |
+
+Format 0 is always "not known". The mp32's own formats are what the hardware shows or
+plays as they are; the others are for keeping the PC's files on the card (nothing
+decodes an MP3 or a PNG yet). `SHOW path` shows a PIX picture: 1,024 bytes of palette
+(256 colours, as `PALETTE`), then the pixels, a byte each, row after row; its width and
+height are the entry's (`320 200 SET-SIZE pic.pix`), the pixels go to the top left
+corner, where the screen shows graphics (`GRAPHIC`). `PLAY path` plays a PCM sound:
+16-bit samples, signed, the low byte first, at `SAMPLE-RATE`; a key stops it. It is
+silent for a moment between two blocks (reading the card) until the sample banks are
+used.
+
+**Files from the PC.** `make file FILE=song.mp3 PORT=COM4` makes an image of any file
+(`build/song.mp3.img`) and starts the terminal; type `0 RECEIVE-FILE song.mp3` and the
+file goes into DATA right after the last file there (`u RECEIVE-FILE name`: into
+blocks u, u + 1, ...), with a new entry in the directory, its kind and format by the
+extension. The length is the image's payload, a multiple of 4 (`RECEIVED`); the file
+goes through memory first, so it can be a few MB at most.
+
 ## Word lists and vocabularies
 
 The search order and the word lists are FORTH 2012's: `CONTEXT` (8 cells) and
@@ -362,7 +448,7 @@ name comes first. After the search order, whatever it is, ROOT is searched: it h
 the words to change the order, so `FORTH` or `ONLY FORTH` always gets you back. `VOCABULARY name` makes a word list with a name: `name` puts it
 in place of the first of the search order, `ALSO` keeps the first twice so the next
 vocabulary goes in front, `PREVIOUS` takes the first out again (not the last one),
-`ORDER` shows it all. There are five vocabularies:
+`ORDER` shows it all. There are six vocabularies (FILE from the card):
 
 | vocabulary | what |
 |---|---|
@@ -371,6 +457,7 @@ vocabulary goes in front, `PREVIOUS` takes the first out again (not the last one
 | **ROOT** | the search order's own words: `FORTH ONLY ALSO PREVIOUS DEFINITIONS ORDER WORDS GET-ORDER SET-ORDER FORTH-WORDLIST ROOT-WORDLIST`; always searched last, not part of `GET-ORDER` (`ORDER` shows it as `(ROOT)`) |
 | **SYSTEM** | the system's own variables: `CONTEXT #ORDER CURRENT VOC-LINK` (its word list: `SYSTEM-WORDLIST`, a chain of its own in `forth.s`) |
 | **EDITOR** | the block editor's own words, `ED-...` (`EDIT` itself is in FORTH) |
+| **FILE** | the directories' helpers (`PATH FIND-ENTRY ENTRY EXT>KIND FORMATS ...`; `DIR`, `CD`, ... themselves are in FORTH); loaded from the card at every start (`source/file.fb`), not in the kernel |
 
 COLD compiles `editor.fs` with the search order SYSTEM FORTH COMPUTER, then makes it
 FORTH COMPUTER:
@@ -458,3 +545,5 @@ from the keyboard or from the terminal (`make term`).
 - the card's waits (a write can take up to a second) do not `PAUSE` yet
 - doubles beyond `UM*`, `UM/MOD`, `M*`, `S>D`; `VALUE`, `CASE`, `:NONAME`
 - other keyboard layouts (the table `kbd_table` at the end of `forth.s`)
+- directories: renaming, moving an entry, `PLAY` through the sample banks (no gaps),
+  `SHOW` at a place other than the top left corner; decoders for the PC's formats

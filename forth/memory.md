@@ -136,7 +136,8 @@ it, change `SYSTEM` in `memmap.inc`.
 | `00E8` | 104 | `ROOT-WORDLIST` | the word list ROOT: its newest word (searched after every search order) |
 | `00EC` | 108 | `G_TIMER` | `$FFFF_0700`: the timers (for timer 0's handler) |
 | `00F0` | 112 | `G_T0ACK` | `$303`: T0CTRL with F, OVR cleared and EN, IE kept |
-| `00F4 - 03FF` | | | free |
+| `00F4` | 116 | `RECEIVED` | the length of the last `RECEIVE`'s payload (`RECEIVE-FILE`) |
+| `00F8 - 03FF` | | | free |
 
 ### The drivers' state (SYSTEM + `0C00`, `G_DRV`)
 
@@ -290,17 +291,19 @@ the boot image and the fonts too (over the serial port: `INSTALL`, `RECEIVE`).
 | 0 | | the **volume block** (`NEW-VOLUME`): `VOL_MAGIC` `$900DCA4D`, the card's name, the startup block, the ranges |
 | 1 .. 255 | `BOOT` | the boot image (`INSTALL`): the loader boots it from card sector 8 (`SD_LBA`) |
 | 256 .. 511 | `FONTS` | the fonts (`RECEIVE`): font n in card sectors 8 * 256 + 4n .. + 3, two to a block |
-| 512 .. 1023 | `SYSTEM` | the system's source blocks |
+| 512 .. 1023 | `SYSTEM` | the system's source blocks: COLD loads the first (512) at every start, when it is a source block (S2 held: not); `source/file.fb`, the vocabulary FILE, is there (`make system`) |
 | 1024 .. 1048575 | `SOURCE` | the user's source blocks: 1047552 blocks, 4 GB (a card below 8 GB: 1024 .. 65535) |
-| 1048576 .. | `DATA` | data (the rest of the card; below 8 GB from 65536); 4 MB = 1024 blocks is the card's erase unit: data rewritten often is best kept in whole 4 MB pieces, 1024-aligned |
+| 1048576 .. | `DIR` | the directory blocks (FILE: `MKDIR`, ...), 63 entries each: 1/16 (6.25 %) of the rest of the card, in whole 4 MB (1024 blocks); below 8 GB from 65536 |
+| after `DIR` .. | `DATA` | data: the rest of the card; 4 MB = 1024 blocks is the card's erase unit: data rewritten often is best kept in whole 4 MB pieces, 1024-aligned |
 
 The **volume block** (block 0):
 
 | bytes | what |
 |---|---|
 | 0 .. 3 | `VOL_MAGIC` = `$900DCA4D` |
-| 4 .. 7 | the layout's version (1) |
+| 4 .. 7 | the layout's version (2; 1: no `DIR`, no root) |
 | 8 .. 11 | the startup block: `COLD` loads it (0: none; `STARTUP`) |
+| 12 .. 15 | `VOL_ROOT`: the root directory's block (0: none yet; the first directory word makes it in `DIR`) |
 | 16 .. 47 | the card's name (32 characters) |
 | 64 .. | the ranges, 16 bytes each, up to the first that begins with 0: the name (8 capitals, spaces after), the first block, how many blocks |
 
@@ -341,11 +344,40 @@ word `SRC_MAGIC` = `$900DF00D`, then the text: 56 lines of 72 characters (`SRC_R
 | 40 .. 43 | `SRC_SHADOW`: the block that documents this one (0: none; `SHADOW`, `DOC`) |
 | 44 .. 47 | `SRC_VERSION`: + 1 every time the block is written |
 | 48 .. 51 | `SRC_CRC`: the CRC-32 of the text (bytes 64 .. 4095), written with it |
-| 52 .. 63 | 0, not defined yet |
+| 52 .. 55 | `SRC_TIME`: last modified, the seconds since 1970-01-01 (written with it) |
+| 56 | `SRC_KIND` (`SRC_TYPE`): 0 an ordinary block, 1 a part of a larger program, 2 an application, 3 a directory, 4 documentation; 16 .. the kinds of data files (below) |
+| 57 | `SRC_FORMAT`: the format within the kind (0 for source blocks) |
+| 58 | `SRC_FLAGS`: bit 0 read-only, bit 1 hidden, bit 2 system (not used yet) |
+| 59 .. 63 | 0, not defined yet |
 
 A source block read with a CRC that does not match (version not 0) is **damaged**:
 `LIST` and `LOAD` refuse it (`source block damaged (its CRC)`, -261) until it is
 read again (`EMPTY-BUFFERS`).
+
+A **directory block** (the vocabulary FILE, in the range `DIR`) has the same header with the
+magic `DIR_MAGIC` = `$900DF11E`: 4 .. 35 the directory's name (the root: `/`), 36 .. 39
+the directory's next block (more than 63 entries), 40 .. 43 the directory above (0: the
+root), 44 .. 55 version, CRC and time as a source block's (the kernel writes and checks
+them: `DAMAGED?`), 56 the kind 3. `LIST`, `LOAD` and `EDIT` refuse it. Then 63
+entries of 64 bytes (`DIR_ENTRY`), a free one beginning with 0:
+
+| bytes | what |
+|---|---|
+| 0 .. 31 | the name, 32 characters, spaces after (case-insensitive) |
+| 32 .. 35 | the first block |
+| 36 .. 39 | how many blocks (in a row) |
+| 40 .. 43 | the length in bytes (a data file) |
+| 44 .. 47 | when it was added: the seconds since 1970-01-01 |
+| 48 | the kind: as `SRC_KIND`; 16 text, 17 image, 18 sound, 19 video, 20 font, 21 binary |
+| 49 | the format within the kind: 0 not known, 1 the mp32's own (PIX, PCM, VID, FNT, IMG), then the PC's (MP3, WAV, PNG, TXT, DOC, ...: `.FORMATS`) |
+| 50 | the flags (as `SRC_FLAGS`) |
+| 51 | 0 |
+| 52 .. 59 | two cells for the kind: an image's width and height, a sound's samples a second (`SET-SIZE`) |
+| 60 .. 63 | 0, not defined yet |
+
+A directory's entry (kind 3) has the directory's block as its first block. The files'
+blocks are anywhere on the card, data files only the file's bytes (no header), so they
+stream straight to the hardware.
 
 `SD-READ` / `SD-WRITE` ( addr lba -- ior ) are the card's blocks themselves; `BLOCK`,
 `BUFFER`, `UPDATE`, `SAVE-BUFFERS`, `EMPTY-BUFFERS`, `FLUSH`, `LOAD`, `THRU`, `LIST`

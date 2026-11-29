@@ -88,14 +88,27 @@ SRC_SHADOW  = 40                ; the block that documents this one (SHADOW, DOC
 SRC_VERSION = 44                ; + 1 each time it is written (0: never, no CRC)
 SRC_CRC     = 48                ; the CRC-32 of the text, as it was written
 SRC_TIME    = 52                ; last modified: written then, the seconds since 1970-01-01
-SRC_TYPE    = 56                ; a byte: 0 an ordinary block, 1 a part of a larger program,
-                                ; 2 a whole application (APPS finds them); 57 .. 63 free
-                                ; (52 .. 63: not defined yet)
+SRC_KIND    = 56                ; a byte, the kind: 0 an ordinary block, 1 a part of a larger
+                                ; program, 2 a whole application (APPS finds them), 3 a
+                                ; directory, 4 documentation; 16 .. data (source/file.fb)
+SRC_TYPE    = SRC_KIND          ; (its old name)
+SRC_FORMAT  = 57                ; a byte, the format within the kind (0: not known)
+SRC_FLAGS   = 58                ; a byte: bit 0 read-only, bit 1 hidden, bit 2 system
+                                ; 59 .. 63 free
+; a directory block (source/file.fb): the header of a source block with DIR_MAGIC (+4 its
+; name, +36 its next block, +40 the directory above: 0 the root, +56 the kind 3), then
+; 63 entries of DIR_ENTRY bytes; the kernel writes and checks its CRC as a source block's
+DIR_MAGIC   = $900DF11E         ; its first word
+DIR_ENTRY   = 64                ; an entry: +0 the name (32 characters, 0: free), +32 the
+DIR_ENTRIES = 63                ;   first block, +36 how many, +40 the length in bytes, +44
+                                ;   added (seconds since 1970), +48 kind, +49 format,
+                                ;   +50 flags, +52 +56 two cells for the kind, +60 free
 
 ; the volume block: FORTH's block 0 describes the card
 VOL_MAGIC   = $900DCA4D         ; its first word
-VOL_VERSION = 4                 ; the layout's version: 1
+VOL_VERSION = 4                 ; the layout's version: 2 (1: no DIR, no VOL_ROOT)
 VOL_STARTUP = 8                 ; the block COLD loads (0 none; S2 held: none)
+VOL_ROOT    = 12                ; the root directory's block (0: none yet; FILE)
 VOL_NAME    = 16                ; the card's name (32 characters)
 VOL_RANGES  = 64                ; the ranges: 16 bytes each, up to a name that is 0:
 VOL_ENTRY   = 16                ;   +0 the name (8 characters, capitals, spaces after),
@@ -184,6 +197,7 @@ G_COMPWL    = $E4 - $80         ; the word list COMPUTER: its newest word (COMPU
 G_ROOTWL    = $E8 - $80         ; the word list ROOT: its newest word (ROOT_LAST), searched last
 G_TIMER     = $EC - $80         ; $FFFF_0700 the timers (for timer 0's handler)
 G_T0ACK     = $F0 - $80         ; $303: T0CTRL with F and OVR cleared, EN and IE kept
+G_RECVLEN   = $F4 - $80         ; RECEIVED: the length of the last RECEIVE's payload
 
 ; ---------------------------------------------------------------- the user area (r31)
 ; the scheduler's cells first: PAUSE uses them

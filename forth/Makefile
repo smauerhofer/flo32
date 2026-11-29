@@ -8,8 +8,8 @@
 #   make test-edit  only the boot and the block editor EDIT
 #   make heads      fill in the headers' links and lengths in forth.s (tools/heads.py;
 #                   make checks them before every build)
-#   make reference  reference.md: every word (tools/reference.py, from forth.s and
-#                   editor.fs)
+#   make reference  reference.md: every word (tools/reference.py, from forth.s,
+#                   editor.fs and source/file.fb)
 #   make boot-serial PORT=COM4
 #                   start the board again (the bitstream of ../computer, as there) and
 #                   boot build/forth.img over the serial port, then a terminal: what
@@ -26,6 +26,16 @@
 #                   FORTH source written here (demo.fb, tools/blocks.py: @block and
 #                   @shadow sections) as source blocks: build/demo.blk, then the
 #                   terminal; type 1024 RECEIVE: the blocks go to 1024, 1025, ...
+#   make system PORT=COM4
+#                   the system's source blocks (source/file.fb: the vocabulary FILE,
+#                   the directories) as build/file.blk, then the terminal; type
+#                   512 RECEIVE: they go to the range SYSTEM, whose first block COLD
+#                   loads at every start
+#   make file FILE=song.mp3 PORT=COM4
+#                   any file of the PC (build/song.mp3.img, an image of it), then the
+#                   terminal; type 0 RECEIVE-FILE song.mp3 (or /music/song.mp3): it goes
+#                   into DATA after the last file there, with an entry in the
+#                   directory (its kind and format by the extension)
 #   make fonts PORT=COM4
 #                   the terminal; type 256 RECEIVE: ../computer/build/fonts.bin goes
 #                   onto the card (the range FONTS)
@@ -76,8 +86,8 @@ all: $(BUILD)/forth.img
 heads:
 	$(PYTHON) tools/heads.py --fix forth.s
 
-reference: forth.s editor.fs tools/reference.py
-	$(PYTHON) tools/reference.py forth.s editor.fs reference.md
+reference: forth.s editor.fs source/file.fb tools/reference.py
+	$(PYTHON) tools/reference.py forth.s editor.fs source/file.fb reference.md
 
 $(BUILD)/forth.o: forth.s memmap.inc editor.fs tools/heads.py
 	mkdir -p $(BUILD)
@@ -135,6 +145,12 @@ send: $(BUILD)/forth.img
 term:
 	$(PYTHON) $(COMP)/boot_serial.py --port $(PORT) --terminal-only $(if $(SEND),--send $(SEND))
 
+file:
+	@test -n "$(FILE)" || { echo "make file FILE=name PORT=COM4"; exit 1; }
+	mkdir -p $(BUILD)
+	$(IMG) -o $(BUILD)/$(notdir $(FILE)).img $(FILE)
+	$(PYTHON) $(COMP)/boot_serial.py --port $(PORT) --terminal-only --send $(BUILD)/$(notdir $(FILE)).img
+
 install: $(BUILD)/forth.img
 	$(PYTHON) $(COMP)/boot_serial.py --port $(PORT) --terminal-only --send $(BUILD)/forth.img
 
@@ -146,6 +162,11 @@ blocks:
 	$(PYTHON) tools/blocks.py --first $(FIRST) -o $(BLK_OUT) $(FB)
 	$(PYTHON) $(COMP)/boot_serial.py --port $(PORT) --terminal-only --send $(BLK_OUT)
 
+system:
+	mkdir -p $(BUILD)
+	$(PYTHON) tools/blocks.py --first 512 -o $(BUILD)/file.blk source/file.fb
+	$(PYTHON) $(COMP)/boot_serial.py --port $(PORT) --terminal-only --send $(BUILD)/file.blk
+
 fonts:
 	$(PYTHON) $(COMP)/boot_serial.py --port $(PORT) --terminal-only --send $(COMP)/build/fonts.bin
 
@@ -155,5 +176,5 @@ burn: $(BUILD)/forth.img
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all heads reference test test-quick test-edit boot-serial send term install blocks fonts burn clean
+.PHONY: all heads reference test test-quick test-edit boot-serial send term install file system blocks fonts burn clean
 .PRECIOUS: $(BUILD)/forth.o $(BUILD)/forth.bin

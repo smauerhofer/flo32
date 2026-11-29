@@ -9,6 +9,9 @@
 //   EKEY ( -- x )   a key: a character 0 .. 255, or a key without one (K-UP, K-F1, ..)
 //   EDIT ( u -- )   the block editor: source block u on the whole screen
 //
+// The directories (DIR, CD, MKDIR, ADD-FILE, ...) are not here: source/file.fb, the
+// vocabulary FILE, on the card (the range SYSTEM; COLD loads it).
+//
 // EDIT is in the FORTH vocabulary, the editor's own words (ED-...) in EDITOR: ALSO
 // EDITOR finds them. VOC-LINK is in SYSTEM, with the kernel's system variables
 // (CONTEXT, #ORDER, CURRENT): ALSO SYSTEM finds them. The words that use the hardware
@@ -324,14 +327,16 @@ FORTH-WORDLIST SET-CURRENT             // the rest into FORTH again
 // The header of a source block (64 bytes): +0 the magic $900DF00D, +4 the title (32
 // characters), +36 the block LOAD goes on with, +40 the shadow block, +44 the version,
 // +48 the CRC of the text, +52 last modified (the seconds since 1970-01-01: the block
-// write puts the clock there, with the version), +56 the type (a byte), +57 .. +63
-// free. The types: 0 an ordinary block, 1 a part of a larger program, 2 a whole
-// application. TYPE-INDEX finds the blocks of one type, APPS the applications.
+// write puts the clock there, with the version), +56 the type (a byte: the kind of
+// source/file.fb), +57 the format (0 for source), +58 the flags, +59 .. +63 free. The types:
+// 0 an ordinary block, 1 a part of a larger program, 2 a whole application, 4
+// documentation; 3 is a directory block's (FILE). TYPE-INDEX finds the blocks of
+// one type, APPS the applications.
 
 // SOURCE-BLOCK? ( a -- f ) the block (its buffer a) is a source block
 : SOURCE-BLOCK? ( a -- f )  @ $900DF00D = ;
 // BLOCK-TYPE ( n -- ) the type of block SCR: 0 ordinary, 1 a part of a larger program,
-// 2 an application
+// 2 an application, 4 documentation
 : BLOCK-TYPE ( n -- )
     SCR @ BLOCK DUP SOURCE-BLOCK? 0= IF -259 THROW THEN  56 + C! UPDATE ;
 // BLOCK-TYPE@ ( u -- n ) the type of block u (-1: not a source block)
@@ -628,7 +633,8 @@ VARIABLE ED-TITLE-COL
 : ED-TYPE-NAME ( n -- a n )
     DUP 0= IF DROP S" block" EXIT THEN
     DUP 1 = IF DROP S" part " EXIT THEN
-    2 = IF S" app  " ELSE S" ?    " THEN ;
+    DUP 2 = IF DROP S" app  " EXIT THEN
+    4 = IF S" doc  " ELSE S" ?    " THEN ;
 // ED-STATUS ( -- ) draw row 58
 : ED-STATUS ( -- )
     0 58 ED-AT ED-DIM
@@ -732,9 +738,9 @@ VARIABLE ED-FRESH?
 : ED-SHADOW-U0 ( -- u )
     ED-SHADOW@ ?DUP IF EXIT THEN  ED-BLK @ DUP 1 AND IF DROP 0 ELSE 1+ THEN ;
 // ED-NEXT-TYPE ( -- ) F7: the block's type, the next one: 0 ordinary, 1 a part, 2 an
-// application, 0 again
+// application, 4 documentation, 0 again (3 is a directory's)
 : ED-NEXT-TYPE ( -- )
-    ED-BUF 56 + DUP C@ 1+ DUP 2 > IF DROP 0 THEN SWAP C!  ED-CHANGE ;
+    ED-BUF 56 + DUP C@ 1+ DUP 3 = IF 1+ THEN DUP 4 > IF DROP 0 THEN SWAP C!  ED-CHANGE ;
 // ED-EXIT ( -- ) F10: end (with changes: only when pressed twice)
 : ED-EXIT ( -- )
     ED-CHANGED? @ ED-ARMED? @ 0= AND IF
@@ -800,9 +806,10 @@ FORTH-WORDLIST SET-CURRENT            // EDIT into FORTH, EDITOR still searched
 // insert / delete a line, F7 the block's type, Page Up / Page Down the block 2
 // before / after, Insert
 // insert / overwrite, F10 exit, F11 set the shadow block, F12 go to it (from a shadow block:
-// back to its source block). The screen comes back as it was.
+// back to its source block). The screen comes back as it was. A directory block
+// (FILE): -265, it is not changed.
 : EDIT ( u -- )
-    DUP BLOCK DROP                      // a block that is not there: the error now
+    DUP BLOCK @ $900DF11E = IF -265 THROW THEN   // not there: the error now
     BASE @ >R DECIMAL                   // the numbers in decimal (BASE back after)
     ED-SCREEN SCREEN-SAVE
     TEXT 0 60 TEXT-WINDOW
