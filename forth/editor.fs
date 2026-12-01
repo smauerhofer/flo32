@@ -6,6 +6,8 @@
 //   DATE@ DATE! .DATE TIME&DATE   the date (DAYS, + 1 at midnight)
 //   BLOCK-TYPE MODIFIED@ TYPE-INDEX APPS   a source block's type and last change
 //   P-RECT G-RECT   a rectangle's outline, a filled rectangle
+//   SPRITE SPRITE-XY PATTERN GRAB ...   the 32 sprites (sprites.v); MOUSE-ON MOUSE@ ...
+//               the mouse, sprite 0 its pointer
 //   EKEY ( -- x )   a key: a character 0 .. 255, or a key without one (K-UP, K-F1, ..)
 //   EDIT ( u -- )   the block editor: source block u on the whole screen
 //
@@ -110,7 +112,8 @@ FORTH-WORDLIST SET-CURRENT
 
 // ================================================================ the hardware
 // From here to the source blocks: the vocabulary COMPUTER. The device addresses
-// (../computer/README.md has their registers), then the clock and the rectangles.
+// (../computer/README.md has their registers), then the clock, the rectangles, the
+// sprites and the mouse.
 COMPUTER-WORDLIST SET-CURRENT          // the hardware's words into COMPUTER
 
 // TEXT-RAM ( -- a ) the text: 60 rows of 80 cells, row r column c at TEXT-RAM +
@@ -320,6 +323,200 @@ VARIABLE LOUDNESS  8000 LOUDNESS !
         ?DO  2 PICK I 640 * + PIXEL-RAM +  2 PICK 2 PICK FILL  LOOP
     ELSE 2DROP THEN
     DROP 2DROP ;
+
+// ================================================================ sprites
+// 32 sprites of 16 x 16 pixels over the text and the graphics (../display/sprites.v).
+// A pixel is a colour number of the palette (1 .. 255); 0 is transparent. Sprite 0 is
+// in front of sprite 1, and so on to 31; all of them are in front of the text and the
+// graphics. A sprite shows one of 64 patterns, maybe flipped (S-HFLIP S-VFLIP) and
+// twice as wide or high (S-X2 S-Y2), its top left corner at x y in pixels (-1024 ..
+// 1023: partly or wholly off the screen is fine). The text window and its scrolling
+// move no sprite.
+//
+// The words write the sprite table; the hardware takes the whole table in the
+// vertical blank (line 522), so a frame shows one table: FRAME-WAIT, then move the
+// sprites, and they move together. SPRITES-HOLD keeps the old table on the screen
+// while many sprites change, SPRITES-SHOW lets all the changes through at once.
+// Sprite 0 is the mouse's pointer after MOUSE-ON.
+
+// SPRITE-RAM ( -- a ) the sprite table: sprite n's POS at SPRITE-RAM + 8 n (x bits
+// 10..0, y bits 26..16, both signed), its LOOK at + 4 (bits 5..0 the pattern, S-ON ..)
+$FFFFA800 CONSTANT SPRITE-RAM
+// SPRITE-IO ( -- a ) the sprites' registers: +0 SPR_CTRL (bit 0 HOLD, 1 SSIE, 2 SBIE),
+// +4 SPR_STATUS (bit 0 SS, 1 SB, 2 OVER), +8 SS_COLL, +12 SB_COLL
+$FFFFA040 CONSTANT SPRITE-IO
+// PATTERN-RAM ( -- a ) the sprites' 64 patterns of 16 x 16 bytes (write only): pattern
+// p, row r, column c at PATTERN-RAM + 256 p + 16 r + c
+$FFFF4000 CONSTANT PATTERN-RAM
+// S-ON ( -- x ) a bit of a sprite's LOOK: the sprite is shown
+$10000 CONSTANT S-ON
+// S-HFLIP ( -- x ) a bit of a sprite's LOOK: left and right swapped
+$20000 CONSTANT S-HFLIP
+// S-VFLIP ( -- x ) a bit of a sprite's LOOK: top and bottom swapped
+$40000 CONSTANT S-VFLIP
+// S-X2 ( -- x ) a bit of a sprite's LOOK: twice as wide (each pixel 2 wide: 32 pixels)
+$80000 CONSTANT S-X2
+// S-Y2 ( -- x ) a bit of a sprite's LOOK: twice as high (each pixel 2 high: 32 lines)
+$100000 CONSTANT S-Y2
+
+// PATTERN ( p -- a ) where pattern p (0 .. 63) is in PATTERN-RAM: 16 rows of 16 bytes
+: PATTERN ( p -- a )  63 AND 256 * PATTERN-RAM + ;
+// PATTERN! ( a p -- ) 256 bytes at a (16 rows of 16 colour numbers) into pattern p
+: PATTERN! ( a p -- )  PATTERN 256 MOVE ;
+// PATTERN-FILL ( colour p -- ) every pixel of pattern p the colour (0: all transparent)
+: PATTERN-FILL ( colour p -- )  PATTERN 256 ROT FILL ;
+// PATTERN-PIXEL! ( colour c r p -- ) the pixel at column c, row r (0 .. 15) of pattern
+// p
+: PATTERN-PIXEL! ( colour c r p -- )  PATTERN SWAP 15 AND 16 * + SWAP 15 AND + C! ;
+// GRAB ( x y p -- ) the 16 x 16 pixels of the graphics (PIXEL-RAM) at x y (0 .. 624,
+// 0 .. 464) into pattern p: draw a sprite with P! P-LINE G-RECT .., then GRAB it
+: GRAB ( x y p -- )
+    PATTERN >R  640 * + PIXEL-RAM +  R>     ( src dst )
+    16 0 DO  2DUP 16 MOVE  SWAP 640 + SWAP 16 +  LOOP  2DROP ;
+
+// SPRITE-POS ( n -- a ) where sprite n's POS is in SPRITE-RAM (its LOOK at a + 4)
+: SPRITE-POS ( n -- a )  31 AND 8 * SPRITE-RAM + ;
+// SPRITE-XY ( x y n -- ) put sprite n's top left corner at x y (pixels, -1024 .. 1023)
+: SPRITE-XY ( x y n -- )  >R  $7FF AND 16 LSHIFT  SWAP $7FF AND OR  R> SPRITE-POS ! ;
+// (S11) ( u -- n ) the low 11 bits of u, signed
+: (S11) ( u -- n )  $7FF AND  DUP $400 AND IF $800 - THEN ;
+// SPRITE-XY@ ( n -- x y ) where sprite n's top left corner is
+: SPRITE-XY@ ( n -- x y )  SPRITE-POS @  DUP (S11)  SWAP 16 RSHIFT (S11) ;
+// SPRITE-LOOK! ( look n -- ) sprite n's LOOK: the pattern (0 .. 63) ORed with S-ON
+// S-HFLIP S-VFLIP S-X2 S-Y2
+: SPRITE-LOOK! ( look n -- )  SPRITE-POS CELL+ ! ;
+// SPRITE-LOOK@ ( n -- look ) sprite n's LOOK
+: SPRITE-LOOK@ ( n -- look )  SPRITE-POS CELL+ @ ;
+// SPRITE ( x y p n -- ) sprite n shows pattern p at x y: on, not flipped, not enlarged
+: SPRITE ( x y p n -- )  >R  63 AND S-ON OR  R@ SPRITE-LOOK!  R> SPRITE-XY ;
+// SPRITE-PATTERN ( p n -- ) sprite n shows pattern p (the rest of its LOOK stays)
+: SPRITE-PATTERN ( p n -- )
+    DUP >R SPRITE-LOOK@ -64 AND  SWAP 63 AND OR  R> SPRITE-LOOK! ;
+// SPRITE-SET ( x n -- ) the bits x of sprite n's LOOK set (S-ON S-HFLIP S-VFLIP S-X2
+// S-Y2, ORed)
+: SPRITE-SET ( x n -- )  DUP >R SPRITE-LOOK@ OR R> SPRITE-LOOK! ;
+// SPRITE-CLEAR ( x n -- ) the bits x of sprite n's LOOK cleared
+: SPRITE-CLEAR ( x n -- )  DUP >R SPRITE-LOOK@ SWAP INVERT AND R> SPRITE-LOOK! ;
+// SPRITE-ON ( n -- ) show sprite n
+: SPRITE-ON ( n -- )  S-ON SWAP SPRITE-SET ;
+// SPRITE-OFF ( n -- ) hide sprite n
+: SPRITE-OFF ( n -- )  S-ON SWAP SPRITE-CLEAR ;
+// SPRITES-OFF ( -- ) hide all 32 sprites (the mouse's pointer too)
+: SPRITES-OFF ( -- )  32 0 DO I SPRITE-OFF LOOP ;
+// SPRITES-HOLD ( -- ) the screen keeps the sprites as they are until SPRITES-SHOW
+: SPRITES-HOLD ( -- )  SPRITE-IO @ 1 OR SPRITE-IO ! ;
+// SPRITES-SHOW ( -- ) the sprite table shows again, all changes since SPRITES-HOLD at
+// once, from the next frame
+: SPRITES-SHOW ( -- )  SPRITE-IO @ -2 AND SPRITE-IO ! ;
+// FRAME-WAIT ( -- ) wait for the next frame interrupt (FRAMES + 1: the vertical blank
+// starts); the other tasks run meanwhile
+: FRAME-WAIT ( -- )  FRAMES @ BEGIN PAUSE FRAMES @ OVER <> UNTIL DROP ;
+// COLLISIONS ( -- ss sb ) the sprites that touched another sprite (ss: bit n sprite n)
+// and the background (sb: a graphics pixel not 0, or a character's ink) since the last
+// COLLISIONS; a frame's findings come in once, after it is drawn
+: COLLISIONS ( -- ss sb )
+    SPRITE-IO 8 + @ DUP SPRITE-IO 8 + !  SPRITE-IO 12 + @ DUP SPRITE-IO 12 + ! ;
+// SPRITES-OVER? ( -- f ) since the last SPRITES-OVER? a line had more sprites than the
+// hardware had time for (more than 22 wide ones, S-X2): some were left out on it
+: SPRITES-OVER? ( -- f )  SPRITE-IO 4 + @ 4 AND  DUP SPRITE-IO 4 + !  0<> ;
+
+// ================================================================ the mouse
+// The USB mouse at the CH9350 module (KBD-IO). After MOUSE-ON the frame interrupt
+// follows it 60 times a second: MOUSE-X and MOUSE-Y (kept on the screen, 0 .. 639 and
+// 0 .. 479), the buttons, the wheel and the clicks of each button; sprite 0 is the
+// pointer, an arrow (pattern 63), its hot spot at MOUSE-X MOUSE-Y. The kernel's
+// handler keeps its cells in the drivers' state (DRIVERS + 12 .., memmap.inc).
+
+// MOUSE-FLAGS ( -- a ) Variable: bit 0 the mouse is followed, bit 1 sprite 0 is the
+// pointer; MOUSE-ON, MOUSE-SHOW, MOUSE-HIDE and MOUSE-OFF set it
+$770C0C CONSTANT MOUSE-FLAGS
+// MOUSE-X ( -- a ) Variable: the pointer's x, 0 .. 639 (the frame interrupt moves it;
+// a store puts the pointer there)
+$770C10 CONSTANT MOUSE-X
+// MOUSE-Y ( -- a ) Variable: the pointer's y, 0 .. 479
+$770C14 CONSTANT MOUSE-Y
+// MOUSE-BUTTONS ( -- a ) Variable: the buttons held now: bit 0 left, 1 right, 2 middle
+$770C18 CONSTANT MOUSE-BUTTONS
+// MOUSE-WHEEL ( -- a ) Variable: the wheel's clicks, summed (one way +, the other -)
+$770C1C CONSTANT MOUSE-WHEEL
+// MOUSE-HOT ( -- a ) two cells: the pixel of the pointer's pattern that is at MOUSE-X
+// MOUSE-Y (column, row)
+$770C20 CONSTANT MOUSE-HOT
+// MOUSE-CLICKS ( -- a ) three cells: the presses of the left, right and middle button,
+// counted by the frame interrupt
+$770C60 CONSTANT MOUSE-CLICKS
+// MOUSE-SEEN ( -- a ) three cells: MOUSE-CLICKS as MOUSE-CLICK? saw them last
+CREATE MOUSE-SEEN  0 , 0 , 0 ,
+
+// (PROW) ( a n row p -- ) a row of pattern p from the string a n: # white (1), + black
+// (16), anything else left as it is
+: (PROW) ( a n row p -- )
+    2SWAP 16 MIN 0 ?DO                          ( row p a )
+        DUP I + C@
+        DUP 35 = 1 AND  SWAP 43 = 16 AND  OR    // # 1, + 16, else 0
+        ?DUP IF I 4 PICK 4 PICK PATTERN-PIXEL! THEN
+    LOOP  DROP 2DROP ;
+// (PMASK) ( mask colour row p -- ) the pixels of a row of pattern p in the colour:
+// those whose bit is 1 in mask, bit 15 the column 0
+: (PMASK) ( mask colour row p -- )
+    16 0 DO
+        3 PICK  $8000 I RSHIFT AND IF  2 PICK I 3 PICK 3 PICK PATTERN-PIXEL!  THEN
+    LOOP  2DROP 2DROP ;
+// (ARROW) ( -- a ) the arrow: 16 rows of two cells, the white pixels and the black
+// edge, bit 15 the column 0
+CREATE (ARROW)
+    $0000 , $8000 ,   $0000 , $C000 ,   $4000 , $A000 ,   $6000 , $9000 ,
+    $7000 , $8800 ,   $7800 , $8400 ,   $7C00 , $8200 ,   $7E00 , $8100 ,
+    $7F00 , $8080 ,   $7F80 , $8040 ,   $7C00 , $83E0 ,   $6C00 , $9200 ,
+    $4600 , $A900 ,   $0600 , $C900 ,   $0300 , $8480 ,   $0000 , $0300 ,
+// MOUSE-ARROW ( p -- ) an arrow into pattern p: white with a black edge, its tip at
+// column 0, row 0 (the hot spot 0 0)
+: MOUSE-ARROW ( p -- )
+    0 OVER PATTERN-FILL
+    16 0 DO
+        I 2* CELLS (ARROW) +                    ( p a )
+        DUP @  1 I 4 PICK (PMASK)               // white
+        CELL+ @  16 I 3 PICK (PMASK)            // black
+    LOOP  DROP ;
+// MOUSE-POINTER ( p hx hy -- ) sprite 0 the pointer: pattern p, its pixel hx hy (column,
+// row) at MOUSE-X MOUSE-Y; shown, and the mouse followed
+: MOUSE-POINTER ( p hx hy -- )
+    MOUSE-HOT CELL+ !  MOUSE-HOT !
+    MOUSE-X @ MOUSE-HOT @ -  MOUSE-Y @ MOUSE-HOT CELL+ @ -  ROT 0 SPRITE
+    3 MOUSE-FLAGS ! ;
+// MOUSE-ON ( -- ) follow the mouse and show its pointer (an arrow, pattern 63, as
+// sprite 0) in the middle of the screen
+: MOUSE-ON ( -- )
+    0 MOUSE-FLAGS !
+    639 $770C28 !  479 $770C2C !            // how far MOUSE-X and MOUSE-Y go
+    320 MOUSE-X !  240 MOUSE-Y !  0 MOUSE-BUTTONS !  0 MOUSE-WHEEL !
+    KBD-IO 12 + @ DROP  KBD-IO 16 + @ DROP  // what it did before: gone
+    MOUSE-CLICKS MOUSE-SEEN 3 CELLS MOVE
+    63 MOUSE-ARROW  63 0 0 MOUSE-POINTER ;
+// MOUSE-OFF ( -- ) the mouse no longer followed, the pointer (sprite 0) hidden
+: MOUSE-OFF ( -- )  0 MOUSE-FLAGS !  0 SPRITE-OFF ;
+// MOUSE-HIDE ( -- ) hide the pointer; the mouse is still followed
+: MOUSE-HIDE ( -- )  1 MOUSE-FLAGS !  0 SPRITE-OFF ;
+// MOUSE-SHOW ( -- ) show the pointer again (after MOUSE-HIDE)
+: MOUSE-SHOW ( -- )  3 MOUSE-FLAGS !  0 SPRITE-ON ;
+// MOUSE@ ( -- x y buttons ) where the pointer is, and the buttons held now (bit 0 left,
+// 1 right, 2 middle)
+: MOUSE@ ( -- x y buttons )  MOUSE-X @ MOUSE-Y @ MOUSE-BUTTONS @ ;
+// MOUSE-XY! ( x y -- ) put the pointer at x y (kept on the screen by the next move)
+: MOUSE-XY! ( x y -- )  0 MAX 479 MIN MOUSE-Y !  0 MAX 639 MIN MOUSE-X ! ;
+// MOUSE-CELL ( -- col row ) the text cell under the pointer (col 0 .. 79, row 0 .. 59)
+: MOUSE-CELL ( -- col row )  MOUSE-X @ 8 /  MOUSE-Y @ 8 / ;
+// MOUSE-BUTTON? ( n -- f ) button n (0 left, 1 right, 2 middle) is held down now
+: MOUSE-BUTTON? ( n -- f )  1 SWAP LSHIFT MOUSE-BUTTONS @ AND 0<> ;
+// MOUSE-CLICK? ( n -- f ) button n (0 left, 1 right, 2 middle) went down since the last
+// MOUSE-CLICK? n (or MOUSE-ON); the frame interrupt counts the presses, so none is
+// lost however late this asks
+: MOUSE-CLICK? ( n -- f )
+    0 MAX 2 MIN CELLS  DUP MOUSE-CLICKS + @  SWAP MOUSE-SEEN +   ( c a )
+    2DUP @ <> >R ! R> ;
+
+SPRITES-OFF  0 SPRITE-IO !              // COLD: no sprites, no HOLD, no interrupt
+COLLISIONS 2DROP  SPRITES-OVER? DROP    // and no old findings
 
 FORTH-WORDLIST SET-CURRENT             // the rest into FORTH again
 

@@ -37,12 +37,15 @@
 //                               +24 T1COUNT, +32 FREQ
 //   0xFFFF_C000 - 0xFFFF_CFFF   the sound's sample memory: two banks of 1024 samples,
 //                               two to a word (bank 0 at C000, bank 1 at C800)
-//   0xFFFF_8000 - 0xFFFF_BFFF   the video unit (../display/video.v), whose own
+//   0xFFFF_4000 - 0xFFFF_BFFF   the video unit (../display/video.v), whose own
 //                               addresses (18 bits) are mapped so:
+//                               0xFFFF_4000 - 0x7FFF  sprite patterns video 0x34000 - 0x37FFF
 //                               0xFFFF_8000 - 0x9FFF  font RAM      video 0x20000 - 0x21FFF
 //                               0xFFFF_A000 - 0xAFFF  registers     video 0x30000 - 0x30FFF
 //                                   (0xA020 text_base, 0xA024 pixel_base,
-//                                    0xA400 - 0xA7FF the palette)
+//                                    0xA040 - 0xA04F the sprites' registers,
+//                                    0xA400 - 0xA7FF the palette,
+//                                    0xA800 - 0xA8FF the sprite table)
 //                               0xFFFF_B000 - 0xBFFF  mode RAM      video 0x31000 - 0x31FFF
 //   anything else               reads 0, writes are ignored
 //
@@ -153,7 +156,8 @@ module iodec #(
     wire is_font  = (io_addr[15:13] == 3'b100);       // 0x8000 - 0x9FFF
     wire is_regs  = (io_addr[15:12] == 4'hA);
     wire is_modes = (io_addr[15:12] == 4'hB);
-    wire is_vid   = is_font | is_regs | is_modes;
+    wire is_spat  = (io_addr[15:14] == 2'b01);        // 0x4000 - 0x7FFF
+    wire is_vid   = is_font | is_regs | is_modes | is_spat;
     wire is_none  = !(is_uart | is_sd | is_flash | is_kbd | is_timer | is_board | is_audio | is_vid);
 
     assign uart_sel = io_sel & is_uart;
@@ -166,6 +170,7 @@ module iodec #(
     assign vid_sel  = io_sel & is_vid;
     assign vid_addr = is_font ? {5'b10000, io_addr[12:0]} :
                       is_regs ? {6'b110000, io_addr[11:0]} :
+                      is_spat ? {4'b1101,   io_addr[13:0]} :
                                 {6'b110001, io_addr[11:0]};
 
     // ================================================================ the interrupt controller

@@ -3,12 +3,13 @@ demo.fb: the mp32 demo, its graphics and text mixed in blocks of 8 x 8.
   make blocks FB=source/demo.fb FIRST=1024 PORT=COM4
   on the board:  1024 RECEIVE   then  1024 LOAD   (loads it and starts it)
 
-Seven pictures: the title, the palette, lines, circles, boxes, the screen
-split (graphics above, a text window below that scrolls in hardware), and
-the 8 x 8 blocks switched between text and graphics, then from the
-start again: it runs until ESC. A key: the next picture. DEMO starts it
-again. Its words are in the vocabulary DEMOS
-(ALSO DEMOS finds them), DEMO itself in FORTH.
+Eight pictures: the title, the palette, lines, circles, boxes, the screen
+split (graphics above, a text window below that scrolls in hardware),
+sprites (24 flying, the mouse's pointer, collisions), and the 8 x 8
+blocks switched between text and graphics, then from the start again:
+it runs until ESC. A key: the next picture. DEMO starts it again. Its
+words are in the vocabulary DEMOS (ALSO DEMOS finds them), DEMO itself
+in FORTH.
 
 These lines, before the first @block, are a comment: they stay on the PC.
 
@@ -238,6 +239,116 @@ S-SPLIT  T-WINDOW makes the rows 40 .. 59 text and the text window,
          register moves it, no text is copied, and the graphics above
          do not move
 
+@block title="mp32 demo: sprite patterns" type=part
+// sprites: their patterns, drawn pixel by pixel (PATTERN-PIXEL!)
+CREATE SPX 32 CELLS ALLOT   CREATE SPY 32 CELLS ALLOT   // places
+CREATE SVX 32 CELLS ALLOT   CREATE SVY 32 CELLS ALLOT   // speeds
+CREATE HUES  196 , 46 , 21 , 226 , 201 , 51 ,  // red green blue ...
+: SQ ( n -- n*n )  DUP * ;
+: BALL-PIX ( c col row -- colour )   // a pixel of a ball of colour c
+    2* 15 - SWAP 2* 15 -                          ( c dy dx )
+    2DUP 6 + SQ SWAP 6 + SQ + 12 < IF 2DROP DROP 1 EXIT THEN  // shine
+    SQ SWAP SQ +                                  ( c d )
+    DUP 225 < 0= IF 2DROP 0 EXIT THEN             // outside: clear
+    170 > IF DROP 16 THEN ;                       // the rim: black
+: BALL ( c p -- )   // a ball of colour c into pattern p
+    16 0 DO 16 0 DO
+        OVER I J BALL-PIX  I J 3 PICK PATTERN-PIXEL!
+    LOOP LOOP 2DROP ;
+: ROCKET ( p -- )   // a rocket flying right into pattern p
+    >R  0 R@ PATTERN-FILL
+    S"   ++++"            4 R@ (PROW)
+    S"  +####++"          5 R@ (PROW)
+    S" +#########++"      6 R@ (PROW)
+    S" +############+"    7 R@ (PROW)
+    S" +############+"    8 R@ (PROW)
+    S" +#########++"      9 R@ (PROW)
+    S"  +####++"         10 R@ (PROW)
+    S"   ++++"           11 R@ (PROW)
+    202 0 7 R@ PATTERN-PIXEL!  202 0 8 R@ PATTERN-PIXEL!   // flame
+    226 0 6 R@ PATTERN-PIXEL!  226 0 9 R@ PATTERN-PIXEL!
+    R> DROP ;
+: SPEED ( -- v )  7 RND 3 -  ?DUP 0= IF 2 THEN ;   // -3 .. 3, not 0
+: SP-SETUP ( -- )   // sprites 1 .. 20 balls (1 .. 4 big), 21 .. 24
+    6 0 DO I CELLS HUES + @ I 1+ BALL LOOP  7 ROCKET   // rockets
+    25 1 DO
+        592 RND I CELLS SPX + !   424 RND I CELLS SPY + !
+        SPEED I CELLS SVX + !     SPEED I CELLS SVY + !
+        0 0  I 21 < IF I 6 MOD 1+ ELSE 7 THEN  I SPRITE
+        I 5 < IF S-X2 S-Y2 OR I SPRITE-SET THEN
+        I 20 > IF 0 I CELLS SVY + ! THEN      // rockets fly level
+    LOOP ;
+@shadow
+The sprites (../display/sprites.v): 32 of 16 x 16 pixels in hardware,
+over the text and the graphics, a byte a pixel (0 transparent), 64
+patterns; sprite 0 is in front, and after MOUSE-ON it is the mouse's
+pointer.
+
+SPX SPY  the sprites' places (x y of the top left corner), a cell each
+SVX SVY  their speeds, pixels a frame
+HUES     the six colours of the balls (patterns 1 .. 6)
+BALL-PIX ( c col row -- colour ) a ball's pixel: inside the circle of
+         radius 7.5 colour c, its rim black (16), a white shine up on
+         the left, outside 0 (transparent)
+BALL     ( c p -- ) a ball into pattern p, pixel by pixel
+ROCKET   ( p -- ) a rocket into pattern p with (PROW) (the strings:
+         # white, + black), and an orange and yellow flame
+SPEED    ( -- v ) a random speed, -3 .. 3 but not 0
+SP-SETUP the patterns, then sprites 1 .. 24 at random places with
+         random speeds: balls 1 .. 20 (1 .. 4 twice as big: S-X2
+         S-Y2), rockets 21 .. 24
+
+@block title="mp32 demo: sprites" type=part
+// sprites flying, the mouse's pointer, collisions
+: BOUNCE ( a va lim -- )   // a place on by its speed (at va), turned
+    >R OVER @ OVER @ +  DUP 0< OVER R> > OR IF    // back at 0 and lim
+        DROP DUP @ NEGATE OVER !  OVER @ OVER @ +
+    THEN  NIP SWAP ! ;
+: SP-STEP ( n -- )   // sprite n one frame on
+    DUP CELLS >R
+    R@ SPX +  R@ SVX +  608 BOUNCE
+    R@ SPY +  R@ SVY +  440 BOUNCE  R> DROP
+    DUP 20 > IF                     // a rocket looks where it flies
+        DUP CELLS SVX + @ 0< IF S-HFLIP OVER SPRITE-SET
+        ELSE S-HFLIP OVER SPRITE-CLEAR THEN
+    THEN
+    DUP CELLS SPX + @  OVER CELLS SPY + @  ROT SPRITE-XY ;
+: RECOLOUR ( ss -- )   // a ball that touched a sprite: the next colour
+    21 1 DO
+        DUP 1 I LSHIFT AND IF
+            I SPRITE-LOOK@ 63 AND 6 MOD 1+  I SPRITE-PATTERN
+        THEN
+    LOOP DROP ;
+: S-SPRITES ( -- )
+    FRESH
+    S" sprites: 32 of 16 x 16 in hardware; sprite 0 is the mouse" LABEL
+    300 0 DO 640 RND 472 RND 24 RND 232 + P! LOOP     // stars
+    20 20 40 7 T-AREA  1 4 INK  20 20 40 7 BLANKS     // a text box
+    S" balls that touch change their colour" 22 CTR
+    S" they fly in front of text and pixels" 24 CTR
+    MOUSE-ON  SP-SETUP  COLLISIONS 2DROP
+    1200 0 DO
+        25 1 DO I SP-STEP LOOP      // all of them, between two frames
+        COLLISIONS DROP RECOLOUR
+        1 TICK  SKIP? IF LEAVE THEN
+    LOOP
+    SPRITES-OFF  MOUSE-OFF ;
+@shadow
+BOUNCE   ( a va lim -- ) the place at a on by the speed at va; past 0
+         or lim the speed turns round and the place goes the other way
+SP-STEP  ( n -- ) sprite n one frame on: x 0 .. 608, y 0 .. 440; a
+         rocket (21 .. 24) flipped (S-HFLIP) when it flies left; then
+         SPRITE-XY. The hardware takes the whole sprite table in the
+         vertical blank (line 522), so all 24 move in the same frame
+RECOLOUR ( ss -- ) the balls whose bit is in ss (COLLISIONS: they
+         touched another sprite, the mouse's pointer too) get the next
+         of the six patterns
+S-SPRITES  stars (P!) and a text box (T-AREA) under them, the mouse
+         on (MOUSE-ON: sprite 0 an arrow), 24 sprites flying for 20 s:
+         each frame they move (SP-STEP), the collisions of the frame
+         before recolour the balls, then 1 TICK waits for the next
+         frame. At the end all sprites off, the mouse too.
+
 @block title="mp32 demo: blocks, DEMO" type=part
 // every 8 x 8 block text or graphics, both kept; DEMO
 : TEXT-FILL ( -- )   // every text cell, while the blocks show pixels
@@ -262,14 +373,14 @@ S-SPLIT  T-WINDOW makes the rows 40 .. 59 text and the text window,
     80 0 DO I G-COL  1 TICK  SKIP? IF LEAVE THEN LOOP  59 T-ROW
     8 0 DO I CHECKER  30 TICK  SKIP? IF LEAVE THEN LOOP
     200 TICK ;
-: S-END ( -- )  TEXT 0 60 TEXT-WINDOW CLS ;
+: S-END ( -- )  SPRITES-OFF MOUSE-OFF  TEXT 0 60 TEXT-WINDOW CLS ;
 : SCENE ( xt -- )  D-QUIT @ IF DROP ELSE EXECUTE THEN ;
 : (DEMO) ( -- )   // the pictures, again and again until ESC
     FALSE D-QUIT !  FRAMES @ SEED !
     BEGIN
         ['] S-TITLE SCENE  ['] S-PALETTE SCENE  ['] S-LINES SCENE
         ['] S-CIRCLES SCENE  ['] S-BOXES SCENE  ['] S-SPLIT SCENE
-        ['] S-BLOCKS SCENE
+        ['] S-SPRITES SCENE  ['] S-BLOCKS SCENE
     D-QUIT @ UNTIL ;
 
 FORTH-WORDLIST SET-CURRENT      // DEMO into FORTH, DEMOS searched
@@ -286,7 +397,8 @@ S-BLOCKS   a picture of tiles, then the hidden text: T-COL turns it on
            a column at a time, G-COL off again, then checkerboards;
            the mode RAM says text or pixels for each 8 x 8 block, and
            switching it back shows what was there: nothing is redrawn
-S-END      every block text, the text window all 60 rows, blank
+S-END      no sprites, no mouse; every block text, the text window all
+           60 rows, blank
 SCENE      ( xt -- ) a picture, unless ESC was pressed
 (DEMO)     the pictures one after the other, round and round, until
            ESC (D-QUIT): then the scenes left are passed over

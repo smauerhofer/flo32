@@ -56,9 +56,10 @@ come from `../toolchain/bin`.
 | `FFFF_0400` | interrupt controller: +0 PENDING (read), +4 MASK, +8 NUMBER (read), +12 ISR (read) / EOI (write) (`../cpu/irqc.v`) |
 | `FFFF_0500` | SPI flash: +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE (`../sdcard/sdcard.v` again, 21 MHz) |
 | `FFFF_0600` | keyboard and mouse: +0 STATUS, +4 KEYS0, +8 KEYS1, +12 MOUSE, +16 BUTTONS, +20 LEDS, +24 CTRL (`../keyboard/keyboard.v`) |
+| `FFFF_4000 - FFFF_7FFF` | the sprites' patterns: 64 of 16 x 16 bytes, pattern p row r column c at `FFFF_4000 + 256 p + 16 r + c` (write only; `../display/sprites.v`) |
 | `FFFF_0700` | two timers: +0 T0CTRL, +4 T0PERIOD, +8 T0COUNT, +16 T1CTRL, +20 T1PERIOD, +24 T1COUNT, +32 FREQ (`../timer/timer.v`) |
 | `FFFF_8000 - FFFF_9FFF` | the video unit's font RAM: 4 fonts of 2 KB, font f at `FFFF_8000 + 2048 f`; after reset: 0 Latin-1, 1 PETSCII, 2 PETSCII text, 3 the book's font |
-| `FFFF_A000 - FFFF_AFFF` | its registers: `A020` text_base, `A024` pixel_base, `A028` IRQ_LINE, `A02C` IRQ_CTRL, `A030` IRQ_STATUS, `A034` LINE, `A038` SCROLL (the text window: TOP, ROWS << 8, OFFSET << 16), `A400 - A7FF` palette |
+| `FFFF_A000 - FFFF_AFFF` | its registers: `A020` text_base, `A024` pixel_base, `A028` IRQ_LINE, `A02C` IRQ_CTRL, `A030` IRQ_STATUS, `A034` LINE, `A038` SCROLL (the text window: TOP, ROWS << 8, OFFSET << 16), `A040` SPR_CTRL, `A044` SPR_STATUS, `A048` SS_COLL, `A04C` SB_COLL (the sprites), `A400 - A7FF` palette, `A800 - A8FF` the sprite table (sprite n: POS at `A800 + 8n`, LOOK at `+4`) |
 | `FFFF_B000 - FFFF_BFFF` | its mode RAM (which blocks are graphics) |
 | `FFFF_C000 - FFFF_CFFF` | the sound's sample memory: bank 0 at `C000`, bank 1 at `C800`, 1024 samples each, two to a word (write only) |
 
@@ -226,7 +227,18 @@ The display: the line interrupt comes at the end of the visible pixels of line
 IRQ_LINE (or of every line, with IRQ_CTRL bit 2), in time to change the palette or a
 base for the next line in the horizontal blank (6.35 us); the frame interrupt at the
 end of line 479, at the start of the vertical blank. Each has a flag in IRQ_STATUS
-that holds it until the handler clears it. See `../display/video.v`.
+that holds it until the handler clears it. See `../display/video.v`. The sprites'
+collision interrupt (SPR_CTRL bits 1 and 2, `../display/sprites.v`) comes on the
+line interrupt's line 0 too: its handler reads IRQ_STATUS and SPR_STATUS.
+
+## The sprites
+
+32 sprites of 16 x 16 pixels over the text and the graphics (`../display/sprites.v`):
+a colour number a pixel (0 transparent), flips and X2 / Y2 per sprite, 64 patterns,
+sprite 0 in front. The sprite table is copied to the screen in line 522 (unless HOLD),
+so a frame shows one table. Collisions sprite-sprite and sprite-background are
+collected in SS_COLL and SB_COLL. In FORTH: `SPRITE`, `SPRITE-XY`, `PATTERN`, `GRAB`,
+`COLLISIONS`, ...; the mouse's pointer is sprite 0 (`MOUSE-ON`).
 
 ## The buttons
 

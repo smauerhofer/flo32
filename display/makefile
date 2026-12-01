@@ -6,7 +6,8 @@
 #   make test-irq      only the interrupts (video_irq_tb.v: the line and the frame
 #                      interrupt)
 #   make test-clocks   run it at 42 (the processor's clock), 54 and 100 MHz
-#   make size          synthesize the video unit alone and count what it takes
+#   make size          synthesize the video unit alone (with its sprites, sprites.v)
+#                      and count what it takes
 #   make data          make palette.hex, fonts.hex, startfonts.hex, text.hex,
 #                      pixels.hex and modes.hex again
 #
@@ -23,14 +24,14 @@
 BUILD ?= build
 CACHE  = ../cache
 
-BLOCKS = video.v $(CACHE)/cache.v $(CACHE)/sdram.v
+BLOCKS = video.v sprites.v $(CACHE)/cache.v $(CACHE)/sdram.v
 MODELS = $(CACHE)/sdram_model.v
 DATA   = $(BUILD)/fonts.hex $(BUILD)/palette.hex $(BUILD)/text.hex $(BUILD)/pixels.hex \
          $(BUILD)/modes.hex
 
 test: test-video test-irq
 
-$(BUILD)/video_irq_tb.vvp: video_irq_tb.v video.v
+$(BUILD)/video_irq_tb.vvp: video_irq_tb.v video.v sprites.v
 	mkdir -p $(BUILD)
 	iverilog -g2005 -s video_irq_tb -o $@ $^
 
@@ -71,7 +72,7 @@ text.hex pixels.hex modes.hex: tools/make_demo.py
 
 data: palette.hex fonts.hex startfonts.hex text.hex pixels.hex modes.hex
 
-size: video.v
+size: video.v sprites.v
 	yosys -p "read_verilog $^; synth_gowin -top video; stat"
 
 clean:

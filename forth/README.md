@@ -147,6 +147,8 @@ LED0 .. LED2 are the loader's phases; LED3 goes on when FORTH runs.
 | terminal | `EMIT KEY KEY? EKEY TYPE CR SPACE SPACES PAGE AT-XY ACCEPT` (and `(EMIT) (KEY)`, the vectors' defaults) |
 | keys (`EKEY`) | `K-UP K-DOWN K-RIGHT K-LEFT K-HOME K-END K-INSERT K-DELETE K-PRIOR K-NEXT K-F1` (Fn is `K-F1 n + 1-`) |
 | text and graphics (COMPUTER) | `TEXT-WINDOW TEXT-WINDOW@ CLS CLG T-ROW G-ROW T-COL G-COL T-XY G-XY TEXT GRAPHIC T-WINDOW T! P! P@ P-HLINE P-VLINE P-LINE P-RECT G-RECT SCREEN-SAVE SCREEN-RESTORE` |
+| sprites (COMPUTER) | `SPRITE SPRITE-XY SPRITE-XY@ SPRITE-PATTERN SPRITE-ON SPRITE-OFF SPRITE-SET SPRITE-CLEAR SPRITE-LOOK! SPRITE-LOOK@ SPRITES-OFF SPRITES-HOLD SPRITES-SHOW S-ON S-HFLIP S-VFLIP S-X2 S-Y2 PATTERN PATTERN! PATTERN-FILL PATTERN-PIXEL! GRAB COLLISIONS SPRITES-OVER? FRAME-WAIT SPRITE-RAM SPRITE-IO PATTERN-RAM` |
+| the mouse (COMPUTER) | `MOUSE-ON MOUSE-OFF MOUSE-SHOW MOUSE-HIDE MOUSE@ MOUSE-X MOUSE-Y MOUSE-XY! MOUSE-CELL MOUSE-BUTTONS MOUSE-BUTTON? MOUSE-CLICK? MOUSE-WHEEL MOUSE-POINTER MOUSE-ARROW MOUSE-HOT` |
 | numbers out | `HOLD <# # #S #> SIGN . U. .R U.R ? .S DUMP` |
 | numbers in, parsing | `NUMBER? PARSE-NAME PARSE WORD CHAR ( // /* .(` |
 | finding | `(FIND) FIND ' WORDS` |
@@ -537,6 +539,36 @@ shadow blocks).
 
 The editor draws on the screen only (not on the serial port), but the keys can come
 from the keyboard or from the terminal (`make term`).
+
+## Sprites and the mouse
+
+32 sprites of 16 x 16 pixels (`../display/sprites.v`), 64 patterns of 16 x 16 colour
+numbers (0 transparent). A pattern is written with `PATTERN-PIXEL!`, `PATTERN-FILL`,
+`PATTERN!` (256 bytes from memory) or `GRAB` (16 x 16 pixels of the graphics):
+
+```
+0 0 16 16 0 G-RECT  2 2 12 12 196 G-RECT  5 5 6 6 226 G-RECT  // red, yellow (in PIXEL-RAM,
+0 0 5 GRAB                       // shown or not) into pattern 5
+100 80 5 1 SPRITE                // sprite 1 shows it at 100 80
+S-X2 S-Y2 OR 1 SPRITE-SET        // twice as big
+: FLY  300 0 DO  I 80 1 SPRITE-XY  FRAME-WAIT  LOOP ;   FLY
+COLLISIONS . .                   // who touched what (bit n: sprite n)
+```
+
+The hardware takes the sprite table in the vertical blank, so whatever a program
+writes between two `FRAME-WAIT`s shows in one frame.
+
+`MOUSE-ON` follows the mouse: the frame interrupt (vector 17) adds its movement to
+`MOUSE-X` and `MOUSE-Y`, keeps them on the screen, sums the wheel (`MOUSE-WHEEL`) and
+counts each button's presses, and moves sprite 0, an arrow, to the pointer. Then:
+
+```
+MOUSE@ . . .                     // x y buttons
+: CLICKS  BEGIN 0 MOUSE-CLICK? IF MOUSE-CELL SWAP . . CR THEN  KEY? UNTIL ;
+```
+
+`MOUSE-POINTER ( p hx hy -- )` makes pattern p the pointer, its pixel hx hy the hot
+spot; `MOUSE-HIDE`, `MOUSE-SHOW`, `MOUSE-OFF`.
 
 ## Not yet
 

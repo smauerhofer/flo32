@@ -88,12 +88,16 @@
 //                                   window), bits 21..16 OFFSET (0 - ROWS-1); read
 //                                   and write. It counts for the next row the fetch
 //                                   reads, as text_base does.
+//   0x30040 - 0x3004F   the sprites' registers: SPR_CTRL, SPR_STATUS, SS_COLL,
+//                       SB_COLL (sprites.v)
 //   0x30400 - 0x307FF   palette: 256 words, 0x00BBGGRR: red in bits 7..0, green in
 //                       15..8, blue in 23..16. Write only (reads give 0: the display
 //                       reads the palette in every tick).
+//   0x30800 - 0x308FF   the sprite table: 32 sprites, POS and LOOK (sprites.v)
 //   0x31000 - 0x312CF   mode RAM: 3 words for each of the 60 rows: the word at
 //                       0x31000 + r*12 + 4*j holds columns 32*j - 32*j+31 of row r
 //                       (bit i is column 32*j + i): 1 graphics, 0 text
+//   0x34000 - 0x37FFF   the sprites' patterns: 64 of 16 x 16 bytes (sprites.v)
 //
 // The handshake: the processor sets cpu_sel, cpu_we, cpu_be, cpu_addr and cpu_wdata
 // and holds them until cpu_ready is 1. That tick ends the access; for a read,
@@ -121,6 +125,9 @@
 //
 //   irq_line  = LINE & LIE     irq_frame = FRAME & FIE     (on cpu_clk)
 //
+// The sprites' collision interrupt (sprites.v: SSIE, SBIE) is ORed into irq_line: a
+// handler of vector 16 looks at both (IRQ_STATUS and SPR_STATUS).
+//
 // The events happen on the pixel clock and cross to cpu_clk through a toggle and two
 // flip-flops each, as the jobs of the fetch do; IRQ_LINE and EVERY go the other way
 // and are best set in the line before they are to count.
@@ -140,12 +147,15 @@
 // ---------------------------------------------------------------- display side
 // The same ports as the book's display.v, fed by its raster. The picture comes out
 // 9 ticks after the raster: 8 for the reads of a cell (the cell is fetched during
-// one cell and shown during the next) and 1 for the palette. The three *_delayed
-// outputs are delayed to match, so the encoders downstream need no change.
+// one cell and shown during the next) and 1 for the palette. The sprites (sprites.v)
+// put their color number in place of the text's or the graphics' just before the
+// palette, so they add no tick. The three *_delayed outputs are delayed to match, so
+// the encoders downstream need no change.
 //
 // Block memory: 1 block for the line buffer, 1 for the palette, 1 for the mode RAM,
-// 1 for each font. The files that fill them at the start hold words, one a line, in
-// hex: fonts (512 words a font), palette (256 words, 00BBGGRR), modes (180 words).
+// 1 for each font; 12 more for the sprites (sprites.v). The files that fill them at
+// the start hold words, one a line, in hex: fonts (512 words a font), palette (256
+// words, 00BBGGRR), modes (180 words).
 
 module video #(
     parameter FONT_BITS    = 2,              // FONTS = 2^FONT_BITS fonts, at most 16
@@ -295,7 +305,8 @@ module video #(
                    | {frame_event, line_event};
     end
 
-    assign irq_line  = irq_flags[0] & irq_ctrl[0];
+    wire   spr_irq;
+    assign irq_line  = (irq_flags[0] & irq_ctrl[0]) | spr_irq;
     assign irq_frame = irq_flags[1] & irq_ctrl[1];
 
     reg [31:0] irq_value;
@@ -344,10 +355,15 @@ module video #(
         endcase
     end
 
-    // A read of an address where nothing is answers 0 at once.
+    // A read of an address where nothing is answers 0 at once. The sprites answer for
+    // their own addresses (spr_hit).
+    wire        spr_hit, spr_ready;
+    wire [31:0] spr_rdata;
     wire nothing_there = ~(is_font | is_mode | is_regs);
-    assign cpu_ready = cpu_sel & (cpu_we | is_regs | nothing_there | (state == DONE));
-    assign cpu_rdata = is_regs ? regs_value : nothing_there ? 32'h0 : read_value;
+    assign cpu_ready = spr_hit ? spr_ready
+                     : cpu_sel & (cpu_we | is_regs | nothing_there | (state == DONE));
+    assign cpu_rdata = spr_hit ? spr_rdata
+                     : is_regs ? regs_value : nothing_there ? 32'h0 : read_value;
 
     // ================================================================ the fetch
     // On cpu_clk. The display hands over a job at the start of each line: the line
@@ -559,8 +575,19 @@ module video #(
     // number now, its color out of the palette one tick later.
     wire [63:0] pixels_shifted = shown_pixels >> {phase, 3'b000};
     wire        bit_now        = shown_bits[3'd7 - phase];
-    wire [7:0]  number         = show_graphics ? pixels_shifted[7:0] :
+    wire [7:0]  bg_number      = show_graphics ? pixels_shifted[7:0] :
                                  bit_now       ? shown_ink : shown_paper;
+    // not empty, for the sprites' collisions: a graphics pixel not 0, a character's ink
+    wire        bg_opaque      = show_graphics ? (pixels_shifted[7:0] != 8'h00) : bit_now;
+    wire [7:0]  number;                           // with the sprites over it
+
+    sprites sprite_unit (
+        .clk(clk), .x(x), .y(y), .bg_number(bg_number), .bg_opaque(bg_opaque),
+        .number(number),
+        .cpu_clk(cpu_clk), .cpu_sel(cpu_sel), .cpu_we(cpu_we), .cpu_be(cpu_be),
+        .cpu_addr(cpu_addr), .cpu_wdata(cpu_wdata), .hit(spr_hit),
+        .cpu_rdata(spr_rdata), .cpu_ready(spr_ready), .irq(spr_irq)
+    );
     reg  [31:0] color;                            // 0x00BBGGRR
     always @(posedge clk) color <= palette[number];
 

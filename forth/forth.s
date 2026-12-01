@@ -36,6 +36,9 @@
 ;   - QUIT asks for each line with "> " and ends it with " ok".
 ;   - text and graphics: the mode RAM per block (T-ROW, G-COL, T-WINDOW, ...), T! a
 ;     character, P! P@ P-LINE P-HLINE P-VLINE the pixels, CLS, CLG.
+;   - the mouse: the frame interrupt adds its movement to MOUSE-X / MOUSE-Y (kept on
+;     the screen), its buttons and wheel, and puts sprite 0 (the pointer) there; the
+;     words (MOUSE-ON, MOUSE@, SPRITE, ...) are in editor.fs.
 ;   - words written in FORTH: editor.fs, in the image as text (fs_text), compiled by
 ;     COLD (EVALUATE) before the banner: EKEY (a key, the escape sequences of the
 ;     function keys and the arrows made one) and the block editor EDIT.
@@ -57,7 +60,7 @@
 ;   1       an undefined opcode: THROW -256
 ;   4       CONS: the heap is full: THROW -257 (no garbage collector yet)
 ;   8 .. 11 a stack's limit: THROW -3 (PSP overflow), -4, -5 (RSP), -6
-;   17      the display's frame: counts FRAMES
+;   17      the display's frame: counts FRAMES, the clock; follows the mouse
 ;   19      the serial port: received bytes into the input queue; the output queue
 ;           to the transmitter
 ;   20      the keyboard: key codes to characters (US layout), into the input queue
@@ -188,10 +191,15 @@ reset:  B       A, cold                 ; 0  reset
 ; ends with EOI and RTI. T and S are the program's: what a handler pushes it pops.
 
 ; ---------------------------------------------------------------- 17: the frame
+; FRAMES + 1, the clock; then the mouse, while it is followed (D_MOUSE: mouse_frame).
 irq_frame:
         PUSHF
         ISAVE   r24
         ISAVE   r25
+        ISAVE   r26
+        ISAVE   r27
+        ISAVE   r28
+        ISAVE   r29
         LDR3    r24, r30, G_FRAMES      ; FRAMES (JIFFIES) + 1
         INCR    r24
         STR3    r24, r30, G_FRAMES
@@ -214,15 +222,110 @@ irq_frame:
 @sec:   STR3    r24, r30, G_CLOCK
         B       A, @ack
 @jif:   STR3    r24, r30, G_JIFFY
-@ack:   LDR3    r24, r30, G_VIDEO
+@ack:   LDR3    r24, r30, G_DRV         ; the mouse followed?
+        LDR3    r25, r24, D_MOUSE
+        CMPI2   r25, 0
+        B       EQ, @still
+        CALL    mouse_frame
+@still: LDR3    r24, r30, G_VIDEO
         MOVI2   r25, 2
         STR3    r25, r24, $30           ; IRQ_STATUS: FRAME cleared
         LDR3    r24, r30, G_IRQC
         STR3    r24, r24, 12            ; EOI
+        IREST   r29
+        IREST   r28
+        IREST   r27
+        IREST   r26
         IREST   r25
         IREST   r24
         POPF
         RTI
+
+; mouse_frame: the mouse, once a frame (r24 DRIVERS, r25 D_MOUSE). MOUSE (the sums of
+; dx and dy since the last read) is added to MOUSE-X and MOUSE-Y, which stay on the
+; screen (0 .. D_XMAX, 0 .. D_YMAX); BUTTONS gives the buttons now (D_MBTN) and the
+; wheel's clicks (summed in D_MWHEEL); a button that went down counts one more in
+; D_CLICKS (a cell each: the program only reads them, so nothing is lost between
+; the handler and the program). With bit 1 of D_MOUSE, sprite 0's POS = MOUSE-X/Y
+; less the hot spot: the sprite table is copied in line 522, so the pointer moves in
+; the frame that follows. Uses r25 .. r29.
+mouse_frame:
+        LDR3    r26, r30, G_KBD
+        LDR3    r27, r26, 12            ; MOUSE: dy 31..16, dx 15..0 (reading takes them)
+        MOVI2   r29, 16
+        LSL3    r26, r27, r29
+        ASR2    r26, r29                ; dx, signed
+        ASR2    r27, r29                ; dy, signed
+        LDR3    r28, r24, D_MX          ; MOUSE-X + dx, 0 .. XMAX
+        ADD2    r28, r26
+        MOVI2   r29, 0
+        MAX2    r28, r29
+        LDR3    r29, r24, D_XMAX
+        MIN2    r28, r29
+        STR3    r28, r24, D_MX
+        LDR3    r28, r24, D_MY          ; MOUSE-Y + dy, 0 .. YMAX
+        ADD2    r28, r27
+        MOVI2   r29, 0
+        MAX2    r28, r29
+        LDR3    r29, r24, D_YMAX
+        MIN2    r28, r29
+        STR3    r28, r24, D_MY
+        LDR3    r26, r30, G_KBD
+        LDR3    r28, r26, 16            ; BUTTONS: wheel 15..8, buttons 7..0 (takes the wheel)
+        MOVI2   r29, 16
+        LSL3    r26, r28, r29
+        MOVI2   r29, 24
+        ASR2    r26, r29                ; the wheel's clicks, signed
+        LDR3    r27, r24, D_MWHEEL
+        ADD2    r27, r26
+        STR3    r27, r24, D_MWHEEL
+        LSL2    r28, r29                ; the buttons now: bits 7..0 (r29 = 24)
+        LSR2    r28, r29
+        LDR3    r27, r24, D_MBTN        ; the buttons before
+        STR3    r28, r24, D_MBTN
+        MOVI2   r26, -1
+        XOR2    r27, r26
+        AND2    r27, r28                ; the buttons that went down
+        MOVI2   r29, 1
+        MOV2    r26, r27                ; the left one: D_CLICKS + 1
+        AND2    r26, r29
+        LDR3    r28, r24, D_CLICKS
+        ADD2    r28, r26
+        STR3    r28, r24, D_CLICKS
+        LSR2    r27, r29                ; the right one
+        MOV2    r26, r27
+        AND2    r26, r29
+        LDR3    r28, r24, D_CLICKS + 4
+        ADD2    r28, r26
+        STR3    r28, r24, D_CLICKS + 4
+        LSR2    r27, r29                ; the middle one
+        AND2    r27, r29
+        LDR3    r28, r24, D_CLICKS + 8
+        ADD2    r28, r27
+        STR3    r28, r24, D_CLICKS + 8
+        MOVI2   r29, 2                  ; the pointer?
+        AND2    r25, r29
+        B       EQ, @ret
+        LDR3    r26, r24, D_MX          ; X = MOUSE-X - HOTX: bits 10..0
+        LDR3    r29, r24, D_HOTX
+        SUB2    r26, r29
+        MOVI2   r29, 21
+        LSL2    r26, r29
+        LSR2    r26, r29
+        LDR3    r27, r24, D_MY          ; Y = MOUSE-Y - HOTY: bits 26..16
+        LDR3    r28, r24, D_HOTY
+        SUB2    r27, r28
+        LSL2    r27, r29
+        MOVI2   r29, 5
+        LSR2    r27, r29
+        OR2     r26, r27
+        LDR3    r27, r30, G_VIDEO       ; sprite 0's POS: the video registers + $800
+        MOVI2   r28, 1
+        MOVI2   r29, 11
+        LSL2    r28, r29
+        ADD2    r27, r28
+        STR     r26, r27
+@ret:   RET
 
 ; ---------------------------------------------------------------- 22: timer 0
 ; Every millisecond (COLD: T0PERIOD = FREQ / 1000): MILLIS + 1, for MS.
@@ -605,6 +708,7 @@ cold:   CLI
         STR3    r1, r0, D_PREV
         STR3    r1, r0, D_PREV + 4
         STR3    r1, r0, D_CAPS
+        STR3    r1, r0, D_MOUSE         ; the mouse not followed (MOUSE-ON)
 
         ; ---- the cursor: on the row below the loader's lines (row 8 if r14 is not
         ;      in the text)

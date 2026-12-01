@@ -1,6 +1,6 @@
 # mp32 FORTH word reference
 
-Every word, 530 in all, by vocabulary: FORTH (277), COMPUTER (91), EDITOR (78), FILE (69), ROOT (11), SYSTEM (4).
+Every word, 583 in all, by vocabulary: FORTH (277), COMPUTER (144), EDITOR (78), FILE (69), ROOT (11), SYSTEM (4).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `editor.fs` and `source/file.fb` (the words written in
@@ -302,11 +302,15 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## COMPUTER
 
-91 words.
+144 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
 | `(.DATE)` | `( day month year -- )` | F | a date: yyyy-mm-dd |
+| `(ARROW)` | `( -- a )` | F | the arrow: 16 rows of two cells, the white pixels and the black edge, bit 15 the column 0 |
+| `(PMASK)` | `( mask colour row p -- )` | F | the pixels of a row of pattern p in the colour: those whose bit is 1 in mask, bit 15 the column 0 |
+| `(PROW)` | `( a n row p -- )` | F | a row of pattern p from the string a n: # white (1), + black (16), anything else left as it is |
+| `(S11)` | `( u -- n )` | F | the low 11 bits of u, signed |
 | `.00` | `( u -- )` | F | u in two decimal digits (with a leading 0) |
 | `.0R` | `( u w -- )` | F | u in w decimal digits, with leading 0s |
 | `.DATE` | `( -- )` | F | the date: yyyy-mm-dd |
@@ -319,6 +323,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `CLOCK` | `( -- a )` |  | Variable: the time of day, the seconds since midnight (0 .. 86399); 0 at COLD. |
 | `CLOCK-JIFFY` | `( -- a )` |  | Variable: the clock's jiffies into the current second (0 .. VSYNC-RATE - 1); at VSYNC-RATE it is 0 again and CLOCK + 1. |
 | `CLS` | `( -- )` |  | Blank all 60 rows of text (a space in the current colours); the text window unscrolled, the cursor at its top. |
+| `COLLISIONS` | `( -- ss sb )` | F | the sprites that touched another sprite (ss: bit n sprite n) and the background (sb: a graphics pixel not 0, or a character's ink) since the last COLLISIONS; a frame's findings come in once, after it is drawn |
 | `CPU-HZ` | `( -- u )` | F | the processor's ticks a second (the timers' FREQ: 42,000,000) |
 | `CYCLES` | `( -- u )` | F | the processor's ticks so far (the board's TICKS; round at 2^32: 102 s) |
 | `DATE!` | `( day month year -- )` | F | set the date (the time stays) |
@@ -329,11 +334,13 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `FLASH-IO` | `( -- a )` | F | the SPI flash: +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE |
 | `FONT` | `( n f -- )` |  | Load font n from the card (the range FONTS) into font f of the font RAM. |
 | `FONT-RAM` | `( -- a )` | F | the font RAM: 4 fonts of 2 KB, font f at FONT-RAM + 2048 f |
+| `FRAME-WAIT` | `( -- )` | F | wait for the next frame interrupt (FRAMES + 1: the vertical blank starts); the other tasks run meanwhile |
 | `FRAMES` | `( -- a )` |  | Variable: the number of video frames since COLD (counted by the frame interrupt, VSYNC-RATE per second); JIFFIES is the same. |
 | `G-COL` | `( col -- )` |  | Make a column of blocks show graphics. |
 | `G-RECT` | `( x y w h colour -- )` | F | a filled rectangle: x y its top left corner, w h its size; FILL a row of it at a time |
 | `G-ROW` | `( row -- )` |  | Make a row of 8x8 blocks show graphics. |
 | `G-XY` | `( col row -- )` |  | Make one 8x8 block show graphics. |
+| `GRAB` | `( x y p -- )` | F | the 16 x 16 pixels of the graphics (PIXEL-RAM) at x y (0 .. 624, 0 .. 464) into pattern p: draw a sprite with P! P-LINE G-RECT .., then GRAB it |
 | `GRAPHIC` | `( -- )` |  | Make the whole screen show graphics (every block). |
 | `IRQC-IO` | `( -- a )` | F | the interrupt controller: +0 PENDING, +4 MASK, +8 NUMBER, +12 ISR / EOI |
 | `JIFFIES` | `( -- a )` |  | Variable: the jiffies since COLD, one each vertical sync (the frame interrupt); the same as FRAMES. |
@@ -347,6 +354,25 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `LOUDNESS` | `( -- a )` | F | the height of TONE's square wave: 0 .. 32767 (8000 at COLD) |
 | `MILLIS` | `( -- a )` |  | Variable: the milliseconds since COLD, counted by timer 0's interrupt (vector 22); MS waits on it. |
 | `MODE-RAM` | `( -- a )` | F | the mode RAM: 3 cells a text row, bit c mod 32 of cell 3 r + c / 32 is 1: the 8 x 8 block at row r, column c shows pixels |
+| `MOUSE-ARROW` | `( p -- )` | F | an arrow into pattern p: white with a black edge, its tip at column 0, row 0 (the hot spot 0 0) |
+| `MOUSE-BUTTON?` | `( n -- f )` | F | button n (0 left, 1 right, 2 middle) is held down now |
+| `MOUSE-BUTTONS` | `( -- a )` | F | Variable: the buttons held now: bit 0 left, 1 right, 2 middle |
+| `MOUSE-CELL` | `( -- col row )` | F | the text cell under the pointer (col 0 .. 79, row 0 .. 59) |
+| `MOUSE-CLICK?` | `( n -- f )` | F | button n (0 left, 1 right, 2 middle) went down since the last MOUSE-CLICK? n (or MOUSE-ON); the frame interrupt counts the presses, so none is lost however late this asks |
+| `MOUSE-CLICKS` | `( -- a )` | F | three cells: the presses of the left, right and middle button, counted by the frame interrupt |
+| `MOUSE-FLAGS` | `( -- a )` | F | Variable: bit 0 the mouse is followed, bit 1 sprite 0 is the pointer; MOUSE-ON, MOUSE-SHOW, MOUSE-HIDE and MOUSE-OFF set it |
+| `MOUSE-HIDE` | `( -- )` | F | hide the pointer; the mouse is still followed |
+| `MOUSE-HOT` | `( -- a )` | F | two cells: the pixel of the pointer's pattern that is at MOUSE-X |
+| `MOUSE-OFF` | `( -- )` | F | the mouse no longer followed, the pointer (sprite 0) hidden |
+| `MOUSE-ON` | `( -- )` | F | follow the mouse and show its pointer (an arrow, pattern 63, as sprite 0) in the middle of the screen |
+| `MOUSE-POINTER` | `( p hx hy -- )` | F | sprite 0 the pointer: pattern p, its pixel hx hy (column, row) at MOUSE-X MOUSE-Y; shown, and the mouse followed |
+| `MOUSE-SEEN` | `( -- a )` | F | three cells: MOUSE-CLICKS as MOUSE-CLICK? saw them last |
+| `MOUSE-SHOW` | `( -- )` | F | show the pointer again (after MOUSE-HIDE) |
+| `MOUSE-WHEEL` | `( -- a )` | F | Variable: the wheel's clicks, summed (one way +, the other -) |
+| `MOUSE-X` | `( -- a )` | F | Variable: the pointer's x, 0 .. 639 (the frame interrupt moves it; a store puts the pointer there) |
+| `MOUSE-XY!` | `( x y -- )` | F | put the pointer at x y (kept on the screen by the next move) |
+| `MOUSE-Y` | `( column, row )` | F |  |
+| `MOUSE@` | `( -- x y buttons )` | F | where the pointer is, and the buttons held now (bit 0 left, 1 right, 2 middle) |
 | `MS` | `( u -- )` | F | wait u milliseconds (MILLIS); the other tasks run meanwhile |
 | `NOTE` | `( hz ms -- )` | F | TONE, and wait until it has sounded (a tune: NOTE after NOTE; hz 0 a rest) |
 | `P!` | `( x y colour -- )` |  | Set a pixel (x 0..639, y 0..479; outside: nothing). |
@@ -356,7 +382,17 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `P-VLINE` | `( x y0 y1 colour -- )` |  | Draw a vertical line from y0 to y1 (either order), clipped to the screen. |
 | `P@` | `( x y -- colour )` |  | A pixel's colour (0 outside the screen). |
 | `PALETTE` | `( -- a )` | F | the palette: 256 colours, a cell each |
+| `PATTERN` | `( p -- a )` | F | where pattern p (0 .. 63) is in PATTERN-RAM: 16 rows of 16 bytes |
+| `PATTERN!` | `( a p -- )` | F | 256 bytes at a (16 rows of 16 colour numbers) into pattern p |
+| `PATTERN-FILL` | `( colour p -- )` | F | every pixel of pattern p the colour (0: all transparent) |
+| `PATTERN-PIXEL!` | `( colour c r p -- )` | F | the pixel at column c, row r (0 .. 15) of pattern p |
+| `PATTERN-RAM` | `( -- a )` | F | the sprites' 64 patterns of 16 x 16 bytes (write only): pattern p, row r, column c at PATTERN-RAM + 256 p + 16 r + c |
 | `PIXEL-RAM` | `( -- a )` | F | the pixels: 480 lines of 640 bytes, x y at PIXEL-RAM + 640 y + x |
+| `S-HFLIP` | `( -- x )` | F | a bit of a sprite's LOOK: left and right swapped |
+| `S-ON` | `( -- x )` | F | a bit of a sprite's LOOK: the sprite is shown |
+| `S-VFLIP` | `( -- x )` | F | a bit of a sprite's LOOK: top and bottom swapped |
+| `S-X2` | `( -- x )` | F | a bit of a sprite's LOOK: twice as wide (each pixel 2 wide: 32 pixels) |
+| `S-Y2` | `( -- x )` | F | a bit of a sprite's LOOK: twice as high (each pixel 2 high: 32 lines) |
 | `S1-BUTTON` | `( -- )` | F | S1 a button for BUTTON?, no longer the reset (S1-RESET: the reset again; until then only a new bitstream or power brings the reset back) |
 | `S1-RESET` | `( -- )` | F | S1 the reset again (held: the whole computer starts again) |
 | `SAMPLE` | `( n -- )` | F | one sample, -32768 .. 32767, into the sound's queue; waits while the queue is full (SOUND-ON first) |
@@ -375,6 +411,23 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `SOUND-IO` | `( -- a )` | F | the sound: +0 DATA, +4 STATUS, +8 CTRL, +12 DIV, +16 TONE, +20 LEN, +24 BSTATUS, +28 BLEN, +32 READY |
 | `SOUND-OFF` | `( -- )` | F | the tone stopped, the amplifier off |
 | `SOUND-ON` | `( -- )` | F | the amplifier on (TONE, NOTE do it) |
+| `SPRITE` | `( x y p n -- )` | F | sprite n shows pattern p at x y: on, not flipped, not enlarged |
+| `SPRITE-CLEAR` | `( x n -- )` | F | the bits x of sprite n's LOOK cleared |
+| `SPRITE-IO` | `( -- a )` | F | the sprites' registers: +0 SPR_CTRL (bit 0 HOLD, 1 SSIE, 2 SBIE), +4 SPR_STATUS (bit 0 SS, 1 SB, 2 OVER), +8 SS_COLL, +12 SB_COLL |
+| `SPRITE-LOOK!` | `( look n -- )` | F | sprite n's LOOK: the pattern (0 .. 63) ORed with S-ON S-HFLIP S-VFLIP S-X2 S-Y2 |
+| `SPRITE-LOOK@` | `( n -- look )` | F | sprite n's LOOK |
+| `SPRITE-OFF` | `( n -- )` | F | hide sprite n |
+| `SPRITE-ON` | `( n -- )` | F | show sprite n |
+| `SPRITE-PATTERN` | `( p n -- )` | F | sprite n shows pattern p (the rest of its LOOK stays) |
+| `SPRITE-POS` | `( n -- a )` | F | where sprite n's POS is in SPRITE-RAM (its LOOK at a + 4) |
+| `SPRITE-RAM` | `( -- a )` | F | the sprite table: sprite n's POS at SPRITE-RAM + 8 n (x bits 10..0, y bits 26..16, both signed), its LOOK at + 4 (bits 5..0 the pattern, S-ON ..) |
+| `SPRITE-SET` | `( x n -- )` | F | the bits x of sprite n's LOOK set (S-ON S-HFLIP S-VFLIP S-X2 S-Y2, ORed) |
+| `SPRITE-XY` | `( x y n -- )` | F | put sprite n's top left corner at x y (pixels, -1024 .. 1023) |
+| `SPRITE-XY@` | `( n -- x y )` | F | where sprite n's top left corner is |
+| `SPRITES-HOLD` | `( -- )` | F | the screen keeps the sprites as they are until SPRITES-SHOW |
+| `SPRITES-OFF` | `( -- )` | F | hide all 32 sprites (the mouse's pointer too) |
+| `SPRITES-OVER?` | `( -- f )` | F | since the last SPRITES-OVER? a line had more sprites than the hardware had time for (more than 22 wide ones, S-X2): some were left out on it |
+| `SPRITES-SHOW` | `( -- )` | F | the sprite table shows again, all changes since SPRITES-HOLD at once, from the next frame |
 | `T!` | `( c row col ink paper -- )` |  | Put character c at row, col in the colours ink (foreground) and paper (background), in the current font. The row is the screen row, as with AT-XY. |
 | `T-COL` | `( col -- )` |  | Make a column of blocks (all 60 rows) show text. |
 | `T-ROW` | `( row -- )` |  | Make a row of 8x8 blocks show text. |

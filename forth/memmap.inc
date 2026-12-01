@@ -44,8 +44,20 @@ D_PREV      = 0                 ; the last report's six key codes (8 bytes)
 D_CAPS      = 8                 ; Caps Lock: 0 off, 1 on
 
 D_NEW       = 48                ; the report just read (8 bytes)
+; the mouse: followed by the frame interrupt while D_MOUSE is not 0 (editor.fs: MOUSE-ON)
+D_MOUSE     = 12                ; bit 0: followed, bit 1: sprite 0 is the pointer
+D_MX        = 16                ; MOUSE-X: 0 .. D_XMAX
+D_MY        = 20                ; MOUSE-Y: 0 .. D_YMAX
+D_MBTN      = 24                ; the buttons now: bit 0 left, 1 right, 2 middle
+D_MWHEEL    = 28                ; the wheel's clicks, summed
+D_HOTX      = 32                ; the pointer's hot spot: the pixel of its pattern at
+D_HOTY      = 36                ;   MOUSE-X MOUSE-Y
+D_XMAX      = 40                ; 639
+D_YMAX      = 44                ; 479
+D_CLICKS    = $60               ; three cells: the presses of each button, counted
 SD_CSD      = DRIVERS + $40     ; the card's CSD (16 bytes, as it sends them)
 SD_CID      = DRIVERS + $50     ; its CID (16 bytes)
+                                ; DRIVERS + $60 .. $6B: D_CLICKS (the mouse)
 
 ; ---------------------------------------------------------------- OPERATOR
 ; the terminal task that runs the interpreter after COLD; its stacks are the big ones
