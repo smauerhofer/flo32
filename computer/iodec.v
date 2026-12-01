@@ -50,9 +50,17 @@
 //   anything else               reads 0, writes are ignored
 //
 // The handshake is the cache's (see stage4/membus.v): io_sel and the rest are held
-// until io_ready is 1. Each device answers on its own; the decoder only routes io_sel
-// to it and its io_rdata and io_ready back. The board's registers and the addresses
-// with nothing there answer in the tick after io_sel.
+// until io_ready is 1. Each device answers on its own; the decoder routes io_sel to it
+// and its answer back. The board's registers and the addresses with nothing there
+// answer in the tick after io_sel.
+//
+// The answer goes back one tick late, through two registers (done, and the read
+// data): when a device says ready, done is 1 in the next tick, and that tick ends the
+// access for the processor (io_ready, io_rdata). In it the device no longer sees its
+// sel, so it does not take the access twice. An access takes one tick more than the
+// device needs, but the device's ready no longer runs through the bus and the
+// pipeline's stall in the same tick: that path set the processor's clock (35 - 41
+// MHz place-and-route, below its 42 MHz).
 //
 // ---------------------------------------------------------------- the buttons
 //   0xFFFF_020C  CTRL
@@ -92,7 +100,7 @@ module iodec #(
     input  wire [3:0]  io_be,
     input  wire [15:0] io_addr,
     input  wire [31:0] io_wdata,
-    output reg  [31:0] io_rdata,
+    output reg  [31:0] io_rdata,       // registered: see "the answer" below
     output reg         io_ready,
 
     // ---- the serial port
@@ -144,6 +152,9 @@ module iodec #(
     input  wire [7:0]  irq_ack_num
 );
     // ================================================================ which device
+    // sel: io_sel, but not in the tick that ends the access (done, see the answer)
+    reg  done;
+    wire sel = io_sel & ~done;
     wire is_uart  = (io_addr[15:8] == 8'h00);
     wire is_sd    = (io_addr[15:8] == 8'h01);
     wire is_flash = (io_addr[15:8] == 8'h05);
@@ -160,14 +171,14 @@ module iodec #(
     wire is_vid   = is_font | is_regs | is_modes | is_spat;
     wire is_none  = !(is_uart | is_sd | is_flash | is_kbd | is_timer | is_board | is_audio | is_vid);
 
-    assign uart_sel = io_sel & is_uart;
-    assign sd_sel   = io_sel & is_sd;
-    assign flash_sel = io_sel & is_flash;
-    assign kbd_sel  = io_sel & is_kbd;
-    assign timer_sel = io_sel & is_timer;
-    assign audio_sel = io_sel & is_audio;
+    assign uart_sel = sel & is_uart;
+    assign sd_sel   = sel & is_sd;
+    assign flash_sel = sel & is_flash;
+    assign kbd_sel  = sel & is_kbd;
+    assign timer_sel = sel & is_timer;
+    assign audio_sel = sel & is_audio;
     assign audio_addr = is_amem ? {1'b1, io_addr[11:0]} : {5'b00000, io_addr[7:0]};
-    assign vid_sel  = io_sel & is_vid;
+    assign vid_sel  = sel & is_vid;
     assign vid_addr = is_font ? {5'b10000, io_addr[12:0]} :
                       is_regs ? {6'b110000, io_addr[11:0]} :
                       is_spat ? {4'b1101,   io_addr[13:0]} :
@@ -182,7 +193,7 @@ module iodec #(
     irqc controller (
         .clk(clk), .reset(reset), .lines(lines),
         .irq(irq), .irq_num(irq_num), .ack(irq_ack), .ack_num(irq_ack_num),
-        .io_sel(io_sel & is_irqc & !here_ready_w), .io_we(io_we), .io_be(io_be),
+        .io_sel(sel & is_irqc & !here_ready_w), .io_we(io_we), .io_be(io_be),
         .io_addr(io_addr[3:2]), .io_wdata(io_wdata), .io_rdata(irqc_rdata)
     );
 
@@ -190,7 +201,7 @@ module iodec #(
     reg  [31:0] ticks;
     reg         here_ready;            // the board's registers, and nothing: a tick
     assign here_ready_w = here_ready;
-    wire        here_sel = io_sel & (is_board | is_none);
+    wire        here_sel = sel & (is_board | is_none);
     wire        board_we = here_sel & !here_ready & io_we & (io_addr[15:8] == 8'h02);
 
     // ---- the buttons: CTRL, and a press of each, debounced
@@ -254,14 +265,26 @@ module iodec #(
         endcase
 
     // ================================================================ the answer
+    // the device's answer, as it gives it
+    reg  [31:0] dev_rdata;
+    reg         dev_ready;
     always @* begin
-        if (is_uart)      begin io_rdata = uart_rdata; io_ready = uart_ready; end
-        else if (is_sd)   begin io_rdata = sd_rdata;   io_ready = sd_ready;   end
-        else if (is_flash) begin io_rdata = flash_rdata; io_ready = flash_ready; end
-        else if (is_kbd)  begin io_rdata = kbd_rdata;  io_ready = kbd_ready;  end
-        else if (is_timer) begin io_rdata = timer_rdata; io_ready = timer_ready; end
-        else if (is_audio) begin io_rdata = audio_rdata; io_ready = audio_ready; end
-        else if (is_vid)  begin io_rdata = vid_rdata;  io_ready = vid_ready;  end
-        else              begin io_rdata = here_rdata; io_ready = here_ready; end
+        if (is_uart)      begin dev_rdata = uart_rdata; dev_ready = uart_ready; end
+        else if (is_sd)   begin dev_rdata = sd_rdata;   dev_ready = sd_ready;   end
+        else if (is_flash) begin dev_rdata = flash_rdata; dev_ready = flash_ready; end
+        else if (is_kbd)  begin dev_rdata = kbd_rdata;  dev_ready = kbd_ready;  end
+        else if (is_timer) begin dev_rdata = timer_rdata; dev_ready = timer_ready; end
+        else if (is_audio) begin dev_rdata = audio_rdata; dev_ready = audio_ready; end
+        else if (is_vid)  begin dev_rdata = vid_rdata;  dev_ready = vid_ready;  end
+        else              begin dev_rdata = here_rdata; dev_ready = here_ready; end
+    end
+
+    // ... and to the processor a tick later: done ends the access
+    wire answered = sel & dev_ready;
+    initial begin done = 1'b0; io_ready = 1'b0; io_rdata = 32'h0; end
+    always @(posedge clk) begin
+        done     <= ~reset & answered;
+        io_ready <= ~reset & answered;
+        if (answered) io_rdata <= dev_rdata;
     end
 endmodule
