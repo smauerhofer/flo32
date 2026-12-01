@@ -139,6 +139,12 @@ $FFFF0500 CONSTANT FLASH-IO
 // KBD-IO ( -- a ) the keyboard and the mouse: +0 STATUS, +4 KEYS0, +8 KEYS1, +12 MOUSE,
 // +16 BUTTONS, +20 LEDS, +24 CTRL
 $FFFF0600 CONSTANT KBD-IO
+// KEY-DELAY ( -- a ) Variable: the ms a key is held before it repeats (500 at COLD; 0:
+// no repeat). The kernel's keyboard handler and timer 0 keep it in DRIVERS + $78.
+$770C78 CONSTANT KEY-DELAY
+// KEY-RATE ( -- a ) Variable: the ms between the repeats of a held key (33 at COLD:
+// 30 a second)
+$770C7C CONSTANT KEY-RATE
 // TIMER-IO ( -- a ) the two timers: +0 T0CTRL, +4 T0PERIOD, +8 T0COUNT, +16 T1CTRL,
 // +20 T1PERIOD, +24 T1COUNT, +32 FREQ
 $FFFF0700 CONSTANT TIMER-IO
