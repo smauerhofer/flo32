@@ -4,7 +4,11 @@
 //
 //   A text block:     a character. Each character is a 32-bit word:
 //                         byte 0   the character's code
-//                         byte 1   the font (of FONTS fonts in the font RAM)
+//                         byte 1   bits 3..0 the font (of FONTS fonts in the font
+//                                  RAM; FONT_BITS of them count), bit 7 BLINK: the
+//                                  character blinks, bit 6 FLASH: its ink and paper
+//                                  swap places while blinking characters are shown
+//                                  (a cursor; bits 5..4 not used)
 //                         byte 2   the paper color (0 - 255)
 //                         byte 3   the ink color   (0 - 255)
 //   A graphics block: 8 x 8 pixels, 1 byte each: a color (0 - 255).
@@ -88,6 +92,18 @@
 //                                   window), bits 21..16 OFFSET (0 - ROWS-1); read
 //                                   and write. It counts for the next row the fetch
 //                                   reads, as text_base does.
+//   0x3003C             BLINK       bits 5..0 RATE: the frames a blinking character
+//                                   is shown, and then the frames it is hidden (30
+//                                   after the FPGA is loaded: once a second at 60
+//                                   frames; 0: blinking characters are always shown);
+//                                   bit 8 HIDDEN (read only): 1 while they are hidden.
+//                                   A hidden character is drawn all in its paper
+//                                   color, and its ink counts for no collision. A
+//                                   FLASH character is drawn inverted while HIDDEN
+//                                   is 0 and as it is while HIDDEN is 1: with RATE 0
+//                                   it stays inverted. Its collisions are its ink's,
+//                                   whichever way it is drawn.
+//                                   HIDDEN changes in the vertical blank only.
 //   0x30040 - 0x3004F   the sprites' registers: SPR_CTRL, SPR_STATUS, SS_COLL,
 //                       SB_COLL (sprites.v)
 //   0x30400 - 0x307FF   palette: 256 words, 0x00BBGGRR: red in bits 7..0, green in
@@ -276,7 +292,7 @@ module video #(
 
     wire        line_event  = line_sync[2]  != line_sync[1];
     wire        frame_event = frame_sync[2] != frame_sync[1];
-    wire [5:0]  irq_reg     = cpu_addr[7:2];          // 10 IRQ_LINE, 11 IRQ_CTRL, 12 IRQ_STATUS, 13 LINE, 14 SCROLL
+    wire [5:0]  irq_reg     = cpu_addr[7:2];          // 10 IRQ_LINE, 11 IRQ_CTRL, 12 IRQ_STATUS, 13 LINE, 14 SCROLL, 15 BLINK
 
     // ---- the text window (SCROLL)
     reg  [5:0]  scroll_top    = 6'd0;
@@ -288,6 +304,29 @@ module video #(
             if (cpu_be[0]) scroll_top    <= cpu_wdata[5:0];
             if (cpu_be[1]) scroll_rows   <= cpu_wdata[13:8];
             if (cpu_be[2]) scroll_offset <= cpu_wdata[21:16];
+        end
+    end
+
+    // ---- blinking (BLINK): counted in frames, on cpu_clk; the frame event comes at the
+    // end of line 479, so HIDDEN changes in the vertical blank
+    reg  [5:0]  blink_rate   = 6'd30;
+    reg  [5:0]  blink_count  = 6'd0;
+    reg         blink_hidden = 0;
+
+    always @(posedge cpu_clk) begin
+        if (write & at_irq & (irq_reg == 6'd15) & cpu_be[0]) begin
+            blink_rate  <= cpu_wdata[5:0];
+            blink_count <= 6'd0;
+            if (cpu_wdata[5:0] == 6'd0) blink_hidden <= 0;
+        end else if (frame_event) begin
+            if (blink_rate == 6'd0) begin
+                blink_count  <= 6'd0;
+                blink_hidden <= 0;
+            end else if (blink_count >= blink_rate - 6'd1) begin
+                blink_count  <= 6'd0;
+                blink_hidden <= ~blink_hidden;
+            end else
+                blink_count  <= blink_count + 6'd1;
         end
     end
 
@@ -317,6 +356,7 @@ module video #(
             6'd12:   irq_value = {30'h0, irq_flags};
             6'd13:   irq_value = {22'h0, line_y};    // steady for a line after its event
             6'd14:   irq_value = {10'h0, scroll_offset, 2'b0, scroll_rows, 2'b0, scroll_top};
+            6'd15:   irq_value = {23'h0, blink_hidden, 2'b0, blink_rate};
             default: irq_value = 32'h0;
         endcase
 
@@ -463,6 +503,10 @@ module video #(
     always @(posedge clk) request_sync <= {request_sync[0], request};
     wire processor_waits = (request_sync[1] != answer);
 
+    // HIDDEN, brought over to the pixel clock (it changes in the vertical blank)
+    reg [1:0]  blink_sync = 0;
+    always @(posedge clk) blink_sync <= {blink_sync[0], blink_hidden};
+
     wire [2:0] phase  = x[2:0];
     wire [6:0] column = x[9:3];                 // 0 to 99; 0 to 79 are visible
     wire [5:0] row    = y[8:3];                 // 0 to 59 visible
@@ -546,6 +590,8 @@ module video #(
     reg [7:0]  next_font_row = 0;
     reg [63:0] shown_pixels = 0;                  // graphics: pixel p in byte p
     reg [7:0]  shown_bits = 0, shown_paper = 0, shown_ink = 0;
+    reg        shown_hidden = 0;                  // a blinking character, now hidden
+    reg        shown_swap = 0;                    // a flashing character, now inverted
     reg        serving = 0;                       // a processor read is under way
 
     always @(posedge clk) begin
@@ -565,6 +611,8 @@ module video #(
                 shown_bits    <= next_font_row;
                 shown_paper   <= char_word[23:16];
                 shown_ink     <= char_word[31:24];
+                shown_hidden  <= char_word[15] & blink_sync[1];
+                shown_swap    <= char_word[14] & ~blink_sync[1];
                 show_graphics <= fetch_graphics;
             end
             default: ;
@@ -574,9 +622,9 @@ module video #(
     // The pixel of this tick is pixel number 'phase' of the cell before: its color
     // number now, its color out of the palette one tick later.
     wire [63:0] pixels_shifted = shown_pixels >> {phase, 3'b000};
-    wire        bit_now        = shown_bits[3'd7 - phase];
-    wire [7:0]  bg_number      = show_graphics ? pixels_shifted[7:0] :
-                                 bit_now       ? shown_ink : shown_paper;
+    wire        bit_now        = shown_bits[3'd7 - phase] & ~shown_hidden;
+    wire [7:0]  bg_number      = show_graphics           ? pixels_shifted[7:0] :
+                                 (bit_now ^ shown_swap)  ? shown_ink : shown_paper;
     // not empty, for the sprites' collisions: a graphics pixel not 0, a character's ink
     wire        bg_opaque      = show_graphics ? (pixels_shifted[7:0] != 8'h00) : bit_now;
     wire [7:0]  number;                           // with the sprites over it

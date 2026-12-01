@@ -55,9 +55,16 @@ D_HOTY      = 36                ;   MOUSE-X MOUSE-Y
 D_XMAX      = 40                ; 639
 D_YMAX      = 44                ; 479
 D_CLICKS    = $60               ; three cells: the presses of each button, counted
+; the keyboard's auto-repeat (irq_kbd sets the key, timer 0's handler repeats it)
+D_RKEY      = $6C               ; the key code held down and repeating, 0 none
+D_RMOD      = $70               ; the modifiers of the last report
+D_RCNT      = $74               ; ms until the next repeat
+D_RDELAY    = $78               ; KEY-DELAY: ms before the first repeat (0: no repeat)
+D_RRATE     = $7C               ; KEY-RATE: ms between repeats
 SD_CSD      = DRIVERS + $40     ; the card's CSD (16 bytes, as it sends them)
 SD_CID      = DRIVERS + $50     ; its CID (16 bytes)
                                 ; DRIVERS + $60 .. $6B: D_CLICKS (the mouse)
+                                ; DRIVERS + $6C .. $7F: the keyboard's auto-repeat
 
 ; ---------------------------------------------------------------- OPERATOR
 ; the terminal task that runs the interpreter after COLD; its stacks are the big ones
@@ -133,6 +140,9 @@ TEXT        = $780000           ; 60 rows of 80 cells
 TEXT_END    = TEXT + 60 * 80 * 4
 PIXELS      = $790000           ; 480 lines of 640 bytes
 V_SCROLL    = $38               ; the video unit's SCROLL: TOP, ROWS << 8, OFFSET << 16
+V_BLINK     = $3C               ; the video unit's BLINK: RATE (frames shown, then hidden), bit 8 HIDDEN
+BLINK       = $8000             ; a text cell's (and COLOURS') bit 15: the character blinks
+FLASH       = $4000             ; bit 14: ink and paper swap while blinking characters are shown (the cursor)
 MODES       = $FFFFB000         ; the mode RAM: 3 words a row, bit c%32 of word r*3 + c/32: 1 graphics
 FONTRAM     = $FFFF8000         ; font f at FONTRAM + 2048 * f; 0 Latin-1, 1 .. 2 PETSCII, 3 the book's
 INK_GREEN   = 82                ; $5FFF00, the PET's green
@@ -147,7 +157,7 @@ G_INWAIT    = $10 - $80         ; the task (UP) asleep in KEY: woken by the inpu
 G_OUTWAIT   = $14 - $80         ; the task asleep in EMIT (queue full): woken by TX
 G_COL       = $18 - $80         ; the cursor
 G_ROW       = $1C - $80
-G_COLOURS   = $20 - $80         ; font, paper, ink (the text cell's bytes 1..3)
+G_COLOURS   = $20 - $80         ; font (+ BLINK), paper, ink (the text cell's bytes 1..3)
 G_FRAMES    = $24 - $80         ; counted by the frame interrupt (vector 17)
 G_TICKS     = $28 - $80         ; MILLIS: the ms since COLD, counted by timer 0 (vector 22)
 G_HEAP      = $2C - $80         ; the start of the free memory

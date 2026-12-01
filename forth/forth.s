@@ -328,7 +328,10 @@ mouse_frame:
 @ret:   RET
 
 ; ---------------------------------------------------------------- 22: timer 0
-; Every millisecond (COLD: T0PERIOD = FREQ / 1000): MILLIS + 1, for MS.
+; Every millisecond (COLD: T0PERIOD = FREQ / 1000): MILLIS + 1, for MS. Then the
+; keyboard's auto-repeat: while a key is held (D_RKEY, set by irq_kbd), D_RCNT counts
+; down; at the end the key is pressed once more (kbd_repeat) and D_RCNT starts again
+; from KEY-RATE.
 irq_timer0:
         PUSHF
         ISAVE   r24
@@ -336,7 +339,20 @@ irq_timer0:
         LDR3    r24, r30, G_TICKS       ; MILLIS + 1
         INCR    r24
         STR3    r24, r30, G_TICKS
-        LDR3    r24, r30, G_TIMER
+        LDR3    r24, r30, G_DRV         ; a key held down?
+        LDR3    r25, r24, D_RKEY
+        CMPI2   r25, 0
+        B       EQ, @ack
+        LDR3    r25, r24, D_RCNT
+        CMPI2   r25, 1
+        B       LE, @fire
+        ADDI2   r25, -1
+        STR3    r25, r24, D_RCNT
+        B       A, @ack
+@fire:  LDR3    r25, r24, D_RRATE       ; the next one after KEY-RATE ms
+        STR3    r25, r24, D_RCNT
+        CALL    kbd_repeat
+@ack:   LDR3    r24, r30, G_TIMER
         LDR3    r25, r30, G_T0ACK
         STR3    r25, r24, 0             ; T0CTRL: F, OVR cleared (EN, IE kept)
         LDR3    r24, r30, G_IRQC
@@ -345,6 +361,48 @@ irq_timer0:
         IREST   r24
         POPF
         RTI
+
+; kbd_repeat: the held key D_RKEY once more, with the modifiers held now (D_RMOD),
+; through kbd_press. Only while the input queue is empty: a program that is slow to
+; read does not find a pile of repeats after the key is let go. A device plugged in
+; or out (GONE in STATUS: the keyboard may be gone with the key down) ends the
+; repeat; GONE is cleared. r24 DRIVERS; keeps every register but r25.
+kbd_repeat:
+        ISAVE   r1
+        ISAVE   r4
+        ISAVE   r5
+        ISAVE   r6
+        ISAVE   r7
+        ISAVE   r26
+        ISAVE   r27
+        ISAVE   r28
+        ISAVE   r29
+        LDR3    r25, r30, G_KBD
+        LDR     r26, r25                ; STATUS: GONE?
+        MOVI2   r27, $10
+        AND2    r26, r27
+        B       EQ, @here
+        STR     r27, r25                ; GONE cleared
+        MOVI2   r26, 0
+        STR3    r26, r24, D_RKEY        ; no more repeats
+        B       A, @ret
+@here:  LDR3    r26, r30, G_INHEAD      ; the queue empty?
+        LDR3    r27, r30, G_INTAIL
+        CMP2    r26, r27
+        B       NE, @ret
+        LDR3    r5, r24, D_RKEY
+        LDR3    r1, r24, D_RMOD
+        CALL    kbd_press
+@ret:   IREST   r29
+        IREST   r28
+        IREST   r27
+        IREST   r26
+        IREST   r7
+        IREST   r6
+        IREST   r5
+        IREST   r4
+        IREST   r1
+        RET
 
 ; ---------------------------------------------------------------- 19: the serial port
 ; RX: every byte that came, into the input queue. TX (while TXIE is on): bytes from
@@ -439,6 +497,9 @@ inq_put:
 ; Page Down become the escape sequences an xterm sends (kbd_special: ESC [ A, ESC O P,
 ; ESC [ 15 ~, ...), so the keyboard and a terminal on the serial port give the same
 ; bytes; EKEY reads them as one key, ACCEPT leaves them out.
+; Auto-repeat: the last key pressed (not Caps Lock) is kept in D_RKEY until a report
+; no longer holds it; timer 0's handler presses it again after KEY-DELAY ms, then every
+; KEY-RATE ms (kbd_repeat). D_RMOD follows the modifiers of every report.
 ; The handler uses r0 .. r7 and r24 .. r29: all kept on the interrupts' stack.
 irq_kbd:
         PUSHF
@@ -466,7 +527,21 @@ irq_kbd:
         LDR3    r2, r25, 8              ; KEYS1: keys 3 .. 6 (takes the report)
         STR3    r1, r24, D_NEW
         STR3    r2, r24, D_NEW + 4
-        MOVI2   r3, 2                   ; byte 2 .. 7: the key codes
+        STR3    r1, r24, D_RMOD         ; the repeat takes the modifiers held now
+        LDR3    r5, r24, D_RKEY         ; the key repeating: still down?
+        CMPI2   r5, 0
+        B       EQ, @keys
+        MOVI2   r6, 2
+@held:  ADD3    r4, r24, r6
+        LDRB3   r7, r4, D_NEW
+        CMP2    r7, r5
+        B       EQ, @keys
+        INCR    r6
+        CMPI2   r6, 8
+        B       LO, @held
+        MOVI2   r5, 0                   ; let go: no more repeats
+        STR3    r5, r24, D_RKEY
+@keys:  MOVI2   r3, 2                   ; byte 2 .. 7: the key codes
 @key:   ADD3    r4, r24, r3
         LDRB3   r5, r4, D_NEW
         CMPI2   r5, 4
@@ -479,7 +554,14 @@ irq_kbd:
         INCR    r6
         CMPI2   r6, 8
         B       LO, @old
-        CALL    kbd_press               ; new: pressed now
+        CALL    kbd_press               ; new: pressed now (r5 kept)
+        CMPI2   r5, $39                 ; Caps Lock does not repeat
+        B       EQ, @nextk
+        LDR3    r4, r24, D_RDELAY       ; KEY-DELAY 0: no repeat
+        CMPI2   r4, 0
+        B       EQ, @nextk
+        STR3    r5, r24, D_RKEY         ; the last key pressed repeats
+        STR3    r4, r24, D_RCNT         ; after KEY-DELAY ms
 @nextk: INCR    r3
         CMPI2   r3, 8
         B       LO, @key
@@ -709,6 +791,13 @@ cold:   CLRE
         STR3    r1, r0, D_PREV + 4
         STR3    r1, r0, D_CAPS
         STR3    r1, r0, D_MOUSE         ; the mouse not followed (MOUSE-ON)
+        STR3    r1, r0, D_RKEY          ; no key repeating
+        STR3    r1, r0, D_RCNT
+        STR3    r1, r0, D_RMOD
+        LDA     r2, 500                 ; KEY-DELAY: 500 ms before the first repeat
+        STR3    r2, r0, D_RDELAY
+        MOVI2   r2, 33                  ; KEY-RATE: then one every 33 ms (30 a second)
+        STR3    r2, r0, D_RRATE
 
         ; ---- the cursor: on the row below the loader's lines (row 8 if r14 is not
         ;      in the text)
@@ -1197,7 +1286,7 @@ blank_words:
         NEXT    r7, @l
         RET
 
-; the cursor: the cell's ink and paper swapped while KEY waits
+; the cursor: the cell's FLASH bit set while KEY waits (it flashes at BLINK-RATE)
 cursor_on:
         LDR3    r0, r30, G_CURSOR
         CMPI2   r0, 0
@@ -1214,15 +1303,9 @@ cursor_off:
 cursor_flip:                            ; uses r0 .. r4
         CALL    cell_addr
         LDR     r1, r0                  ; ink (byte 3), paper (byte 2), font, code
-        MOVI2   r3, 8
-        LSR3    r2, r1, r3
-        XOR2    r2, r1                  ; byte 2: ink XOR paper
-        LDA     r4, $00FF0000
-        AND2    r2, r4
-        XOR2    r1, r2                  ; the paper becomes the ink ...
-        LSL2    r2, r3
-        XOR2    r1, r2                  ; ... and the ink the paper
-        STR     r1, r0
+        LDA     r4, FLASH
+        XOR2    r1, r4                  ; the cell's FLASH: the video unit swaps its
+        STR     r1, r0                  ; ink and paper at BLINK-RATE
 cursor_ret:
         RET
 
@@ -3097,8 +3180,37 @@ cmove_down:
         ADD2    r0, r7
         STR     r9, r0
 @ret:   RET
+; COLOURS ( -- a ): the colours EMIT and T! write in: the text cell's bytes 1 .. 3,
+; font + BLINK (bit 15), paper << 16, ink << 24
+        GLOBV   w_colours, w_tstore, "COLOURS", 7, G_COLOURS
+; BLINK ( -- ), -BLINK ( -- ): what EMIT and T! write from now on blinks, does not
+; (bit 15 of COLOURS)
+        HEAD    w_blink, w_colours, "BLINK", 5, 0, 0
+        LDR3    r1, r30, G_COLOURS
+        LDA     r2, BLINK
+        OR2     r1, r2
+        STR3    r1, r30, G_COLOURS
+        RET
+        HEAD    w_noblink, w_blink, "-BLINK", 6, 0, 0
+        LDR3    r1, r30, G_COLOURS
+        LDA     r2, BLINK
+        OR2     r1, r2
+        XOR2    r1, r2                  ; the bit set, then cleared
+        STR3    r1, r30, G_COLOURS
+        RET
+; BLINK-RATE ( n -- ): blinking characters shown for n frames, then hidden for n
+; (the video unit's BLINK, 0 .. 63; 30 after the FPGA is loaded: once a second;
+; 0: they do not blink)
+        HEAD    w_blinkrate, w_noblink, "BLINK-RATE", 10, 0, 0
+        MOVR    r1, T
+        DROP
+        MOVI2   r2, 63
+        AND2    r1, r2
+        LDR3    r2, r30, G_VIDEO
+        STR3    r1, r2, V_BLINK
+        RET
 ; P! ( x y colour -- ): a pixel
-        HEAD    w_pixstore, w_tstore, "P!", 2, 0, 0
+        HEAD    w_pixstore, w_blinkrate, "P!", 2, 0, 0
         MOVR    r7, T
         DROP
         MOVR    r1, T

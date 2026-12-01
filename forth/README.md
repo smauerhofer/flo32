@@ -77,7 +77,9 @@ LED0 .. LED2 are the loader's phases; LED3 goes on when FORTH runs.
   even in the middle of a word. OPERATOR has 4096 cells of each.
 - **Input**: one queue of 1 KB that the serial port's interrupt (vector 19) and the
   keyboard's (vector 20: USB key codes to characters, the **US layout**, Shift, Caps
-  Lock, Ctrl) fill. The keys without a character (F1 .. F12, the arrows, Insert,
+  Lock, Ctrl) fill. A key held down repeats (timer 0: after `KEY-DELAY` ms, 500,
+  then every `KEY-RATE` ms, 33; only while the queue is empty, so nothing piles up
+  behind a slow program). The keys without a character (F1 .. F12, the arrows, Insert,
   Delete, Home, End, Page Up, Page Down) go in as the escape sequences an xterm sends
   (`ESC [ A`, `ESC O P`, `ESC [ 15 ~`, ...), so the keyboard and a terminal on the
   serial port give the same bytes: `EKEY` makes one key of them, `ACCEPT` leaves them
@@ -146,7 +148,7 @@ LED0 .. LED2 are the loader's phases; LED3 goes on when FORTH runs.
 | tasks | `PAUSE STOP WAKE SLEEP` |
 | terminal | `EMIT KEY KEY? EKEY TYPE CR SPACE SPACES PAGE AT-XY ACCEPT` (and `(EMIT) (KEY)`, the vectors' defaults) |
 | keys (`EKEY`) | `K-UP K-DOWN K-RIGHT K-LEFT K-HOME K-END K-INSERT K-DELETE K-PRIOR K-NEXT K-F1` (Fn is `K-F1 n + 1-`) |
-| text and graphics (COMPUTER) | `TEXT-WINDOW TEXT-WINDOW@ CLS CLG T-ROW G-ROW T-COL G-COL T-XY G-XY TEXT GRAPHIC T-WINDOW T! P! P@ P-HLINE P-VLINE P-LINE P-RECT G-RECT SCREEN-SAVE SCREEN-RESTORE` |
+| text and graphics (COMPUTER) | `TEXT-WINDOW TEXT-WINDOW@ CLS CLG T-ROW G-ROW T-COL G-COL T-XY G-XY TEXT GRAPHIC T-WINDOW T! COLOURS BLINK -BLINK BLINK-RATE P! P@ P-HLINE P-VLINE P-LINE P-RECT G-RECT SCREEN-SAVE SCREEN-RESTORE` |
 | sprites (COMPUTER) | `SPRITE SPRITE-XY SPRITE-XY@ SPRITE-PATTERN SPRITE-ON SPRITE-OFF SPRITE-SET SPRITE-CLEAR SPRITE-LOOK! SPRITE-LOOK@ SPRITES-OFF SPRITES-HOLD SPRITES-SHOW S-ON S-HFLIP S-VFLIP S-X2 S-Y2 PATTERN PATTERN! PATTERN-FILL PATTERN-PIXEL! GRAB COLLISIONS SPRITES-OVER? FRAME-WAIT SPRITE-RAM SPRITE-IO PATTERN-RAM` |
 | the mouse (COMPUTER) | `MOUSE-ON MOUSE-OFF MOUSE-SHOW MOUSE-HIDE MOUSE@ MOUSE-X MOUSE-Y MOUSE-XY! MOUSE-CELL MOUSE-BUTTONS MOUSE-BUTTON? MOUSE-CLICK? MOUSE-WHEEL MOUSE-POINTER MOUSE-ARROW MOUSE-HOT` |
 | numbers out | `HOLD <# # #S #> SIGN . U. .R U.R ? .S DUMP` |
@@ -180,6 +182,9 @@ y 0 .. 479, one byte each, a colour of the palette. What lies outside is left ou
 | `TEXT` `GRAPHIC` | ( -- ) | every block text / graphics |
 | `T-WINDOW` | ( top rows -- ) | a stripe: those rows text and the text window (`TEXT-WINDOW`), every other row graphics |
 | `T!` | ( c row col ink paper -- ) | a character in its colours (the font of the cursor's colours) |
+| `COLOURS` | ( -- a ) | the colours `EMIT` and `T!` write in: font + BLINK (`$8000`), paper << 16, ink << 24 |
+| `BLINK` `-BLINK` | ( -- ) | what `EMIT` and `T!` write from now on blinks, does not |
+| `BLINK-RATE` | ( n -- ) | blinking characters shown n frames, then hidden n (30 after reset: once a second; 0: no blinking); the cursor flashes at the same rate |
 | `P!` | ( x y colour -- ) | a pixel |
 | `P@` | ( x y -- colour ) | a pixel's colour (0 outside) |
 | `P-HLINE` | ( x0 x1 y colour -- ) | a horizontal line |
@@ -574,7 +579,7 @@ spot; `MOUSE-HIDE`, `MOUSE-SHOW`, `MOUSE-OFF`.
 
 - the multitasking words: `TASK`, `TERMINAL`, `ACTIVATE`, `GET`, `RELEASE`, ...
   (`tasks.md`); `MS` on the timers
-- `ALLOCATE`; keys that repeat while held down (the keyboard sends each press once)
+- `ALLOCATE`
 - the card's waits (a write can take up to a second) do not `PAUSE` yet
 - doubles beyond `UM*`, `UM/MOD`, `M*`, `S>D`; `VALUE`, `CASE`, `:NONAME`
 - other keyboard layouts (the table `kbd_table` at the end of `forth.s`)

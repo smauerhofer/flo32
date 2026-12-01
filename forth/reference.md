@@ -1,6 +1,6 @@
 # mp32 FORTH word reference
 
-Every word, 583 in all, by vocabulary: FORTH (277), COMPUTER (144), EDITOR (78), FILE (69), ROOT (11), SYSTEM (4).
+Every word, 589 in all, by vocabulary: FORTH (277), COMPUTER (150), EDITOR (78), FILE (69), ROOT (11), SYSTEM (4).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `editor.fs` and `source/file.fb` (the words written in
@@ -302,7 +302,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## COMPUTER
 
-144 words.
+150 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -311,12 +311,15 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `(PMASK)` | `( mask colour row p -- )` | F | the pixels of a row of pattern p in the colour: those whose bit is 1 in mask, bit 15 the column 0 |
 | `(PROW)` | `( a n row p -- )` | F | a row of pattern p from the string a n: # white (1), + black (16), anything else left as it is |
 | `(S11)` | `( u -- n )` | F | the low 11 bits of u, signed |
+| `-BLINK` | `( -- )` |  | What EMIT and T! write from now on does not blink. |
 | `.00` | `( u -- )` | F | u in two decimal digits (with a leading 0) |
 | `.0R` | `( u w -- )` | F | u in w decimal digits, with leading 0s |
 | `.DATE` | `( -- )` | F | the date: yyyy-mm-dd |
 | `.STAMP` | `( secs -- )` | F | a time stamp (the seconds since 1970-01-01): yyyy-mm-dd hh:mm |
 | `.TIME` | `( -- )` | F | the time of day: hh:mm:ss |
 | `BEEP` | `( -- )` | F | a short beep: 880 Hz, 100 ms (the program goes on) |
+| `BLINK` | `( -- )` |  | What EMIT and T! write from now on blinks (bit 15 of COLOURS). |
+| `BLINK-RATE` | `( n -- )` |  | Blinking characters are shown for n frames, then hidden for n (0 .. 63; 30 after the FPGA is loaded: once a second; 0: they do not blink, and the cursor stays inverted). |
 | `BUTTON?` | `( n -- f )` | F | button n (1 S1, 2 S2) pressed since the last BUTTON? n; S1 only after S1-BUTTON |
 | `BUTTONS@` | `( -- x )` | F | the buttons as they are now: bit 0 S1, bit 1 S2 (1 pressed) |
 | `CLG` | `( -- )` |  | Fill every pixel with the current paper colour. |
@@ -324,6 +327,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `CLOCK-JIFFY` | `( -- a )` |  | Variable: the clock's jiffies into the current second (0 .. VSYNC-RATE - 1); at VSYNC-RATE it is 0 again and CLOCK + 1. |
 | `CLS` | `( -- )` |  | Blank all 60 rows of text (a space in the current colours); the text window unscrolled, the cursor at its top. |
 | `COLLISIONS` | `( -- ss sb )` | F | the sprites that touched another sprite (ss: bit n sprite n) and the background (sb: a graphics pixel not 0, or a character's ink) since the last COLLISIONS; a frame's findings come in once, after it is drawn |
+| `COLOURS` | `( -- a )` |  | Variable: the colours EMIT and T! write in, the text cell's bytes 1 .. 3: the font + BLINK ($8000), the paper << 16, the ink << 24. |
 | `CPU-HZ` | `( -- u )` | F | the processor's ticks a second (the timers' FREQ: 42,000,000) |
 | `CYCLES` | `( -- u )` | F | the processor's ticks so far (the board's TICKS; round at 2^32: 102 s) |
 | `DATE!` | `( day month year -- )` | F | set the date (the time stays) |
@@ -345,6 +349,8 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `IRQC-IO` | `( -- a )` | F | the interrupt controller: +0 PENDING, +4 MASK, +8 NUMBER, +12 ISR / EOI |
 | `JIFFIES` | `( -- a )` |  | Variable: the jiffies since COLD, one each vertical sync (the frame interrupt); the same as FRAMES. |
 | `KBD-IO` | `( -- a )` | F | the keyboard and the mouse: +0 STATUS, +4 KEYS0, +8 KEYS1, +12 MOUSE, +16 BUTTONS, +20 LEDS, +24 CTRL |
+| `KEY-DELAY` | `( -- a )` | F | Variable: the ms a key is held before it repeats (500 at COLD; 0: no repeat). The kernel's keyboard handler and timer 0 keep it in DRIVERS + $78. |
+| `KEY-RATE` | `( -- a )` | F | Variable: the ms between the repeats of a held key (33 at COLD: 30 a second) |
 | `LED-OFF` | `( n -- )` | F | LED n (0 .. 5) off |
 | `LED-ON` | `( n -- )` | F | LED n (0 .. 5) on |
 | `LED-TOGGLE` | `( n -- )` | F | LED n (0 .. 5) the other way |
