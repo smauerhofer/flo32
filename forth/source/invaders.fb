@@ -14,7 +14,7 @@ the march its ripple); the cannon, its shot, the bombs and the UFO are
 sprites, 16 x 16 with S-X2 S-Y2: one pattern pixel is one field pixel.
 
 Keys (the USB keyboard: held keys are read from the keyboard's last
-report): Left / Right or A / D move, Space fires, P pauses, M sound on /
+report): Left / Right or A / D move, Up or W fires, P pauses, M sound on /
 off, ESC ends. INVADERS starts it again; its words are in the vocabulary
 INVADE (ALSO INVADE finds them), INVADERS itself in FORTH.
 
@@ -57,8 +57,10 @@ CREATE BT 3 CELLS ALLOT    CREATE BON 3 CELLS ALLOT
     8 2 DO
       DUP KEYS-HELD I + C@ = IF DROP TRUE UNLOOP EXIT THEN
     LOOP DROP FALSE ;
-: PRESSED? ( code a -- f )   // it went down since the last look
-    SWAP HELD? DUP ROT DUP @ >R ! R> 0= AND ;
+: EDGE? ( f a -- f )   // f now, not at the last look (a: was)
+    OVER SWAP DUP @ >R ! R> 0= AND ;
+: PRESSED? ( code a -- f )  SWAP HELD? SWAP EDGE? ;
+: FIRE-KEY? ( -- f )  $52 HELD? $1A HELD? OR ;   // Up, W
 : DRAIN ( -- )  BEGIN KEY? WHILE KEY DROP REPEAT ;
 : SND ( hz ms -- )  MUTE @ IF 2DROP ELSE TONE THEN ;
 @shadow
@@ -74,7 +76,7 @@ KEYS-HELD  the keyboard's last report, kept by the kernel's keyboard
            bytes 2 .. 7 the USB codes of the keys held down now. KEY
            only gives a character when a key goes down; a game needs to
            know which keys are held: Left $50, Right $4F, A $04, D $07,
-           Space $2C, P $13, M $10, ESC $29.
+           Up $52, W $1A, P $13, M $10, ESC $29.
 
 The variables: SCORE HI LIVES WAVE; BONUS: the extra life at 1500 was
 given; SHOTS the shots fired (the UFO's points depend on it); DYING the
@@ -90,6 +92,9 @@ BX BY BT BON  the three bombs: place, type (0 .. 2), flying
 RND       ( n -- u ) a random number (a linear congruential generator,
           seeded from FRAMES by NEW-GAME)
 HELD?     ( code -- f ) the key is held down now
+EDGE?     ( f a -- f ) f is true now and was not at the last look (a: a
+          variable, the state before)
+FIRE-KEY? ( -- f ) Up or W is held
 PRESSED?  ( code a -- f ) the key went down since the last PRESSED? of
           that key (a: a variable, the key's state before)
 DRAIN     ( -- ) the characters the keys typed are dropped (the input
@@ -316,9 +321,11 @@ VARIABLE TX  VARIABLE TY  VARIABLE TI  VARIABLE TP
     1 PP INK   62 32 AT S" = ? MYSTERY" TXT
     62 35 AT S" = 30 POINTS" TXT  62 38 AT S" = 20 POINTS" TXT
     62 41 AT S" = 10 POINTS" TXT
-    15 PP INK  58 45 AT S" <- ->   MOVE" TXT
-    58 47 AT S" SPACE   FIRE" TXT  58 49 AT S" P       PAUSE" TXT
-    58 51 AT S" M       SOUND" TXT  58 53 AT S" ESC     QUIT" TXT ;
+    15 PP INK  58 45 AT S" <- -> A D   MOVE" TXT
+    58 47 AT S" UP  W       FIRE" TXT
+    58 49 AT S" P           PAUSE" TXT
+    58 51 AT S" M           SOUND" TXT
+    58 53 AT S" ESC         QUIT" TXT ;
 : BIG ( x y p n -- )  DUP >R SPRITE  S-X2 S-Y2 OR R> SPRITE-SET ;
 : ICONS ( -- )   // the table's pictures: sprites 7 .. 10
     456 252 35 7 BIG  456 276 38 8 BIG
@@ -484,8 +491,8 @@ RACK-STEP  once a frame (not while an invader explodes)
     $50 HELD? $04 HELD? OR IF -1 PX +! THEN     // Left, A
     $4F HELD? $07 HELD? OR IF  1 PX +! THEN     // Right, D
     PX @ 8 MAX 203 MIN PX !  PX @ 2* 424 1 SPRITE-XY ;
-: FIRE ( -- )   // Space: a shot, when none is flying
-    $2C FIRE-WAS PRESSED?  SHOT? @ 0= AND IF
+: FIRE ( -- )   // Up or W: a shot, when none is flying
+    FIRE-KEY? FIRE-WAS EDGE?  SHOT? @ 0= AND IF
       PX @ 6 + SX !  208 SY !  TRUE SHOT? !  1 SHOTS +!
       SX @ 2* SY @ 2* 37 2 BIG  1600 40 SND
     THEN ;
@@ -499,7 +506,7 @@ The cannon: PX its left edge (field pixels 8 .. 203), y 212; sprite 1
 at 2 PX, 424 (pattern 32, S-X2 S-Y2).
 END-SHOT   the shot is gone
 PLAYER-STEP  Left / A, Right / D: a pixel a frame
-FIRE       Space (once per press: PRESSED?) when no shot flies: a shot
+FIRE       Up or W (once per press: EDGE?) when no shot flies: a shot
            from the cannon's tip, sprite 2
 SHOT-HIT?  ( y -- f ) the field pixel the shot's tip goes into: white
            an invader (HIT-INV), green a shield (ERODE above the tip);
@@ -682,12 +689,12 @@ PLAY-STEP one frame: the points shown, the rack landed (the last
     SCORE @ HI @ MAX HI !  SHOW-HI  SOUND-OFF
     QUIT? @ IF EXIT THEN
     S" GAME  OVER" MSG  180 0 DO FRAME-WAIT DRAIN LOOP ;
-: ATTRACT ( -- f )   // true: Space, a game; false: ESC
+: ATTRACT ( -- f )   // true: Up or W, a game; false: ESC
     QUIT? @ IF FALSE EXIT THEN
-    S" PRESS SPACE TO PLAY" MSG  TRUE FIRE-WAS !
+    S" PRESS UP OR W TO PLAY" MSG  TRUE FIRE-WAS !
     BEGIN FRAME-WAIT DRAIN
       $29 HELD? IF FALSE EXIT THEN
-      $2C FIRE-WAS PRESSED? IF TRUE EXIT THEN
+      FIRE-KEY? FIRE-WAS EDGE? IF TRUE EXIT THEN
     AGAIN ;
 : SETUP ( -- )
     SPRITES-OFF MOUSE-OFF  0 60 TEXT-WINDOW CLS  GRAPHIC
@@ -713,7 +720,7 @@ FRAME     wait for the frame (FRAME-WAIT: the vertical blank), hold the
 NEW-GAME  3 cannons, wave 1, the score 0, the cannon at the left
 GAME      frames until the game is over (or ESC); then the hi-score,
           "GAME OVER" for 3 seconds
-ATTRACT   ( -- f ) "PRESS SPACE TO PLAY" (the field of wave 1 behind)
+ATTRACT   ( -- f ) "PRESS UP OR W TO PLAY" (the field of wave 1 behind)
 SETUP     the screen: graphics, the columns 56 .. 79 text (T-COL), the
           panel; the images, the patterns, the icons
 END-GAME  no sprites, no sound, the screen all text, blank
