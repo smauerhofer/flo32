@@ -415,7 +415,7 @@ module decode (
         8'h42, 8'h82, 8'hC2:                                                       // JSRS, JSR, JSRL
                begin a_const = next; rb(R_); push_(RSP, 1); rd_(R_, RES_A); call = 1; end
         // ---------------------------------------------------- MOVR
-        8'h43: if (b1[7]) ;                                                        // bit 7 must be 0
+        8'h4C: if (b1[7]) ;                                                        // bit 7 must be 0
                else if (in_file) begin
                    if (to_t) begin ra(reg6); rd_(T_,  RES_A); end                  // MOVR T, <reg>
                    else      begin ra(T_);   rd_(reg6, RES_A); end                 // MOVR <reg>, T
@@ -516,7 +516,7 @@ module decode (
                    else        begin d_store = 1; rb(ml); d_wdata = 1; end              // STR3: data on B
                end
         // ---------------------------------------------------- MOV2, MOVI2
-        8'h83: if (mov_ok) begin                                                   // dst = src / imm8
+        8'h8C: if (mov_ok) begin                                                   // dst = src / imm8
                    d_alu_op = A_ADD; d_cin = CIN_0;                                // y = 0 + B; no flags
                    if (movi)             b_const = {{24{b2[7]}}, b2};                 // imm8, sign-extended
                    else if (smf)         rb(sm);

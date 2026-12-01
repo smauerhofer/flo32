@@ -102,8 +102,10 @@ A word that is not inlined is called with the shortest call that reaches it:
 `JSRS` (2 bytes, -128 .. 127), `JSR` (3 bytes, 32 KB), `JSRL` (4 bytes, 8 MB).
 
 `;` compiles `RET`, or, when the last thing compiled is a call and nothing jumps to the
-place after it, turns that call into a jump (a tail call): `JSR` -> `B A` (`CBR`, also
-3 bytes), `JSRL` -> `CBRL` (4 bytes), `JSRS` -> `CBR`.
+place after it, turns that call into a jump (a tail call): `JSRS` -> `JMPS`, `JSR` ->
+`JMP`, `JSRL` -> `JMPL`. Each jump is its call's opcode + 1 (`$42` -> `$43`, `$82` ->
+`$83`, `$C2` -> `$C3`) with the same offset, so `;` only sets bit 0 of the opcode byte;
+the code does not change size, and the jump, like the call, is redirected in decode.
 
 ### Inlining
 

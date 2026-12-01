@@ -681,7 +681,7 @@ public sealed class Assembler(AssemblerOptions? options = null) : IEvalContext
     }
 
     private static bool IsPseudo(string name) =>
-        name.ToUpperInvariant() is "LIT" or "CALL" or "B" or "JMP" or "LEA" or "NEXT";
+        name.ToUpperInvariant() is "LIT" or "CALL" or "GOTO" or "B" or "LEA" or "NEXT";
 
     // ------------------------------------------------------------------ instructions
 
@@ -701,11 +701,12 @@ public sealed class Assembler(AssemblerOptions? options = null) : IEvalContext
                     Operand = ParseExpr(t, ops[0].Start, ops[0].End, sl),
                 });
                 return;
-            case "CALL":
+            case "CALL" or "GOTO":
                 Need(ops, 1, 1, word);
                 AddStmt(new InstrStmt
                 {
-                    Src = sl, Sec = CurrentSection, Mode = InstrMode.CallAuto, Form = OperandForm.Rel, Size = 2,
+                    Src = sl, Sec = CurrentSection, Mode = mn == "CALL" ? InstrMode.CallAuto : InstrMode.JumpAuto,
+                    Form = OperandForm.Rel, Size = 2,
                     Operand = ParseExpr(t, ops[0].Start, ops[0].End, sl),
                 });
                 return;
@@ -717,20 +718,14 @@ public sealed class Assembler(AssemblerOptions? options = null) : IEvalContext
                     Operand = ParseExpr(t, ops[0].Start, ops[0].End, sl),
                 });
                 return;
-            case "B" or "JMP":
+            case "B":
             {
-                int cond = Isa.Conditions["A"];
-                var target = ops.Count > 0 ? ops[^1] : default;
-                if (mn == "B")
-                {
-                    Need(ops, 2, 2, word);
-                    cond = ParseCondition(t, ops[0]);
-                }
-                else Need(ops, 1, 1, word);
+                Need(ops, 2, 2, word);
+                int cond = ParseCondition(t, ops[0]);
                 AddStmt(new InstrStmt
                 {
                     Src = sl, Sec = CurrentSection, Mode = InstrMode.BranchAuto, Form = OperandForm.CondRel, Size = 3,
-                    Cond = cond, Operand = ParseExpr(t, target.Start, target.End, sl),
+                    Cond = cond, Operand = ParseExpr(t, ops[1].Start, ops[1].End, sl),
                 });
                 return;
             }
@@ -1148,6 +1143,7 @@ public sealed class Assembler(AssemblerOptions? options = null) : IEvalContext
                 long n = Isa.ToSigned32(c.Num);
                 return Isa.FitsSigned(n, 8) ? 2 : Isa.FitsSigned(n, 16) ? 3 : Isa.FitsSigned(n, 24) ? 4 : 6;
             case InstrMode.CallAuto:
+            case InstrMode.JumpAuto:
                 for (int len = 2; len <= 3; len++)
                     if (RelFits(v, i, len, (len - 1) * 8)) return len;
                 return 4;
@@ -1506,7 +1502,9 @@ public sealed class Assembler(AssemblerOptions? options = null) : IEvalContext
             }
             case OperandForm.Rel:
             {
-                data[a] = len switch { 2 => 0x42, 3 => 0x82, _ => 0xC2 };
+                // JSRS / JSR / JSRL 0x42 / 0x82 / 0xC2; JMPS / JMP / JMPL one more (bit 0)
+                bool jump = i.Mode == InstrMode.JumpAuto || (i.Op is { } o && (o.Opcode & 1) != 0);
+                data[a] = (byte)(((len - 1) << 6) | (jump ? 0x03 : 0x02));
                 var type = len switch { 2 => RelocType.Rel8, 3 => RelocType.Rel16, _ => RelocType.Rel24 };
                 Relative(i, v, type, (len - 1) * 8, col);
                 return;

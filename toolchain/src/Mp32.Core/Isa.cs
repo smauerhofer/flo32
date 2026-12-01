@@ -11,7 +11,7 @@ public enum OperandForm
     CondLocal,
     /// <summary>CBR / CBRL: condition in byte 1 bits 7..4, signed offset in the rest.</summary>
     CondRel,
-    /// <summary>JSRS / JSR / JSRL: signed offset in bytes 1..n.</summary>
+    /// <summary>JSRS / JSR / JSRL, JMPS / JMP / JMPL: signed offset in bytes 1..n.</summary>
     Rel,
     /// <summary>MOVR / ADDR .. CMPR: byte 1 = 0, direction (bit 6), register (5..0).</summary>
     RegMove,
@@ -171,7 +171,8 @@ public static class Isa
         new("UNEXT", 0x48, OperandForm.Local, "if R != 0: R = R - 1, jump within the line; else drop R (pop the return stack into R)"),
         new("CJMPL", 0x41, OperandForm.CondLocal, "conditional jump within the line"),
         new("JSRS",  0x42, OperandForm.Rel, "call, 8-bit offset"),
-        new("MOVR",  0x43, OperandForm.RegMove, "move between T and a register"),
+        new("JMPS",  0x43, OperandForm.Rel, "jump, 8-bit offset (JSRS + 1: a tail call)"),
+        new("MOVR",  0x4C, OperandForm.RegMove, "move between T and a register"),
         new("ENTER", 0x46, OperandForm.UImm, "push FP on the return stack, FP = RSP, RSP -= 4n (n words, 8 bits)"),
         new("LSLI",  0x47, OperandForm.ShiftImm, "T = T << n (n = 0 .. 31)"),
         new("LSRI",  0x47, OperandForm.ShiftImm, "T = T >> n, 0s in"),
@@ -193,6 +194,7 @@ public static class Isa
         new("LIT16", 0x80, OperandForm.Imm, "T = 16-bit signed constant"),
         new("CBR",   0x81, OperandForm.CondRel, "conditional branch, 12-bit offset"),
         new("JSR",   0x82, OperandForm.Rel, "call, 16-bit offset"),
+        new("JMP",   0x83, OperandForm.Rel, "jump, 16-bit offset (JSR + 1: a tail call)"),
         new("ENTER2", 0x86, OperandForm.UImm, "ENTER with a 16-bit size (words)"),
         new("TTAG",  0x87, OperandForm.Tag, "Z = ((T & mask) == value); T unchanged"),
         new("INTR",  0x49, OperandForm.UImm, "interrupt n (0..255): push R, R = the next instruction, PC = VEC + 4n"),
@@ -214,8 +216,8 @@ public static class Isa
         new("STR3",  0xC5, OperandForm.Mem3, "store a word to base + offset"),
         new("STRH3", 0xC5, OperandForm.Mem3, "store a halfword to base + offset"),
         new("STRB3", 0xC5, OperandForm.Mem3, "store a byte to base + offset"),
-        new("MOV2",  0x83, OperandForm.Mov2, "dst = src, any two registers; no flags"),
-        new("MOVI2", 0x83, OperandForm.MovImm, "dst = a signed 8-bit constant; no flags (byte 1 bit 7 = 1)"),
+        new("MOV2",  0x8C, OperandForm.Mov2, "dst = src, any two registers; no flags"),
+        new("MOVI2", 0x8C, OperandForm.MovImm, "dst = a signed 8-bit constant; no flags (byte 1 bit 7 = 1)"),
         new("ADD2",  0x90, OperandForm.RegReg, "dst = dst + src, any two registers"),
         new("ADC2",  0x91, OperandForm.RegReg, "dst = dst + src + C"),
         new("SUB2",  0x92, OperandForm.RegReg, "dst = dst - src"),
@@ -227,6 +229,7 @@ public static class Isa
         new("LIT24", 0xC0, OperandForm.Imm, "T = 24-bit signed constant"),
         new("CBRL",  0xC1, OperandForm.CondRel, "conditional branch, 20-bit offset"),
         new("JSRL",  0xC2, OperandForm.Rel, "call, 24-bit offset"),
+        new("JMPL",  0xC3, OperandForm.Rel, "jump, 24-bit offset (JSRL + 1: a tail call)"),
         new("ENTER3", 0xC6, OperandForm.UImm, "ENTER with a 24-bit size (words)"),
         new("NEXT3", 0xC8, OperandForm.RegRel, "NEXT2 with a 16-bit offset"),
         new("ADD3",  0xD0, OperandForm.RegRegReg, "dst = src1 + src2, any three registers"),
@@ -242,7 +245,7 @@ public static class Isa
     public static readonly IReadOnlyDictionary<string, Instruction> ByMnemonic =
         Instructions.ToDictionary(i => i.Mnemonic, StringComparer.OrdinalIgnoreCase);
 
-    // MOV2 and MOVI2 share 0x83, INCR .. DECWR 0x44, LSLI .. RORI 0x47, the LDRs 0x84 / 0xC4,
+    // MOV2 and MOVI2 share 0x8C, INCR .. DECWR 0x44, LSLI .. RORI 0x47, the LDRs 0x84 / 0xC4,
     // the STRs 0x85 / 0xC5, SET / SETB 0x4B, SET2 / SETB2 0x8B, ADDI2 / CMPI2 0x8A, ABS / CLZ /
     // PCNT 0x89 (bytes 1, 2 tell them apart): the first one is kept.
     private static readonly Dictionary<byte, Instruction> ByOpcode =

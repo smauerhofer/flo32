@@ -19,8 +19,8 @@ module decoder (
 
     output reg  [31:0] a_const,        // operand A's constant (when d_a_use = 0)
     output reg  [31:0] b_const,        // operand B's constant (when d_b_use = 0)
-    output reg         call,           // a call: decode redirects fetch
-    output wire [31:0] target,         // the target of CBR, CBRL, the calls
+    output reg         call,           // a call or a jump (JSRx, JMPx): decode redirects fetch
+    output wire [31:0] target,         // the target of CBR, CBRL, the calls and jumps
     output reg         d_a_use,
     output reg  [5:0]  d_a_sel,
     output reg         d_b_use,
@@ -190,7 +190,7 @@ module decoder (
     wire       set_ok  = (b1[3:1] == 3'b000);
     wire       set2_ok = (b1[7:6] == 2'b00) & df & (b2[3:1] == 3'b000);
 
-    // MOV2 / MOVI2 (0x83): byte 1 = mode (7: 0 MOV2, 1 MOVI2), 0 (6), the destination
+    // MOV2 / MOVI2 (0x8C): byte 1 = mode (7: 0 MOV2, 1 MOVI2), 0 (6), the destination
     // (5..0); byte 2 = the source register (5..0; bits 7..6 ignored), or for MOVI2 a
     // signed 8-bit constant. The value goes through the ALU as 0 + operand B (no flags).
     // Only the source is read, so both may be in stage 3.
@@ -266,11 +266,11 @@ module decoder (
             8'h81:   offset = {{20{b2[7]}}, b2, b1[3:0]};          // CBR,  12 bits
             8'hC1:   offset = {{12{b3[7]}}, b3, b2, b1[3:0]};      // CBRL, 20 bits
             8'hC4, 8'hC5: offset = {{24{b3[7]}}, b3};              // LDR3 / STR3 imm8 (PC base)
-            8'h42:   offset = {{24{b1[7]}}, b1};                   // JSRS,  8 bits
-            8'h82:   offset = {{16{b2[7]}}, b2, b1};               // JSR,  16 bits
+            8'h42, 8'h43: offset = {{24{b1[7]}}, b1};              // JSRS, JMPS,  8 bits
+            8'h82, 8'h83: offset = {{16{b2[7]}}, b2, b1};          // JSR,  JMP,  16 bits
             8'h88:   offset = {{24{b2[7]}}, b2};                   // NEXT2,  8 bits
             8'hC8:   offset = {{16{b3[7]}}, b3, b2};               // NEXT3, 16 bits
-            default: offset = {{ 8{b3[7]}}, b3, b2, b1};           // JSRL, 24 bits
+            default: offset = {{ 8{b3[7]}}, b3, b2, b1};           // JSRL, JMPL, 24 bits
         endcase
     assign target = next + offset;
 
@@ -286,10 +286,11 @@ module decoder (
     function defined_op(input [7:0] o);
         case (o)
             8'h40, 8'h41, 8'h42, 8'h43, 8'h44, 8'h45, 8'h46, 8'h47, 8'h48, 8'h49, 8'h4A, 8'h4B,
-            8'hC0, 8'hC1, 8'hC2, 8'hC4, 8'hC5, 8'hC6, 8'hC8:  defined_op = 1'b1;
+            8'h4C,
+            8'hC0, 8'hC1, 8'hC2, 8'hC3, 8'hC4, 8'hC5, 8'hC6, 8'hC8:  defined_op = 1'b1;
             default: defined_op = (o <= 8'h3B)                      // NOP .. RDROP
                                | (o >= 8'h50 && o <= 8'h57)        // ADDR .. CMPR
-                               | (o >= 8'h80 && o <= 8'h8B)        // LIT16 .. SET2
+                               | (o >= 8'h80 && o <= 8'h8C)        // LIT16 .. MOV2
                                | (o >= 8'h90 && o <= 8'h97)        // ADD2 .. CMP2
                                | (o >= 8'h98 && o <= 8'h9C)        // LSL2 .. ROR2
                                | (o >= 8'hA0 && o <= 8'hA3)        // MIN2 .. MAXU2
@@ -526,6 +527,9 @@ module decoder (
                begin a_const = target; rb(T_); jump_(b1[7:4], 0); end
         8'h42, 8'h82, 8'hC2:                                                       // JSRS, JSR, JSRL
                begin a_const = next; rb(R_); push_(RSP, 1); rd_(R_, RES_A); call = 1; end
+        // JMPS, JMP, JMPL (the calls + 1: a tail call is the call with bit 0 set): decode
+        // redirects fetch as for a call; execute has nothing to do (a NOP).
+        8'h43, 8'h83, 8'hC3: call = 1;
         // ---------------------------------------------------- counted loops
         // The counter on operand B, 1 on A: y = B - 1 (RSB). Execute branches to d_imm
         // when the counter is not 0 (tz: operand B == 0, before the decrement), and then
@@ -606,7 +610,7 @@ module decoder (
                    rd_(d3, RES_Y);
                end
         // ---------------------------------------------------- MOVR
-        8'h43: if (b1[7]) ;                                                        // bit 7 must be 0
+        8'h4C: if (b1[7]) ;                                                        // bit 7 must be 0
                else if (in_file) begin
                    if (to_t) begin ra(reg6); rd_(T_,  RES_A); end                  // MOVR T, <reg>
                    else      begin ra(T_);   rd_(reg6, RES_A); end                 // MOVR <reg>, T
@@ -707,7 +711,7 @@ module decoder (
                    else        begin d_store = 1; rb(ml); d_wdata = 1; end              // STR3: data on B
                end
         // ---------------------------------------------------- MOV2, MOVI2
-        8'h83: if (mov_ok) begin                                                   // dst = src / imm8
+        8'h8C: if (mov_ok) begin                                                   // dst = src / imm8
                    d_alu_op = A_ADD; d_cin = CIN_0;                                // y = 0 + B; no flags
                    if (movi)             b_const = {{24{b2[7]}}, b2};                 // imm8, sign-extended
                    else if (smf)         rb(sm);

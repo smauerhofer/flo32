@@ -42,6 +42,9 @@ TOOLS   ?= ../toolchain/bin
 AS       = $(TOOLS)/mp32as
 LD       = $(TOOLS)/mp32ld
 IMG      = $(TOOLS)/mp32img
+# the toolchain itself (its .dll: the same on Windows and Linux): when it is built
+# again (an opcode changed, ...), everything assembled with it is built again too
+TOOLDEP  = $(wildcard $(TOOLS)/mp32as.dll $(TOOLS)/mp32ld.dll $(TOOLS)/Mp32.Core.dll)
 # where the image goes in the flash: FLASH_IMAGE in boot.s
 OS_FLASH = 0x400000
 PORT    ?= COM4
@@ -72,21 +75,21 @@ all: test
 # ---------------------------------------------------------------- the boot loader
 boot: $(BUILD)/boot.hex
 
-$(BUILD)/boot.o: boot.s
+$(BUILD)/boot.o: boot.s $(TOOLDEP)
 	mkdir -p $(BUILD)
 	$(AS) -o $@ -l $(BUILD)/boot.lst $<
 
-$(BUILD)/boot.hex: $(BUILD)/boot.o boot.cfg
+$(BUILD)/boot.hex: $(BUILD)/boot.o boot.cfg $(TOOLDEP)
 	$(LD) -C boot.cfg -o $@ -m $(BUILD)/boot.map $(BUILD)/boot.o
 
 # ---------------------------------------------------------------- the operating system
 os: $(BUILD)/os.img
 
-$(BUILD)/os.o: os.s
+$(BUILD)/os.o: os.s $(TOOLDEP)
 	mkdir -p $(BUILD)
 	$(AS) -o $@ -l $(BUILD)/os.lst $<
 
-$(BUILD)/os.bin: $(BUILD)/os.o os.cfg
+$(BUILD)/os.bin: $(BUILD)/os.o os.cfg $(TOOLDEP)
 	$(LD) -C os.cfg -o $@ -m $(BUILD)/os.map $(BUILD)/os.o
 
 $(BUILD)/os.img: $(BUILD)/os.bin

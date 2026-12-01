@@ -13,14 +13,16 @@
 //
 // ---------------------------------------------------------------- addresses
 // next = the PC of the instruction + its length (the next instruction). One adder
-// makes target = next + the instruction's offset, for CBR, CBRL, NEXT2, NEXT3 and the
-// calls; CJMPL's and UNEXT's target is {PC[31:4], the offset in the line}. (UNEXT,
+// makes target = next + the instruction's offset, for CBR, CBRL, NEXT2, NEXT3, the
+// calls and the jumps; CJMPL's and UNEXT's target is {PC[31:4], the offset in the line}. (UNEXT,
 // NEXT2, NEXT3 pass their target in d_imm: port A carries the 1 of the decrement.)
 //
 // ---------------------------------------------------------------- the calls
 // JSRS, JSR, JSRL always jump, and their destination is known here, so decode
 // redirects fetch itself, as it issues the call (call_go). Execute then pushes R and
-// writes the return address into R. When execute redirects in the same tick (an older
+// writes the return address into R. JMPS, JMP, JMPL (0x43, 0x83, 0xC3: the calls with
+// bit 0 set, so a tail call is the call's opcode + 1) go the same way, and execute
+// does nothing for them. When execute redirects in the same tick (an older
 // jump taken), execute wins: the call is thrown away (execute's flush) and so is its
 // redirect. redirect / redirect_pc to fetch are the two put together.
 //

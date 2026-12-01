@@ -12,7 +12,8 @@
 ;   - subroutine threaded with inlining: a colon definition is mp32 code; it calls
 ;     other words (JSRS / JSR / JSRL, the shortest that reaches) and has the short
 ;     ones (the primitives: INL > 0 in their header) copied in. ; makes a last call a
-;     jump (a tail call).
+;     jump (a tail call): JSRx + 1 is JMPx, with the same offset, so it only sets
+;     bit 0 of the call's opcode.
 ;   - every word's code starts at a 16-byte line; the header (name, then one cell)
 ;     sits right in front of it (dictionary.md).
 ;   - T and S are the top two of the parameter stack, R the top of the return stack.
@@ -4277,10 +4278,9 @@ errword:
         LDR3    r1, r30, G_CALLAT
         CMPI2   r1, 0
         B       EQ, @ret
-        STR3    r1, r31, U_DP
-        LDR3    r6, r30, G_CALLXT
-        MOVI2   r8, $E                  ; A
-        CALL    c_cbrl
+        LDRB3   r4, r1, 0               ; JSRS / JSR / JSRL ($42 / $82 / $C2)
+        ADDI2   r4, 1                   ; -> JMPS / JMP / JMPL ($43 / $83 / $C3)
+        STRB3   r4, r1, 0
         B       A, @end
 @ret:   MOVI2   r1, 1
         CALL    c_room

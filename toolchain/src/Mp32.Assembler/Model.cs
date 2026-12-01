@@ -58,7 +58,9 @@ internal enum InstrMode
     LitAuto,
     /// <summary>CALL: the shortest of JSRS, JSR, JSRL.</summary>
     CallAuto,
-    /// <summary>B cond, target / JMP target: CBR or CBRL.</summary>
+    /// <summary>GOTO: the shortest of JMPS, JMP, JMPL (a tail call: CALL x, RET = GOTO x).</summary>
+    JumpAuto,
+    /// <summary>B cond, target: CBR or CBRL.</summary>
     BranchAuto,
     /// <summary>LEA target: LIT24 + ADDR T, PC, 6 bytes, PC-relative.</summary>
     Lea,

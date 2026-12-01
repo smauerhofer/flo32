@@ -65,7 +65,8 @@ LED0 .. LED2 are the loader's phases; LED3 goes on when FORTH runs.
 - **Subroutine threaded, with inlining.** A colon definition is mp32 code: calls
   (`JSRS`, `JSR`, `JSRL`, the shortest that reaches) of the words it uses, the
   primitives copied in (`DUP`, `+`, `@`, `>R`, `I`, a `VARIABLE`, a `CONSTANT`, ...),
-  literals as `DUP LIT8 / LIT16 / LIT24 (+ LITH)`. `;` makes a last call a jump.
+  literals as `DUP LIT8 / LIT16 / LIT24 (+ LITH)`. `;` makes a last call a jump
+  (`JSRx` -> `JMPx`: bit 0 of the opcode).
 - **Words written in FORTH**: `editor.fs` is in the kernel's image as text, and COLD
   compiles it (`EVALUATE`) before the banner, in about 0.3 s (most of it `(FIND)`
   going through the word list). An error in it is shown, and FORTH starts all the same.

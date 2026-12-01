@@ -64,15 +64,15 @@ public class AssemblerTests
     }
 
     [Theory]
-    [InlineData("MOVR T, PSP", "43 70")]
-    [InlineData("MOVR PSP, T", "43 30")]
-    [InlineData("MOVR r5, T", "43 05")]
-    [InlineData("MOVR T, r31", "43 5F")]
-    [InlineData("MOVR L, T", "43 23")]
-    [InlineData("MOVR PC, T", "43 27")]
-    [InlineData("MOVR T, TMPH", "43 69")]
-    [InlineData("MOVR T, ST", "43 6A")]
-    [InlineData("MOVR ST, T", "43 2A")]
+    [InlineData("MOVR T, PSP", "4C 70")]
+    [InlineData("MOVR PSP, T", "4C 30")]
+    [InlineData("MOVR r5, T", "4C 05")]
+    [InlineData("MOVR T, r31", "4C 5F")]
+    [InlineData("MOVR L, T", "4C 23")]
+    [InlineData("MOVR PC, T", "4C 27")]
+    [InlineData("MOVR T, TMPH", "4C 69")]
+    [InlineData("MOVR T, ST", "4C 6A")]
+    [InlineData("MOVR ST, T", "4C 2A")]
     [InlineData("ANDR ST, T", "54 2A")]
     [InlineData("ADDR T, r5", "50 45")]
     [InlineData("ADDR PSP, T", "50 30")]
@@ -155,15 +155,15 @@ public class AssemblerTests
         Assert.Contains(Asm.Errors($"  {line}\n"), e => e.Contains(error));
 
     [Theory]
-    [InlineData("MOV2 r1, r2", "83 01 02")]
-    [InlineData("MOV2 TMPL, PSP", "83 28 30")]
-    [InlineData("MOV2 FP, FP", "83 26 26")]
-    [InlineData("MOV2 FP, PSP", "83 26 30")]
-    [InlineData("MOV2 PC, r3", "83 27 03")]
-    [InlineData("MOVI2 r1, 5", "83 81 05")]
-    [InlineData("MOVI2 r1, -1", "83 81 FF")]
-    [InlineData("MOVI2 T, -$80", "83 A0 80")]
-    [InlineData("MOVI2 ST, $7F", "83 AA 7F")]
+    [InlineData("MOV2 r1, r2", "8C 01 02")]
+    [InlineData("MOV2 TMPL, PSP", "8C 28 30")]
+    [InlineData("MOV2 FP, FP", "8C 26 26")]
+    [InlineData("MOV2 FP, PSP", "8C 26 30")]
+    [InlineData("MOV2 PC, r3", "8C 27 03")]
+    [InlineData("MOVI2 r1, 5", "8C 81 05")]
+    [InlineData("MOVI2 r1, -1", "8C 81 FF")]
+    [InlineData("MOVI2 T, -$80", "8C A0 80")]
+    [InlineData("MOVI2 ST, $7F", "8C AA 7F")]
     public void Moves(string line, string bytes) =>
         Assert.Equal(bytes, Asm.Hex(Asm.Code($"  {line}\n")[..3]));
 
@@ -350,10 +350,42 @@ public class AssemblerTests
     }
 
     [Fact]
+    public void GotoPicksTheShortestJump()
+    {
+        var near = Asm.Code("f: RET\n  GOTO f\n");
+        Assert.Equal("43 FD", Asm.Hex(near[1..3]));         // JMPS, offset 0 - 3
+
+        var far = Asm.Code("f: RET\n  .res 300\n  GOTO f\n");
+        Assert.Equal(0x83, far[301]);                        // JMP
+
+        var farther = Asm.Code("f: RET\n  .res 40000\n  GOTO f\n");
+        Assert.Equal(0xC3, farther[40001]);                   // JMPL
+    }
+
+    [Theory]
+    [InlineData("f: JMPS f", "43 FE")]
+    [InlineData("f: JMP f", "83 FD FF")]
+    [InlineData("f: JMPL f", "C3 FC FF FF")]
+    [InlineData("f: JSRS f", "42 FE")]
+    [InlineData("f: JSR f", "82 FD FF")]
+    [InlineData("f: JSRL f", "C2 FC FF FF")]
+    public void JumpsAndCalls(string src, string hex) => Assert.Equal(hex, Asm.Hex(Asm.Code(src + "\n")));
+
+    [Fact]
+    public void AJumpIsTheCallPlusOne()
+    {
+        // a tail call: the JSRx of CALL f, RET becomes JMPx by setting bit 0, same offset
+        var call = Asm.Code("f: RET\n  .res 300\n  CALL f\n");
+        var jump = Asm.Code("f: RET\n  .res 300\n  GOTO f\n");
+        Assert.Equal(call[301] | 1, jump[301]);
+        Assert.Equal(Asm.Hex(call[302..304]), Asm.Hex(jump[302..304]));
+    }
+
+    [Fact]
     public void BranchPicksCbrOrCbrl()
     {
         Assert.Equal(0x81, Asm.Code("x: B EQ, x\n")[0]);
-        var far = Asm.Code("  JMP x\n  .res 3000\nx: NOP\n");
+        var far = Asm.Code("  B A, x\n  .res 3000\nx: NOP\n");
         Assert.Equal("C1 E8 BB 00", Asm.Hex(far[..4]));     // CBRL A, 3000
     }
 
@@ -553,10 +585,10 @@ public class AssemblerTests
         Assert.Contains(Asm.Errors($"  {line}\n"), e => e.Contains(error));
 
     [Theory]
-    [InlineData("MOVR HLIM, T", "43 2B")]
-    [InlineData("MOVR T, HLIM", "43 6B")]
-    [InlineData("MOVI2 HLIM, -1", "83 AB FF")]
-    [InlineData("MOV2 HLIM, r3", "83 2B 03")]
+    [InlineData("MOVR HLIM, T", "4C 2B")]
+    [InlineData("MOVR T, HLIM", "4C 6B")]
+    [InlineData("MOVI2 HLIM, -1", "8C AB FF")]
+    [InlineData("MOV2 HLIM, r3", "8C 2B 03")]
     public void HeapLimitRegister(string line, string bytes)
     {
         var code = Asm.Code($"  {line}\n");
@@ -588,9 +620,9 @@ public class AssemblerTests
         Assert.Contains(Asm.Errors($"  {line}\n"), e => e.Contains(error));
 
     [Theory]
-    [InlineData("MOVR VEC, T", "43 2C")]
-    [InlineData("MOVR T, VEC", "43 6C")]
-    [InlineData("MOV2 VEC, r3", "83 2C 03")]
+    [InlineData("MOVR VEC, T", "4C 2C")]
+    [InlineData("MOVR T, VEC", "4C 6C")]
+    [InlineData("MOV2 VEC, r3", "8C 2C 03")]
     public void VectorRegister(string line, string bytes) =>
         Assert.Equal(bytes, Asm.Hex(Asm.Code($"  {line}\n")[..((bytes.Length + 1) / 3)]));
 
@@ -686,18 +718,18 @@ public class AssemblerTests
         Assert.Contains(Asm.Errors($"  {line}\n"), e => e.Contains("r0..r31, T, S, R or L"));
 
     [Theory]
-    [InlineData("MOVR PSPL, T", "43 34")]
-    [InlineData("MOVR PSPH, T", "43 35")]
-    [InlineData("MOVR RSPL, T", "43 36")]
-    [InlineData("MOVR RSPH, T", "43 37")]
-    [InlineData("MOVR T, RSPH", "43 77")]
-    [InlineData("MOV2 RSPL, r4", "83 36 04")]
-    [InlineData("MOVI2 PSPH, 0", "83 B5 00")]
-    [InlineData("MOVR iPSP, T", "43 38")]
-    [InlineData("MOVR T, iRSP", "43 7A")]
-    [InlineData("MOVR iPSPL, T", "43 3C")]
-    [InlineData("MOVR iRSPH, T", "43 3F")]
-    [InlineData("MOV2 iRSP, r5", "83 3A 05")]
+    [InlineData("MOVR PSPL, T", "4C 34")]
+    [InlineData("MOVR PSPH, T", "4C 35")]
+    [InlineData("MOVR RSPL, T", "4C 36")]
+    [InlineData("MOVR RSPH, T", "4C 37")]
+    [InlineData("MOVR T, RSPH", "4C 77")]
+    [InlineData("MOV2 RSPL, r4", "8C 36 04")]
+    [InlineData("MOVI2 PSPH, 0", "8C B5 00")]
+    [InlineData("MOVR iPSP, T", "4C 38")]
+    [InlineData("MOVR T, iRSP", "4C 7A")]
+    [InlineData("MOVR iPSPL, T", "4C 3C")]
+    [InlineData("MOVR iRSPH, T", "4C 3F")]
+    [InlineData("MOV2 iRSP, r5", "8C 3A 05")]
     [InlineData("LDR3 r1, iPSP, 8", "C4 81 78 08")]
     public void StackLimitRegisters(string line, string bytes) =>
         Assert.Equal(bytes, Bytes(line, (bytes.Length + 1) / 3));

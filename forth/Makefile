@@ -56,6 +56,9 @@ TOOLS   ?= ../toolchain/bin
 AS       = $(TOOLS)/mp32as
 LD       = $(TOOLS)/mp32ld
 IMG      = $(TOOLS)/mp32img
+# the toolchain itself (its .dll: the same on Windows and Linux): when it is built
+# again (an opcode changed, ...), everything assembled with it is built again too
+TOOLDEP  = $(wildcard $(TOOLS)/mp32as.dll $(TOOLS)/mp32ld.dll $(TOOLS)/Mp32.Core.dll)
 PYTHON  ?= python
 PORT    ?= COM4
 FIRST   ?= 1024
@@ -89,12 +92,12 @@ heads:
 reference: forth.s editor.fs source/file.fb tools/reference.py
 	$(PYTHON) tools/reference.py forth.s editor.fs source/file.fb reference.md
 
-$(BUILD)/forth.o: forth.s memmap.inc editor.fs tools/heads.py
+$(BUILD)/forth.o: forth.s memmap.inc editor.fs tools/heads.py $(TOOLDEP)
 	mkdir -p $(BUILD)
 	$(PYTHON) tools/heads.py forth.s
 	$(AS) -o $@ -l $(BUILD)/forth.lst $<
 
-$(BUILD)/forth.bin: $(BUILD)/forth.o forth.cfg
+$(BUILD)/forth.bin: $(BUILD)/forth.o forth.cfg $(TOOLDEP)
 	$(LD) -C forth.cfg -o $@ -m $(BUILD)/forth.map $<
 
 $(BUILD)/forth.img: $(BUILD)/forth.bin
@@ -125,7 +128,7 @@ $(BUILD)/forth_edit.vvp: forth_tb.v $(COMPUTER) $(MODELS)
 	mkdir -p $(BUILD)
 	iverilog -g2005 -DMP32_SIM -DEDIT_ONLY -s forth_tb -o $@ $^
 
-$(BUILD)/boot.hex: $(COMP)/boot.s $(COMP)/boot.cfg
+$(BUILD)/boot.hex: $(COMP)/boot.s $(COMP)/boot.cfg $(TOOLDEP)
 	mkdir -p $(BUILD)
 	$(AS) -o $(BUILD)/boot.o -l $(BUILD)/boot.lst $(COMP)/boot.s
 	$(LD) -C $(COMP)/boot.cfg -o $@ -m $(BUILD)/boot.map $(BUILD)/boot.o

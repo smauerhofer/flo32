@@ -81,6 +81,8 @@ All the opcodes of `cpu/isa.md`, with the syntax given there:
                             if reg != 0: reg -= 1, branch (8 / 16-bit offset);
                             else for R drop R (reg: r0..r31 T S R L)
     JSRS label-or-offset    JSR label-or-offset     JSRL label-or-offset
+    JMPS label-or-offset    JMP label-or-offset     JMPL label-or-offset
+                            (a jump: the call's opcode + 1, the same offset)
     MOVR dst, src           ADDR dst, src           ADCR dst, src
     SUBR dst, src           SBCR dst, src           ANDR dst, src
     ORR dst, src            XORR dst, src           CMPR dst, src
@@ -148,7 +150,7 @@ Pseudo-instructions, which pick their length:
 | `LIT n`        | the shortest of LIT8, LIT16, LIT24; LIT24 for an address |
 | `CALL label`   | the shortest of JSRS, JSR, JSRL; JSRL for a label in another segment or module |
 | `B cond, label`| CBR, or CBRL when CBR does not reach |
-| `JMP label`    | `B A, label` |
+| `GOTO label`   | the shortest of JMPS, JMP, JMPL (a tail call: `CALL x` + `RET` = `GOTO x`) |
 | `NEXT reg, label` | NEXT2, or NEXT3 when NEXT2 does not reach |
 | `LEA label`    | `LIT24 offset` + `ADDR T, PC`: T = the address of the label, PC-relative (6 bytes) |
 
@@ -279,7 +281,7 @@ for each section its relocations: offset, kind, symbol, addend and the source
 line, so the linker can say where a field that does not fit came from.
 
 The relocation kinds (`Relocations.cs`) are the fields of the instruction set:
-`Abs8/16/32` for data, `Lit8/16/24`, `Rel8/16/24` (JSRS / JSR / JSRL), `Cbr12`,
+`Abs8/16/32` for data, `Lit8/16/24`, `Rel8/16/24` (JSRS / JSR / JSRL, JMPS / JMP / JMPL), `Cbr12`,
 `Cbrl20`, `Cjmpl4` (CJMPL and UNEXT, checked to stay in its line), `Lea24`, and
 `Next8`, `Next16` (NEXT2 / NEXT3: the offset in byte 2 / bytes 2, 3).
 

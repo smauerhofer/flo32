@@ -193,12 +193,15 @@ control word of execute (see execute.v).
   LIT's constant (sign-extended), a jump's target, a return address, the PC, the
   shift amount 1, the 0 of NEG.
 - **Addresses:** next = PC + length; one adder makes target = next + the offset of
-  CBR, CBRL, JSRS, JSR, JSRL, NEXT2, NEXT3; CJMPL's and UNEXT's target is {PC[31:4],
+  CBR, CBRL, JSRS, JSR, JSRL, JMPS, JMP, JMPL, NEXT2, NEXT3; CJMPL's and UNEXT's target is {PC[31:4],
   the offset in the line}.
 - **Calls** (JSRS, JSR, JSRL): decode redirects fetch itself as execute takes the
   call (1 tick); execute pushes R and writes the return address into R. When
   execute jumps in the same tick, execute's target wins and the call is thrown
   away. `redirect` / `redirect_pc` to fetch are execute's and decode's together.
+- **Jumps** (JMPS 0x43, JMP 0x83, JMPL 0xC3: the calls with opcode bit 0 set, so a
+  tail call is the call + 1): decode redirects fetch as for a call (`call` = 1);
+  execute has nothing to do (a NOP).
 - **MOVR / ADDR / ADCR / SUBR / SBCR:** byte 1 is decoded into the register file
   selector, or one of the stage 3 registers (PSP, RSP, FP, TMPL, TMPH: through
   `stackregs` / `tmplh`), or PC.
@@ -222,7 +225,7 @@ control word of execute (see execute.v).
   STR3 the constant part of the address can go on ALU input b through a new path
   (`d_b_imm`, `d_imm`), so both operands are free for the register part and the
   data. Not three register file registers in STR3 (two read ports).
-- **MOV2 / MOVI2 (0x83):** byte 1 bit 7 picks MOV2 (byte 2 = the source register) or
+- **MOV2 / MOVI2 (0x8C):** byte 1 bit 7 picks MOV2 (byte 2 = the source register) or
   MOVI2 (byte 2 = a signed 8-bit constant); bit 6 must be 0. The value goes through
   the ALU as 0 + operand B with no flags, to any destination. Both registers may be
   in stage 3.
@@ -532,6 +535,8 @@ NEXT2 on T at the end of its loop gave the next instruction T - 1.)
   known in decode, so **decode redirects fetch** for them, as it issues the call:
   1 tick (only the instruction in fetch's output is thrown away). Execute then does
   the push of R and R = the return address (operand A, a constant from decode).
+  The jumps (JMPS 0x43, JMP 0x83, JMPL 0xC3) go the same way, with nothing for
+  execute to do.
   Fetch's redirect: from execute or from decode; when both come in the same tick,
   execute's wins (it is from the older instruction, and it throws the call away).
 
@@ -840,4 +845,4 @@ critical path is from TMPL / the stack pointers through the ALU's adder to
   after DIVS is RORC ({C, T} shifted right by one).
   The sequencer is done: ROT and DROT are two steps, all else one.
 - The other jumps (CJMPL, CBR, CBRL, UNEXT, NEXT2, NEXT3, RET, RTI, EXEC, INTR and EXC redirect from execute; the calls
-  JSRS, JSR, JSRL from decode).
+  JSRS, JSR, JSRL and the jumps JMPS, JMP, JMPL from decode).

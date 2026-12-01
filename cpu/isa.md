@@ -150,7 +150,7 @@ PSPH, RSPL, RSPH and the i-names (iPSP .. iRSPH).
 | 0x40   | 2      | LIT8     | T = an 8-bit signed constant (byte 1) |
 | 0x41   | 2      | CJMPL    | if the condition (byte 1 bits 7..4) holds: PC[3:0] = byte 1 bits 3..0 (a jump within the line) |
 | 0x42   | 2      | JSRS     | call: push R onto the return stack, R = the next instruction, jump to it + an 8-bit signed offset |
-| 0x43   | 2      | MOVR     | copy T into a register (r0 .. r31, S, R, L, PSP, RSP, FP, PC, TMPL, TMPH, ST, HLIM, VEC, the stack limits, the i-names), or a register into T |
+| 0x43   | 2      | JMPS     | jump to the next instruction + an 8-bit signed offset (JSRS + 1: nothing pushed, R unchanged) |
 | 0x44   | 2      | INCR     | byte 1 = 00 reg: reg = reg + 1; flags C Z N V |
 | 0x44   | 2      | DECR     | byte 1 = 10 reg: reg = reg - 1; flags C Z N V (6502) |
 | 0x44   | 2      | INCWR    | byte 1 = 01 reg: reg = reg + 4; flags C Z N V |
@@ -163,6 +163,7 @@ PSPH, RSPL, RSPH and the i-names (iPSP .. iRSPH).
 | 0x4B   | 2      | SET      | byte 1 = cond (7..4), 0 (3..1), 0 (0): T = -1 if the condition holds, else 0; no flags |
 | 0x4B   | 2      | SETB     | as SET with byte 1 bit 0 = 1: T = 1 if the condition holds, else 0 |
 | 0x48   | 2      | UNEXT    | if R != 0: R = R - 1 and jump within the line (PC[3:0] = byte 1 bits 3..0); else drop R (pop the return stack into R); no flags |
+| 0x4C   | 2      | MOVR     | copy T into a register (r0 .. r31, S, R, L, PSP, RSP, FP, PC, TMPL, TMPH, ST, HLIM, VEC, the stack limits, the i-names), or a register into T |
 | 0x50   | 2      | ADDR     | add T to a register, or a register to T (the register named as in MOVR); flags C Z N V |
 | 0x51   | 2      | ADCR     | as ADDR, with the carry: + C; flags C Z N V |
 | 0x52   | 2      | SUBR     | T = T - register, or register = register - T (as ADDR); flags C Z N V (6502) |
@@ -174,10 +175,9 @@ PSPH, RSPL, RSPH and the i-names (iPSP .. iRSPH).
 | 0x80   | 3      | LIT16    | T = a 16-bit signed constant (bytes 1, 2) |
 | 0x81   | 3      | CBR      | if the condition (byte 1 bits 7..4) holds: jump to the next instruction + a 12-bit signed offset |
 | 0x82   | 3      | JSR      | call, as JSRS, with a 16-bit signed offset |
+| 0x83   | 3      | JMP      | jump, as JMPS, with a 16-bit signed offset (JSR + 1) |
 | 0x84   | 3      | LDR      | load: reg = memory at the address in a register; byte 1 bits 7..6 the size (LDRB 00, LDRH 01, LDR 10), byte 2 bit 7 signed (LDRSB, LDRSH); no flags |
 | 0x85   | 3      | STR      | store: memory at the address in a register = reg; the size as LDR (STRB, STRH, STR); no flags |
-| 0x83   | 3      | MOV2     | byte 1 bit 7 = 0: dst = src, any two registers; no flags |
-| 0x83   | 3      | MOVI2    | byte 1 bit 7 = 1: dst = a signed 8-bit constant (byte 2); no flags |
 | 0x86   | 3      | ENTER2   | ENTER with a 16-bit unsigned n words (bytes 1, 2) |
 | 0x87   | 3      | TTAG     | Z = ((T & mask) == value), mask byte 1, value byte 2 (the low 8 bits of T); only Z changes |
 | 0x88   | 3      | NEXT2    | if reg != 0 (byte 1): reg = reg - 1 and jump to the next instruction + an 8-bit signed offset (byte 2); else for R drop R; no flags |
@@ -188,6 +188,8 @@ PSPH, RSPL, RSPH and the i-names (iPSP .. iRSPH).
 | 0x8A   | 3      | CMPI2    | byte 1 = 01 reg: the flags of reg - the constant, as CMP; nothing written |
 | 0x8B   | 3      | SET2     | byte 1 = 00 reg, byte 2 = cond (7..4), 0 (3..1), 0 (0): reg = -1 if the condition holds, else 0 (TZ: reg == 0); no flags |
 | 0x8B   | 3      | SETB2    | as SET2 with byte 2 bit 0 = 1: reg = 1 or 0 |
+| 0x8C   | 3      | MOV2     | byte 1 bit 7 = 0: dst = src, any two registers; no flags |
+| 0x8C   | 3      | MOVI2    | byte 1 bit 7 = 1: dst = a signed 8-bit constant (byte 2); no flags |
 | 0x90   | 3      | ADD2     | dst = dst + src: any two registers (byte 1 the destination and source 1, byte 2 source 2); flags C Z N V |
 | 0x91   | 3      | ADC2     | dst = dst + src + C, as ADD2; flags C Z N V |
 | 0x92   | 3      | SUB2     | dst = dst - src, as ADD2; flags C Z N V (6502) |
@@ -208,6 +210,7 @@ PSPH, RSPL, RSPH and the i-names (iPSP .. iRSPH).
 | 0xC0   | 4      | LIT24    | T = a 24-bit signed constant (bytes 1 .. 3) |
 | 0xC1   | 4      | CBRL     | if the condition (byte 1 bits 7..4) holds: jump to the next instruction + a 20-bit signed offset |
 | 0xC2   | 4      | JSRL     | call, as JSRS, with a 24-bit signed offset |
+| 0xC3   | 4      | JMPL     | jump, as JMPS, with a 24-bit signed offset (JSRL + 1) |
 | 0xC4   | 4      | LDR3     | load from base + offset (byte 3: an offset register, or with byte 2 bit 6 a signed 8-bit offset); sizes and signed as LDR (LDRB3, LDRSB3, LDRH3, LDRSH3, LDR3); no flags |
 | 0xC5   | 4      | STR3     | store to base + offset, as LDR3 (STRB3, STRH3, STR3); no flags |
 | 0xC6   | 4      | ENTER3   | ENTER with a 24-bit unsigned n words (bytes 1 .. 3) |
@@ -1523,7 +1526,43 @@ wins: the call is thrown away, and so is its redirect.
 
 The assembler syntax: `JSRS <label-or-offset>`, `JSR <label-or-offset>`,
 `JSRL <label-or-offset>`; a label gives the offset from the next instruction, a
-number is the offset itself. The assembler picks the shortest that fits.
+number is the offset itself. `CALL <label>` picks the shortest that fits.
+
+### JMPS (0x43), JMP (0x83), JMPL (0xC3)
+
+    JMPS    byte 0   0x43
+            byte 1   offset, 8 bits                           -128      .. +127
+    JMP     byte 0   0x83
+            byte 1   offset bits 7..0
+            byte 2   offset bits 15..8                         -32768    .. +32767
+    JMPL    byte 0   0xC3
+            byte 1   offset bits 7..0
+            byte 2   offset bits 15..8
+            byte 3   offset bits 23..16                        -8388608  .. +8388607 (+-8 MB)
+
+Jump: the program goes on at the next instruction + the signed offset (counted as in
+the calls). Nothing else changes: no stack, no R, no flags.
+
+    PC = PC + len + offset
+
+Each is its call with bit 0 of the opcode set (JSRS 0x42 -> JMPS 0x43, JSR 0x82 ->
+JMP 0x83, JSRL 0xC2 -> JMPL 0xC3), with the same length and the same offset field. So
+a tail call (a call right before a RET) becomes a jump by setting that one bit: the
+offset stays right, as the next instruction is at the same place.
+
+| stage           | what JMPS / JMP / JMPL does |
+|-----------------|-----------------------------|
+| 2 decode        | makes the destination (PC + len + offset) and **redirects fetch to it itself**, as for a call (`call` = 1) |
+| 3 execute       | nothing (a NOP) |
+| 4, 5            | nothing |
+
+As a call, a jump costs 1 tick (the instruction waiting in fetch's output is thrown
+away) and, when the destination is in another line, the fill of that line: less than
+a taken CBR / CBRL (2 ticks), whose condition is only known in execute.
+
+The assembler syntax: `JMPS <label-or-offset>`, `JMP <label-or-offset>`,
+`JMPL <label-or-offset>`; `GOTO <label>` picks the shortest that fits (CALL's
+counterpart: `CALL x` + `RET` is `GOTO x`).
 
 ### EXEC (0x1F)
 
@@ -1557,9 +1596,9 @@ way (written by an instruction just ahead), and only execute has it forwarded. S
 EXEC costs 2 ticks (and the fill when the target is in another line); right after a
 load into R it waits a tick.
 
-### MOVR (0x43)
+### MOVR (0x4C)
 
-    byte 0   0x43
+    byte 0   0x4C
     byte 1   bit 7: 0
              bit 6: the direction: 0 = T into the register, 1 = the register into T
              bit 5: 0 = r0 .. r31 (bits 4..0 the number), 1 = a special register
@@ -1928,9 +1967,9 @@ nothing.
 | 3 execute       | ALU `ADD` (flags mask 0): `x_addr` = y |
 | 4, 5            | as LDR / STR |
 
-### MOV2, MOVI2 (0x83)
+### MOV2, MOVI2 (0x8C)
 
-    byte 0   0x83
+    byte 0   0x8C
     byte 1   bit 7: 0 = MOV2, 1 = MOVI2
              bit 6: 0 (kept free: with 1 the instruction does nothing)
              bits 5..0: the destination (a register, as MOVR names it)

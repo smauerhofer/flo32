@@ -424,10 +424,10 @@ module decode_tb;
 
     // the opcodes of the instruction set (byte 0)
     function defined(input [7:0] o);
-        defined = (o <= 8'h3B) || (o >= 8'h40 && o <= 8'h4B) ||
-                  (o >= 8'h50 && o <= 8'h57) || (o >= 8'h80 && o <= 8'h8B) ||
+        defined = (o <= 8'h3B) || (o >= 8'h40 && o <= 8'h4C) ||
+                  (o >= 8'h50 && o <= 8'h57) || (o >= 8'h80 && o <= 8'h8C) ||
                   (o >= 8'h90 && o <= 8'h9C) || (o >= 8'hA0 && o <= 8'hA3) ||
-                  o == 8'hC0 || o == 8'hC1 || o == 8'hC2 ||
+                  o == 8'hC0 || o == 8'hC1 || o == 8'hC2 || o == 8'hC3 ||
                   o == 8'hC4 || o == 8'hC5 || o == 8'hC6 || o == 8'hC8 || (o >= 8'hD0 && o <= 8'hDC) ||
                   (o >= 8'hE0 && o <= 8'hE3);
     endfunction
@@ -667,7 +667,13 @@ module decode_tb;
                        else                  tg = nx + {{8{b3[7]}}, b3, b2, b1};
                        rpush(r_rsp, rr); w1(R_, nx); jump(tg);
                    end
-            8'h43: if (!b1[7]) begin                                                    // MOVR
+            8'h43, 8'h83, 8'hC3: begin                                                  // jumps
+                       if (op == 8'h43)      tg = nx + {{24{b1[7]}}, b1};
+                       else if (op == 8'h83) tg = nx + {{16{b2[7]}}, b2, b1};
+                       else                  tg = nx + {{8{b3[7]}}, b3, b2, b1};
+                       jump(tg);
+                   end
+            8'h4C: if (!b1[7]) begin                                                    // MOVR
                        if (in_file) begin
                            if (to_t) w1(T_, get(g)); else w1(g, t);
                        end else if (w == 3) begin
@@ -727,7 +733,7 @@ module decode_tb;
                            else                  s3p(g1, ra_y);
                        end
                    end
-            8'h83: begin                                                                // MOV2, MOVI2
+            8'h8C: begin                                                                // MOV2, MOVI2
                        g1 = b1[5:0]; g2 = b2[5:0];
                        if (!b1[6] && (file_of(g1) || w_of(g1) != 15) &&
                            (b1[7] || file_of(g2) || w_of(g2) != 15)) begin
@@ -874,13 +880,13 @@ module decode_tb;
             for (o = 8'h2C; o <= 8'h2F; o = o + 1) opcode(o);
             opcode(8'h31); opcode(8'h31); opcode(8'h32); opcode(8'h33); opcode(8'h47); opcode(8'h87);
             opcode(8'h00);
-            opcode(8'h40); opcode(8'h41); opcode(8'h42); opcode(8'h43); opcode(8'h44);
+            opcode(8'h40); opcode(8'h41); opcode(8'h42); opcode(8'h43); opcode(8'h44); opcode(8'h4C);
             opcode(8'h50); opcode(8'h51); opcode(8'h52); opcode(8'h53);
             opcode(8'h54); opcode(8'h55); opcode(8'h56); opcode(8'h57);
-            opcode(8'h80); opcode(8'h81); opcode(8'h82); opcode(8'h83);
+            opcode(8'h80); opcode(8'h81); opcode(8'h82); opcode(8'h83); opcode(8'h8C);
             opcode(8'h84); opcode(8'h85);
             for (o = 8'h90; o <= 8'h97; o = o + 1) opcode(o);
-            opcode(8'hC0); opcode(8'hC1); opcode(8'hC2);
+            opcode(8'hC0); opcode(8'hC1); opcode(8'hC2); opcode(8'hC3);
             for (o = 8'hD0; o <= 8'hD7; o = o + 1) opcode(o);
             opcode(8'hC4); opcode(8'hC5);
             opcode(8'h48); opcode(8'h88); opcode(8'hC8);                       // UNEXT, NEXT2, NEXT3
@@ -897,7 +903,7 @@ module decode_tb;
             // the start: HLIM = $7FFFFF (MOVR HLIM, T), so CONS allocates until L
             // passes it; L comes near it now and then (MOVR L, T), so it also traps
             cmem[0] = 8'hC0; cmem[1] = 8'hFF; cmem[2] = 8'hFF; cmem[3] = 8'h7F;    // LIT24 $7FFFFF
-            cmem[4] = 8'h43; cmem[5] = 8'h2B;                                       // MOVR HLIM, T
+            cmem[4] = 8'h4C; cmem[5] = 8'h2B;                                       // MOVR HLIM, T
             a = 6;
             while (a < 65536) begin
                 x = $random(seed);
@@ -928,7 +934,7 @@ module decode_tb;
                 // operands that make sense, most of the time; branches and calls go
                 // forward (so the program does not get caught in a loop; backward
                 // jumps come from RET, EXC and the jumps through T)
-                if (o == 8'h43 || (o >= 8'h50 && o <= 8'h57)) cmem[(a + 1) & 16'hFFFF] = reg_byte(0);
+                if (o == 8'h4C || (o >= 8'h50 && o <= 8'h57)) cmem[(a + 1) & 16'hFFFF] = reg_byte(0);
                 if (o == 8'h84 || o == 8'h85) begin                      // LDR, STR
                     rb1 = reg_byte(0);
                     // size: byte, halfword, word; now and then 11 (does nothing)
@@ -949,7 +955,7 @@ module decode_tb;
                     rb1 = reg_byte(0);
                     cmem[(a + 1) & 16'hFFFF] = {x[28], x[29], rb1[5:0]};
                 end
-                if (o == 8'h83) begin                                    // MOV2 / MOVI2
+                if (o == 8'h8C) begin                                    // MOV2 / MOVI2
                     rb1 = reg_byte(0);
                     cmem[(a + 1) & 16'hFFFF] = {x[27], (x[26:24] == 0) ? 1'b1 : 1'b0, rb1[5:0]};  // bit 6 now and then 1
                     cmem[(a + 2) & 16'hFFFF] = x[27] ? $random(seed) : reg_byte(0);
@@ -1023,9 +1029,9 @@ module decode_tb;
                 if (o == 8'h4A) cmem[(a + 1) & 16'hFFFF] = 8'd1;                 // EXC 1
                 if (o == 8'h81) cmem[(a + 2) & 16'hFFFF] = {1'b0, 2'b00, x[22:18]};   // +0 .. +511
                 if (o == 8'hC1) cmem[(a + 3) & 16'hFFFF] = {1'b0, x[24:18]};
-                if (o == 8'h42) cmem[(a + 1) & 16'hFFFF] = {1'b0, x[24:18]};
-                if (o == 8'h82) cmem[(a + 2) & 16'hFFFF] = {1'b0, 2'b00, x[22:18]};
-                if (o == 8'hC2) cmem[(a + 3) & 16'hFFFF] = {1'b0, x[24:18]};
+                if (o == 8'h42 || o == 8'h43) cmem[(a + 1) & 16'hFFFF] = {1'b0, x[24:18]};   // calls, jumps
+                if (o == 8'h82 || o == 8'h83) cmem[(a + 2) & 16'hFFFF] = {1'b0, 2'b00, x[22:18]};
+                if (o == 8'hC2 || o == 8'hC3) cmem[(a + 3) & 16'hFFFF] = {1'b0, x[24:18]};
                 // crossing a line: the bytes in the next line are 0, as the assembler
                 // would only allow it then
                 if ((a % 16) + n > 16)
@@ -1131,13 +1137,13 @@ module decode_tb;
         cmem[VEC[15:0] + 12] = 8'h01;                                                          // 3: RET
         // 8 .. 11, the stack limits: MOVI2 PSPL / PSPH / RSPL / RSPH, 0 (the check off), RET
         for (k = 0; k < 4; k = k + 1) begin
-            cmem[VEC[15:0] + 32 + 4 * k] = 8'h83; cmem[VEC[15:0] + 33 + 4 * k] = 8'hB4 + k;
+            cmem[VEC[15:0] + 32 + 4 * k] = 8'h8C; cmem[VEC[15:0] + 33 + 4 * k] = 8'hB4 + k;
             cmem[VEC[15:0] + 34 + 4 * k] = 8'h00; cmem[VEC[15:0] + 35 + 4 * k] = 8'h01;
         end
         // skip ($9040): R = R + the length of the instruction at R
         for (k = 0; k < 15; k = k + 1) cmem[VEC[15:0] + 64 + k] = skip_code[k];
-        cmem[GC[15:0] + 0] = 8'h83; cmem[GC[15:0] + 1] = 8'hA3; cmem[GC[15:0] + 2] = 8'h01;   // MOVI2 L, 1
-        cmem[GC[15:0] + 3] = 8'h83; cmem[GC[15:0] + 4] = 8'hAB; cmem[GC[15:0] + 5] = 8'h79;   // MOVI2 HLIM, $79
+        cmem[GC[15:0] + 0] = 8'h8C; cmem[GC[15:0] + 1] = 8'hA3; cmem[GC[15:0] + 2] = 8'h01;   // MOVI2 L, 1
+        cmem[GC[15:0] + 3] = 8'h8C; cmem[GC[15:0] + 4] = 8'hAB; cmem[GC[15:0] + 5] = 8'h79;   // MOVI2 HLIM, $79
         cmem[GC[15:0] + 6] = 8'h01;                                                             // RET
 
         // the reference, again after each trap it breaks
@@ -1200,8 +1206,8 @@ module decode_tb;
             fail("too few CONS of one kind");
         end
         for (k = 0; k < 256; k = k + 1)
-            if ((k <= 8'h2F || (k >= 8'h31 && k <= 8'h33) || k == 8'h47 || k == 8'h87 || k == 8'h30 || k == 8'h46 || k == 8'h86 || k == 8'hC6 || k == 8'h40 || k == 8'h41 || k == 8'h42 || k == 8'h43 || k == 8'h44 || k == 8'h45 ||
-                 (k >= 8'h50 && k <= 8'h57) || k == 8'h80 || k == 8'h81 || k == 8'h83 || k == 8'h84 || k == 8'h85 || (k >= 8'h90 && k <= 8'h97) || k == 8'h82 || k >= 8'hC0 && k <= 8'hC2 || k == 8'hC4 || k == 8'hC5 || k >= 8'hD0 && k <= 8'hD7 ||
+            if ((k <= 8'h2F || (k >= 8'h31 && k <= 8'h33) || k == 8'h47 || k == 8'h87 || k == 8'h30 || k == 8'h46 || k == 8'h86 || k == 8'hC6 || k == 8'h40 || k == 8'h41 || k == 8'h42 || k == 8'h43 || k == 8'h44 || k == 8'h45 || k == 8'h4C ||
+                 (k >= 8'h50 && k <= 8'h57) || k == 8'h80 || k == 8'h81 || k == 8'h83 || k == 8'h84 || k == 8'h85 || k == 8'h8C || (k >= 8'h90 && k <= 8'h97) || k == 8'h82 || k >= 8'hC0 && k <= 8'hC3 || k == 8'hC4 || k == 8'hC5 || k >= 8'hD0 && k <= 8'hD7 ||
                  k == 8'h48 || k == 8'h88 || k == 8'hC8 || (k >= 8'h34 && k <= 8'h3B) || k == 8'h49 || k == 8'h4A ||
                  k == 8'h4B || (k >= 8'h89 && k <= 8'h8B) || (k >= 8'h98 && k <= 8'h9C) || (k >= 8'hA0 && k <= 8'hA3) ||
                  (k >= 8'hD8 && k <= 8'hDC) || (k >= 8'hE0 && k <= 8'hE3))
