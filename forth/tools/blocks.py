@@ -19,7 +19,8 @@ Lines before the first @block are a comment and left out. Options of @block:
 
     title="..."   the title, 32 characters at most (default: none)
     type=X        0 or block (ordinary, the default), 1 or part (a part of a larger
-                  program), 2 or app (a whole application: APPS finds it)
+                  program), 2 or app (a whole application: APPS finds it), 4 or doc
+                  (documentation; every shadow block is one)
     next=N        the block LOAD goes on with: auto (the default) the next @block of
                   the file, 0 none (the last @block: always 0 unless given), or a number
 
@@ -43,7 +44,8 @@ import sys
 
 MAGIC = 0x900DF00D
 COLS, ROWS, HEAD = 72, 56, 64
-TYPES = {"0": 0, "block": 0, "1": 1, "part": 1, "2": 2, "app": 2, "application": 2}
+TYPES = {"0": 0, "block": 0, "1": 1, "part": 1, "2": 2, "app": 2, "application": 2,
+         "4": 4, "doc": 4}
 
 
 class Error(Exception):
@@ -142,7 +144,7 @@ def build(path, first):
             raise Error(f"{path}({b['at']}): unknown options {sorted(unknown)}")
         typ = o.get("type", "0").lower()
         if typ not in TYPES:
-            raise Error(f"{path}({b['at']}): type={typ}: 0/block, 1/part or 2/app")
+            raise Error(f"{path}({b['at']}): type={typ}: 0/block, 1/part, 2/app or 4/doc")
         nxt = o.get("next", "auto").lower()
         if nxt == "auto":
             nxt = u + 2 if k + 1 < len(blocks) else 0
@@ -162,8 +164,8 @@ def build(path, first):
             stitle, stext = s["opts"].get("title", title), text_bytes(path, s, False)
         else:
             stitle, stext = title, b" " * (COLS * ROWS)
-        # a shadow block: shadow 0 (the editor's F12 goes back to u), type 0, no next
-        out.append(block(title_bytes(path, s or b, stitle), 0, 0, 0, stext))
+        # a shadow block: shadow 0 (the editor's F12 goes back to u), type 4 (doc), no next
+        out.append(block(title_bytes(path, s or b, stitle), 0, 0, 4, stext))
     return blocks, b"".join(out)
 
 
