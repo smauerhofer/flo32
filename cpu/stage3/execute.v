@@ -78,7 +78,7 @@
 //   d_hl_we             HLIM = r (the heap limit; reset clears it)
 //   d_vec_we            VEC = r, bits 9..0 dropped (the vector table: 1 KB aligned)
 //   d_lim_we            PSPL, PSPH, RSPL, RSPH = r (bits 0 .. 3; reset clears them)
-//   d_ie                E = 0 (01: CLI), 1 (10: SEI, RTI) or r[4] (11: POPF); reset
+//   d_ie                E = 0 (01: CLRE), 1 (10: SETE, RTI) or r[4] (11: POPF); reset
 //                       clears it
 //   d_rti               RTI: the jump to operand A (R) with bit 31 cleared, I = A[31]
 //   d_ralt, d_walt      the register of stage 3 read (s3) / written or used by the
@@ -279,7 +279,7 @@ module execute #(
     output wire [31:0] rsph,
     output wire        ie,             // the E flag: interrupts enabled
     output wire        ii,             // the I flag: in an interrupt (bank 1 in use)
-    output wire        ie_off,         // an INTR from a device or CLI is here: I may go to 0
+    output wire        ie_off,         // an INTR from a device or CLRE is here: E may go to 0
     output wire        irq_ack,        // a device's INTR is taken at this edge ...
     output wire [7:0]  irq_ack_num     // ... with this number (for the controller's in-service bits)
 );
@@ -484,7 +484,7 @@ module execute #(
         else if (go & act & e_rti)              in_r <= e_a[31];
     assign ii = in_r;
 
-    // E: interrupts enabled. An INTR taken for a device clears it; CLI clears it, SEI
+    // E: interrupts enabled. An INTR taken for a device clears it; CLRE clears it, SETE
     // and RTI set it; POPF takes it from bit 4.
     always @(posedge clk)
         if (reset)                              ie_r <= 1'b0;

@@ -63,7 +63,7 @@ module decoder (
     output reg         d_loop,        // UNEXT, NEXT2, NEXT3: branch to d_imm if operand B != 0
     output reg         d_vec,         // INTR, EXC: a call through the vector table
     output reg         d_hw,          // an INTR injected by fetch (a device's interrupt)
-    output reg  [1:0]  d_ie,          // the E flag: 01 = 0 (CLI), 10 = 1 (SEI, RTI), 11 = r[4] (POPF)
+    output reg  [1:0]  d_ie,          // the E flag: 01 = 0 (CLRE), 10 = 1 (SETE, RTI), 11 = r[4] (POPF)
     output reg         d_rti,         // RTI: jump to R[30:0], I = R[31]
     output reg         d_ralt,        // the register of stage 3 read is an i-name (the other bank)
     output reg         d_walt,        // the one written (or the stackregs op's) is an i-name
@@ -286,8 +286,9 @@ module decoder (
     function defined_op(input [7:0] o);
         case (o)
             8'h40, 8'h41, 8'h42, 8'h43, 8'h44, 8'h45, 8'h46, 8'h47, 8'h48, 8'h49, 8'h4A, 8'h4B,
-            8'h4C,
+            8'h4C, 8'h7F,
             8'hC0, 8'hC1, 8'hC2, 8'hC3, 8'hC4, 8'hC5, 8'hC6, 8'hC8:  defined_op = 1'b1;
+            8'h34, 8'h35:                    defined_op = 1'b0;     // (were CLI, SEI: now EXT)
             default: defined_op = (o <= 8'h3B)                      // NOP .. RDROP
                                | (o >= 8'h50 && o <= 8'h57)        // ADDR .. CMPR
                                | (o >= 8'h80 && o <= 8'h8C)        // LIT16 .. MOV2
@@ -465,8 +466,6 @@ module decoder (
         8'h32: binop(A_TADD, CIN_0);                                               // TADD
         8'h33: binop(A_TSUB, CIN_1);                                               // TSUB
         // ---------------------------------------------------- interrupts, exceptions
-        8'h34: d_ie = 2'b01;                                                       // CLI: I = 0
-        8'h35: d_ie = 2'b10;                                                       // SEI: I = 1
         8'h36: begin ra(R_); jump_(ALWAYS, 0); pop_(RSP); rd_(R_, RES_Y);          // RTI: RET to R[30:0],
                      d_ie = 2'b10; d_rti = 1; end                                  // E = 1, I = R[31]
         // INTR n, EXC n: a call to VEC + 4n (execute: {VEC[31:10], operand A[9:0]}):
@@ -557,6 +556,25 @@ module decoder (
         // ---------------------------------------------------- SET, SETB, SET2, SETB2
         // The true value on A (-1, or 1 for SETB), the register on B (TZ tests it):
         // execute writes A if the condition holds, else 0 (RES_SET). No flags.
+        // EXT (0x7F): byte 1 = the extended op. 0x00 .. 0x09: CLRC, SETC, CLRZ, SETZ, CLRN,
+        // SETN, CLRV, SETV, CLRE, SETE: bits 3..1 the flag (0 C, 1 Z, 2 N, 3 V, 4 E), bit 0
+        // its new value. C, Z, N, V: an ADD of two constants whose flags are the value
+        // wanted, with only that flag in the mask; nothing written. E: as RTI / POPF do it.
+        // Any other byte 1 does nothing.
+        8'h7F: if (b1[7:4] == 4'h0) begin
+                   if (b1[3] == 1'b0) begin                                        // C, Z, N, V
+                       d_alu_op = A_ADD; d_cin = CIN_0;
+                       d_fmask = 4'b0001 << b1[2:1];
+                       if (!b1[0])           begin a_const = 32'd1;          b_const = 32'd0; end // all 0
+                       else case (b1[2:1])
+                           2'd0: begin a_const = 32'hFFFF_FFFF; b_const = 32'd1; end   // C = 1
+                           2'd1: begin a_const = 32'd0;         b_const = 32'd0; end   // Z = 1
+                           2'd2: begin a_const = 32'h8000_0000; b_const = 32'd0; end   // N = 1
+                           2'd3: begin a_const = 32'h7FFF_FFFF; b_const = 32'd1; end   // V = 1
+                       endcase
+                   end else if (b1[2:1] == 2'd0)                                   // E
+                       d_ie = b1[0] ? 2'b10 : 2'b01;
+               end
         8'h4B: if (set_ok) begin
                    a_const = b1[0] ? 32'd1 : 32'hFFFF_FFFF; rb(T_);
                    d_cond = b1[7:4]; rd_(T_, RES_SET);

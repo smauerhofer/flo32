@@ -223,7 +223,7 @@ start:  LEA     pstack_top              ; the stacks: in the SDRAM (BSS)
         LIT     IRQC
         MOVI2   r1, %1010
         STR3    r1, T, 4                ; the controller: MASK lines 1 and 3
-        SEI
+        SETE
 
         LIT     TEXT + 8 * 320          ; the loader's lines stay: start at row 8,
         MOVR    r14, T                  ; below them (cls would clear them all)

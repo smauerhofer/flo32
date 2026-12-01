@@ -605,12 +605,30 @@ public class AssemblerTests
     [InlineData("INTR $FF", "49 FF")]
     [InlineData("EXC 1", "4A 01")]
     [InlineData("EXC 255", "4A FF")]
-    [InlineData("CLI", "34")]
-    [InlineData("SEI", "35")]
+    [InlineData("CLRE", "7F 08")]
+    [InlineData("SETE", "7F 09")]
     [InlineData("RTI", "36")]
     [InlineData("EXEC", "1F")]
     public void InterruptsAndExceptions(string line, string bytes) =>
         Assert.Equal(bytes, Asm.Hex(Asm.Code($"  {line}\n")[..((bytes.Length + 1) / 3)]));
+
+    [Theory]
+    [InlineData("CLRC", "7F 00")]
+    [InlineData("SETC", "7F 01")]
+    [InlineData("CLRZ", "7F 02")]
+    [InlineData("SETZ", "7F 03")]
+    [InlineData("CLRN", "7F 04")]
+    [InlineData("SETN", "7F 05")]
+    [InlineData("CLRV", "7F 06")]
+    [InlineData("SETV", "7F 07")]
+    [InlineData("clrc", "7F 00")]
+    public void FlagOps(string line, string bytes) => Assert.Equal(bytes, Asm.Hex(Asm.Code($"  {line}\n")));
+
+    [Theory]
+    [InlineData("CLI")]
+    [InlineData("SEI")]
+    [InlineData("SETC 1")]
+    public void NoCliSeiAndFlagOpsTakeNoOperand(string line) => Assert.NotEmpty(Asm.Errors($"  {line}\n"));
 
     [Theory]
     [InlineData("INTR 256", "out of range")]

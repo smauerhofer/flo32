@@ -13,7 +13,7 @@
 // When the processor takes a device's INTR it says so (ack, ack_num): that line goes
 // in service, its bit in ISR = 1. While a line is in service, the processor is only
 // interrupted by lines of a higher priority (lower number): not by itself, not by the
-// lines below it. So a handler may set I again (SEI) early, once it has saved what it
+// lines below it. So a handler may set E again (SETE) early, once it has saved what it
 // must: only a more urgent device can then interrupt it, and it can still be
 // interrupted by that one, which nests.
 //

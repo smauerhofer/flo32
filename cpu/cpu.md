@@ -65,7 +65,7 @@ The block RAM's base and size are parameters of `stage4/membus.v`.
   address is {VEC[31:10], 4n}, no adder. Reset sets it to `VEC_RESET` (= `RESET_PC`,
   0xF000_0000). Read through `d_s3` = 8, written with `d_vec_we`.
 - **E**, the interrupts enabled, in stage 3: devices may interrupt while it is 1.
-  Reset and CLI clear it, SEI and RTI set it, POPF sets it to bit 4 of R, a device's
+  Reset and CLRE clear it, SETE and RTI set it, POPF sets it to bit 4 of R, a device's
   INTR taken clears it (`d_ie`, `d_hw`). ST shows it in bit 4; PUSHF saves ST with it.
 - **I**, in an interrupt, in stage 3: a device's INTR taken sets it, RTI sets it to
   bit 31 of the return address (`d_rti`); the INTR puts the old I there. While it is
@@ -161,7 +161,7 @@ The block RAM's base and size are parameters of `stage4/membus.v`.
 - The PC is increased for the next instruction unless an interrupt or exception is
   being injected.
 - **Interrupts:** when `irq_pending` is 1 (cpu.v: the device's `irq` and E, through a
-  register, not while a device's INTR or CLI is in execute: `ie_off`), stage 1 hands
+  register, not while a device's INTR or CLRE is in execute: `ie_off`), stage 1 hands
   stage 2 `INTR irq_num` (`stage1/irq_sequence.v`) instead of the next instruction,
   with `f_inject` = 1 and `f_pc` = the PC, without changing the PC. Then it fetches
   nothing until a redirect: INTR always jumps (to its vector, or back to `f_pc` when
@@ -264,7 +264,11 @@ control word of execute (see execute.v).
 - INTR (0x49), EXC (0x4A): 4n on port A (a constant), R on port B (the push's data),
   the return address in `d_imm` (`d_res` = 7): the next instruction for INTR from
   memory, `f_pc` for EXC and for an injected INTR; `d_vec` = 1, `d_hw` = 1 for an
-  injected INTR. CLI, SEI (0x34, 0x35): `d_ie`; RTI (0x36): RET with `d_ie` = set.
+  injected INTR. CLRE, SETE (EXT 0x7F 0x08 / 0x09): `d_ie`; RTI (0x36): RET with `d_ie` = set.
+- **EXT (0x7F):** byte 1 the extended op. CLRC .. SETV (0x00 .. 0x07): an ADD of two
+  constants whose flags are the value wanted, `d_fmask` = only that flag, nothing
+  written. CLRE, SETE (0x08, 0x09): `d_ie`. Any other byte 1: a NOP. 0x34, 0x35 (were
+  CLRE, SETE) are undefined.
 - WAIT (0x37): a jump (always) to the next instruction with `d_wait`: execute holds
   it until a device asks. PUSHF (0x38): as PUSHS, R = ST (`d_s3` = 3, `d_res` = 3).
   POPF (0x39): as POPS into ST: `d_st_we`, `d_ie` = 11 (E = the result's bit 4).
@@ -432,7 +436,7 @@ With each instruction decode gives the two operands (`d_a_*`, `d_b_*`) and a
 | `d_vec_we` | VEC = r (bits 9..0 dropped) |
 | `d_vec` | INTR, EXC: a jump to {VEC[31:10], operand A[9:0]} with the push of R and R = `d_imm` |
 | `d_hw` | an INTR injected for a device: taken only if `irq`, E and `irq_num` still say so (then E = 0, I = 1, its push on the interrupts' RSP, R = {the old I, `d_imm`[30:0]}); else no effect but a jump to `d_imm` |
-| `d_ie` | E = 0 (CLI), 1 (SEI, RTI) or r[4] (POPF) |
+| `d_ie` | E = 0 (CLRE), 1 (SETE, RTI) or r[4] (POPF) |
 | `d_rti` | RTI: the jump to operand A (R) with bit 31 cleared, I = A[31] |
 | `d_ralt`, `d_walt` | the register of stage 3 read / written (or the `stackregs` op's) is an i-name: the other bank (I xor it) |
 | `d_lim_we` | PSPL, PSPH, RSPL, RSPH = r (one bit each) |
@@ -449,7 +453,7 @@ part that plays decode); the real decode will make the same.
   limit, 8 .. 11, which goes first).
   It goes with the redirect back to the failing instruction, through decode to
   fetch, which injects `EXC n` there (decode adds its own, exception 1).
-- Outputs for cpu.v: `ie` (I) and `ie_off` (a device's INTR or CLI is in execute: I
+- Outputs for cpu.v: `ie` (I) and `ie_off` (a device's INTR or CLRE is in execute: I
   may go to 0 at this edge), which keep fetch from injecting an INTR right behind one
   taken; `irq_ack`, `irq_ack_num`: a device's INTR is taken at this edge, for the
   interrupt controller's in-service bits.
@@ -493,7 +497,7 @@ Test of interrupts and exceptions: `stage2/irq_tb.v` runs `stage2/irq.s` (assemb
 into `irq.hex`) on two whole processors (`cpu.v`), one without interrupts and one with
 two devices that interrupt at random (about 5,000 times). The program uses the flags
 between instructions, calls, stack frames, CONS with its trap, a critical section
-(CLI .. SEI), a system call (INTR 48), an undefined opcode, EXC 3, and moves VEC
+(CLRE .. SETE), a system call (INTR 48), an undefined opcode, EXC 3, and moves VEC
 halfway. Both must end with the same registers and memory; every interrupt must be
 handled once, none inside the critical section. The devices go through the real
 interrupt controller (`irqc.v`); the handlers set I again while they wait, so device

@@ -18,7 +18,7 @@
 // to DEV + 36. The program waits for it with WAIT, with I = 1 and with I = 0.
 //
 // The program also does a system call (INTR 48), runs an undefined opcode (exception
-// 1) and EXC 3, traps from CONS (exception 4), has a critical section (PUSHF, CLI ..
+// 1) and EXC 3, traps from CONS (exception 4), has a critical section (PUSHF, CLRE ..
 // POPF, with one nested in it), raises the stack exceptions 8 .. 11 on purpose, and
 // moves VEC to a second table halfway (see irq.s). Checked at the end:
 //   - both processors end with the same registers (r0 .. r15, T, S, R, L, PSP, RSP, FP,

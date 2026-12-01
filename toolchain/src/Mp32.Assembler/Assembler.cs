@@ -748,6 +748,7 @@ public sealed class Assembler(AssemblerOptions? options = null) : IEvalContext
         switch (op.Form)
         {
             case OperandForm.None:
+            case OperandForm.Ext:
                 Need(ops, 0, 0, word);
                 AddStmt(new InstrStmt { Src = sl, Sec = CurrentSection, Op = op, Form = op.Form, Size = op.Length });
                 break;
@@ -1271,6 +1272,10 @@ public sealed class Assembler(AssemblerOptions? options = null) : IEvalContext
         {
             case OperandForm.None:
                 data[a] = i.Op!.Opcode;
+                return;
+            case OperandForm.Ext:
+                data[a] = i.Op!.Opcode;
+                data[a + 1] = (byte)Isa.ExtBits(i.Op.Mnemonic);
                 return;
             case OperandForm.RegMove:
                 data[a] = i.Op!.Opcode;

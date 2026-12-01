@@ -59,7 +59,7 @@ in the order CMP3 writes them, and shows the interrupt flags E and I in bits 4 a
 
 E (enable) masks the interrupts: with E = 0 no device interrupts. I (interrupt) says
 the processor is in a device's interrupt: its handler runs on the interrupt stacks
-(see The interrupt stacks). E is changed only by CLI, SEI, RTI, POPF and a device's
+(see The interrupt stacks). E is changed only by CLRE, SETE, RTI, POPF and a device's
 interrupt; I only by a device's interrupt and RTI (see Interrupts and
 exceptions): a write to ST leaves it as it is, so a handler that saves ST and puts it
 back does not turn interrupts on early. PUSHF and POPF save and restore the whole of
@@ -139,8 +139,6 @@ PSPH, RSPL, RSPH and the i-names (iPSP .. iRSPH).
 | 0x31   | 1      | CONS     | ( car cdr -- cell ): a cell at L, L = L + 8, four steps; if L > HLIM: exception 4 (EXC 4 at the CONS: its handler returns to the CONS) |
 | 0x32   | 1      | TADD     | as ADD; V also when S or T is not a fixnum (low bits not 00); flags C Z N V |
 | 0x33   | 1      | TSUB     | as SUB; V also when S or T is not a fixnum; flags C Z N V |
-| 0x34   | 1      | CLI      | E = 0: no interrupts from devices |
-| 0x35   | 1      | SEI      | E = 1: interrupts from devices on |
 | 0x36   | 1      | RTI      | the end of an interrupt handler: PC = R with bit 31 cleared, I = R[31], E = 1, pop the return stack into R |
 | 0x37   | 1      | WAIT     | wait until a device asks for an interrupt (whatever E is), then go on; with E = 1 the interrupt is taken right after |
 | 0x38   | 1      | PUSHF    | push R onto the return stack, R = ST (the flags, E and I) |
@@ -172,6 +170,11 @@ PSPH, RSPL, RSPH and the i-names (iPSP .. iRSPH).
 | 0x55   | 2      | ORR      | as ANDR, with \|; flags Z N V (V = bit 30), C unchanged |
 | 0x56   | 2      | XORR     | as ANDR, with ^; flags Z N V (V = bit 30), C unchanged |
 | 0x57   | 2      | CMPR     | flags of the destination - the other (T - register, or register - T) as SUB; nothing written |
+| 0x7F   | 2      | CLRC, SETC | EXT, byte 1 = 0x00 / 0x01: C = 0 / 1; the other flags stay |
+| 0x7F   | 2      | CLRZ, SETZ | EXT, byte 1 = 0x02 / 0x03: Z = 0 / 1 |
+| 0x7F   | 2      | CLRN, SETN | EXT, byte 1 = 0x04 / 0x05: N = 0 / 1 |
+| 0x7F   | 2      | CLRV, SETV | EXT, byte 1 = 0x06 / 0x07: V = 0 / 1 |
+| 0x7F   | 2      | CLRE, SETE | EXT, byte 1 = 0x08 / 0x09: E = 0: no interrupts from devices / E = 1: interrupts from devices on |
 | 0x80   | 3      | LIT16    | T = a 16-bit signed constant (bytes 1, 2) |
 | 0x81   | 3      | CBR      | if the condition (byte 1 bits 7..4) holds: jump to the next instruction + a 12-bit signed offset |
 | 0x82   | 3      | JSR      | call, as JSRS, with a 16-bit signed offset |
@@ -2359,7 +2362,7 @@ The numbers:
 ### The interrupt flags E and I
 
 **E = 1** (enable): interrupts from devices are on; E = 0 masks them all. Reset
-clears E. CLI clears it, SEI and RTI set it, POPF takes it from bit 4, and taking a
+clears E. CLRE clears it, SETE and RTI set it, POPF takes it from bit 4, and taking a
 device's interrupt clears it, so a handler is not interrupted unless it sets E again
 itself. ST shows E in bit 4 (read only).
 
@@ -2447,7 +2450,7 @@ sets I and goes onto the interrupts' stacks, its return address with the old I i
 bit 31 (see The interrupt stacks); an INTR from a program does neither.
 
 Such an INTR is checked again when it gets to execute, a few ticks later: in between
-an older instruction may have cleared E (CLI) or served the device, or another device
+an older instruction may have cleared E (CLRE) or served the device, or another device
 with a lower line may have asked. It is taken only if irq is still 1, E is still 1 and
 irq_num is still its number; then it also clears E and sets I. If not, it does nothing at all
 and jumps back to its return address, where fetch goes on (and injects the right
@@ -2490,20 +2493,57 @@ EXC knows about the vector table.
 
 An exception is found before the instruction changes anything, so it is precise too.
 
-### CLI (0x34), SEI (0x35), RTI (0x36)
+### CLRE, SETE (0x7F 0x08 / 0x09), RTI (0x36)
 
-    byte 0   0x34 / 0x35 / 0x36     no operands
+    CLRE    byte 0   0x7F    byte 1   0x08
+    SETE    byte 0   0x7F    byte 1   0x09
+    RTI     byte 0   0x36             no operands
 
-CLI: E = 0. SEI: E = 1. RTI: the jump to R with bit 31 cleared, I = R[31], E = 1,
+(CLRE and SETE were CLI 0x34 and SEI 0x35, named after the I flag; they change E.
+0x34 and 0x35 are now undefined: exception 1. See EXT for the other flag ops.)
+
+CLRE: E = 0. SETE: E = 1. RTI: the jump to R with bit 31 cleared, I = R[31], E = 1,
 then R = the word popped from the stack in use (the interrupts', as I is 1 until the
 RTI is done).
 
 A device can only interrupt after the instruction that sets E = 1; an INTR already on
-its way when CLI takes effect is turned down in execute, so nothing between CLI and
-SEI is interrupted.
+its way when CLRE takes effect is turned down in execute, so nothing between CLRE and
+SETE is interrupted.
 
-A routine that does not know whether its caller has interrupts on uses PUSHF, CLI ..
-POPF instead of CLI .. SEI: POPF gives E back as it was, so critical sections nest.
+A routine that does not know whether its caller has interrupts on uses PUSHF, CLRE ..
+POPF instead of CLRE .. SETE: POPF gives E back as it was, so critical sections nest.
+
+### EXT (0x7F): CLRC .. SETE
+
+    byte 0   0x7F
+    byte 1   the extended op: bits 7..4 0, bits 3..1 the flag (0 C, 1 Z, 2 N, 3 V,
+             4 E), bit 0 its new value
+
+0x7F is the room for more instructions without operands; with the size bits 01 they
+are 2 bytes. The first ten clear or set one flag; the other flags, E, I, the stacks
+and the registers do not change. I has none: it is the bank in use, set by an
+interrupt and by RTI.
+
+| byte 1 | mnemonic | does   | byte 1 | mnemonic | does   |
+|--------|----------|--------|--------|----------|--------|
+| 0x00   | CLRC     | C = 0  | 0x01   | SETC     | C = 1  |
+| 0x02   | CLRZ     | Z = 0  | 0x03   | SETZ     | Z = 1  |
+| 0x04   | CLRN     | N = 0  | 0x05   | SETN     | N = 1  |
+| 0x06   | CLRV     | V = 0  | 0x07   | SETV     | V = 1  |
+| 0x08   | CLRE     | E = 0  | 0x09   | SETE     | E = 1  |
+
+Any other byte 1 does nothing (kept free for more of them).
+
+| stage           | what CLRC .. SETV do |
+|-----------------|----------------------|
+| 2 decode        | an ADD of two constants (operands A and B) whose flags are the value wanted, with only that flag in the mask (`d_fmask`): 1 + 0 for a 0; for a 1: C: 0xFFFF_FFFF + 1, Z: 0 + 0, N: 0x8000_0000 + 0, V: 0x7FFF_FFFF + 1 |
+| 3 execute       | the ALU's flags into the one flag; nothing written |
+| 4, 5            | nothing |
+
+CLRE and SETE: `d_ie` = 01 / 10 (as RTI and POPF), E changed in execute.
+
+Uses: SETC before an ADC (a + b + 1), CLRC before the first SBC of a multi-word
+subtract (a borrow in), and the 6502's habits (SEC, CLC).
 
 ### PUSHF (0x38), POPF (0x39)
 
@@ -2515,14 +2555,14 @@ do with S (the top of the return stack is R):
     PUSHF   push R onto the return stack, R = ST    (bits 3..0 V N Z C, bit 4 E, bit 5 I, 0 above)
     POPF    ST = R: the flags = R[3:0], E = R[4];   pop the return stack into R (I stays)
 
-POPF is the one instruction besides CLI, SEI and RTI that changes E; MOVR ST, T and
-the other writes of ST leave it as it is. Like CLI it keeps fetch from injecting an
+POPF is the one instruction besides CLRE, SETE and RTI that changes E; MOVR ST, T and
+the other writes of ST leave it as it is. Like CLRE it keeps fetch from injecting an
 interrupt while it is in execute (`ie_off`), so a POPF that clears E is never
 interrupted after it.
 
     critical:
             PUSHF               ; save the flags and E
-            CLI
+            CLRE
             ...                 ; nothing interrupts this
             POPF                ; E as it was: 1 only if it was 1 before
 
@@ -2544,12 +2584,12 @@ Waits until a device asks for an interrupt, then goes on with the next instructi
 - **E = 1**: the interrupt is taken right after the WAIT: the handler runs, and its
   RTI comes back to the instruction after the WAIT.
 - **E = 0**: the WAIT ends all the same, but nothing is taken; the interrupt waits
-  for SEI (or POPF, RTI). So a program can check and sleep without a race:
+  for SETE (or POPF, RTI). So a program can check and sleep without a race:
 
-        idle:   CLI
+        idle:   CLRE
                 ...                 ; anything to do? then do it, B A, idle
                 WAIT                ; nothing: wait (an interrupt that came after
-                SEI                 ;  the check ends the WAIT at once); its handler
+                SETE                ;  the check ends the WAIT at once); its handler
                 B       A, idle     ;  runs here
 
 "Asks" is the interrupt controller's request (`irq`): a line that asks, whose bit in
@@ -2636,7 +2676,7 @@ it. Line k is vector 16 + k; **the lower the line, the higher its priority**.
 - The handler ends with **EOI** (a write to the controller's +12): the line of the
   highest priority in service is out of service again, which is the handler's own.
 
-So a handler may set E again (SEI) as soon as it has saved what it must: from then on
+So a handler may set E again (SETE) as soon as it has saved what it must: from then on
 only a more urgent device can interrupt it, and that one's handler nests inside it
 (on the same interrupts' stacks). A handler that does not set E runs to its end
 uninterrupted, as before. Either way it does the EOI with E = 0, just before RTI.
@@ -2664,9 +2704,9 @@ and the flags must stay too, e.g. between a CMP and its CBR:
             DUP                 ; a register it uses: rX
             MOVR    T, rX
             ...                 ; serve the device (it stops asking)
-            SEI                 ; (if it may take long: more urgent devices may come in)
+            SETE                ; (if it may take long: more urgent devices may come in)
             ...
-            CLI
+            CLRE
             STR3    rX, rC, 12  ; EOI (rC: the controller)
             MOVR    rX, T       ; rX back
             DROP

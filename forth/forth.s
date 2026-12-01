@@ -614,7 +614,7 @@ exc_other:
 ; From the loader: VEC = 0, E = 0, I = 0, r1 = where the image came from, r14 = the row the
 ; loader would write next. COLD sets up the system area (memory.md), OPERATOR, the
 ; devices' interrupts, and starts QUIT.
-cold:   CLI
+cold:   CLRE
         MOV2    r20, r1                 ; the boot source
         MOV2    r21, r14                ; the loader's row
         LIT     GP_BASE
@@ -840,7 +840,7 @@ cold:   CLI
         LDR3    r0, r30, G_LEDS
         MOVI2   r1, $0F
         STR     r1, r0                  ; LED3 too: FORTH runs
-        SEI
+        SETE
 
         PUSHL   fsource                 ; the words written in FORTH (editor.fs)
         CALL    w_catch
@@ -2742,7 +2742,7 @@ cmove_down:
         MOV2    r0, FP
         STR3    r0, r31, U_FPSAVE
         MOV2    r1, r31                 ; where the round starts
-@again: CLI
+@again: CLRE
 @scan:  LDR3    r31, r31, U_LINK        ; the next task ...
         LDR3    r0, r31, U_STATUS
         CMPI2   r0, 0
@@ -2750,9 +2750,9 @@ cmove_down:
         CMP2    r31, r1
         B       NE, @scan
         WAIT                            ; none: wait for an interrupt (with E = 0:
-        SEI                             ; no wake-up is lost), then let it in: fetch
+        SETE                            ; no wake-up is lost), then let it in: fetch
         B       A, @again               ; injects it at the branch's target, before
-                                        ; the CLI (isa.md, WAIT)
+                                        ; the CLRE (isa.md, WAIT)
 @run:   LDR3    r0, r31, U_PSPL         ; its limits, then its stacks
         MOV2    PSPL, r0
         LDR3    r0, r31, U_PSPH
@@ -2767,7 +2767,7 @@ cmove_down:
         MOV2    RSP, r0
         LDR3    r0, r31, U_SPSAVE
         MOV2    PSP, r0
-        SEI
+        SETE
         POP                             ; R: where it goes on
         DROP
         DROP                            ; T, S
@@ -2810,7 +2810,7 @@ cmove_down:
 ; (EMIT) ( c -- ): into the serial port's output queue (asleep while it is full),
 ; then onto the screen
         HEAD    w_pemit, w_keyq, "(EMIT)", 6, 0, 0
-@again: CLI
+@again: CLRE
         LDR3    r1, r30, G_OUTHEAD
         MOV2    r2, r1
         INCR    r2
@@ -2822,7 +2822,7 @@ cmove_down:
         MOVI2   r4, 0                   ; full: asleep until the TX interrupt
         STR3    r4, r31, U_STATUS
         STR3    r31, r30, G_OUTWAIT
-        SEI
+        SETE
         CALL    w_pause
         B       A, @again
 @room:  LDR3    r4, r30, G_OUTQB
@@ -2832,13 +2832,13 @@ cmove_down:
         LDR3    r4, r30, G_UART
         MOVI2   r5, 3
         STR3    r5, r4, 12              ; CTRL: RXIE, TXIE
-        SEI
+        SETE
         MOVR    r0, T
         DROP
         B       A, scr_putc
 ; (KEY) ( -- c ): the next character of the input queue (asleep while it is empty)
         HEAD    w_pkey, w_pemit, "(KEY)", 5, 0, 0
-@again: CLI
+@again: CLRE
         LDR3    r0, r30, G_INTAIL
         LDR3    r1, r30, G_INHEAD
         CMP2    r0, r1
@@ -2846,7 +2846,7 @@ cmove_down:
         MOVI2   r2, 0                   ; empty: asleep until a character comes
         STR3    r2, r31, U_STATUS
         STR3    r31, r30, G_INWAIT
-        SEI
+        SETE
         CALL    cursor_on
         CALL    w_pause
         B       A, @again
@@ -2856,7 +2856,7 @@ cmove_down:
         LDR3    r2, r30, G_QMASK
         AND2    r0, r2
         STR3    r0, r30, G_INTAIL
-        SEI
+        SETE
         DUP
         LDRB    T, r1
         B       A, cursor_off
@@ -4186,7 +4186,7 @@ throw_prog:
         MOV2    RSP, r1
         LDR3    r1, r31, U_S0
         MOV2    PSP, r1
-        SEI
+        SETE
         DUP
         MOVR    T, r0
         CALL    error_msg
@@ -4268,7 +4268,7 @@ errword:
         STR3    r0, r31, U_STATE
         STR3    r0, r31, U_SOURCEID
         STR3    r0, r31, U_HANDLER
-        SEI
+        SETE
 @line:  MOVI2   r0, 0                   ; no block (BLK 0)
         STR3    r0, r30, G_BLK
         ZDOTQ   "> "                    ; the prompt
@@ -4294,7 +4294,7 @@ errword:
         MOV2    PSP, r0
         MOVI2   r0, 0
         STR3    r0, r31, U_STATE
-        SEI
+        SETE
         B       A, @line
         HEAD    w_cold, w_quit, "COLD", 4, 0, 0
         MOVI2   r14, 0                  ; no loader's row: the cursor on row 8

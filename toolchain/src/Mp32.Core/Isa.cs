@@ -51,6 +51,8 @@ public enum OperandForm
     FileRegReg,
     /// <summary>LSL3 .. ROR3, MIN3 .. MAXU3: as RegRegReg, but all three must be r0..r31, T, S, R, L.</summary>
     FileRegRegReg,
+    /// <summary>EXT (0x7F): more instructions without operands; byte 1 = the extended op, from the mnemonic.</summary>
+    Ext,
 }
 
 /// <summary>One opcode of the mp32 instruction set (cpu/isa.md).</summary>
@@ -131,8 +133,6 @@ public static class Isa
         new("CONS",  0x31, OperandForm.None, "( a d -- cell ): cell at L, L += 8; traps to the GC if L > HLIM"),
         new("TADD",  0x32, OperandForm.None, "( a b -- a+b ), V also if a tag is not 00 (fixnums)"),
         new("TSUB",  0x33, OperandForm.None, "( a b -- a-b ), V also if a tag is not 00 (fixnums)"),
-        new("CLI",   0x34, OperandForm.None, "I = 0: no interrupts"),
-        new("SEI",   0x35, OperandForm.None, "I = 1: interrupts on"),
         new("RTI",   0x36, OperandForm.None, "return from an interrupt: RET, and I = 1"),
         new("WAIT",  0x37, OperandForm.None, "wait until a device asks for an interrupt (whatever I is)"),
         new("PUSHF", 0x38, OperandForm.None, "push R, R = ST (the flags, E and I)"),
@@ -141,6 +141,18 @@ public static class Isa
         new("RDROP", 0x3B, OperandForm.None, "pop the return stack into R (the old R is gone)"),
         new("SET",   0x4B, OperandForm.Cond, "T = -1 if the condition holds, else 0"),
         new("SETB",  0x4B, OperandForm.Cond, "T = 1 if the condition holds, else 0"),
+        // EXT (0x7F): byte 1 = the extended op. 0x00 .. 0x09: clear / set one flag, byte 1 =
+        // the flag (3..1: C, Z, N, V, E) and its new value (0)
+        new("CLRC",  0x7F, OperandForm.Ext, "C = 0"),
+        new("SETC",  0x7F, OperandForm.Ext, "C = 1"),
+        new("CLRZ",  0x7F, OperandForm.Ext, "Z = 0"),
+        new("SETZ",  0x7F, OperandForm.Ext, "Z = 1"),
+        new("CLRN",  0x7F, OperandForm.Ext, "N = 0"),
+        new("SETN",  0x7F, OperandForm.Ext, "N = 1"),
+        new("CLRV",  0x7F, OperandForm.Ext, "V = 0"),
+        new("SETV",  0x7F, OperandForm.Ext, "V = 1"),
+        new("CLRE",  0x7F, OperandForm.Ext, "E = 0: no interrupts from devices"),
+        new("SETE",  0x7F, OperandForm.Ext, "E = 1: interrupts from devices on"),
         new("SET2",  0x8B, OperandForm.RegCond, "reg = -1 if the condition holds, else 0 (TZ: reg == 0)"),
         new("SETB2", 0x8B, OperandForm.RegCond, "reg = 1 if the condition holds, else 0 (TZ: reg == 0)"),
         new("ADDI2", 0x8A, OperandForm.RegImm8, "reg = reg + a signed 8-bit constant"),
@@ -247,7 +259,7 @@ public static class Isa
 
     // MOV2 and MOVI2 share 0x8C, INCR .. DECWR 0x44, LSLI .. RORI 0x47, the LDRs 0x84 / 0xC4,
     // the STRs 0x85 / 0xC5, SET / SETB 0x4B, SET2 / SETB2 0x8B, ADDI2 / CMPI2 0x8A, ABS / CLZ /
-    // PCNT 0x89 (bytes 1, 2 tell them apart): the first one is kept.
+    // PCNT 0x89, the EXT instructions 0x7F (bytes 1, 2 tell them apart): the first one is kept.
     private static readonly Dictionary<byte, Instruction> ByOpcode =
         Instructions.GroupBy(i => i.Opcode).ToDictionary(g => g.Key, g => g.First());
 
@@ -324,6 +336,15 @@ public static class Isa
     public static int StepBits(string mnemonic) => mnemonic.ToUpperInvariant() switch
     {
         "INCR" => 0x00, "DECR" => 0x80, "INCWR" => 0x40, "DECWR" => 0xC0,
+        _ => throw new ArgumentException(mnemonic),
+    };
+
+    /// <summary>Byte 1 of the EXT instructions (0x7F): the extended op.</summary>
+    public static int ExtBits(string mnemonic) => mnemonic.ToUpperInvariant() switch
+    {
+        "CLRC" => 0x00, "SETC" => 0x01, "CLRZ" => 0x02, "SETZ" => 0x03,
+        "CLRN" => 0x04, "SETN" => 0x05, "CLRV" => 0x06, "SETV" => 0x07,
+        "CLRE" => 0x08, "SETE" => 0x09,
         _ => throw new ArgumentException(mnemonic),
     };
 

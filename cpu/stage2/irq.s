@@ -11,9 +11,9 @@
 ; second.
 ;
 ; The main program first tests the stack limits (exceptions 8 .. 11, with interrupts
-; off: PUSHF, CLI .. POPF; the interrupts' limits stay on all the time) and WAIT, then runs a loop 301 times that uses the flags
+; off: PUSHF, CLRE .. POPF; the interrupts' limits stay on all the time) and WAIT, then runs a loop 301 times that uses the flags
 ; between instructions, calls, stack frames, CONS (with a trap to the GC handler every
-; 16), a critical section with PUSHF, CLI .. POPF (and one nested in it), a system call
+; 16), a critical section with PUSHF, CLRE .. POPF (and one nested in it), a system call
 ; (INTR 48), an undefined opcode (exception 1) and EXC 3. The test bench runs it twice,
 ; without interrupts and with two devices that interrupt at random (vectors 16 and
 ; 17), and both runs must end the same.
@@ -33,7 +33,7 @@
 ; Device 2 (vector 18, the lowest priority) is in both runs: it asks once, a number of
 ; ticks after the program stores that number to DEV + 32 (a timer). The program waits
 ; for it with WAIT, with I = 1 (the handler runs right after the WAIT) and with I = 0
-; (WAIT ends, but the handler only runs after SEI). Its handler counts in r18.
+; (WAIT ends, but the handler only runs after SETE). Its handler counts in r18.
 ;
 ; What irq_tb.v checks at the end (besides both runs being the same):
 ;   r10 = 19      undefined opcodes run (every 16th time round)
@@ -171,11 +171,11 @@ dev0:   DUP                     ; keep T, S
 @ok3:   INCR    r20
         STR     r20, r22        ; device 0: done
         MOVI2   r26, 1
-        SEI                     ; nothing may come now (line 0 is the highest)
+        SETE                    ; nothing may come now (line 0 is the highest)
         MOVI2   r29, 4
 @w:     DECR    r29
         B       NE, @w
-        CLI
+        CLRE
         MOVI2   r26, 0
         STR3    r20, r22, 28    ; EOI
         POP
@@ -211,11 +211,11 @@ dev1:   PUSHF                   ; the flags (and E = 0)
 @ok3:   INCR    r24
         STR     r24, r25        ; device 1: done
         MOVI2   r27, 1
-        SEI                     ; device 0 may come in now
+        SETE                    ; device 0 may come in now
         MOVI2   r28, 8
 @w:     DECR    r28
         B       NE, @w
-        CLI
+        CLRE
         MOVI2   r27, 0
         STR3    r24, r22, 28    ; EOI
         POPF                    ; the flags (E = 0 still)
@@ -323,7 +323,7 @@ start:  LIT16   $600
         STR3    r0, r22, 20     ; the interrupt controller: MASK = lines 0, 1, 2
         MOVR    T, VEC
         MOVR    r12, T          ; 0 after reset
-        SEI
+        SETE
         CALL    stacks
         CALL    waits
         LIT16   300
@@ -349,10 +349,10 @@ loop:   ; ---- the flags between instructions
         AND2    r0, r1
         B       NE, @nc
         PUSHF
-        CLI
+        CLRE
         MOVI2   r9, 1
         PUSHF                   ; nested: keeps I = 0 ...
-        CLI
+        CLRE
         ADD2    r3, r2
         ADC2    r3, r2
         POPF                    ; ... and gives it back: no interrupt may come now
@@ -399,7 +399,7 @@ frame:  ENTER   2
 ; lowest (PSPL, RSPL) or highest (PSPH, RSPH) value its pointer may take; bit 0 turns
 ; the check on.
 stacks: PUSHF
-        CLI
+        CLRE
         ; PSP overflow: two pushes fit, the third raises exception 8
         MOVR    T, PSP
         ADDI2   T, -7           ; PSP - 8, the check on
@@ -453,9 +453,9 @@ waits:  ; I = 1: device 2's handler runs right after the WAIT that it ends
 @w1:    WAIT
         CMP2    r18, r19
         B       EQ, @w1         ; (device 0 or 1 woke it: wait on)
-        ; I = 0: the WAIT ends when device 2 asks, but its handler waits for SEI
+        ; I = 0: the WAIT ends when device 2 asks, but its handler waits for SETE
         MOV2    r19, r18
-        CLI
+        CLRE
         MOVI2   r0, 40
         STR3    r0, r22, 32
 @w2:    WAIT
@@ -466,7 +466,7 @@ waits:  ; I = 1: device 2's handler runs right after the WAIT that it ends
         CMP2    r18, r19
         B       EQ, @ok
         STR3    r18, r22, 12    ; the handler ran with I = 0: an error
-@ok:    SEI                     ; now it runs
+@ok:    SETE                    ; now it runs
 @w3:    CMP2    r18, r19
         B       EQ, @w3
         RET

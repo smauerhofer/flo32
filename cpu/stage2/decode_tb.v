@@ -21,9 +21,9 @@
 // (back after the INTR); EXC 1, and every undefined opcode (exception 1: decode sends
 // fetch back to it, fetch injects EXC 1), go to a handler at 0x9040 that skips the
 // instruction: it reads its first byte (a load from 0x0040_xxxx reads the code memory
-// here), adds its length to R and returns. CLI, SEI and RTI change the I flag,
+// here), adds its length to R and returns. CLRE, SETE and RTI change the E flag,
 // which MOVR T, ST reads in bit 4 (there are no interrupts here); PUSHF and POPF save
-// and restore ST with I.
+// and restore ST with E. The other EXT ops (0x7F) clear or set C, Z, N, V.
 //
 // The stack limits: MOVR and the other register ops write PSPL, PSPH, RSPL, RSPH with
 // random values now and then (bit 0, the check, on half the time), so pushes and pops
@@ -424,7 +424,7 @@ module decode_tb;
 
     // the opcodes of the instruction set (byte 0)
     function defined(input [7:0] o);
-        defined = (o <= 8'h3B) || (o >= 8'h40 && o <= 8'h4C) ||
+        defined = (o <= 8'h3B && o != 8'h34 && o != 8'h35) || (o >= 8'h40 && o <= 8'h4C) || o == 8'h7F ||
                   (o >= 8'h50 && o <= 8'h57) || (o >= 8'h80 && o <= 8'h8C) ||
                   (o >= 8'h90 && o <= 8'h9C) || (o >= 8'hA0 && o <= 8'hA3) ||
                   o == 8'hC0 || o == 8'hC1 || o == 8'hC2 || o == 8'hC3 ||
@@ -572,8 +572,10 @@ module decode_tb;
                            rpop(r_psp, v1); rec(1, S_, v1, 1, 3, v + 8);
                        end
                    end
-            8'h34: r_ie = 0;                                                            // CLI
-            8'h35: r_ie = 1;                                                            // SEI
+            8'h7F: if (b1[7:4] == 4'h0) begin                                           // EXT
+                       if (!b1[3])              r_fl[b1[2:1]] = b1[0];                  // CLRC .. SETV
+                       else if (b1[2:1] == 2'd0) r_ie = b1[0];                          // CLRE, SETE
+                   end
             8'h36: begin jump({1'b0, rr[30:0]}); rpop(r_rsp, v); w1(R_, v); r_ie = 1;   // RTI: I = R[31]
                          if (rr[31] != r_in) begin r_in = rr[31]; bank_swap; n_swap = n_swap + 1; end end
             8'h49: begin rpush(r_rsp, rr); w1(R_, nx); jump(r_vec + 4 * b1);           // INTR n
@@ -890,7 +892,7 @@ module decode_tb;
             for (o = 8'hD0; o <= 8'hD7; o = o + 1) opcode(o);
             opcode(8'hC4); opcode(8'hC5);
             opcode(8'h48); opcode(8'h88); opcode(8'hC8);                       // UNEXT, NEXT2, NEXT3
-            opcode(8'h34); opcode(8'h35); opcode(8'h36);                       // CLI, SEI, RTI
+            opcode(8'h7F); opcode(8'h7F); opcode(8'h36);                       // EXT (CLRC .. SETE), RTI
             opcode(8'h49); opcode(8'h4A);                                      // INTR, EXC
             opcode(8'h37); opcode(8'h38); opcode(8'h39);                       // WAIT, PUSHF, POPF
             opcode(8'h3A); opcode(8'h3B);                                      // RDUP, RDROP
@@ -987,6 +989,8 @@ module decode_tb;
                     rb1 = reg_byte(0);
                     cmem[(a + 1) & 16'hFFFF] = {(x[26:24] == 0), x[27], rb1[5:0]};
                 end
+                if (o == 8'h7F)                                          // EXT: mostly 0x00 .. 0x09, now and then any
+                    cmem[(a + 1) & 16'hFFFF] = (x[26:24] == 0) ? x[7:0] : {4'h0, (x[11:9] > 4) ? x[13:12] : x[11:9], x[8]};
                 if (o == 8'h4B)                                          // SET, SETB: bits 3..1 now and then not 0
                     cmem[(a + 1) & 16'hFFFF] = {x[15:12], (x[26:24] == 0) ? x[19:17] : 3'b000, x[20]};
                 if (o == 8'h8B) begin                                    // SET2, SETB2
@@ -1208,7 +1212,7 @@ module decode_tb;
         for (k = 0; k < 256; k = k + 1)
             if ((k <= 8'h2F || (k >= 8'h31 && k <= 8'h33) || k == 8'h47 || k == 8'h87 || k == 8'h30 || k == 8'h46 || k == 8'h86 || k == 8'hC6 || k == 8'h40 || k == 8'h41 || k == 8'h42 || k == 8'h43 || k == 8'h44 || k == 8'h45 || k == 8'h4C ||
                  (k >= 8'h50 && k <= 8'h57) || k == 8'h80 || k == 8'h81 || k == 8'h83 || k == 8'h84 || k == 8'h85 || k == 8'h8C || (k >= 8'h90 && k <= 8'h97) || k == 8'h82 || k >= 8'hC0 && k <= 8'hC3 || k == 8'hC4 || k == 8'hC5 || k >= 8'hD0 && k <= 8'hD7 ||
-                 k == 8'h48 || k == 8'h88 || k == 8'hC8 || (k >= 8'h34 && k <= 8'h3B) || k == 8'h49 || k == 8'h4A ||
+                 k == 8'h48 || k == 8'h88 || k == 8'hC8 || (k >= 8'h36 && k <= 8'h3B) || k == 8'h7F || k == 8'h49 || k == 8'h4A ||
                  k == 8'h4B || (k >= 8'h89 && k <= 8'h8B) || (k >= 8'h98 && k <= 8'h9C) || (k >= 8'hA0 && k <= 8'hA3) ||
                  (k >= 8'hD8 && k <= 8'hDC) || (k >= 8'hE0 && k <= 8'hE3))
                 && count[k] < ((k == 8'h01 || k == 8'h1F || k == 8'h36 || k == 8'h38) ? 12 : 50)) begin   // RET, EXEC, RTI, PUSHF: kept rare on purpose

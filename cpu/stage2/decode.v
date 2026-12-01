@@ -141,7 +141,7 @@ module decode (
     output wire        d_loop,         // UNEXT, NEXT2, NEXT3
     output wire        d_vec,          // INTR, EXC: a call through the vector table
     output wire        d_hw,           // an INTR from fetch (checked again in execute)
-    output wire [1:0]  d_ie,           // the E flag: 01 = 0 (CLI), 10 = 1 (SEI, RTI), 11 POPF
+    output wire [1:0]  d_ie,           // the E flag: 01 = 0 (CLRE), 10 = 1 (SETE, RTI), 11 POPF
     output wire        d_rti,          // RTI: I from R[31]
     output wire        d_ralt,         // the register of stage 3 read / written: an i-name
     output wire        d_walt,

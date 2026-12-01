@@ -52,7 +52,7 @@ A sketch (not yet assembled; the loop's tests in words):
             ; the next task that is awake:
             ;   r31 = LINK; while STATUS = 0: r31 = LINK
             ;   (round once with none awake: WAIT, then on)
-            CLI                     ; no interrupt while the stacks change hands
+            CLRE                    ; no interrupt while the stacks change hands
             LDR3    T, r31, U_PSPL
             MOVR    PSPL, T         ; ... the same for PSPH, RSPL, RSPH
             LDR3    T, r31, U_FPSAVE

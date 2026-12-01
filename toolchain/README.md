@@ -64,7 +64,9 @@ All the opcodes of `cpu/isa.md`, with the syntax given there:
 
     NOP RET DUP DROP SWAP OVER DIP NIP TUCK DRIP PUSH POP PUSHS POPS ROT DROT
     ADD ADC SUB SBC CSUB DIVS MUL SMUL AND OR XOR INV NEG MULS CMP EXEC
-    CLI SEI RTI             I = 0 / I = 1 / RET and I = 1 (interrupts)
+    CLRE SETE RTI           E = 0 / E = 1 / RET and E = 1 (interrupts)
+    CLRC SETC CLRZ SETZ     clear / set one flag (EXT 0x7F, 2 bytes; I has none)
+    CLRN SETN CLRV SETV
     INTR n      EXC n       interrupt / exception n (0..255): a call to VEC + 4n;
                             R = the next instruction (INTR) or the EXC itself
     ASL ASR LSL LSR ROL ROR ROLC RORC
