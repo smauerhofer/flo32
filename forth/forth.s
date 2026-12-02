@@ -19,8 +19,8 @@
 ;   - T and S are the top two of the parameter stack, R the top of the return stack.
 ;     The hardware checks both stacks (PSPL .. RSPH): an underflow or overflow is
 ;     THROW -4 / -3 / -6 / -5.
-;   - KEY takes from one input queue that the serial port (vector 19) and the
-;     keyboard (vector 20) fill; EMIT writes to the screen and into the serial port's
+;   - KEY takes from one input queue that the serial port (vector 24) and the
+;     keyboard (vector 26) fill; EMIT writes to the screen and into the serial port's
 ;     output queue, which the serial port's TX interrupt empties. KEY with nothing to
 ;     read puts the task to sleep (PAUSE): with no task awake the processor WAITs.
 ;   - one task now, OPERATOR, in the ring of tasks that PAUSE goes round (tasks.md);
@@ -60,10 +60,14 @@
 ;   1       an undefined opcode: THROW -256
 ;   4       CONS: the heap is full: THROW -257 (no garbage collector yet)
 ;   8 .. 11 a stack's limit: THROW -3 (PSP overflow), -4, -5 (RSP), -6
-;   17      the display's frame: counts FRAMES, the clock; follows the mouse
-;   19      the serial port: received bytes into the input queue; the output queue
+;   17      the display's frame: counts FRAMES, the clock (only its jiffies when
+;           CLOCK-RTC is set: vector 31 then counts the seconds); follows the mouse
+;   19      timer 0: MILLIS, the keyboard's auto-repeat
+;   24      the serial port: received bytes into the input queue; the output queue
 ;           to the transmitter
-;   20      the keyboard: key codes to characters (US layout), into the input queue
+;   26      the keyboard: key codes to characters (US layout), into the input queue
+;   31      the real-time clock: the DS3231's SQW fell; with CLOCK-RTC set, the
+;           clock's second
 ;   others  THROW -258 (unexpected interrupt or exception)
 
         .include "memmap.inc"
@@ -168,18 +172,32 @@ reset:  B       A, cold                 ; 0  reset
         .align  4
         B       A, irq_other            ; 18 the sound (off)
         .align  4
-        B       A, irq_serial           ; 19 the serial port
+        B       A, irq_timer0           ; 19 timer 0: every millisecond
         .align  4
-        B       A, irq_kbd              ; 20 the keyboard and the mouse
+        B       A, irq_other            ; 20 Ethernet (off: polled)
         .align  4
-        B       A, irq_other            ; 21 the buttons (off)
+        .rept   3
+        B       A, irq_other            ; 21 .. 23 (no device)
         .align  4
-        B       A, irq_timer0           ; 22 timer 0: every millisecond
+        .endr
+        B       A, irq_serial           ; 24 the serial port
         .align  4
-        B       A, irq_other            ; 23 timer 1 (off: polled, T1?)
+        B       A, irq_other            ; 25 (no device)
         .align  4
-        .rept   232
-        B       A, exc_other            ; 24 .. 255
+        B       A, irq_kbd              ; 26 the keyboard and the mouse
+        .align  4
+        B       A, irq_other            ; 27 (no device)
+        .align  4
+        B       A, irq_other            ; 28 timer 1 (off: polled, T1?)
+        .align  4
+        B       A, irq_other            ; 29 (no device)
+        .align  4
+        B       A, irq_other            ; 30 the buttons (off)
+        .align  4
+        B       A, irq_rtc              ; 31 the real-time clock: SQW fell
+        .align  4
+        .rept   224
+        B       A, exc_other            ; 32 .. 255
         .align  4
         .endr
 
@@ -192,6 +210,9 @@ reset:  B       A, cold                 ; 0  reset
 
 ; ---------------------------------------------------------------- 17: the frame
 ; FRAMES + 1, the clock; then the mouse, while it is followed (D_MOUSE: mouse_frame).
+; The clock's second: VSYNC-RATE jiffies; or, with CLOCK-RTC (G_RTC: the I2C bus,
+; ../rtc/i2c.v), the real-time clock's interrupt (vector 31, irq_rtc) at each fall of
+; the DS3231's SQW: CLOCK-JIFFY then counts on to VSYNC-RATE - 1 and waits there for it.
 irq_frame:
         PUSHF
         ISAVE   r24
@@ -208,18 +229,10 @@ irq_frame:
         LDR3    r25, r30, G_VRATE
         CMP2    r24, r25
         B       LO, @jif
-        MOVI2   r24, 0
-        STR3    r24, r30, G_JIFFY
-        LDR3    r24, r30, G_CLOCK       ; CLOCK + 1: 0 again at midnight
-        INCR    r24
-        LDR3    r25, r30, G_DAY
-        CMP2    r24, r25
-        B       LO, @sec
-        LDR3    r24, r30, G_DAYS        ; midnight: DAYS + 1, the next date
-        INCR    r24
-        STR3    r24, r30, G_DAYS
-        MOVI2   r24, 0
-@sec:   STR3    r24, r30, G_CLOCK
+        LDR3    r26, r30, G_RTC         ; the seconds from the real-time clock?
+        CMPI2   r26, 0
+        B       NE, @ack                ; yes: wait at VSYNC-RATE - 1 for its interrupt
+        CALL    clock_second
         B       A, @ack
 @jif:   STR3    r24, r30, G_JIFFY
 @ack:   LDR3    r24, r30, G_DRV         ; the mouse followed?
@@ -235,6 +248,48 @@ irq_frame:
         IREST   r29
         IREST   r28
         IREST   r27
+        IREST   r26
+        IREST   r25
+        IREST   r24
+        POPF
+        RTI
+
+; clock_second: a second of the clock: CLOCK-JIFFY 0, CLOCK + 1, 0 again at midnight,
+; and then DAYS + 1 (the next date). From the handlers (irq_frame, irq_rtc); uses r24,
+; r25.
+clock_second:
+        MOVI2   r24, 0                  ; CLOCK-JIFFY 0
+        STR3    r24, r30, G_JIFFY
+        LDR3    r24, r30, G_CLOCK       ; CLOCK + 1: 0 again at midnight
+        INCR    r24
+        LDR3    r25, r30, G_DAY
+        CMP2    r24, r25
+        B       LO, @sec
+        LDR3    r24, r30, G_DAYS        ; midnight: DAYS + 1, the next date
+        INCR    r24
+        STR3    r24, r30, G_DAYS
+        MOVI2   r24, 0
+@sec:   STR3    r24, r30, G_CLOCK
+        RET
+
+; ---------------------------------------------------------------- 31: the real-time clock
+; The DS3231's SQW fell (../rtc/i2c.v: STATUS.SECF with CTRL.SECIE, line 15): its next
+; second. With CLOCK-RTC set it is the clock's second (clock_second); without, it is
+; only taken. SECF cleared, EOI. (RTC-LOAD keeps SECIE 0 while it waits for SECF.)
+irq_rtc:
+        PUSHF
+        ISAVE   r24
+        ISAVE   r25
+        ISAVE   r26
+        LDR3    r26, r30, G_I2C         ; STATUS: SECF cleared
+        MOVI2   r24, 1
+        STR3    r24, r26, 4
+        LDR3    r24, r30, G_RTC         ; the clock's seconds from the real-time clock?
+        CMPI2   r24, 0
+        B       EQ, @ack
+        CALL    clock_second
+@ack:   LDR3    r24, r30, G_IRQC
+        STR3    r24, r24, 12            ; EOI
         IREST   r26
         IREST   r25
         IREST   r24
@@ -744,6 +799,8 @@ cold:   CLRE
         STR3    T, r30, G_LEDS
         LIT     -$F900                  ; $FFFF_0700
         STR3    T, r30, G_TIMER
+        LIT     -$F700                  ; $FFFF_0900
+        STR3    T, r30, G_I2C
         LIT     $303
         STR3    T, r30, G_T0ACK
         LIT     INQ
@@ -761,7 +818,7 @@ cold:   CLRE
         LIT     (INK_GREEN << 24) + (PAPER_BLACK << 16)
         STR3    T, r30, G_COLOURS
         LIT     60                      ; the clock: 60 frames a second, from midnight
-                                        ; of DAYS 0, 1970-01-01 (the globals are 0)
+                                        ; of DAYS 0, 2020-01-01 (the globals are 0)
         STR3    T, r30, G_VRATE
         LIT     86400
         STR3    T, r30, G_DAY
@@ -924,8 +981,8 @@ cold:   CLRE
         LDR3    r0, r30, G_T0ACK
         STR3    r0, r5, 0               ; T0CTRL: F, OVR cleared; EN, IE
         LDR3    r0, r30, G_IRQC
-        MOVI2   r1, %1011010
-        STR3    r1, r0, 4               ; MASK: lines 1, 3, 4, 6
+        LDA     r1, %1000010100001010
+        STR3    r1, r0, 4               ; MASK: lines 1, 3, 8, 10, 15 (15: RTC-LOAD sets SECIE)
         LDR3    r0, r30, G_LEDS
         MOVI2   r1, $0F
         STR     r1, r0                  ; LED3 too: FORTH runs
@@ -2726,6 +2783,7 @@ cmove_down:
         GLOBV   w_vrate, w_clock, "VSYNC-RATE", 10, G_VRATE
         GLOBV   w_days, w_vrate, "DAYS", 4, G_DAYS
         GLOBV   w_millis, w_days, "MILLIS", 6, G_TICKS
+        GLOBV   w_clockrtc, w_millis, "CLOCK-RTC", 9, G_RTC
 ; @chain SYSTEM
 ; the system's variables: in the word list SYSTEM (ALSO SYSTEM finds them), a chain of
 ; their own (SYSTEM_LAST)
@@ -3010,7 +3068,7 @@ cmove_down:
 ; rows that scroll; then PAGE (the window blank, the cursor at its top). top 0 .. 59,
 ; rows 1 .. 60 - top (clamped). The rows outside it keep their text and do not
 ; scroll: graphics (the mode RAM), a status line, ...
-        HEAD    w_twin, w_millis, "TEXT-WINDOW", 11, 0, 0
+        HEAD    w_twin, w_clockrtc, "TEXT-WINDOW", 11, 0, 0
         MOVR    r1, T                   ; rows
         DROP
         MOVR    r0, T                   ; top

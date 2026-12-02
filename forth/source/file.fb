@@ -30,7 +30,7 @@ $900DF11E CONSTANT DIR-MAGIC
 : E-COUNT ( e -- a )  36 + ;
 // E-LEN ( e -- a ) an entry's length in bytes
 : E-LEN ( e -- a )  40 + ;
-// E-TIME ( e -- a ) when an entry was added: seconds since 1970-01-01
+// E-TIME ( e -- a ) when an entry was added: seconds since 2020-01-01
 : E-TIME ( e -- a )  44 + ;
 // E-KIND ( e -- a ) an entry's kind (a byte)
 : E-KIND ( e -- a )  48 + ;
@@ -61,7 +61,7 @@ entries), +40 the directory above (0: the root), +44 .. +55 version,
 CRC and time as a source block's, +56 the kind 3. Then 63 entries of 64
 bytes: +0 the name (32 characters, spaces after; first byte 0: free),
 +32 the first block, +36 how many blocks, +40 the length in bytes, +44
-when it was added (seconds since 1970-01-01), +48 the kind, +49 the
+when it was added (seconds since 2020-01-01), +48 the kind, +49 the
 format, +50 the flags, +52 and +56 two cells for the kind (a picture's
 width and height, a sound's samples a second), +60 free. The volume
 block's +12 is the root directory's block (0: none yet; the first word
@@ -75,7 +75,7 @@ case-insensitive, up to 32 characters.
 // .L ( a n w -- ) a string in a field of w characters: cut, or spaces
 // after it
 : .L ( a n w -- )  >R R@ MIN DUP R> SWAP - >R TYPE R> SPACES ;
-// NOW ( -- secs ) the seconds since 1970-01-01 (read again when
+// NOW ( -- secs ) the seconds since 2020-01-01 (read again when
 // midnight came between)
 : NOW ( -- secs )
     BEGIN DAYS @ CLOCK @ OVER DAYS @ <> WHILE 2DROP REPEAT

@@ -1,4 +1,4 @@
-// irqc.v: the interrupt controller of the mp32 processor: 8 lines from the devices,
+// irqc.v: the interrupt controller of the mp32 processor: 16 lines from the devices,
 // with priorities and nesting.
 //
 // ---------------------------------------------------------------- the lines
@@ -42,7 +42,7 @@ module irqc (
     input  wire        reset,          // synchronous, active high
 
     // ---- the devices
-    input  wire [7:0]  lines,          // 1 = the device asks
+    input  wire [15:0] lines,          // 1 = the device asks
 
     // ---- the processor
     output wire        irq,
@@ -58,40 +58,41 @@ module irqc (
     input  wire [31:0] io_wdata,
     output reg  [31:0] io_rdata
 );
-    reg  [7:0] mask;
-    reg  [7:0] isr;
+    reg  [15:0] mask;
+    reg  [15:0] isr;
 
     // the lines of a higher priority than the highest one in service: those below its bit
-    wire [7:0] top     = isr & (~isr + 8'd1);          // the lowest bit of ISR set, one-hot
-    wire [7:0] allowed = (isr == 8'd0) ? 8'hFF : (top - 8'd1);
-    wire [7:0] wants   = lines & mask & allowed;
+    wire [15:0] top     = isr & (~isr + 16'd1);        // the lowest bit of ISR set, one-hot
+    wire [15:0] allowed = (isr == 16'd0) ? 16'hFFFF : (top - 16'd1);
+    wire [15:0] wants   = lines & mask & allowed;
 
     assign irq = |wants;
     integer k;
     always @* begin
         irq_num = 8'd0;
-        for (k = 7; k >= 0; k = k - 1)
+        for (k = 15; k >= 0; k = k - 1)
             if (wants[k]) irq_num = 8'd16 + k;
     end
 
-    // a device's INTR taken: its line in service (only vectors 16 .. 23 are lines)
-    wire [7:0] taken = (ack && ack_num[7:3] == 5'b00010) ? (8'd1 << ack_num[2:0]) : 8'd0;
+    // a device's INTR taken: its line in service (only vectors 16 .. 31 are lines)
+    wire [15:0] taken = (ack && ack_num[7:4] == 4'b0001) ? (16'd1 << ack_num[3:0]) : 16'd0;
     wire       eoi   = io_sel & io_we & (io_addr == 2'd3);
 
     always @(posedge clk)
         if (reset) begin
-            mask <= 8'h00;
-            isr  <= 8'h00;
+            mask <= 16'h0000;
+            isr  <= 16'h0000;
         end else begin
-            if (io_sel & io_we & (io_addr == 2'd1) & io_be[0]) mask <= io_wdata[7:0];
+            if (io_sel & io_we & (io_addr == 2'd1) & io_be[0]) mask[7:0]  <= io_wdata[7:0];
+            if (io_sel & io_we & (io_addr == 2'd1) & io_be[1]) mask[15:8] <= io_wdata[15:8];
             isr <= (eoi ? (isr & ~top) : isr) | taken;
         end
 
     always @*
         case (io_addr)
-            2'd0:    io_rdata = {24'h0, lines};
-            2'd1:    io_rdata = {24'h0, mask};
+            2'd0:    io_rdata = {16'h0, lines};
+            2'd1:    io_rdata = {16'h0, mask};
             2'd2:    io_rdata = {24'h0, irq_num};
-            default: io_rdata = {24'h0, isr};
+            default: io_rdata = {16'h0, isr};
         endcase
 endmodule

@@ -34,10 +34,9 @@ IO_LOC  "led[2]" 17;
 IO_PORT "led[2]" DRIVE=8 IO_TYPE=LVCMOS33;
 IO_LOC  "led[3]" 18;
 IO_PORT "led[3]" DRIVE=8 IO_TYPE=LVCMOS33;
-IO_LOC  "led[4]" 19;
-IO_PORT "led[4]" DRIVE=8 IO_TYPE=LVCMOS33;
-IO_LOC  "led[5]" 20;
-IO_PORT "led[5]" DRIVE=8 IO_TYPE=LVCMOS33;
+// LED4 (pin 19) is the DS3231's SQW (an input, see below): the LED lights while SQW
+// is low, half of each second
+// LED5 (pin 20) is not used: its I/O cell is kept for the RTC (66 at most)
 IO_LOC  "tmds_clk_p" 33;
 IO_PORT "tmds_clk_p" IO_TYPE=LVDS25 PULL_MODE=NONE;
 IO_LOC  "tmds_clk_n" 34;
@@ -88,6 +87,39 @@ IO_LOC  "kbd_rx" 42;
 IO_PORT "kbd_rx" IO_TYPE=LVCMOS33 PULL_MODE=UP;
 IO_LOC  "kbd_tx" 41;
 IO_PORT "kbd_tx" IO_TYPE=LVCMOS33;
+// ---- Ethernet: a LAN8720 module on RMII (../net/eth.v), 3.3 V, the header pins
+// REF_CLK on 77 (IOT30A/GCLKT_1: a clock pin; the module's 50 MHz). The others on
+// pins that go only to the (empty) LCD connector. Not used: 75 (100 nF to GND on the
+// board), 52 and 53 (2.2k to 5 V), 26 (5.1k to GND), 73, 74, 76, 86 (to the BL616).
+// Keep the wires short (10 cm or less) and run a GND wire with them.
+IO_LOC  "eth_ref_clk" 77;
+IO_PORT "eth_ref_clk" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
+IO_LOC  "eth_crs_dv" 29;
+IO_PORT "eth_crs_dv" IO_TYPE=LVCMOS33 PULL_MODE=DOWN;
+IO_LOC  "eth_rxd[0]" 27;
+IO_PORT "eth_rxd[0]" IO_TYPE=LVCMOS33 PULL_MODE=DOWN;
+IO_LOC  "eth_rxd[1]" 28;
+IO_PORT "eth_rxd[1]" IO_TYPE=LVCMOS33 PULL_MODE=DOWN;
+IO_LOC  "eth_tx_en" 30;
+IO_PORT "eth_tx_en" IO_TYPE=LVCMOS33 DRIVE=8;
+IO_LOC  "eth_txd[0]" 31;
+IO_PORT "eth_txd[0]" IO_TYPE=LVCMOS33 DRIVE=8;
+IO_LOC  "eth_txd[1]" 71;
+IO_PORT "eth_txd[1]" IO_TYPE=LVCMOS33 DRIVE=8;
+IO_LOC  "eth_mdc" 72;
+IO_PORT "eth_mdc" IO_TYPE=LVCMOS33;
+IO_LOC  "eth_mdio" 25;
+IO_PORT "eth_mdio" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+// ---- the real-time clock: a DS3231 module (with an AT24C32) on I2C, at 3.3 V. The
+// row of S2 from the USB-C end: hole 10 pin 48, hole 12 pin 49; SQW on pin 19 (LED4's,
+// the other row). Open drain: the module has 4.7 k pull-ups to its VCC (3V3, never
+// 5 V); SQW needs that pull-up (LED4 and its resistor alone hold the pin at 1.5 V).
+IO_LOC  "rtc_sda" 48;
+IO_PORT "rtc_sda" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_LOC  "rtc_scl" 49;
+IO_PORT "rtc_scl" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_LOC  "rtc_sqw" 19;
+IO_PORT "rtc_sqw" IO_TYPE=LVCMOS33 PULL_MODE=UP;
 // ---- the SDRAM
 IO_LOC  "O_sdram_clk" IOR11B;
 IO_PORT "O_sdram_clk" IO_TYPE=LVCMOS33;

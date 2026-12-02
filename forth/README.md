@@ -75,8 +75,8 @@ LED0 .. LED2 are the loader's phases; LED3 goes on when FORTH runs.
 - **The stacks**: T, S and R are registers; the hardware checks both stacks against
   their limits, so an underflow or overflow is an ordinary `THROW` (-4, -3, -6, -5),
   even in the middle of a word. OPERATOR has 4096 cells of each.
-- **Input**: one queue of 1 KB that the serial port's interrupt (vector 19) and the
-  keyboard's (vector 20: USB key codes to characters, the **US layout**, Shift, Caps
+- **Input**: one queue of 1 KB that the serial port's interrupt (vector 24) and the
+  keyboard's (vector 26: USB key codes to characters, the **US layout**, Shift, Caps
   Lock, Ctrl) fill. A key held down repeats (timer 0: after `KEY-DELAY` ms, 500,
   then every `KEY-RATE` ms, 33; only while the queue is empty, so nothing piles up
   behind a slow program). The keys without a character (F1 .. F12, the arrows, Insert,
@@ -224,7 +224,7 @@ shows bold.
 | 40 .. 43 | the shadow block, which documents this one (`SHADOW`, `DOC`; 0 none) |
 | 44 .. 47 | the version: + 1 each time the block is written |
 | 48 .. 51 | the CRC-32 of the text, written with it, checked when it is read |
-| 52 .. 55 | last modified: when it was last written, the seconds since 1970-01-01 (the clock, `DAYS` × 86400 + `CLOCK`; put there with the version) |
+| 52 .. 55 | last modified: when it was last written, the seconds since 2020-01-01 (the clock, `DAYS` × 86400 + `CLOCK`; put there with the version) |
 | 56 | the type: 0 an ordinary block, 1 a part of a larger program, 2 a whole application (`BLOCK-TYPE`) |
 | 57 .. 63 | not defined yet (0) |
 | 64 .. 4095 | the text: 56 lines of 72 characters |
@@ -335,12 +335,14 @@ no `ALSO` needed (see Word lists).
 **The clock.** The frame interrupt counts `JIFFIES` (the same as `FRAMES`: one each
 vertical sync) and the time of day: `CLOCK-JIFFY` counts up to `VSYNC-RATE` (60, the
 frames a second), then is 0 again and `CLOCK`, the seconds since midnight, goes on by 1
-(0 again at 86400). COLD starts it at 00:00:00 (there is no battery clock).
+(0 again at 86400). COLD starts it at 00:00:00, or at the time of the DS3231 real-time clock when there is one (RTC-LOAD).
+With the DS3231 the seconds come from its interrupt (vector 31, at each fall of its SQW):
+the frame interrupt then only counts `CLOCK-JIFFY`, and waits at `VSYNC-RATE` - 1.
 `TIME@` ( -- sec min hour ), `TIME!` ( sec min hour -- ) sets it (the second starts
 then), `.TIME` shows it as hh:mm:ss. Another vertical sync rate:
 `50 VSYNC-RATE !`.
 
-**The timers.** Timer 0 interrupts every millisecond (vector 22): `MILLIS` counts the
+**The timers.** Timer 0 interrupts every millisecond (vector 19): `MILLIS` counts the
 milliseconds since COLD, `MS` ( u -- ) waits u of them (with `PAUSE`, so other tasks
 run). `CPU-HZ` is the processor's clock (42,000,000), `CYCLES` its ticks so far.
 Timer 1 is free for a program, polled: `T1-START` ( us -- ) a period, `T1?` whether
@@ -364,7 +366,7 @@ square wave made in the hardware and returns at once (`TONE?`: still sounding),
 
     > 440 300 NOTE  0 100 NOTE  660 300 NOTE
 
-**The date.** `DAYS` is the date as the days since 1970-01-01 (0 at COLD); when the
+**The date.** `DAYS` is the date as the days since 2020-01-01 (0 at COLD); when the
 clock goes from 23:59:59 to 00:00:00 the handler adds 1. `DATE@` ( -- day month year
 ), `DATE!` ( day month year -- ) sets it (the time stays), `.DATE` shows it as
 yyyy-mm-dd, `TIME&DATE` ( -- sec min hour day month year ) gives both of the same

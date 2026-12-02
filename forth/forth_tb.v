@@ -79,7 +79,7 @@ module forth_tb;
         .we_n(sd_wen_n), .dqm(sd_dqm), .addr(sd_addr), .ba(sd_ba), .dq(sd_dq)
     );
 
-    flash_model #(.BASE(24'h400000)) flash (
+    flash_model #(.BASE(24'h400000), .SIZE(131072)) flash (   // the kernel is over 64 KB
         .sclk(f_clk), .cs_n(f_cs_n), .mosi(f_mosi), .miso(f_miso)
     );
 
@@ -477,7 +477,7 @@ module forth_tb;
 
         // ================================================ the boot
         expect({"mp32 boot", CRLF, "flash: loading "}, 10);
-        expect({" ok, start at 00000000", CRLF}, 40);
+        expect({"ok, start at 00000000", CRLF}, 120);    // (over 64 KB: a dot, no space)
         expect("mp32 FORTH, ", 1000);                 // (COLD compiles editor.fs first)
         expect({" bytes free", CRLF}, 20);
         $display("booted: the banner after %0.2f ms", ($time - t0) / 1.0e6);

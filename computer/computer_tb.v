@@ -358,7 +358,7 @@ module computer_tb;
         check_row(8, "mp32 ready", 10);
         check_row(9, "", 0);
 
-        // the echo, on the serial port's interrupt (vector 19, at 0 + 76)
+        // the echo, on the serial port's interrupt (vector 24, at 0 + 96)
         send("h"); send("i"); send(8'd13);
         expect({"hi", 8'd13}, 5);
         #100000;                                // the CR clears the next row first

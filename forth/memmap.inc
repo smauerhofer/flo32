@@ -106,7 +106,7 @@ SRC_NEXT    = 36                ; the block LOAD goes on with (CHAIN), 0 none
 SRC_SHADOW  = 40                ; the block that documents this one (SHADOW, DOC), 0 none
 SRC_VERSION = 44                ; + 1 each time it is written (0: never, no CRC)
 SRC_CRC     = 48                ; the CRC-32 of the text, as it was written
-SRC_TIME    = 52                ; last modified: written then, the seconds since 1970-01-01
+SRC_TIME    = 52                ; last modified: written then, the seconds since 2020-01-01
 SRC_KIND    = 56                ; a byte, the kind: 0 an ordinary block, 1 a part of a larger
                                 ; program, 2 a whole application (APPS finds them), 3 a
                                 ; directory, 4 documentation; 16 .. data (source/file.fb)
@@ -120,7 +120,7 @@ SRC_FLAGS   = 58                ; a byte: bit 0 read-only, bit 1 hidden, bit 2 s
 DIR_MAGIC   = $900DF11E         ; its first word
 DIR_ENTRY   = 64                ; an entry: +0 the name (32 characters, 0: free), +32 the
 DIR_ENTRIES = 63                ;   first block, +36 how many, +40 the length in bytes, +44
-                                ;   added (seconds since 1970), +48 kind, +49 format,
+                                ;   added (seconds since 2020), +48 kind, +49 format,
                                 ;   +50 flags, +52 +56 two cells for the kind, +60 free
 
 ; the volume block: FORTH's block 0 describes the card
@@ -159,7 +159,7 @@ G_COL       = $18 - $80         ; the cursor
 G_ROW       = $1C - $80
 G_COLOURS   = $20 - $80         ; font (+ BLINK), paper, ink (the text cell's bytes 1..3)
 G_FRAMES    = $24 - $80         ; counted by the frame interrupt (vector 17)
-G_TICKS     = $28 - $80         ; MILLIS: the ms since COLD, counted by timer 0 (vector 22)
+G_TICKS     = $28 - $80         ; MILLIS: the ms since COLD, counted by timer 0 (vector 19)
 G_HEAP      = $2C - $80         ; the start of the free memory
 G_DICTEND   = $30 - $80
 G_BOOTED    = $34 - $80         ; r1 of the loader: 1 flash, 2 card, 3 serial port
@@ -213,13 +213,18 @@ G_JIFFY     = $CC - $80         ; CLOCK-JIFFY: the jiffies into this second (0 .
 G_CLOCK     = $D0 - $80         ; CLOCK: the seconds since midnight (0 .. 86399)
 G_VRATE     = $D4 - $80         ; VSYNC-RATE: the frames a second (60), a second's jiffies
 G_DAY       = $D8 - $80         ; 86400, the seconds of a day (for the handler: no LIT)
-G_DAYS      = $DC - $80         ; DAYS: the date, the days since 1970-01-01 (+ 1 at midnight)
+G_DAYS      = $DC - $80         ; DAYS: the date, the days since 2020-01-01 (+ 1 at midnight)
 G_SYSWL     = $E0 - $80         ; the word list SYSTEM: its newest word (SYSTEM_LAST)
 G_COMPWL    = $E4 - $80         ; the word list COMPUTER: its newest word (COMPUTER_LAST)
 G_ROOTWL    = $E8 - $80         ; the word list ROOT: its newest word (ROOT_LAST), searched last
 G_TIMER     = $EC - $80         ; $FFFF_0700 the timers (for timer 0's handler)
 G_T0ACK     = $F0 - $80         ; $303: T0CTRL with F and OVR cleared, EN and IE kept
 G_RECVLEN   = $F4 - $80         ; RECEIVED: the length of the last RECEIVE's payload
+G_RTC       = $F8 - $80         ; CLOCK-RTC: 0, the clock counts VSYNC-RATE jiffies a second;
+                                ; else $FFFF_0900 (the real-time clock's I2C bus): a second
+                                ; at each fall of the DS3231's SQW (its interrupt, vector
+                                ; 31), set by RTC-LOAD
+G_I2C       = $FC - $80         ; $FFFF_0900 the real-time clock's I2C bus (for its handler)
 
 ; ---------------------------------------------------------------- the user area (r31)
 ; the scheduler's cells first: PAUSE uses them

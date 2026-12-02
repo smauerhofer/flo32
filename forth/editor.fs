@@ -4,6 +4,8 @@
 //   VOCABULARY ALSO ONLY ORDER ...   word lists and the search order (FORTH 2012)
 //   TIME@ TIME! .TIME   the time of day clock (CLOCK, counted by the frame interrupt)
 //   DATE@ DATE! .DATE TIME&DATE   the date (DAYS, + 1 at midnight)
+//   RTC-LOAD RTC@ RTC! .RTC I2C-...   the real-time clock (a DS3231 on I2C) that keeps
+//               the time while the board is off; EEC@ EEC! EE-READ EE-WRITE its EEPROM
 //   BLOCK-TYPE MODIFIED@ TYPE-INDEX APPS   a source block's type and last change
 //   P-RECT G-RECT   a rectangle's outline, a filled rectangle
 //   SPRITE SPRITE-XY PATTERN GRAB ...   the 32 sprites (sprites.v); MOUSE-ON MOUSE@ ...
@@ -134,6 +136,13 @@ $FFFF0300 CONSTANT SOUND-IO
 // IRQC-IO ( -- a ) the interrupt controller: +0 PENDING, +4 MASK, +8 NUMBER, +12 ISR /
 // EOI
 $FFFF0400 CONSTANT IRQC-IO
+// IRQ-ON ( line -- ) let interrupt line 0 .. 15 interrupt (its MASK bit 1; the device
+// must enable its interrupt too). The lines: 0 display line, 1 frame, 2 sound, 3 timer
+// 0, 4 Ethernet, 8 serial port, 10 keyboard, 12 timer 1, 14 buttons, 15 real-time clock
+: IRQ-ON ( line -- )  1 SWAP 15 AND LSHIFT  IRQC-IO 4 + DUP >R @ OR  R> ! ;
+// IRQ-OFF ( line -- ) keep interrupt line 0 .. 15 from interrupting (its MASK bit 0);
+// the device still asks (PENDING)
+: IRQ-OFF ( line -- )  1 SWAP 15 AND LSHIFT INVERT  IRQC-IO 4 + DUP >R @ AND  R> ! ;
 // FLASH-IO ( -- a ) the SPI flash: +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE
 $FFFF0500 CONSTANT FLASH-IO
 // KBD-IO ( -- a ) the keyboard and the mouse: +0 STATUS, +4 KEYS0, +8 KEYS1, +12 MOUSE,
@@ -164,7 +173,7 @@ $FFFFC000 CONSTANT SAMPLE-RAM
 
 // ================================================================ the timers
 // Timer 0 interrupts every millisecond and counts MILLIS (the kernel's handler,
-// vector 22). Timer 1 is the program's: T1-START starts it, T1? asks whether its
+// vector 19). Timer 1 is the program's: T1-START starts it, T1? asks whether its
 // period has passed (polled, no interrupt). CYCLES is the board's tick counter.
 
 // CPU-HZ ( -- u ) the processor's ticks a second (the timers' FREQ: 42,000,000)
@@ -188,7 +197,8 @@ $FFFFC000 CONSTANT SAMPLE-RAM
 : T1-WAIT ( -- )  BEGIN PAUSE T1? UNTIL ;
 
 // ================================================================ LEDs and buttons
-// The board's six LEDs (LEDS-IO: bits 5..0, 1 lit; COLD lights 0 .. 3) and its two
+// The board's LEDs (LEDS-IO: bits 3..0, 1 lit; COLD lights 0 .. 3; LED4's pin is the
+// real-time clock's SQW, LED5's is not used: bits 5, 4 light nothing) and its two
 // buttons. S1 is the reset unless S1-BUTTON makes it a button; S2 held at COLD skips
 // the startup block. A press is debounced and remembered until BUTTON? takes it.
 
@@ -251,24 +261,28 @@ VARIABLE LOUDNESS  8000 LOUDNESS !
 // ================================================================ the clock
 // The frame interrupt counts JIFFIES (one each vertical sync) and the clock: after
 // VSYNC-RATE jiffies (60) CLOCK-JIFFY is 0 again and CLOCK, the seconds since midnight,
-// + 1 (0 again at 86400). COLD starts it at 00:00:00.
+// + 1 (0 again at 86400). COLD starts it at 00:00:00, or at the time of the
+// real-time clock (RTC-LOAD, below), whose SQW then counts the seconds (CLOCK-RTC).
 
 // At midnight (23:59:59 to 00:00:00) the handler adds 1 to DAYS, the days since
-// 1970-01-01: the date. DAYS>DATE and DATE>DAYS are the Gregorian calendar (years
-// 1 .. 5,000,000, as H. Hinnant's days_from_civil, civil_from_days).
+// 2020-01-01: the date. DAYS>DATE and DATE>DAYS are the Gregorian calendar (years
+// 1 .. 5,000,000, as H. Hinnant's days_from_civil, civil_from_days; his days count
+// from 1970-01-01, ours 18262 days later). A time stamp, DAYS * 86400 + CLOCK, fits
+// a cell until 2156 (unsigned).
 
 // TIME@ ( -- sec min hour ) the time of day
 : TIME@ ( -- sec min hour )  CLOCK @ 60 /MOD 60 /MOD ;
-// TIME! ( sec min hour -- ) set the clock; the second starts now
-: TIME! ( sec min hour -- )  60 * + 60 * +  86400 MOD  0 CLOCK-JIFFY !  CLOCK ! ;
+// (TIME!) ( sec min hour -- ) set the clock only (TIME! sets the DS3231 too); the
+// second starts now
+: (TIME!) ( sec min hour -- )  60 * + 60 * +  86400 MOD  0 CLOCK-JIFFY !  CLOCK ! ;
 // .00 ( u -- ) u in two decimal digits (with a leading 0)
 : .00 ( u -- )  BASE @ >R DECIMAL  0 <# # # #> TYPE  R> BASE ! ;
 // .TIME ( -- ) the time of day: hh:mm:ss
 : .TIME ( -- )  TIME@ .00 [CHAR] : EMIT .00 [CHAR] : EMIT .00 ;
 
-// DAYS>DATE ( days -- day month year ) a date of DAYS: the days since 1970-01-01
+// DAYS>DATE ( days -- day month year ) a date of DAYS: the days since 2020-01-01
 : DAYS>DATE ( days -- day month year )
-    719468 +  146097 /MOD  400 * SWAP                      ( y0 doe )
+    737730 +  146097 /MOD  400 * SWAP                      ( y0 doe )
     DUP DUP 1460 / - OVER 36524 / + OVER 146096 / - 365 /   ( y0 doe yoe )
     ROT OVER + -ROT                                         ( y doe yoe )
     DUP 365 * OVER 4 / + SWAP 100 / - -                     ( y doy )
@@ -276,24 +290,25 @@ VARIABLE LOUDNESS  8000 LOUDNESS !
     DUP 153 * 2 + 5 / ROT SWAP - 1+                         ( y mp day )
     SWAP DUP 10 < IF 3 + ELSE 9 - THEN                      ( y day month )
     ROT OVER 3 < IF 1+ THEN ;
-// DATE>DAYS ( day month year -- days ) the days since 1970-01-01 of a date
+// DATE>DAYS ( day month year -- days ) the days since 2020-01-01 of a date
 : DATE>DAYS ( day month year -- days )
     OVER 3 < IF 1- THEN  400 /MOD 146097 * >R              ( day month yoe )
     SWAP DUP 2 > IF 3 - ELSE 9 + THEN 153 * 2 + 5 /         ( day yoe doy0 )
     ROT + 1-                                                ( yoe doy )
     SWAP DUP 365 * OVER 4 / + SWAP 100 / - +                ( doe )
-    R> + 719468 - ;
+    R> + 737730 - ;
 // DATE@ ( -- day month year ) the date
 : DATE@ ( -- day month year )  DAYS @ DAYS>DATE ;
-// DATE! ( day month year -- ) set the date (the time stays)
-: DATE! ( day month year -- )  DATE>DAYS DAYS ! ;
+// (DATE!) ( day month year -- ) set the date only (DATE! sets the DS3231 too); the
+// time stays
+: (DATE!) ( day month year -- )  DATE>DAYS DAYS ! ;
 // .0R ( u w -- ) u in w decimal digits, with leading 0s
 : .0R ( u w -- )  BASE @ >R DECIMAL  >R 0 <# R> 0 ?DO # LOOP #> TYPE  R> BASE ! ;
 // (.DATE) ( day month year -- ) a date: yyyy-mm-dd
 : (.DATE) ( day month year -- )  4 .0R [CHAR] - EMIT 2 .0R [CHAR] - EMIT 2 .0R ;
 // .DATE ( -- ) the date: yyyy-mm-dd
 : .DATE ( -- )  DATE@ (.DATE) ;
-// .STAMP ( secs -- ) a time stamp (the seconds since 1970-01-01): yyyy-mm-dd hh:mm
+// .STAMP ( secs -- ) a time stamp (the seconds since 2020-01-01): yyyy-mm-dd hh:mm
 : .STAMP ( secs -- )
     0 86400 UM/MOD DAYS>DATE (.DATE) SPACE  60 / 60 /MOD 2 .0R [CHAR] : EMIT 2 .0R ;
 // TIME&DATE ( -- sec min hour day month year ) the time and the date of one moment:
@@ -301,6 +316,179 @@ VARIABLE LOUDNESS  8000 LOUDNESS !
 : TIME&DATE ( -- sec min hour day month year )
     BEGIN DAYS @ CLOCK @ OVER DAYS @ <> WHILE 2DROP REPEAT  ( days secs )
     SWAP >R 60 /MOD 60 /MOD R> DAYS>DATE ;
+
+// ================================================================ the real-time clock
+// A DS3231 module (with an AT24C32 EEPROM) on the board's pins 48 SDA, 49 SCL and
+// 19 SQW (LED4's pin): the I2C bus of ../rtc/i2c.v, at I2C-IO. The I2C words do a byte each: a
+// START and a device's address with I2C-START, then I2C-PUT, I2C-GET, I2C-LAST,
+// I2C-STOP; I2C-READ and I2C-WRITE move bytes from and to a device's registers.
+//
+// The DS3231 keeps the time on its battery, in BCD. COLD does RTC-LOAD: the clock
+// (CLOCK, DAYS) from the DS3231, at the start of the DS3231's next second, and
+// CLOCK-RTC: from then on the real-time clock's interrupt (line 15, vector 31) counts
+// a second at each tick of the DS3231's SQW, not each 60 frames (the board's crystal
+// is off by up to 50 ppm, the DS3231 by 2). TIME! and DATE! set both. Without the
+// module RTC-LOAD finds nothing, says nothing, and the clock starts at 00:00:00
+// 2020-01-01.
+//
+// The module's EEPROM: 4096 bytes that stay (EEC@ EEC! EE-READ EE-WRITE); a write
+// takes up to 10 ms.
+
+// I2C-IO ( -- a ) the real-time clock's I2C bus: +0 CMD, +4 STATUS (bit 0 SECF, 1 SQW,
+// 2 BUSY, 3 NAK, 15..8 the byte read), +8 DIV, +12 SECS, +16 CTRL (bit 0 SECIE: SECF
+// interrupts, line 15)
+$FFFF0900 CONSTANT I2C-IO
+// RTC-ADDR ( -- dev ) the DS3231's I2C address
+$68 CONSTANT RTC-ADDR
+// EE-ADDR ( -- dev ) the I2C address of the module's AT24C32 EEPROM (A0 .. A2 open)
+$57 CONSTANT EE-ADDR
+
+// (I2C) ( cmd -- status ) a command to the I2C bus (CMD); waits until it is done
+: (I2C) ( cmd -- status )  I2C-IO !  BEGIN I2C-IO 4 + @ DUP 4 AND WHILE DROP REPEAT ;
+// I2C-START ( dev rw -- f ) a START (a repeated one when the bus is ours), then the
+// address of device dev (0 .. 127) to write (rw 0) or to read (rw 1); true: it answered
+: I2C-START ( dev rw -- f )  1 AND SWAP 2* OR 255 AND $300 OR (I2C) 8 AND 0= ;
+// I2C-PUT ( b -- f ) a byte to the device; true: it answered (ACK)
+: I2C-PUT ( b -- f )  255 AND $200 OR (I2C) 8 AND 0= ;
+// I2C-GET ( -- b ) a byte from the device, and another one wanted (ACK)
+: I2C-GET ( -- b )  $600 (I2C) 8 RSHIFT 255 AND ;
+// I2C-LAST ( -- b ) the last byte from the device (NACK), then a STOP
+: I2C-LAST ( -- b )  $1E00 (I2C) 8 RSHIFT 255 AND ;
+// I2C-STOP ( -- ) a STOP: the bus is free
+: I2C-STOP ( -- )  $1000 (I2C) DROP ;
+// I2C-RESET ( -- ) nine clocks and a STOP: frees the bus from a device that was cut off
+// in the middle of sending
+: I2C-RESET ( -- )  $1E00 (I2C) DROP ;
+// I2C? ( dev -- f ) device dev answers on the bus
+: I2C? ( dev -- f )  0 I2C-START I2C-STOP ;
+// I2C-READ ( a n reg dev -- f ) n bytes (1 or more) of device dev's registers, from reg
+// on, into a; false: the device did not answer (a is not changed)
+: I2C-READ ( a n reg dev -- f )
+    DUP >R 0 I2C-START 0= IF R> DROP 2DROP DROP I2C-STOP FALSE EXIT THEN
+    I2C-PUT DROP  R> 1 I2C-START 0= IF 2DROP I2C-STOP FALSE EXIT THEN
+    1- 0 ?DO I2C-GET OVER C! 1+ LOOP  I2C-LAST SWAP C!  TRUE ;
+// I2C-WRITE ( a n reg dev -- f ) the n bytes at a into device dev's registers, from reg
+// on; false: the device did not answer
+: I2C-WRITE ( a n reg dev -- f )
+    0 I2C-START 0= IF 2DROP DROP I2C-STOP FALSE EXIT THEN
+    I2C-PUT DROP  0 ?DO DUP C@ I2C-PUT DROP 1+ LOOP DROP  I2C-STOP TRUE ;
+
+// RTC-BUF ( -- a ) 8 bytes: the DS3231's registers, as RTC@ and RTC! move them
+CREATE RTC-BUF 8 ALLOT
+// RTC-FOUND ( -- a ) Variable: true when RTC-LOAD found the DS3231 (TIME! and DATE! then
+// set it too)
+VARIABLE RTC-FOUND
+// RTC-C@ ( i -- x ) byte i of RTC-BUF
+: RTC-C@ ( i -- x )  RTC-BUF + C@ ;
+// RTC-C! ( x i -- ) byte i of RTC-BUF
+: RTC-C! ( x i -- )  RTC-BUF + C! ;
+// BCD> ( x -- u ) a BCD byte as a number (0 .. 99)
+: BCD> ( x -- u )  DUP 4 RSHIFT 10 * SWAP 15 AND + ;
+// >BCD ( u -- x ) a number 0 .. 99 as a BCD byte
+: >BCD ( u -- x )  10 /MOD 4 LSHIFT OR ;
+// (HOUR>) ( x -- hour ) the DS3231's hours register as 0 .. 23 (24-hour mode, or
+// 12-hour with AM / PM)
+: (HOUR>) ( x -- hour )
+    DUP $40 AND IF
+        DUP $1F AND BCD> 12 MOD  SWAP $20 AND IF 12 + THEN
+    ELSE $3F AND BCD> THEN ;
+// RTC@ ( -- sec min hour day month year true | false ) the DS3231's time and date;
+// false: it did not answer
+: RTC@ ( -- sec min hour day month year true | false )
+    RTC-BUF 7 0 RTC-ADDR I2C-READ 0= IF FALSE EXIT THEN
+    0 RTC-C@ $7F AND BCD>  1 RTC-C@ $7F AND BCD>  2 RTC-C@ (HOUR>)
+    4 RTC-C@ $3F AND BCD>  5 RTC-C@ $1F AND BCD>
+    6 RTC-C@ BCD> 2000 +  5 RTC-C@ $80 AND IF 100 + THEN  TRUE ;
+// (RTC-BUF!) ( sec min hour day month year -- ) a time and a date into RTC-BUF, as the
+// DS3231's registers 0 .. 6 (24-hour mode; the day of the week 1 Monday .. 7 Sunday;
+// the years 2000 .. 2199)
+: (RTC-BUF!) ( sec min hour day month year -- )
+    2 PICK 2 PICK 2 PICK DATE>DAYS 3 + 7 MOD 1+ 3 RTC-C!
+    2000 - 0 MAX 199 MIN  100 /MOD SWAP >BCD 6 RTC-C!
+    SWAP >BCD SWAP IF $80 OR THEN 5 RTC-C!
+    >BCD 4 RTC-C!  >BCD 2 RTC-C!  >BCD 1 RTC-C!  >BCD 0 RTC-C! ;
+// RTC! ( sec min hour day month year -- f ) set the DS3231 (not the clock: TIME! and
+// DATE! set both), and clear its OSF; its second starts now: SQW ticks a second later;
+// false: it did not answer
+: RTC! ( sec min hour day month year -- f )
+    (RTC-BUF!)  RTC-BUF 7 0 RTC-ADDR I2C-WRITE
+    0 0 RTC-C!  RTC-BUF 1 $0F RTC-ADDR I2C-WRITE AND ;
+// RTC-LOST? ( -- f ) the DS3231's oscillator stopped since its time was set (OSF: no
+// battery, or a new one), so its time is wrong
+: RTC-LOST? ( -- f )  RTC-BUF 1 $0F RTC-ADDR I2C-READ  0 RTC-C@ $80 AND 0<> AND ;
+// RTC-SQW ( -- ) the DS3231's SQW a 1 Hz square wave (CONTROL 0: the oscillator runs on
+// the battery too, no alarm interrupts)
+: RTC-SQW ( -- )  0 0 RTC-C!  RTC-BUF 1 $0E RTC-ADDR I2C-WRITE DROP ;
+// RTC-TEMP ( -- n ) the DS3231's temperature in quarters of a degree Celsius (it measures
+// it every 64 s, to correct its crystal)
+: RTC-TEMP ( -- n )
+    RTC-BUF 2 $11 RTC-ADDR I2C-READ DROP
+    0 RTC-C@ DUP $80 AND IF 256 - THEN 4 *  1 RTC-C@ 6 RSHIFT + ;
+// .RTC ( -- ) the DS3231's date, time and temperature: yyyy-mm-dd hh:mm:ss tt C
+: .RTC ( -- )
+    RTC@ 0= IF ." no RTC" EXIT THEN
+    (.DATE) SPACE .00 [CHAR] : EMIT .00 [CHAR] : EMIT .00
+    SPACE RTC-TEMP 4 / . ." C" ;
+// (SQW-WAIT) ( -- f ) wait for the DS3231's next second (SQW falls), 1.25 s at most;
+// false: no tick came (SQW not wired, or not a square wave)
+: (SQW-WAIT) ( -- f )
+    1 I2C-IO 4 + !  CYCLES
+    BEGIN
+        I2C-IO 4 + @ 1 AND IF DROP 1 I2C-IO 4 + ! TRUE EXIT THEN
+        CYCLES OVER -  CPU-HZ 5 4 */  U>
+    UNTIL DROP FALSE ;
+// RTC-LOAD ( -- ) the clock (CLOCK, DAYS) from the DS3231, at the start of its next
+// second, and CLOCK-RTC set when its SQW ticks (then its interrupt counts the seconds:
+// SECIE on); prints the time it took (nothing without a DS3231). COLD does it.
+: RTC-LOAD ( -- )
+    0 I2C-IO 16 + !  0 CLOCK-RTC !  FALSE RTC-FOUND !
+    I2C-RESET
+    RTC-ADDR I2C? 0= IF EXIT THEN
+    TRUE RTC-FOUND !
+    RTC-LOST? >R  RTC-SQW  (SQW-WAIT) >R
+    RTC@ 0= IF R> R> 2DROP ." RTC: no answer" CR EXIT THEN
+    (DATE!) (TIME!)
+    R> IF I2C-IO CLOCK-RTC !  1 I2C-IO 16 + ! THEN
+    ." RTC " .DATE SPACE .TIME
+    CLOCK-RTC @ 0= IF ."  (no SQW on pin 19: the seconds from the frames)" THEN CR
+    R> IF ." RTC: its time was lost (battery?): set it with TIME! and DATE!" CR THEN ;
+// TIME! ( sec min hour -- ) set the clock, and the DS3231 when there is one; the second
+// starts now
+: TIME! ( sec min hour -- )
+    (TIME!)  RTC-FOUND @ IF  TIME&DATE RTC! DROP  1 I2C-IO 4 + !  THEN ;
+// DATE! ( day month year -- ) set the date, and the DS3231's when there is one; the time
+// stays
+: DATE! ( day month year -- )
+    (DATE!)  RTC-FOUND @ IF
+        TIME&DATE (RTC-BUF!)  RTC-BUF 3 + 4 3 RTC-ADDR I2C-WRITE DROP
+    THEN ;
+
+// (EE-AT) ( ee -- ) the EEPROM's address ee (0 .. 4095) to go on from (a START, the
+// device, 2 bytes); ABORT when there is no EEPROM
+: (EE-AT) ( ee -- )
+    EE-ADDR 0 I2C-START 0= IF I2C-STOP TRUE ABORT" no EEPROM" THEN
+    DUP 8 RSHIFT 15 AND I2C-PUT DROP  255 AND I2C-PUT DROP ;
+// (EE-WAIT) ( -- ) wait while the EEPROM writes (it does not answer then), 20 ms at most
+: (EE-WAIT) ( -- )
+    CYCLES BEGIN  EE-ADDR I2C? IF DROP EXIT THEN  CYCLES OVER - CPU-HZ 50 / U>  UNTIL
+    DROP ;
+// EEC@ ( ee -- c ) byte ee (0 .. 4095) of the EEPROM
+: EEC@ ( ee -- c )  (EE-AT)  EE-ADDR 1 I2C-START DROP  I2C-LAST ;
+// EEC! ( c ee -- ) byte ee (0 .. 4095) of the EEPROM; waits until it is written
+: EEC! ( c ee -- )  (EE-AT)  I2C-PUT DROP I2C-STOP  (EE-WAIT) ;
+// EE-READ ( a n ee -- ) n bytes (1 or more) of the EEPROM, from ee on, into a
+: EE-READ ( a n ee -- )
+    (EE-AT)  EE-ADDR 1 I2C-START DROP
+    1- 0 ?DO I2C-GET OVER C! 1+ LOOP  I2C-LAST SWAP C! ;
+// EE-WRITE ( a n ee -- ) the n bytes at a into the EEPROM, from ee on: a page (32
+// bytes) at a time, each waited for
+: EE-WRITE ( a n ee -- )
+    BEGIN OVER 0> WHILE
+        DUP 31 AND 32 SWAP -  2 PICK MIN >R          ( a n ee  R: k, to the page's end )
+        DUP (EE-AT)  2 PICK R@ 0 ?DO DUP C@ I2C-PUT DROP 1+ LOOP DROP
+        I2C-STOP (EE-WAIT)
+        R@ +  ROT R@ +  ROT R> -  ROT
+    REPEAT DROP 2DROP ;
 
 // ================================================================ rectangles
 // The pixels: x 0 .. 639, y 0 .. 479, a byte each at PIXEL-RAM + 640 y + x (the screen
@@ -529,7 +717,7 @@ FORTH-WORDLIST SET-CURRENT             // the rest into FORTH again
 // ================================================================ source blocks
 // The header of a source block (64 bytes): +0 the magic $900DF00D, +4 the title (32
 // characters), +36 the block LOAD goes on with, +40 the shadow block, +44 the version,
-// +48 the CRC of the text, +52 last modified (the seconds since 1970-01-01: the block
+// +48 the CRC of the text, +52 last modified (the seconds since 2020-01-01: the block
 // write puts the clock there, with the version), +56 the type (a byte: the kind of
 // source/file.fb), +57 the format (0 for source), +58 the flags, +59 .. +63 free. The types:
 // 0 an ordinary block, 1 a part of a larger program, 2 a whole application, 4
@@ -544,7 +732,7 @@ FORTH-WORDLIST SET-CURRENT             // the rest into FORTH again
     SCR @ BLOCK DUP SOURCE-BLOCK? 0= IF -259 THROW THEN  56 + C! UPDATE ;
 // BLOCK-TYPE@ ( u -- n ) the type of block u (-1: not a source block)
 : BLOCK-TYPE@ ( u -- n )  BLOCK DUP SOURCE-BLOCK? IF 56 + C@ ELSE DROP -1 THEN ;
-// MODIFIED@ ( u -- secs ) when block u was last written: the seconds since 1970-01-01
+// MODIFIED@ ( u -- secs ) when block u was last written: the seconds since 2020-01-01
 // (0: never, or not a source block)
 : MODIFIED@ ( u -- secs )
     BLOCK DUP SOURCE-BLOCK? IF DUP 44 + @ IF 52 + @ EXIT THEN THEN DROP 0 ;
@@ -827,7 +1015,7 @@ VARIABLE ED-TITLE-COL
     ED-DIM [CHAR] | ED-EMIT ED-EOL ;
 // ED-.0R ( u w -- ) u in w decimal digits, with leading 0s
 : ED-.0R ( u w -- )  >R 0 <# R> 0 ?DO # LOOP #> ED-TYPE ;
-// ED-STAMP ( secs -- ) a time stamp (the seconds since 1970-01-01): yyyy-mm-dd hh:mm
+// ED-STAMP ( secs -- ) a time stamp (the seconds since 2020-01-01): yyyy-mm-dd hh:mm
 : ED-STAMP ( secs -- )
     0 86400 UM/MOD DAYS>DATE
     4 ED-.0R [CHAR] - ED-EMIT 2 ED-.0R [CHAR] - ED-EMIT 2 ED-.0R BL ED-EMIT
@@ -1022,3 +1210,6 @@ FORTH-WORDLIST SET-CURRENT            // EDIT into FORTH, EDITOR still searched
     R> BASE !  THROW ;
 
 ONLY FORTH DEFINITIONS
+
+// At COLD: the clock from the real-time clock, when the DS3231 is there
+RTC-LOAD

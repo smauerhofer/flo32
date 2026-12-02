@@ -1,5 +1,5 @@
 // iodec_tb.v: tests the board's registers of iodec.v (LEDS, BUTTONS, TICKS, CTRL) and
-// the buttons' interrupt (line 5, vector 21), at 42 MHz.
+// the buttons' interrupt (line 14, vector 30), at 42 MHz.
 //
 //   make test-iodec
 // or by hand:
@@ -12,7 +12,7 @@
 // S1INT; a press of S1 in reset mode sets no flag; S1 and S2 presses, debounced (a
 // bounce shorter than 16 ticks sets nothing; a long press sets its flag once); the
 // flags cleared by a 1 and left by a 0; io_be; the irq through the controller
-// (PENDING bit 5, NUMBER 21) only with the enable; a reset puts CTRL back to 0.
+// (PENDING bit 14, NUMBER 30) only with the enable; a reset puts CTRL back to 0.
 
 `timescale 1ns/1ps
 
@@ -46,7 +46,7 @@ module iodec_tb;
         .audio_sel(), .audio_addr(), .audio_rdata(32'h0), .audio_ready(1'b0),
         .vid_sel(), .vid_addr(), .vid_rdata(32'h0), .vid_ready(1'b0),
         .leds(leds), .buttons(buttons), .s1_reset(s1_reset),
-        .irq_lines(8'h00), .irq(irq), .irq_num(irq_num),
+        .irq_lines(16'h0000), .irq(irq), .irq_num(irq_num),
         .irq_ack(1'b0), .irq_ack_num(8'h00)
     );
 
@@ -131,13 +131,13 @@ module iodec_tb;
         access(1'b1, 4'hE, CTRL, 32'h200);   // io_be[0] = 0: the flag is in byte 1
         read(CTRL);           check(rd, 32'h0, "S2F cleared");
 
-        // ---- S2 with S2IE: the irq on line 5
-        write(MASK, 32'h20);
+        // ---- S2 with S2IE: the irq on line 14
+        write(MASK, 32'h4000);
         write(CTRL, 32'h4);   read(CTRL); check(rd, 32'h4, "CTRL = S2IE");
         hold(1, 30);
         read(CTRL);           check(rd, 32'h204, "S2F with S2IE");
-        read(PENDING);        check(rd, 32'h20, "PENDING line 5");
-        read(NUMBER);         check(rd, 21, "NUMBER: vector 21");
+        read(PENDING);        check(rd, 32'h4000, "PENDING line 14");
+        read(NUMBER);         check(rd, 30, "NUMBER: vector 30");
         check(irq, 1, "irq, S2");
         write(CTRL, 32'h204); read(CTRL); check(rd, 32'h4, "S2F served");
         check(irq, 0, "irq after S2F served");
@@ -160,7 +160,7 @@ module iodec_tb;
         write(CTRL, 32'h103); read(CTRL); check(rd, 32'h3, "S1F served");
         check(irq, 0, "irq after S1F served");
         hold(0, 30);
-        read(NUMBER);         check(rd, 21, "NUMBER, S1");
+        read(NUMBER);         check(rd, 30, "NUMBER, S1");
         check(irq, 1, "irq, S1");
 
         // both enabled, both pressed

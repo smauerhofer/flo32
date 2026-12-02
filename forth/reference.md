@@ -1,6 +1,6 @@
 # mp32 FORTH word reference
 
-Every word, 589 in all, by vocabulary: FORTH (277), COMPUTER (150), EDITOR (78), FILE (69), ROOT (11), SYSTEM (4).
+Every word, 629 in all, by vocabulary: FORTH (277), COMPUTER (190), EDITOR (78), FILE (69), ROOT (11), SYSTEM (4).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `editor.fs` and `source/file.fb` (the words written in
@@ -208,7 +208,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `MIN` | `( n1 n2 -- n )` |  | The smaller (signed). |
 | `MKDIR` | `( "path" -- )` | F | a new directory, empty (there already: -268) |
 | `MOD` | `( n1 n2 -- rem )` |  | Remainder (symmetric). |
-| `MODIFIED@` | `( u -- secs )` | F | when block u was last written: the seconds since 1970-01-01 (0: never, or not a source block) |
+| `MODIFIED@` | `( u -- secs )` | F | when block u was last written: the seconds since 2020-01-01 (0: never, or not a source block) |
 | `MOVE` | `( from to n -- )` |  | Copy n bytes; correct even if the areas overlap. |
 | `NEGATE` | `( n -- -n )` |  | Change the sign. |
 | `NEW-SOURCE` | `( u -- )` |  | Make block u a new, blank source block (the magic, the header cleared); sets SCR. |
@@ -302,21 +302,32 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## COMPUTER
 
-150 words.
+190 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
 | `(.DATE)` | `( day month year -- )` | F | a date: yyyy-mm-dd |
 | `(ARROW)` | `( -- a )` | F | the arrow: 16 rows of two cells, the white pixels and the black edge, bit 15 the column 0 |
+| `(DATE!)` | `( day month year -- )` | F | set the date only (DATE! sets the DS3231 too); the time stays |
+| `(EE-AT)` | `( ee -- )` | F | the EEPROM's address ee (0 .. 4095) to go on from (a START, the device, 2 bytes); ABORT when there is no EEPROM |
+| `(EE-WAIT)` | `( -- )` | F | wait while the EEPROM writes (it does not answer then), 20 ms at most |
+| `(HOUR>)` | `( x -- hour )` | F | the DS3231's hours register as 0 .. 23 (24-hour mode, or 12-hour with AM / PM) |
+| `(I2C)` | `( cmd -- status )` | F | a command to the I2C bus (CMD); waits until it is done |
 | `(PMASK)` | `( mask colour row p -- )` | F | the pixels of a row of pattern p in the colour: those whose bit is 1 in mask, bit 15 the column 0 |
 | `(PROW)` | `( a n row p -- )` | F | a row of pattern p from the string a n: # white (1), + black (16), anything else left as it is |
+| `(RTC-BUF!)` | `( sec min hour day month year -- )` | F | a time and a date into RTC-BUF, as the DS3231's registers 0 .. 6 (24-hour mode; the day of the week 1 Monday .. 7 Sunday; the years 2000 .. 2199) |
 | `(S11)` | `( u -- n )` | F | the low 11 bits of u, signed |
+| `(SQW-WAIT)` | `( -- f )` | F | wait for the DS3231's next second (SQW falls), 1.25 s at most; false: no tick came (SQW not wired, or not a square wave) |
+| `(TIME!)` | `( sec min hour -- )` | F | set the clock only (TIME! sets the DS3231 too); the second starts now |
 | `-BLINK` | `( -- )` |  | What EMIT and T! write from now on does not blink. |
 | `.00` | `( u -- )` | F | u in two decimal digits (with a leading 0) |
 | `.0R` | `( u w -- )` | F | u in w decimal digits, with leading 0s |
 | `.DATE` | `( -- )` | F | the date: yyyy-mm-dd |
-| `.STAMP` | `( secs -- )` | F | a time stamp (the seconds since 1970-01-01): yyyy-mm-dd hh:mm |
+| `.RTC` | `( -- )` | F | the DS3231's date, time and temperature: yyyy-mm-dd hh:mm:ss tt C |
+| `.STAMP` | `( secs -- )` | F | a time stamp (the seconds since 2020-01-01): yyyy-mm-dd hh:mm |
 | `.TIME` | `( -- )` | F | the time of day: hh:mm:ss |
+| `>BCD` | `( u -- x )` | F | a number 0 .. 99 as a BCD byte |
+| `BCD>` | `( x -- u )` | F | a BCD byte as a number (0 .. 99) |
 | `BEEP` | `( -- )` | F | a short beep: 880 Hz, 100 ms (the program goes on) |
 | `BLINK` | `( -- )` |  | What EMIT and T! write from now on blinks (bit 15 of COLOURS). |
 | `BLINK-RATE` | `( n -- )` |  | Blinking characters are shown for n frames, then hidden for n (0 .. 63; 30 after the FPGA is loaded: once a second; 0: they do not blink, and the cursor stays inverted). |
@@ -325,16 +336,22 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `CLG` | `( -- )` |  | Fill every pixel with the current paper colour. |
 | `CLOCK` | `( -- a )` |  | Variable: the time of day, the seconds since midnight (0 .. 86399); 0 at COLD. |
 | `CLOCK-JIFFY` | `( -- a )` |  | Variable: the clock's jiffies into the current second (0 .. VSYNC-RATE - 1); at VSYNC-RATE it is 0 again and CLOCK + 1. |
+| `CLOCK-RTC` | `( -- a )` |  | Variable: 0, the clock counts a second each VSYNC-RATE jiffies; else the real-time clock's I2C bus (I2C-IO): a second at each tick of the DS3231's SQW (its interrupt, vector 31). RTC-LOAD sets it. |
 | `CLS` | `( -- )` |  | Blank all 60 rows of text (a space in the current colours); the text window unscrolled, the cursor at its top. |
 | `COLLISIONS` | `( -- ss sb )` | F | the sprites that touched another sprite (ss: bit n sprite n) and the background (sb: a graphics pixel not 0, or a character's ink) since the last COLLISIONS; a frame's findings come in once, after it is drawn |
 | `COLOURS` | `( -- a )` |  | Variable: the colours EMIT and T! write in, the text cell's bytes 1 .. 3: the font + BLINK ($8000), the paper << 16, the ink << 24. |
 | `CPU-HZ` | `( -- u )` | F | the processor's ticks a second (the timers' FREQ: 42,000,000) |
 | `CYCLES` | `( -- u )` | F | the processor's ticks so far (the board's TICKS; round at 2^32: 102 s) |
-| `DATE!` | `( day month year -- )` | F | set the date (the time stays) |
-| `DATE>DAYS` | `( day month year -- days )` | F | the days since 1970-01-01 of a date |
+| `DATE!` | `( day month year -- )` | F | set the date, and the DS3231's when there is one; the time stays |
+| `DATE>DAYS` | `( day month year -- days )` | F | the days since 2020-01-01 of a date |
 | `DATE@` | `( -- day month year )` | F | the date |
-| `DAYS` | `( -- a )` |  | Variable: the date, the days since 1970-01-01 (0 at COLD); + 1 when CLOCK goes from 23:59:59 to 00:00:00. |
-| `DAYS>DATE` | `( days -- day month year )` | F | a date of DAYS: the days since 1970-01-01 |
+| `DAYS` | `( -- a )` |  | Variable: the date, the days since 2020-01-01 (0 at COLD); + 1 when CLOCK goes from 23:59:59 to 00:00:00. |
+| `DAYS>DATE` | `( days -- day month year )` | F | a date of DAYS: the days since 2020-01-01 |
+| `EE-ADDR` | `( -- dev )` | F | the I2C address of the module's AT24C32 EEPROM (A0 .. A2 open) |
+| `EE-READ` | `( a n ee -- )` | F | n bytes (1 or more) of the EEPROM, from ee on, into a |
+| `EE-WRITE` | `( a n ee -- )` | F | the n bytes at a into the EEPROM, from ee on: a page (32 bytes) at a time, each waited for |
+| `EEC!` | `( c ee -- )` | F | byte ee (0 .. 4095) of the EEPROM; waits until it is written |
+| `EEC@` | `( ee -- c )` | F | byte ee (0 .. 4095) of the EEPROM |
 | `FLASH-IO` | `( -- a )` | F | the SPI flash: +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE |
 | `FONT` | `( n f -- )` |  | Load font n from the card (the range FONTS) into font f of the font RAM. |
 | `FONT-RAM` | `( -- a )` | F | the font RAM: 4 fonts of 2 KB, font f at FONT-RAM + 2048 f |
@@ -346,6 +363,18 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `G-XY` | `( col row -- )` |  | Make one 8x8 block show graphics. |
 | `GRAB` | `( x y p -- )` | F | the 16 x 16 pixels of the graphics (PIXEL-RAM) at x y (0 .. 624, 0 .. 464) into pattern p: draw a sprite with P! P-LINE G-RECT .., then GRAB it |
 | `GRAPHIC` | `( -- )` |  | Make the whole screen show graphics (every block). |
+| `I2C-GET` | `( -- b )` | F | a byte from the device, and another one wanted (ACK) |
+| `I2C-IO` | `( -- a )` | F | the real-time clock's I2C bus: +0 CMD, +4 STATUS (bit 0 SECF, 1 SQW, 2 BUSY, 3 NAK, 15..8 the byte read), +8 DIV, +12 SECS, +16 CTRL (bit 0 SECIE: SECF interrupts, line 15) |
+| `I2C-LAST` | `( -- b )` | F | the last byte from the device (NACK), then a STOP |
+| `I2C-PUT` | `( b -- f )` | F | a byte to the device; true: it answered (ACK) |
+| `I2C-READ` | `( a n reg dev -- f )` | F | n bytes (1 or more) of device dev's registers, from reg on, into a; false: the device did not answer (a is not changed) |
+| `I2C-RESET` | `( -- )` | F | nine clocks and a STOP: frees the bus from a device that was cut off in the middle of sending |
+| `I2C-START` | `( dev rw -- f )` | F | a START (a repeated one when the bus is ours), then the address of device dev (0 .. 127) to write (rw 0) or to read (rw 1); true: it answered |
+| `I2C-STOP` | `( -- )` | F | a STOP: the bus is free |
+| `I2C-WRITE` | `( a n reg dev -- f )` | F | the n bytes at a into device dev's registers, from reg on; false: the device did not answer |
+| `I2C?` | `( dev -- f )` | F | device dev answers on the bus |
+| `IRQ-OFF` | `( line -- )` | F | keep interrupt line 0 .. 15 from interrupting (its MASK bit 0); the device still asks (PENDING) |
+| `IRQ-ON` | `( line -- )` | F | let interrupt line 0 .. 15 interrupt (its MASK bit 1; the device must enable its interrupt too). The lines: 0 display line, 1 frame, 2 sound, 3 timer 0, 4 Ethernet, 8 serial port, 10 keyboard, 12 timer 1, 14 buttons, 15 real-time clock |
 | `IRQC-IO` | `( -- a )` | F | the interrupt controller: +0 PENDING, +4 MASK, +8 NUMBER, +12 ISR / EOI |
 | `JIFFIES` | `( -- a )` |  | Variable: the jiffies since COLD, one each vertical sync (the frame interrupt); the same as FRAMES. |
 | `KBD-IO` | `( -- a )` | F | the keyboard and the mouse: +0 STATUS, +4 KEYS0, +8 KEYS1, +12 MOUSE, +16 BUTTONS, +20 LEDS, +24 CTRL |
@@ -358,7 +387,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `LEDS-IO` | `( -- a )` | F | the board: +0 LEDS (bits 5..0, 1 lit), +4 BUTTONS (bit 0 S1, bit 1 S2), +8 TICKS, +12 CTRL (the buttons' interrupts) |
 | `LEDS@` | `( -- x )` | F | the board's LEDs: bits 5..0, 1 lit |
 | `LOUDNESS` | `( -- a )` | F | the height of TONE's square wave: 0 .. 32767 (8000 at COLD) |
-| `MILLIS` | `( -- a )` |  | Variable: the milliseconds since COLD, counted by timer 0's interrupt (vector 22); MS waits on it. |
+| `MILLIS` | `( -- a )` |  | Variable: the milliseconds since COLD, counted by timer 0's interrupt (vector 19); MS waits on it. |
 | `MODE-RAM` | `( -- a )` | F | the mode RAM: 3 cells a text row, bit c mod 32 of cell 3 r + c / 32 is 1: the 8 x 8 block at row r, column c shows pixels |
 | `MOUSE-ARROW` | `( p -- )` | F | an arrow into pattern p: white with a black edge, its tip at column 0, row 0 (the hot spot 0 0) |
 | `MOUSE-BUTTON?` | `( n -- f )` | F | button n (0 left, 1 right, 2 middle) is held down now |
@@ -394,6 +423,17 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `PATTERN-PIXEL!` | `( colour c r p -- )` | F | the pixel at column c, row r (0 .. 15) of pattern p |
 | `PATTERN-RAM` | `( -- a )` | F | the sprites' 64 patterns of 16 x 16 bytes (write only): pattern p, row r, column c at PATTERN-RAM + 256 p + 16 r + c |
 | `PIXEL-RAM` | `( -- a )` | F | the pixels: 480 lines of 640 bytes, x y at PIXEL-RAM + 640 y + x |
+| `RTC!` | `( sec min hour day month year -- f )` | F | set the DS3231 (not the clock: TIME! and DATE! set both), and clear its OSF; its second starts now: SQW ticks a second later; false: it did not answer |
+| `RTC-ADDR` | `( -- dev )` | F | the DS3231's I2C address |
+| `RTC-BUF` | `( -- a )` | F | 8 bytes: the DS3231's registers, as RTC@ and RTC! move them |
+| `RTC-C!` | `( x i -- )` | F | byte i of RTC-BUF |
+| `RTC-C@` | `( i -- x )` | F | byte i of RTC-BUF |
+| `RTC-FOUND` | `( -- a )` | F | Variable: true when RTC-LOAD found the DS3231 (TIME! and DATE! then set it too) |
+| `RTC-LOAD` | `( -- )` | F | the clock (CLOCK, DAYS) from the DS3231, at the start of its next second, and CLOCK-RTC set when its SQW ticks (then its interrupt counts the seconds: SECIE on); prints the time it took (nothing without a DS3231). COLD does it. |
+| `RTC-LOST?` | `( -- f )` | F | the DS3231's oscillator stopped since its time was set (OSF: no battery, or a new one), so its time is wrong |
+| `RTC-SQW` | `( -- )` | F | the DS3231's SQW a 1 Hz square wave (CONTROL 0: the oscillator runs on the battery too, no alarm interrupts) |
+| `RTC-TEMP` | `( -- n )` | F | the DS3231's temperature in quarters of a degree Celsius (it measures it every 64 s, to correct its crystal) |
+| `RTC@` | `( -- sec min hour day month year true \| false )` | F | the DS3231's time and date; false: it did not answer |
 | `S-HFLIP` | `( -- x )` | F | a bit of a sprite's LOOK: left and right swapped |
 | `S-ON` | `( -- x )` | F | a bit of a sprite's LOOK: the sprite is shown |
 | `S-VFLIP` | `( -- x )` | F | a bit of a sprite's LOOK: top and bottom swapped |
@@ -447,7 +487,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `TEXT-RAM` | `( -- a )` | F | the text: 60 rows of 80 cells, row r column c at TEXT-RAM + (80 r + c) * 4 (write-through: what is stored there shows) |
 | `TEXT-WINDOW` | `( top rows -- )` |  | Make rows top .. top+rows-1 the text window, the rows that scroll (in hardware); then PAGE. Rows outside it keep their text and do not scroll. |
 | `TEXT-WINDOW@` | `( -- top rows )` |  | The current text window. |
-| `TIME!` | `( sec min hour -- )` | F | set the clock; the second starts now |
+| `TIME!` | `( sec min hour -- )` | F | set the clock, and the DS3231 when there is one; the second starts now |
 | `TIME&DATE` | `( -- sec min hour day month year )` | F | the time and the date of one moment: read again when midnight came between |
 | `TIME@` | `( -- sec min hour )` | F | the time of day |
 | `TIMER-IO` | `( -- a )` | F | the two timers: +0 T0CTRL, +4 T0PERIOD, +8 T0COUNT, +16 T1CTRL, +20 T1PERIOD, +24 T1COUNT, +32 FREQ |
@@ -528,7 +568,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `ED-SHADOW?` | `( -- f )` | F | the block is a shadow block: odd and no shadow block of its own |
 | `ED-SHADOW@` | `( -- u )` | F | the shadow block in ED-BUF's header (0: none) |
 | `ED-SPACES` | `( n -- )` | F | n spaces (none for n < 1) |
-| `ED-STAMP` | `( secs -- )` | F | a time stamp (the seconds since 1970-01-01): yyyy-mm-dd hh:mm |
+| `ED-STAMP` | `( secs -- )` | F | a time stamp (the seconds since 2020-01-01): yyyy-mm-dd hh:mm |
 | `ED-STATUS` | `( -- )` | F | draw row 58 |
 | `ED-T-DEL` | `( -- )` | F | the title's character at the cursor out, the rest to the left |
 | `ED-TCOL` | `( -- a )` | F | the cursor in the title: 0 .. 31 |
@@ -581,7 +621,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `E-H` | `( e -- a )` | F | an entry's second cell for its kind: a picture's height |
 | `E-KIND` | `( e -- a )` | F | an entry's kind (a byte) |
 | `E-LEN` | `( e -- a )` | F | an entry's length in bytes |
-| `E-TIME` | `( e -- a )` | F | when an entry was added: seconds since 1970-01-01 |
+| `E-TIME` | `( e -- a )` | F | when an entry was added: seconds since 2020-01-01 |
 | `E-W` | `( e -- a )` | F | an entry's first cell for its kind: a picture's width, a sound's samples a second |
 | `EACH-ENTRY` | `( xt -- )` | F | xt ( e -- ) for every entry of every directory, from the root down |
 | `ENTRY` | `( u i -- e )` | F | entry i of directory block u, its address in the block's buffer until the next BLOCK; a damaged block: -261 |
@@ -607,7 +647,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `NAME-IS` | `( e -- f )` | F | entry e has the name F-A F-N |
 | `NAME=` | `( a1 n1 a2 n2 -- f )` | F | the two names are the same (case-insensitive) |
 | `NEW-DIR` | `( parent a n -- u )` | F | a new directory block, empty, named a n, below the directory parent (0: none, the root); changed, not written |
-| `NOW` | `( -- secs )` | F | the seconds since 1970-01-01 (read again when midnight came between) |
+| `NOW` | `( -- secs )` | F | the seconds since 2020-01-01 (read again when midnight came between) |
 | `P-DIR` | `( -- a )` | F | PATH: the directory reached so far |
 | `PATH` | `( a n -- d a' n' )` | F | a path: the directory its last name is in, and that name (no path: -16) |
 | `ROOT-DIR` | `( -- u )` | F | the root directory: the volume's (+12), made when there is none |

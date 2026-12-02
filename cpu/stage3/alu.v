@@ -201,7 +201,16 @@ module alu (
     wire [31:0] src   = left ? reverse(a) : a;
     wire [31:0] fill  = (op == ASR) ? {32{a[31]}} :
                         (op == ROR) | (op == ROL) ? src : 32'h0;
-    wire [64:0] shr   = {fill, src, 1'b0} >> n;
+    // The shift itself, ({fill, src, 1'b0} >> n), as a funnel of five stages, by 16,
+    // 8, 4, 2 and 1: each stage keeps only the bits still needed (49, 41, 37, 35,
+    // 33). Written as one ">> n" on 65 bits, yosys builds the whole 65-bit shifter:
+    // about 1800 more LUTs, half the ALU. The result is the same (shr[32:0]).
+    wire [64:0] w65   = {fill, src, 1'b0};
+    wire [48:0] fs1   = n[4] ? w65[64:16] : w65[48:0];
+    wire [40:0] fs2   = n[3] ? fs1[48:8]  : fs1[40:0];
+    wire [36:0] fs3   = n[2] ? fs2[40:4]  : fs2[36:0];
+    wire [34:0] fs4   = n[1] ? fs3[36:2]  : fs3[34:0];
+    wire [32:0] shr   = n[0] ? fs4[33:1]  : fs4[32:0];
     wire [31:0] sh_y  = left ? reverse(shr[32:1]) : shr[32:1];
     wire        sh_c  = shr[0];                               // the last bit out
 

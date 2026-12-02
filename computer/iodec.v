@@ -21,11 +21,19 @@
 //                                 0  the display's line interrupt
 //                                 1  the display's frame interrupt
 //                                 2  the sound
-//                                 3  the serial port
-//                                 4  the keyboard and the mouse
-//                                 5  the buttons (made here, see below)
-//                                 6  timer 0, the fast one
-//                                 7  timer 1, the slow one
+//                                 3  timer 0, the fast one
+//                                 4  Ethernet
+//                                 5 .. 7  free (vectors 21 .. 23)
+//                                 8  the serial port
+//                                 9  free (vector 25)
+//                                 10 the keyboard and the mouse
+//                                 11 free (vector 27)
+//                                 12 timer 1, the slow one
+//                                 13 free (vector 29)
+//                                 14 the buttons (made here, see below)
+//                                 15 the real-time clock: SQW fell (../rtc/i2c.v)
+//                               Ordered by how long a device can wait: the display's
+//                               line a few us, the RTC a second.
 //   0xFFFF_0500 - 0xFFFF_05FF   the SPI flash (the board's, which also holds the FPGA's
 //                               bitstream; ../sdcard/sdcard.v a second time): +0 DATA,
 //                               +4 DATA32, +8 CTRL, +12 DATA32LE
@@ -35,6 +43,13 @@
 //   0xFFFF_0700 - 0xFFFF_07FF   the two timers (../timer/timer.v): +0 T0CTRL,
 //                               +4 T0PERIOD, +8 T0COUNT, +16 T1CTRL, +20 T1PERIOD,
 //                               +24 T1COUNT, +32 FREQ
+//   0xFFFF_0800 - 0xFFFF_08FF   Ethernet (../net/eth.v): +0 CTRL, +4 STATUS,
+//                               +8 RXNEXT, +12 TXGO, +16 MACHI, +20 MACLO, +24 MDIO,
+//                               +28 RXDROP, +32 RXBAD
+//   0xFFFF_D000 - 0xFFFF_D7FF   Ethernet's receive window: the oldest frame kept
+//   0xFFFF_D800 - 0xFFFF_DFFF   Ethernet's send window: the frame to send next
+//   0xFFFF_0900 - 0xFFFF_09FF   the real-time clock's I2C bus (../rtc/i2c.v): +0 CMD,
+//                               +4 STATUS, +8 DIV, +12 SECS, +16 CTRL (SECIE)
 //   0xFFFF_C000 - 0xFFFF_CFFF   the sound's sample memory: two banks of 1024 samples,
 //                               two to a word (bank 0 at C000, bank 1 at C800)
 //   0xFFFF_4000 - 0xFFFF_BFFF   the video unit (../display/video.v), whose own
@@ -84,7 +99,7 @@
 //   press interrupts at once. BUTTONS (+4) still shows the buttons as they are, not
 //   debounced.
 //
-//   The buttons' irq, line 5 of the interrupt controller (vector 21):
+//   The buttons' irq, line 14 of the interrupt controller (vector 30):
 //     (S1F & S1IE) | (S2F & S2IE)
 //   The handler reads CTRL, writes back a 1 for each flag it served, then EOI.
 
@@ -128,11 +143,22 @@ module iodec #(
     input  wire [31:0] timer_rdata,
     input  wire        timer_ready,
 
+    // ---- the real-time clock's I2C bus
+    output wire        i2c_sel,
+    input  wire [31:0] i2c_rdata,
+    input  wire        i2c_ready,
+
     // ---- the sound
     output wire        audio_sel,
     output wire [12:0] audio_addr,     // bit 12: the sample memory
     input  wire [31:0] audio_rdata,
     input  wire        audio_ready,
+
+    // ---- Ethernet
+    output wire        eth_sel,
+    output wire [12:0] eth_addr,       // bit 12: the windows
+    input  wire [31:0] eth_rdata,
+    input  wire        eth_ready,
 
     // ---- the video unit
     output wire        vid_sel,
@@ -145,7 +171,7 @@ module iodec #(
     input  wire [1:0]  buttons,        // 1 = pressed (already on clk)
     output wire        s1_reset,       // 1: S1 is the reset (CTRL.S1INT = 0), to top.v
     // ---- the interrupt controller
-    input  wire [7:0]  irq_lines,      // the devices' irq (see above); line 5 is ours
+    input  wire [15:0] irq_lines,      // the devices' irq (see above); line 14 is ours
     output wire        irq,            // to the processor
     output wire [7:0]  irq_num,
     input  wire        irq_ack,        // from the processor: it takes vector irq_ack_num
@@ -160,6 +186,7 @@ module iodec #(
     wire is_flash = (io_addr[15:8] == 8'h05);
     wire is_kbd   = (io_addr[15:8] == 8'h06);
     wire is_timer = (io_addr[15:8] == 8'h07);
+    wire is_i2c   = (io_addr[15:8] == 8'h09);
     wire is_irqc  = (io_addr[15:8] == 8'h04);
     wire is_board = (io_addr[15:8] == 8'h02) | is_irqc;   // answered here
     wire is_amem  = (io_addr[15:12] == 4'hC);         // 0xC000 - 0xCFFF
@@ -169,15 +196,20 @@ module iodec #(
     wire is_modes = (io_addr[15:12] == 4'hB);
     wire is_spat  = (io_addr[15:14] == 2'b01);        // 0x4000 - 0x7FFF
     wire is_vid   = is_font | is_regs | is_modes | is_spat;
-    wire is_none  = !(is_uart | is_sd | is_flash | is_kbd | is_timer | is_board | is_audio | is_vid);
+    wire is_ewin  = (io_addr[15:12] == 4'hD);         // 0xD000 - 0xDFFF
+    wire is_eth   = (io_addr[15:8] == 8'h08) | is_ewin;
+    wire is_none  = !(is_uart | is_sd | is_flash | is_kbd | is_timer | is_board | is_audio | is_vid | is_eth | is_i2c);
 
     assign uart_sel = sel & is_uart;
     assign sd_sel   = sel & is_sd;
     assign flash_sel = sel & is_flash;
     assign kbd_sel  = sel & is_kbd;
     assign timer_sel = sel & is_timer;
+    assign i2c_sel  = sel & is_i2c;
     assign audio_sel = sel & is_audio;
     assign audio_addr = is_amem ? {1'b1, io_addr[11:0]} : {5'b00000, io_addr[7:0]};
+    assign eth_sel  = sel & is_eth;
+    assign eth_addr = is_ewin ? {1'b1, io_addr[11:0]} : {5'b00000, io_addr[7:0]};
     assign vid_sel  = sel & is_vid;
     assign vid_addr = is_font ? {5'b10000, io_addr[12:0]} :
                       is_regs ? {6'b110000, io_addr[11:0]} :
@@ -189,7 +221,7 @@ module iodec #(
     wire [31:0] irqc_rdata;
     wire        here_ready_w;
     wire        btn_irq;
-    wire [7:0]  lines = {irq_lines[7:6], btn_irq, irq_lines[4:0]};
+    wire [15:0] lines = {irq_lines[15], btn_irq, irq_lines[13:0]};
     irqc controller (
         .clk(clk), .reset(reset), .lines(lines),
         .irq(irq), .irq_num(irq_num), .ack(irq_ack), .ack_num(irq_ack_num),
@@ -274,8 +306,10 @@ module iodec #(
         else if (is_flash) begin dev_rdata = flash_rdata; dev_ready = flash_ready; end
         else if (is_kbd)  begin dev_rdata = kbd_rdata;  dev_ready = kbd_ready;  end
         else if (is_timer) begin dev_rdata = timer_rdata; dev_ready = timer_ready; end
+        else if (is_i2c)  begin dev_rdata = i2c_rdata;  dev_ready = i2c_ready;  end
         else if (is_audio) begin dev_rdata = audio_rdata; dev_ready = audio_ready; end
         else if (is_vid)  begin dev_rdata = vid_rdata;  dev_ready = vid_ready;  end
+        else if (is_eth)  begin dev_rdata = eth_rdata;  dev_ready = eth_ready;  end
         else              begin dev_rdata = here_rdata; dev_ready = here_ready; end
     end
 

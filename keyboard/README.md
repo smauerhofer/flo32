@@ -77,7 +77,7 @@ Pins 42 and 41 go only to the LCD connector, which stays empty. Both are in
 
 ## The registers
 
-At `$FFFF_0600`, interrupt line 4 (vector 20). `keyboard.v` describes every bit.
+At `$FFFF_0600`, interrupt line 10 (vector 26). `keyboard.v` describes every bit.
 
 | offset | name | |
 |---|---|---|

@@ -59,7 +59,7 @@ it, change `SYSTEM` in `memmap.inc`.
 | SYSTEM + | size | what |
 |---|---|---|
 | `0000 - 03FF` | 1 KB | the **globals** (GP): the queues' pointers, the cursor, the facilities, ... |
-| `0400 - 07FF` | 1 KB | the **input queue**: a ring of 1024 bytes. The serial port's handler (vector 19) and the keyboard's (vector 20, key codes to characters) put characters in, `KEY` takes them out |
+| `0400 - 07FF` | 1 KB | the **input queue**: a ring of 1024 bytes. The serial port's handler (vector 24) and the keyboard's (vector 26, key codes to characters) put characters in, `KEY` takes them out |
 | `0800 - 0BFF` | 1 KB | the serial port's **output queue**: `EMIT` puts in, the handler (TXIE) sends |
 | `0C00 - 0FFF` | 1 KB | the drivers' state: the keyboard (shift, caps, dead keys), the screen |
 | `1000 - 1FFF` | 4 KB | **OPERATOR's task area** (below) |
@@ -88,7 +88,7 @@ it, change `SYSTEM` in `memmap.inc`.
 | `001C` | -100 | `ROW` | the cursor: row (0 .. 59) |
 | `0020` | -96 | `COLOURS` | the text cell's upper bytes: font (bit 15 `$8000`: blinking), paper, ink |
 | `0024` | -92 | `FRAMES`, `JIFFIES` | counted by the frame interrupt (vector 17), one a vertical sync |
-| `0028` | -88 | `MILLIS` | the milliseconds since COLD, counted by timer 0 (vector 22); `MS` waits on it |
+| `0028` | -88 | `MILLIS` | the milliseconds since COLD, counted by timer 0 (vector 19); `MS` waits on it |
 | `002C` | -84 | `HEAP` | the start of the free memory |
 | `0030` | -80 | `DICT-END` | the end of the dictionary |
 | `0034` | -76 | `BOOTED` | where the image came from (1 flash, 2 card, 3 serial) |
@@ -130,7 +130,7 @@ it, change `SYSTEM` in `memmap.inc`.
 | `00D0` | 80 | `CLOCK` | the time of day: the seconds since midnight (0 .. 86399) |
 | `00D4` | 84 | `VSYNC-RATE` | the vertical sync rate: the jiffies a second (60, COLD) |
 | `00D8` | 88 | `G_DAY` | 86400: the seconds of a day (for the frame handler) |
-| `00DC` | 92 | `DAYS` | the date: the days since 1970-01-01, + 1 at midnight |
+| `00DC` | 92 | `DAYS` | the date: the days since 2020-01-01, + 1 at midnight |
 | `00E0` | 96 | `SYSTEM-WORDLIST` | the word list SYSTEM: its newest word |
 | `00E4` | 100 | `COMPUTER-WORDLIST` | the word list COMPUTER: its newest word |
 | `00E8` | 104 | `ROOT-WORDLIST` | the word list ROOT: its newest word (searched after every search order) |
@@ -359,7 +359,7 @@ word `SRC_MAGIC` = `$900DF00D`, then the text: 56 lines of 72 characters (`SRC_R
 | 40 .. 43 | `SRC_SHADOW`: the block that documents this one (0: none; `SHADOW`, `DOC`) |
 | 44 .. 47 | `SRC_VERSION`: + 1 every time the block is written |
 | 48 .. 51 | `SRC_CRC`: the CRC-32 of the text (bytes 64 .. 4095), written with it |
-| 52 .. 55 | `SRC_TIME`: last modified, the seconds since 1970-01-01 (written with it) |
+| 52 .. 55 | `SRC_TIME`: last modified, the seconds since 2020-01-01 (written with it) |
 | 56 | `SRC_KIND` (`SRC_TYPE`): 0 an ordinary block, 1 a part of a larger program, 2 an application, 3 a directory, 4 documentation; 16 .. the kinds of data files (below) |
 | 57 | `SRC_FORMAT`: the format within the kind (0 for source blocks) |
 | 58 | `SRC_FLAGS`: bit 0 read-only, bit 1 hidden, bit 2 system (not used yet) |
@@ -382,7 +382,7 @@ entries of 64 bytes (`DIR_ENTRY`), a free one beginning with 0:
 | 32 .. 35 | the first block |
 | 36 .. 39 | how many blocks (in a row) |
 | 40 .. 43 | the length in bytes (a data file) |
-| 44 .. 47 | when it was added: the seconds since 1970-01-01 |
+| 44 .. 47 | when it was added: the seconds since 2020-01-01 |
 | 48 | the kind: as `SRC_KIND`; 16 text, 17 image, 18 sound, 19 video, 20 font, 21 binary |
 | 49 | the format within the kind: 0 not known, 1 the mp32's own (PIX, PCM, VID, FNT, IMG), then the PC's (MP3, WAV, PNG, TXT, DOC, ...: `.FORMATS`) |
 | 50 | the flags (as `SRC_FLAGS`) |

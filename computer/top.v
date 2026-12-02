@@ -10,7 +10,9 @@
 //                  see iodec.v): then it can interrupt and resets nothing.
 //   S2 (btn2)      a button the program can read (BUTTONS, bit 1), and that can
 //                  interrupt (CTRL.S2IE)
-//   6 LEDs         what the program writes to LEDS (lit when the pin is low)
+//   4 LEDs         what the program writes to LEDS bits 3..0 (lit when the pin is low);
+//                  LED4's pin (19) is the RTC's SQW (LED4 lights while SQW is low),
+//                  LED5's pin (20) is not used: its I/O cell is kept
 //   USB-C          the serial port to the PC (the BL616), 115,200 baud 8N1
 //   HDMI           640 x 480 at 60 Hz
 //   microSD        in SPI mode
@@ -19,6 +21,10 @@
 //   speaker        the MAX98357A (I2S), a 4 or 8 ohm speaker on the 2-pin header
 //   keyboard       a CH9350L module (KAmod USB HID Extender, DEVICE side, state 2)
 //                  with a USB keyboard and mouse: its TXD on pin 42, its RXD on 41
+//   Ethernet       a LAN8720 module (RMII, 10/100 Mbit/s) on the header: REF_CLK on
+//                  pin 77, see top.cst and ../net/eth.v
+//   RTC            a DS3231 module (Purecrea, with an AT24C32 EEPROM) on 3.3 V: SDA on
+//                  pin 48, SCL on 49, SQW on 19 (LED4's; open drain, the module's pull-ups)
 //   SDRAM          the 8 MB inside the chip
 //
 // Reset: while the PLLs settle and while S1 is held (when S1 is the reset: s1_reset,
@@ -30,7 +36,7 @@ module top #(
     input  wire        clk,                 // the board's 27 MHz
     input  wire        btn1,
     input  wire        btn2,
-    output wire [5:0]  led,
+    output wire [3:0]  led,                 // LED0 .. LED3 (LED4: SQW, LED5 given up)
     input  wire        uart_rx,
     output wire        uart_tx,
     output wire        sd_clk,
@@ -47,6 +53,16 @@ module top #(
     output wire        pa_en,
     input  wire        kbd_rx,              // from the keyboard's module (its TXD)
     output wire        kbd_tx,              // to it (its RXD)
+    inout  wire        rtc_sda,             // the real-time clock: I2C, open drain
+    inout  wire        rtc_scl,
+    input  wire        rtc_sqw,             // the DS3231's 1 Hz (open drain), LED4's pin
+    input  wire        eth_ref_clk,         // the Ethernet module: 50 MHz, its nINT/RETCLK
+    input  wire        eth_crs_dv,
+    input  wire [1:0]  eth_rxd,
+    output wire        eth_tx_en,
+    output wire [1:0]  eth_txd,
+    output wire        eth_mdc,
+    inout  wire        eth_mdio,
     output wire        tmds_clk_p,
     output wire        tmds_clk_n,
     output wire [2:0]  tmds_d_p,
@@ -92,6 +108,7 @@ module top #(
     // ================================================================ the computer
     wire [5:0] leds;
     wire [9:0] blue_code, green_code, red_code;
+    wire       rtc_scl_low, rtc_sda_low;
 
     computer #(.RD_LAT(3), .RD_NEG(1)) mp32 (   // see computer.v
         .clk(cpu_clk), .pixel_clk(pixel_clk), .reset(reset),
@@ -102,6 +119,10 @@ module top #(
         .flash_cs_n(flash_cs_n),
         .hp_bck(hp_bck), .hp_ws(hp_ws), .hp_din(hp_din), .pa_en(pa_en),
         .kbd_rx(krx[1]), .kbd_tx(kbd_tx),
+        .rtc_scl_low(rtc_scl_low), .rtc_sda_low(rtc_sda_low),
+        .rtc_sda(rtc_sda), .rtc_sqw(rtc_sqw),         // on clk in i2c.v
+        .eth_ref_clk(eth_ref_clk), .eth_crs_dv(eth_crs_dv), .eth_rxd(eth_rxd),
+        .eth_tx_en(eth_tx_en), .eth_txd(eth_txd), .eth_mdc(eth_mdc), .eth_mdio(eth_mdio),
         .tmds_blue(blue_code), .tmds_green(green_code), .tmds_red(red_code),
         .O_sdram_clk(O_sdram_clk), .O_sdram_cke(O_sdram_cke), .O_sdram_cs_n(O_sdram_cs_n),
         .O_sdram_ras_n(O_sdram_ras_n), .O_sdram_cas_n(O_sdram_cas_n),
@@ -110,7 +131,11 @@ module top #(
         .pc()
     );
 
-    assign led = ~leds;                     // an LED is lit when its pin is low
+    assign led = ~leds[3:0];                // an LED is lit when its pin is low; bits 5, 4 go nowhere
+
+    // the I2C lines: pulled low, or let go (the pull-ups make them 1)
+    assign rtc_scl = rtc_scl_low ? 1'b0 : 1'bz;
+    assign rtc_sda = rtc_sda_low ? 1'b0 : 1'bz;
 
     // ================================================================ HDMI
     wire [2:0] serial;

@@ -63,8 +63,9 @@ CPU = ../cpu/cpu.v ../cpu/irqc.v \
 MEM = ../cpu/stage4/memsys.v ../cpu/stage4/membus.v ../cpu/stage4/bram.v \
       ../cache/cache.v ../cache/sdram.v
 DEV = iodec.v ../uart/uart.v ../uart/uart_rx.v ../uart/uart_tx.v ../uart/fifo.v \
-      ../sdcard/sdcard.v ../audio/audio.v ../keyboard/keyboard.v ../timer/timer.v \
-      ../display/video.v ../display/sprites.v raster.v tmds.v
+      ../sdcard/sdcard.v ../audio/audio.v ../keyboard/keyboard.v ../timer/timer.v ../rtc/i2c.v \
+      ../display/video.v ../display/sprites.v raster.v tmds.v \
+      ../net/eth.v ../net/rmii_rx.v ../net/rmii_tx.v ../net/crc32.v
 COMPUTER = computer.v $(CPU) $(MEM) $(DEV)
 BOARD    = top.v pll.v serializer.v $(COMPUTER)
 DATA     = $(BUILD)/boot.hex $(BUILD)/startfonts.hex $(BUILD)/palette.hex

@@ -2355,8 +2355,8 @@ The numbers:
 | 10      | exception: RSP overflow (a push or ENTER below RSPL) |
 | 11      | exception: RSP underflow (a pop or LEAVE above RSPH) |
 | 12 .. 15| free for exceptions |
-| 16 .. 23| interrupts from devices: 16 + the line of the interrupt controller (`irqc.v`; in the computer: 16 the display's line interrupt, 17 its frame interrupt, 18 the sound, 19 the serial port) |
-| 24 .. 47| free for more lines |
+| 16 .. 31| interrupts from devices: 16 + the line of the interrupt controller (`irqc.v`, 16 lines; in the computer: 16 the display's line interrupt, 17 its frame interrupt, 18 the sound, 19 the serial port, 20 the keyboard, 21 the buttons, 22 timer 0, 23 timer 1, 24 Ethernet, 25 .. 31 free) |
+| 32 .. 47| free for more lines |
 | 48 .. 255 | free: system calls (INTR n from a program) |
 
 ### The interrupt flags E and I

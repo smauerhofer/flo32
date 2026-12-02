@@ -51,17 +51,21 @@ come from `../toolchain/bin`.
 | `F000_0000 - F000_00BF` | its vector table (VEC after reset): entry n at `F000_0000 + 4n` (0 reset, 1 undefined opcode, the rest: "unexpected") |
 | `FFFF_0000` | serial port: +0 DATA, +4 STATUS, +8 DIV, +12 CTRL (`../uart/uart.v`) |
 | `FFFF_0100` | microSD: +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE (`../sdcard/sdcard.v`) |
-| `FFFF_0200` | +0 LEDS (bits 5..0, 1 = lit), +4 BUTTONS (bit 0 S1, bit 1 S2), +8 TICKS, +12 CTRL (the buttons: bit 0 S1INT, 1 S1IE, 2 S2IE, 8 S1F, 9 S2F; see below) |
+| `FFFF_0200` | +0 LEDS (bits 3..0, 1 = lit; bits 5 and 4 are kept but drive no LED: LED4's pin is the RTC's SQW, LED5's is given up), +4 BUTTONS (bit 0 S1, bit 1 S2), +8 TICKS, +12 CTRL (the buttons: bit 0 S1INT, 1 S1IE, 2 S2IE, 8 S1F, 9 S2F; see below) |
 | `FFFF_0300` | sound: +0 DATA, +4 STATUS, +8 CTRL, +12 DIV, +16 TONE, +20 LEN, +24 BSTATUS, +28 BLEN, +32 READY (`../audio/audio.v`) |
 | `FFFF_0400` | interrupt controller: +0 PENDING (read), +4 MASK, +8 NUMBER (read), +12 ISR (read) / EOI (write) (`../cpu/irqc.v`) |
 | `FFFF_0500` | SPI flash: +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE (`../sdcard/sdcard.v` again, 21 MHz) |
 | `FFFF_0600` | keyboard and mouse: +0 STATUS, +4 KEYS0, +8 KEYS1, +12 MOUSE, +16 BUTTONS, +20 LEDS, +24 CTRL (`../keyboard/keyboard.v`) |
 | `FFFF_4000 - FFFF_7FFF` | the sprites' patterns: 64 of 16 x 16 bytes, pattern p row r column c at `FFFF_4000 + 256 p + 16 r + c` (write only; `../display/sprites.v`) |
 | `FFFF_0700` | two timers: +0 T0CTRL, +4 T0PERIOD, +8 T0COUNT, +16 T1CTRL, +20 T1PERIOD, +24 T1COUNT, +32 FREQ (`../timer/timer.v`) |
+| `FFFF_0900` | the real-time clock's I2C bus: +0 CMD, +4 STATUS (bit 0 SECF, 1 SQW, 2 BUSY, 3 NAK, 15..8 RX), +8 DIV, +12 SECS, +16 CTRL (bit 0 SECIE) (`../rtc/i2c.v`; see below) |
+| `FFFF_0800` | Ethernet: +0 CTRL, +4 STATUS, +8 RXNEXT, +12 TXGO, +16 MACHI, +20 MACLO, +24 MDIO, +28 RXDROP, +32 RXBAD (`../net/eth.v`) |
 | `FFFF_8000 - FFFF_9FFF` | the video unit's font RAM: 4 fonts of 2 KB, font f at `FFFF_8000 + 2048 f`; after reset: 0 Latin-1, 1 PETSCII, 2 PETSCII text, 3 the book's font |
 | `FFFF_A000 - FFFF_AFFF` | its registers: `A020` text_base, `A024` pixel_base, `A028` IRQ_LINE, `A02C` IRQ_CTRL, `A030` IRQ_STATUS, `A034` LINE, `A038` SCROLL (the text window: TOP, ROWS << 8, OFFSET << 16), `A03C` BLINK (RATE: frames shown, then hidden, 30 after reset, 0 no blinking; bit 8 HIDDEN, read only; a FLASH cell is inverted while HIDDEN is 0), `A040` SPR_CTRL, `A044` SPR_STATUS, `A048` SS_COLL, `A04C` SB_COLL (the sprites), `A400 - A7FF` palette, `A800 - A8FF` the sprite table (sprite n: POS at `A800 + 8n`, LOOK at `+4`) |
 | `FFFF_B000 - FFFF_BFFF` | its mode RAM (which blocks are graphics) |
 | `FFFF_C000 - FFFF_CFFF` | the sound's sample memory: bank 0 at `C000`, bank 1 at `C800`, 1024 samples each, two to a word (write only) |
+| `FFFF_D000 - FFFF_D7FF` | Ethernet's receive window: the oldest frame kept, its status word at `D000`, the frame from `D004` (read only) |
+| `FFFF_D800 - FFFF_DFFF` | Ethernet's send window: the frame to send next (write only) |
 
 ## The boot loader
 
@@ -119,7 +123,7 @@ Loading from the serial port, the loader writes the `loading ...` line to the sc
 while the image comes in and to the serial port only once it is all there (without
 the dots): the board's USB serial bridge (the BL616) loses bytes to the PC while the
 PC sends. The screen keeps what the loader wrote; `os.s` goes on below it, at row 8.
-All six LEDs at once: an undefined opcode, an exception or an interrupt in the loader
+All LEDs at once (LED0 .. LED3): an undefined opcode, an exception or an interrupt in the loader
 itself.
 
 ### The image
@@ -196,13 +200,13 @@ sends an undefined opcode, a full heap (there is no garbage collector yet) and a
 interrupt it does not expect to small handlers that say so on the serial port and the
 screen and stop.
 
-The echo runs on interrupts: the serial port's handler (vector 19) puts every byte
+The echo runs on interrupts: the serial port's handler (vector 24) puts every byte
 that comes into a ring buffer of 256 bytes, the main loop takes them out. The
 display's frame interrupt (vector 17) counts the frames in the word `frames`.
 
 ## Interrupts
 
-The interrupt controller (`../cpu/irqc.v`, in `iodec.v`) has 8 lines; line k is
+The interrupt controller (`../cpu/irqc.v`, in `iodec.v`) has 16 lines; line k is
 vector 16 + k, and the lower the line, the higher its priority:
 
 | line | vector | device | how its handler serves it |
@@ -210,13 +214,26 @@ vector 16 + k, and the lower the line, the higher its priority:
 | 0 | 16 | the display's line interrupt | write 1 to IRQ_STATUS bit 0 |
 | 1 | 17 | the display's frame interrupt | write 2 to IRQ_STATUS (bit 1) |
 | 2 | 18 | the sound | fill the bank, write READY, clear DONE |
-| 3 | 19 | the serial port | read the bytes (RXIE), or fill the queue (TXIE) |
-| 4 | 20 | the keyboard and the mouse | read the reports (KIE: KEYS0, then KEYS1), or MOUSE (MIE) |
-| 5 | 21 | the buttons S1, S2 | write 1 to CTRL's S1F (bit 8) or S2F (bit 9) |
-| 6 | 22 | timer 0, the fast one | write CTRL with F (bit 8, and OVR bit 9) set |
-| 7 | 23 | timer 1, the slow one | the same, its CTRL |
+| 3 | 19 | timer 0, the fast one | write CTRL with F (bit 8, and OVR bit 9) set |
+| 4 | 20 | Ethernet | take the frames (read the window, RXNEXT) until RXAVAIL is 0 (RXIE); write 4 to STATUS (TXDONE, TXIE) |
+| 5 .. 7 | 21 .. 23 | free | |
+| 8 | 24 | the serial port | read the bytes (RXIE), or fill the queue (TXIE) |
+| 9 | 25 | free | |
+| 10 | 26 | the keyboard and the mouse | read the reports (KIE: KEYS0, then KEYS1), or MOUSE (MIE) |
+| 11 | 27 | free | |
+| 12 | 28 | timer 1, the slow one | the same, its CTRL |
+| 13 | 29 | free | |
+| 14 | 30 | the buttons S1, S2 | write 1 to CTRL's S1F (bit 8) or S2F (bit 9) |
+| 15 | 31 | the real-time clock: the DS3231's SQW fell (SECIE) | write 1 to STATUS bit 0 (SECF) |
 
-A line asks while its device's irq is 1. With its bit in MASK set it interrupts the
+The order follows how long each device can wait before something is lost: the line
+interrupt a few us (the horizontal blank), the sound 0.7 ms (half its queue at 47
+kHz), timer 0 1 ms, Ethernet about 1 ms (its 8 receive slots), the serial port 5.5 ms
+(64 bytes), the keyboard tens of ms, the buttons a human's 100 ms, the RTC a second.
+
+A line asks while its device's irq is 1. Each line is enabled on its own by its bit in
+MASK (`FFFF_0404`; FORTH: `n IRQ-ON`, `n IRQ-OFF`), and each device has its own enable
+too (RXIE, FIE, SECIE, ...). With its bit in MASK set it interrupts the
 processor when E = 1, unless a line of the same or a higher priority is in service.
 The handler runs on the interrupts' stacks (I = 1), saves every register it uses, and
 ends with EOI (a write to +12) and RTI; a handler that sets E again in between can be
@@ -255,7 +272,7 @@ is the hardware reset, and neither button interrupts.
 
 A press counts when the button has been down for 12.5 ms in a row (debounced), and
 sets its flag whatever the enables say: clear the flags before enabling. The buttons'
-irq is `(S1F & S1IE) | (S2F & S2IE)`, line 5 of the interrupt controller (vector 21).
+irq is `(S1F & S1IE) | (S2F & S2IE)`, line 14 of the interrupt controller (vector 30).
 BUTTONS (`FFFF_0204`) still shows both buttons as they are.
 
 With S1INT = 1, S1 no longer starts the boot loader: only a reset of the FPGA (power,
@@ -282,8 +299,8 @@ line 2 of the interrupt controller: vector 18. All the registers are described i
 ## The timers
 
 `../timer/timer.v`: two timers, the same but for their lines, the two least urgent:
-timer 0 (line 6, vector 22) for the fast events (e.g. every millisecond), timer 1
-(line 7, vector 23) for the slow ones (e.g. every 100 ms). Each counts the
+timer 0 (line 3, vector 19) for the fast events (e.g. every millisecond), timer 1
+(line 12, vector 28) for the slow ones (e.g. every 100 ms). Each counts the
 processor's ticks down from PERIOD - 1 to 0, sets its flag F, and starts again: an
 event every PERIOD ticks exactly, however late its handler comes (a lost one sets
 OVR). ONESHOT stops it after one. FREQ (+32) reads the ticks per second (42,000,000),
@@ -292,6 +309,33 @@ so a program gets 1 ms as FREQ / 1000 without knowing the clock.
     T0PERIOD = FREQ / 1000      ; 1 ms
     T0CTRL   = 3                ; EN, IE; MASK bit 6 on, SEI
     handler: T0CTRL = $303 (clear F, OVR; EN, IE kept), EOI, RTI
+
+## The real-time clock
+
+A DS3231 module (Purecrea; an AT24C32 EEPROM on the same board) keeps the time on its
+battery while the board is off. SDA and SCL go to the row on the side of S2, counted
+from the USB-C end like the keyboard's; SQW goes to pin 19, LED4's, on the other row:
+
+| module | board | hole |
+|---|---|---|
+| GND | GND | 2 |
+| VCC | **3V3** (never 5 V: its pull-ups go to VCC) | |
+| SDA | pin 48 | 10 |
+| SCL | pin 49 | 12 |
+| SQW | pin 19 (LED4: it lights while SQW is low, half of each second) | |
+| 32K | not connected | |
+
+The module charges its coin cell through a resistor and a diode, made for an LIR2032:
+with a CR2032 take that resistor (or the diode) off first.
+
+`../rtc/i2c.v` is a byte-at-a-time I2C master (100 kHz after reset): a write to CMD
+does a START, a byte (written or read, with its acknowledge) and a STOP, as its bits
+say, while BUSY is 1. The DS3231 answers at `$68`, the EEPROM at `$57`. The DS3231's
+SQW, set to 1 Hz, falls when its second begins: that sets SECF and counts SECS. With
+CTRL.SECIE SECF interrupts: line 15 of the interrupt controller, vector 31 (the handler
+clears SECF before its EOI). FORTH counts the clock's seconds by it (CLOCK-RTC), so the clock keeps the DS3231's
+2 ppm and not the 27 MHz crystal's 50. The FORTH words: `../forth/editor.fs`
+(RTC-LOAD, RTC@, RTC!, TIME!, DATE!, .RTC, EEC@, EEC!, ...).
 
 ## The fonts
 
