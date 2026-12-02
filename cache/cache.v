@@ -71,6 +71,18 @@
 // for the video unit, ahead of the cache's own reads. They do not look into the
 // cache, which is why the video region must be write-through.
 //
+// ---------------------------------------------------------------- timing
+// cpu_ready ends the processor's access and so its stall: it is on the processor's
+// critical path, and must come from registers as far as it can. The handshake holds
+// the address, cpu_we and cpu_sel from cpu_sel until cpu_ready, and S_CHECK always
+// follows a tick of S_IDLE with cpu_sel (S_CHECK lasts one tick). So in S_CHECK the address is the
+// one of the tick before: it is taken into registers every tick (addr_q, we_q), and
+// what depends on it alone is worked out a tick early (through_q). The hit, the
+// write-through check and the pending line's compare then start at registers, not
+// at the bus's multiplexer of the two masters and its address decode.
+// The write-combining buffer (wc_valid, wc_addr) only changes in the tick that leaves
+// S_CHECK or S_FLUSH, so in S_CHECK it is compared as it is.
+//
 // ---------------------------------------------------------------- the SDRAM's clock
 // EXT_CLK and clk_sdram go to the SDRAM controller: see sdram.v. Above about 60 MHz
 // the SDRAM needs a phase-shifted clock from the PLL.
@@ -168,22 +180,34 @@ module cache #(
     wire                q_valid = tag_q[TAG_BITS+1];
     wire                q_dirty = tag_q[TAG_BITS];
     wire [TAG_BITS-1:0] q_tag   = tag_q[TAG_BITS-1:0];
-    wire                hit     = q_valid & (q_tag == tag);
 
-    // Is the processor's address in the write-through region?
-    wire through = (cpu_addr[22:4] >= WT_FROM[22:4]) & (cpu_addr[22:4] <= WT_TO[22:4]);
+    // ---- the processor's request of the tick before: in S_CHECK, the same (see timing)
+    reg  [22:4] addr_q;
+    reg         we_q;
+    reg         through_q;
+    // Is the processor's address in the write-through region? (a tick early)
+    wire through_now = (cpu_addr[22:4] >= WT_FROM[22:4]) & (cpu_addr[22:4] <= WT_TO[22:4]);
+    always @(posedge clk) begin
+        addr_q    <= cpu_addr[22:4];
+        we_q      <= cpu_we;
+        through_q <= through_now;
+    end
+    wire [TAG_BITS-1:0] tag_c   = addr_q[22:INDEX_BITS+4];
+    wire                through = through_q;
+
+    wire                hit     = q_valid & (q_tag == tag_c);
 
     // ---- the write-combining buffer: one line of the region, pending (see above)
     reg         wc_valid;
     reg [22:4]  wc_addr;
     reg [127:0] wc_line;
     reg [9:0]   wc_timer;              // ticks left until it must go out
-    wire        wc_same  = wc_valid & (wc_addr == {tag, index});
+    wire        wc_same  = wc_valid & (wc_addr == addr_q);
     wire        wc_other = wc_valid & ~wc_same;
     wire        wc_due   = wc_valid & (wc_timer == 0);
 
     // A write hit in the region that must wait for the pending line of another
-    wire        wt_wait  = cpu_we & through & wc_other;
+    wire        wt_wait  = we_q & through & wc_other;
 
     // The line with the processor's bytes written into it
     function [31:0] merge(input [31:0] old, input [31:0] new, input [3:0] be);
@@ -234,7 +258,7 @@ module cache #(
             tag_wd = 0;
         end
         S_CHECK:                           // a write hit: the bytes in, the line dirty
-            if (cpu_sel & hit & cpu_we & ~wt_wait) begin   // (clean if it goes through)
+            if (cpu_sel & hit & we_q & ~wt_wait) begin   // (clean if it goes through)
                 data_we = 1'b1;
                 tag_we  = 1'b1;
                 data_wd = merged;
@@ -287,7 +311,7 @@ module cache #(
             S_CHECK:
                 if (!cpu_sel)
                     state <= S_IDLE;           // the processor gave up
-                else if ((hit & ~cpu_we) | (hit & cpu_we & ~through))
+                else if ((hit & ~we_q) | (hit & we_q & ~through))
                     state <= S_IDLE;           // done
                 else if (hit & ~wt_wait) begin // a write in the region: into the buffer
                     wc_line  <= merged;

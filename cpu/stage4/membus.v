@@ -9,7 +9,7 @@
 //   0x0000_0000 - 0x007F_FFFF   SDRAM, 8 MB, through the cache
 //   BRAM_BASE   + 2^BRAM_BITS   block RAM (default 0xF000_0000 - 0xF000_1FFF, 8 KB)
 //   0xFFFF_0000 - 0xFFFF_FFFF   I/O, 64 KB (io_addr = bits 15..0)
-//   anything else               nothing: reads 0, writes are ignored, done at once
+//   anything else               nothing: reads 0, writes are ignored, done in 2 ticks
 //
 // ---------------------------------------------------------------- the masters
 // Both use the cache's handshake: the master sets its sel and the rest and holds them
@@ -31,6 +31,16 @@
 //   I/O:    io_sel, io_we, io_be, io_addr[15:0], io_wdata  ->  io_rdata, io_ready
 //
 // A slave sees the same handshake: its inputs are held from sel until its ready.
+//
+// ---------------------------------------------------------------- timing
+// d_ready ends stage 4's access and so the processor's stall: it is on the
+// processor's critical path. No slave answers in the first tick of an access (the
+// cache and the block RAM 1 tick after sel at the earliest, the I/O through its
+// register), so the answer is only taken from the second tick on, when owner is set:
+// then owner says whose access it is, and slave (a register, the address decode of
+// the tick before, the same address) which slave answers. The master multiplexer and
+// the address decode are off the ready's path. An address where nothing is answers in
+// the second tick (it was the first).
 
 module membus #(
     parameter [31:0] BRAM_BASE = 32'hF000_0000,   // aligned to 2^BRAM_BITS
@@ -94,7 +104,6 @@ module membus #(
     wire to_sdram = (b_addr[31:23] == 9'd0);
     wire to_bram  = (b_addr[31:BRAM_BITS] == BRAM_BASE[31:BRAM_BITS]);
     wire to_io    = (b_addr[31:16] == 16'hFFFF);
-    wire to_none  = !(to_sdram | to_bram | to_io);
 
     // the cache
     assign c_sel   = b_sel & to_sdram;
@@ -122,12 +131,21 @@ module membus #(
     assign io_wdata = b_wdata;
 
     // ================================================================ the answer
-    wire b_ready = to_sdram ? c_ready : to_bram ? m_ready : to_io ? io_ready : b_sel;
-    wire [127:0] b_rline = to_sdram ? c_rline : to_bram ? m_rline :
-                           to_io    ? {4{io_rdata}} : 128'h0;
+    // from the second tick of an access on (see timing): owner and slave are registers
+    localparam [1:0] SL_NONE = 2'd0, SL_SDRAM = 2'd1, SL_BRAM = 2'd2, SL_IO = 2'd3;
+    reg [1:0] slave;
+    always @(posedge clk)
+        slave <= to_sdram ? SL_SDRAM : to_bram ? SL_BRAM : to_io ? SL_IO : SL_NONE;
 
-    assign d_ready    = (grant == DATA)  & b_ready;
-    assign line_ready = (grant == FETCH) & b_ready;
+    wire started = (owner != NONE);
+    wire b_ready = started & ((slave == SL_SDRAM) ? c_ready :
+                              (slave == SL_BRAM)  ? m_ready :
+                              (slave == SL_IO)    ? io_ready : 1'b1);
+    wire [127:0] b_rline = (slave == SL_SDRAM) ? c_rline : (slave == SL_BRAM) ? m_rline :
+                           (slave == SL_IO)    ? {4{io_rdata}} : 128'h0;
+
+    assign d_ready    = (owner == DATA)  & b_ready;
+    assign line_ready = (owner == FETCH) & b_ready;
     assign d_rdata    = b_rline[{d_addr[3:2], 5'b00000} +: 32];
     assign line_data  = b_rline;
 

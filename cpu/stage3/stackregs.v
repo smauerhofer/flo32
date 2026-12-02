@@ -45,6 +45,15 @@
 // The register only changes when en is 1 (a valid instruction in execute that is not
 // stalled and not thrown away).
 //
+// ---------------------------------------------------------------- timing
+// en comes late in the tick: it waits for stage 4's stall (the cache's hit), the stack
+// check and a refused INTR. So en is only the enable of the registers: every value a
+// register can take is worked out from registers alone (op, sel, bank, offset,
+// w_data, the pointers), in parallel with en, and en picks nothing. Each sum has its
+// own adder ((* keep *)): shared between the writes, yosys put the conditions, en
+// with them, in front of the adders, and stall -> en -> adders -> FP was the
+// processor's critical path (22.4 ns, 44.7 MHz).
+//
 // ---------------------------------------------------------------- reset
 // reset does not change them: the program sets them before it uses them. They are 0
 // after loading the FPGA.
@@ -73,44 +82,79 @@ module stackregs (
     localparam [2:0] BASE = 3'd0, PUSH = 3'd1, POP = 3'd2, SET = 3'd3, ADD = 3'd4,
                      ENTER = 3'd5, LEAVE = 3'd6;
 
-    reg [31:0] ptrs [0:4];             // 0 = PSP, 1 = RSP, 2 = FP, 3 = iPSP, 4 = iRSP
-    integer k;
-    initial for (k = 0; k < 5; k = k + 1) ptrs[k] = 32'h0;
+    // the five registers: 0 = PSP, 1 = RSP, 2 = FP, 3 = iPSP, 4 = iRSP (one register
+    // each, so each has its own enable)
+    reg [31:0] p0, p1, p2, p3, p4;
+    initial begin p0 = 32'h0; p1 = 32'h0; p2 = 32'h0; p3 = 32'h0; p4 = 32'h0; end
+
 
     wire [2:0] i_p = bank ? 3'd3 : 3'd0;        // PSP of the bank
     wire [2:0] i_r = bank ? 3'd4 : 3'd1;        // RSP of the bank
     wire [2:0] i_s = (sel == 2'b00) ? i_p : (sel == 2'b01) ? i_r : 3'd2;
 
-    assign psp   = cur ? ptrs[3] : ptrs[0];
-    assign rsp   = cur ? ptrs[4] : ptrs[1];
-    assign psp_o = cur ? ptrs[0] : ptrs[3];
-    assign rsp_o = cur ? ptrs[1] : ptrs[4];
-    assign fp    = ptrs[2];
-    assign value = (sel == 2'b11) ? 32'h0 : ptrs[i_s];
+    assign psp   = cur ? p3 : p0;
+    assign rsp   = cur ? p4 : p1;
+    assign psp_o = cur ? p0 : p3;
+    assign rsp_o = cur ? p1 : p4;
+    assign fp    = p2;
+    // the register an index names (a plain multiplexer, no function: a function that
+    // reads p0 .. p4 is not re-evaluated by iverilog when they change)
+    wire [31:0] s_val = (i_s == 3'd0) ? p0 : (i_s == 3'd1) ? p1 : (i_s == 3'd2) ? p2 :
+                        (i_s == 3'd3) ? p3 : p4;
+    wire [31:0] r_val = bank ? p4 : p1;                     // RSP of the bank
+    assign value = (sel == 2'b11) ? 32'h0 : s_val;
 
-    // the new value of the selected register
-    reg [31:0] next;
-    always @* begin
+    // ================================================================ the sums
+    // each its own adder, from registers only (see timing)
+    (* keep *) wire [31:0] v_dec  = value - 32'd4;          // PUSH
+    (* keep *) wire [31:0] v_inc  = value + 32'd4;          // POP
+    (* keep *) wire [31:0] v_off  = value + offset;         // BASE, SET, ADD
+    (* keep *) wire [31:0] r_dec  = r_val - 32'd4;          // ENTER: the push of R
+    (* keep *) wire [31:0] r_ent  = r_dec - offset;         // ENTER: then the frame
+    (* keep *) wire [31:0] f_inc  = p2 + 32'd4;             // LEAVE: FP + 4
+
+    wire frame = (op == ENTER) | (op == LEAVE);
+
+    // the memory address
+    always @*
         case (op)
-            PUSH:    begin addr = value;          next = value - 32'd4;   end
-            POP:     begin addr = value + 32'd4;  next = value + 32'd4;   end
-            SET:     begin addr = value + offset; next = w_data;          end
-            ADD:     begin addr = value + offset; next = value + offset;  end
-            ENTER:   begin addr = ptrs[i_r];       next = value;           end
-            LEAVE:   begin addr = ptrs[2] + 32'd4; next = value;           end
-            default: begin addr = value + offset; next = value;           end
+            PUSH:    addr = value;
+            POP:     addr = v_inc;
+            ENTER:   addr = r_val;
+            LEAVE:   addr = f_inc;
+            default: addr = v_off;                          // BASE, SET, ADD
         endcase
-    end
 
-    always @(posedge clk)
-        if (en) begin
-            if (op == ENTER) begin
-                ptrs[i_r] <= ptrs[i_r] - 32'd4 - offset;       // RSP: the push, then the frame
-                ptrs[2]   <= ptrs[i_r] - 32'd4;                // FP = RSP after the push
-            end else if (op == LEAVE) begin
-                ptrs[i_r] <= ptrs[2] + 32'd4;                  // RSP = FP, then the pop
-                ptrs[2]   <= w_data;                           // FP = the old R
-            end else if (sel != 2'b11)
-                ptrs[i_s] <= next;
-        end
+    // the new value of the register sel picks (not ENTER, LEAVE)
+    reg [31:0] next;
+    always @*
+        case (op)
+            PUSH:    next = v_dec;
+            POP:     next = v_inc;
+            SET:     next = w_data;
+            ADD:     next = v_off;
+            default: next = value;
+        endcase
+
+    // the new values: RSP of the bank (ENTER, LEAVE), FP (ENTER, LEAVE), any other
+    wire [31:0] r_next = (op == ENTER) ? r_ent : f_inc;    // RSP = RSP - 4 - n / FP + 4
+    wire [31:0] f_next = (op == ENTER) ? r_dec : w_data;   // FP  = RSP - 4    / the old R
+
+    // which registers the instruction writes: from op, sel and bank only
+    wire       w_any = !frame & (sel != 2'b11);
+    wire [4:0] we;
+    assign we[0] = w_any & (i_s == 3'd0);
+    assign we[1] = (frame & (i_r == 3'd1)) | (w_any & (i_s == 3'd1));
+    assign we[2] =  frame                  | (w_any & (i_s == 3'd2));
+    assign we[3] = w_any & (i_s == 3'd3);
+    assign we[4] = (frame & (i_r == 3'd4)) | (w_any & (i_s == 3'd4));
+
+    // en only enables: the value is already there
+    always @(posedge clk) begin
+        if (en & we[0]) p0 <= next;
+        if (en & we[1]) p1 <= frame ? r_next : next;
+        if (en & we[2]) p2 <= frame ? f_next : next;
+        if (en & we[3]) p3 <= next;
+        if (en & we[4]) p4 <= frame ? r_next : next;
+    end
 endmodule
