@@ -5,7 +5,7 @@
 #   make clean         throw away what the build made
 #
 # There is no circuit for the board here: the timers go there inside the computer,
-# behind the I/O decoder (0xFFFF_0700), on lines 6 and 7 of the interrupt controller.
+# behind the I/O decoder (0xFFFF_0700), on lines 3 and 12 of the interrupt controller.
 
 BUILD ?= build
 

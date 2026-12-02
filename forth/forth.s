@@ -176,21 +176,23 @@ reset:  B       A, cold                 ; 0  reset
         .align  4
         B       A, irq_other            ; 20 Ethernet (off: polled)
         .align  4
-        .rept   3
-        B       A, irq_other            ; 21 .. 23 (no device)
+        .rept   2
+        B       A, irq_other            ; 21, 22 (no device)
         .align  4
         .endr
+        B       A, irq_other            ; 23 interrupt input 0 (off: polled, EXT?)
+        .align  4
         B       A, irq_serial           ; 24 the serial port
         .align  4
-        B       A, irq_other            ; 25 (no device)
+        B       A, irq_other            ; 25 interrupt input 1 (off)
         .align  4
         B       A, irq_kbd              ; 26 the keyboard and the mouse
         .align  4
-        B       A, irq_other            ; 27 (no device)
+        B       A, irq_other            ; 27 interrupt input 2 (off)
         .align  4
         B       A, irq_other            ; 28 timer 1 (off: polled, T1?)
         .align  4
-        B       A, irq_other            ; 29 (no device)
+        B       A, irq_other            ; 29 interrupt input 3 (off)
         .align  4
         B       A, irq_other            ; 30 the buttons (off)
         .align  4
@@ -985,7 +987,7 @@ cold:   CLRE
         STR3    r1, r0, 4               ; MASK: lines 1, 3, 8, 10, 15 (15: RTC-LOAD sets SECIE)
         LDR3    r0, r30, G_LEDS
         MOVI2   r1, $0F
-        STR     r1, r0                  ; LED3 too: FORTH runs
+        STR     r1, r0                  ; LEDS 0 .. 3: FORTH runs (no LED shows it now)
         SETE
 
         PUSHL   fsource                 ; the words written in FORTH (editor.fs)

@@ -26,14 +26,17 @@ IO_LOC  "uart_tx" 69;
 IO_PORT "uart_tx" IO_TYPE=LVCMOS33;
 // LVCMOS33, not the book's LVCMOS18: the LEDs share their I/O bank with the SDRAM,
 // and a bank takes one I/O standard (as in ArthurHeymans/tang_20k_spi_flash)
-IO_LOC  "led[0]" 15;
-IO_PORT "led[0]" DRIVE=8 IO_TYPE=LVCMOS33;
-IO_LOC  "led[1]" 16;
-IO_PORT "led[1]" DRIVE=8 IO_TYPE=LVCMOS33;
-IO_LOC  "led[2]" 17;
-IO_PORT "led[2]" DRIVE=8 IO_TYPE=LVCMOS33;
-IO_LOC  "led[3]" 18;
-IO_PORT "led[3]" DRIVE=8 IO_TYPE=LVCMOS33;
+// LED0 .. LED3 (pins 15 .. 18) are the four interrupt inputs (../extint/extint.v):
+// 3.3 V; the LED and its resistor to 3V3 stay on each pin (it lights while the input is
+// low), the weak pull-up on: add 4.7 k to 3V3 for an open-drain source
+IO_LOC  "ext_in[0]" 15;
+IO_PORT "ext_in[0]" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_LOC  "ext_in[1]" 16;
+IO_PORT "ext_in[1]" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_LOC  "ext_in[2]" 17;
+IO_PORT "ext_in[2]" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_LOC  "ext_in[3]" 18;
+IO_PORT "ext_in[3]" IO_TYPE=LVCMOS33 PULL_MODE=UP;
 // LED4 (pin 19) is the DS3231's SQW (an input, see below): the LED lights while SQW
 // is low, half of each second
 // LED5 (pin 20) is not used: its I/O cell is kept for the RTC (66 at most)

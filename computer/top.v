@@ -10,9 +10,11 @@
 //                  see iodec.v): then it can interrupt and resets nothing.
 //   S2 (btn2)      a button the program can read (BUTTONS, bit 1), and that can
 //                  interrupt (CTRL.S2IE)
-//   4 LEDs         what the program writes to LEDS bits 3..0 (lit when the pin is low);
+//   LEDs           none left: LED0 .. LED3's pins (15 .. 18) are the four interrupt
+//                  inputs (../extint/extint.v; an LED lights while its input is low),
 //                  LED4's pin (19) is the RTC's SQW (LED4 lights while SQW is low),
-//                  LED5's pin (20) is not used: its I/O cell is kept
+//                  LED5's pin (20) is not used: its I/O cell is kept. LEDS (iodec.v)
+//                  is still there, but drives nothing
 //   USB-C          the serial port to the PC (the BL616), 115,200 baud 8N1
 //   HDMI           640 x 480 at 60 Hz
 //   microSD        in SPI mode
@@ -36,7 +38,7 @@ module top #(
     input  wire        clk,                 // the board's 27 MHz
     input  wire        btn1,
     input  wire        btn2,
-    output wire [3:0]  led,                 // LED0 .. LED3 (LED4: SQW, LED5 given up)
+    input  wire [3:0]  ext_in,              // the interrupt inputs on LED0 .. LED3's pins
     input  wire        uart_rx,
     output wire        uart_tx,
     output wire        sd_clk,
@@ -121,6 +123,7 @@ module top #(
         .kbd_rx(krx[1]), .kbd_tx(kbd_tx),
         .rtc_scl_low(rtc_scl_low), .rtc_sda_low(rtc_sda_low),
         .rtc_sda(rtc_sda), .rtc_sqw(rtc_sqw),         // on clk in i2c.v
+        .ext_in(ext_in),                              // on clk in extint.v
         .eth_ref_clk(eth_ref_clk), .eth_crs_dv(eth_crs_dv), .eth_rxd(eth_rxd),
         .eth_tx_en(eth_tx_en), .eth_txd(eth_txd), .eth_mdc(eth_mdc), .eth_mdio(eth_mdio),
         .tmds_blue(blue_code), .tmds_green(green_code), .tmds_red(red_code),
@@ -131,7 +134,7 @@ module top #(
         .pc()
     );
 
-    assign led = ~leds[3:0];                // an LED is lit when its pin is low; bits 5, 4 go nowhere
+    // leds: the LEDS register goes nowhere (its pins are inputs now)
 
     // the I2C lines: pulled low, or let go (the pull-ups make them 1)
     assign rtc_scl = rtc_scl_low ? 1'b0 : 1'bz;

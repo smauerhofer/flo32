@@ -29,7 +29,7 @@ come from `../toolchain/bin`.
 
 | file | what |
 |---|---|
-| `top.v` | the board: the clocks, reset, buttons, LEDs, the keyboard's wire, the HDMI serializers and pairs |
+| `top.v` | the board: the clocks, reset, buttons, the interrupt inputs, the keyboard's wire, the HDMI serializers and pairs |
 | `pll.v` | 126 MHz (HDMI), 25.2 MHz (pixels), 42 MHz (processor; the rPLL's `CLKOUTD3`) |
 | `computer.v` | the computer: processor, memory system, I/O decoder, devices, picture |
 | `iodec.v` | the address map of the I/O devices, and the interrupt controller |
@@ -51,7 +51,7 @@ come from `../toolchain/bin`.
 | `F000_0000 - F000_00BF` | its vector table (VEC after reset): entry n at `F000_0000 + 4n` (0 reset, 1 undefined opcode, the rest: "unexpected") |
 | `FFFF_0000` | serial port: +0 DATA, +4 STATUS, +8 DIV, +12 CTRL (`../uart/uart.v`) |
 | `FFFF_0100` | microSD: +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE (`../sdcard/sdcard.v`) |
-| `FFFF_0200` | +0 LEDS (bits 3..0, 1 = lit; bits 5 and 4 are kept but drive no LED: LED4's pin is the RTC's SQW, LED5's is given up), +4 BUTTONS (bit 0 S1, bit 1 S2), +8 TICKS, +12 CTRL (the buttons: bit 0 S1INT, 1 S1IE, 2 S2IE, 8 S1F, 9 S2F; see below) |
+| `FFFF_0200` | +0 LEDS (bits 5..0 kept, but no LED left: LED0 .. LED3's pins are the interrupt inputs, LED4's the RTC's SQW, LED5's is given up), +4 BUTTONS (bit 0 S1, bit 1 S2), +8 TICKS, +12 CTRL (the buttons: bit 0 S1INT, 1 S1IE, 2 S2IE, 8 S1F, 9 S2F; see below) |
 | `FFFF_0300` | sound: +0 DATA, +4 STATUS, +8 CTRL, +12 DIV, +16 TONE, +20 LEN, +24 BSTATUS, +28 BLEN, +32 READY (`../audio/audio.v`) |
 | `FFFF_0400` | interrupt controller: +0 PENDING (read), +4 MASK, +8 NUMBER (read), +12 ISR (read) / EOI (write) (`../cpu/irqc.v`) |
 | `FFFF_0500` | SPI flash: +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE (`../sdcard/sdcard.v` again, 21 MHz) |
@@ -59,6 +59,7 @@ come from `../toolchain/bin`.
 | `FFFF_4000 - FFFF_7FFF` | the sprites' patterns: 64 of 16 x 16 bytes, pattern p row r column c at `FFFF_4000 + 256 p + 16 r + c` (write only; `../display/sprites.v`) |
 | `FFFF_0700` | two timers: +0 T0CTRL, +4 T0PERIOD, +8 T0COUNT, +16 T1CTRL, +20 T1PERIOD, +24 T1COUNT, +32 FREQ (`../timer/timer.v`) |
 | `FFFF_0900` | the real-time clock's I2C bus: +0 CMD, +4 STATUS (bit 0 SECF, 1 SQW, 2 BUSY, 3 NAK, 15..8 RX), +8 DIV, +12 SECS, +16 CTRL (bit 0 SECIE) (`../rtc/i2c.v`; see below) |
+| `FFFF_0A00` | the four interrupt inputs on LED0 .. LED3's pins: +0 PINS, +4 FLAGS, +8 IE, +12 MODE, +16 FILTER (`../extint/extint.v`; see below) |
 | `FFFF_0800` | Ethernet: +0 CTRL, +4 STATUS, +8 RXNEXT, +12 TXGO, +16 MACHI, +20 MACLO, +24 MDIO, +28 RXDROP, +32 RXBAD (`../net/eth.v`) |
 | `FFFF_8000 - FFFF_9FFF` | the video unit's font RAM: 4 fonts of 2 KB, font f at `FFFF_8000 + 2048 f`; after reset: 0 Latin-1, 1 PETSCII, 2 PETSCII text, 3 the book's font |
 | `FFFF_A000 - FFFF_AFFF` | its registers: `A020` text_base, `A024` pixel_base, `A028` IRQ_LINE, `A02C` IRQ_CTRL, `A030` IRQ_STATUS, `A034` LINE, `A038` SCROLL (the text window: TOP, ROWS << 8, OFFSET << 16), `A03C` BLINK (RATE: frames shown, then hidden, 30 after reset, 0 no blinking; bit 8 HIDDEN, read only; a FLASH cell is inverted while HIDDEN is 0), `A040` SPR_CTRL, `A044` SPR_STATUS, `A048` SS_COLL, `A04C` SB_COLL (the sprites), `A400 - A7FF` palette, `A800 - A8FF` the sprite table (sprite n: POS at `A800 + 8n`, LOOK at `+4`) |
@@ -70,8 +71,10 @@ come from `../toolchain/bin`.
 ## The boot loader
 
 `boot.s`, in the block RAM: the processor starts it after reset (and after S1). It
-loads the operating system into the SDRAM and starts it, in four phases; the LEDs
-(LED0 is the one nearest the USB-C port) and the speaker say how far it got:
+loads the operating system into the SDRAM and starts it, in four phases; the screen
+and the speaker say how far it got. The LEDs column is what it writes to LEDS: since
+LED0 .. LED3's pins became the interrupt inputs, no LED shows it (an input pulled low
+lights its LED instead):
 
 | phase | what | LEDs | sound | failed |
 |---|---|---|---|---|
@@ -123,8 +126,8 @@ Loading from the serial port, the loader writes the `loading ...` line to the sc
 while the image comes in and to the serial port only once it is all there (without
 the dots): the board's USB serial bridge (the BL616) loses bytes to the PC while the
 PC sends. The screen keeps what the loader wrote; `os.s` goes on below it, at row 8.
-All LEDs at once (LED0 .. LED3): an undefined opcode, an exception or an interrupt in the loader
-itself.
+All LEDs at once (LEDS 0 .. 3, no longer seen on the board): an undefined opcode, an
+exception or an interrupt in the loader itself; it also says so on the screen.
 
 ### The image
 
@@ -216,13 +219,14 @@ vector 16 + k, and the lower the line, the higher its priority:
 | 2 | 18 | the sound | fill the bank, write READY, clear DONE |
 | 3 | 19 | timer 0, the fast one | write CTRL with F (bit 8, and OVR bit 9) set |
 | 4 | 20 | Ethernet | take the frames (read the window, RXNEXT) until RXAVAIL is 0 (RXIE); write 4 to STATUS (TXDONE, TXIE) |
-| 5 .. 7 | 21 .. 23 | free | |
+| 5, 6 | 21, 22 | free | |
+| 7 | 23 | interrupt input 0 (pin 15) | write 1 to FLAGS bit 0 |
 | 8 | 24 | the serial port | read the bytes (RXIE), or fill the queue (TXIE) |
-| 9 | 25 | free | |
+| 9 | 25 | interrupt input 1 (pin 16) | write 2 to FLAGS (bit 1) |
 | 10 | 26 | the keyboard and the mouse | read the reports (KIE: KEYS0, then KEYS1), or MOUSE (MIE) |
-| 11 | 27 | free | |
+| 11 | 27 | interrupt input 2 (pin 17) | write 4 to FLAGS (bit 2) |
 | 12 | 28 | timer 1, the slow one | the same, its CTRL |
-| 13 | 29 | free | |
+| 13 | 29 | interrupt input 3 (pin 18) | write 8 to FLAGS (bit 3) |
 | 14 | 30 | the buttons S1, S2 | write 1 to CTRL's S1F (bit 8) or S2F (bit 9) |
 | 15 | 31 | the real-time clock: the DS3231's SQW fell (SECIE) | write 1 to STATUS bit 0 (SECF) |
 
@@ -309,6 +313,35 @@ so a program gets 1 ms as FREQ / 1000 without knowing the clock.
     T0PERIOD = FREQ / 1000      ; 1 ms
     T0CTRL   = 3                ; EN, IE; MASK bit 6 on, SEI
     handler: T0CTRL = $303 (clear F, OVR; EN, IE kept), EOI, RTI
+
+## The interrupt inputs
+
+LED0 .. LED3 are given up: their pins (15 .. 18, on the header) are four interrupt
+inputs (`../extint/extint.v`, at `FFFF_0A00`), on lines 7, 9, 11 and 13 of the interrupt
+controller (vectors 23, 25, 27, 29):
+
+| input | pin | LED | line | vector |
+|---|---|---|---|---|
+| 0 | 15 | LED0 | 7 | 23 |
+| 1 | 16 | LED1 | 9 | 25 |
+| 2 | 17 | LED2 | 11 | 27 |
+| 3 | 18 | LED3 | 13 | 29 |
+
+3.3 V only. The board's LED and its resistor still go from 3V3 to each pin and hold it
+at about 1.5 V alone, so drive the input both ways, or use the chip's weak pull-up
+(on in `top.cst`) plus 4.7 k to 3V3 for an open-drain source. The LED lights while the
+input is low.
+
+| register | what |
+|---|---|
+| +0 PINS | read: bits 3..0 the inputs now (1 high) |
+| +4 FLAGS | bit k: input k's event since it was cleared; write 1 to clear |
+| +8 IE | bit k: the flag interrupts |
+| +12 MODE | 2 bits per input (k at 2k): 0 falling edge (after reset), 1 rising, 2 both, 3 low (the flag follows the level) |
+| +16 FILTER | bit k: debounce input k (12.5 ms), for switches and buttons |
+
+FORTH: `EXT@`, `EXT?`, `EXT-MODE`, `EXT-FILTER` (`../forth/editor.fs`); the kernel has no
+handler for them (polled).
 
 ## The real-time clock
 

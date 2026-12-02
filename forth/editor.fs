@@ -127,7 +127,7 @@ $790000 CONSTANT PIXEL-RAM
 $FFFF0000 CONSTANT UART-IO
 // SD-IO ( -- a ) the microSD card: +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE
 $FFFF0100 CONSTANT SD-IO
-// LEDS-IO ( -- a ) the board: +0 LEDS (bits 5..0, 1 lit), +4 BUTTONS (bit 0 S1, bit 1
+// LEDS-IO ( -- a ) the board: +0 LEDS (bits 5..0, 1 lit; no LED left), +4 BUTTONS (bit 0 S1, bit 1
 // S2), +8 TICKS, +12 CTRL (the buttons' interrupts)
 $FFFF0200 CONSTANT LEDS-IO
 // SOUND-IO ( -- a ) the sound: +0 DATA, +4 STATUS, +8 CTRL, +12 DIV, +16 TONE, +20 LEN,
@@ -138,13 +138,17 @@ $FFFF0300 CONSTANT SOUND-IO
 $FFFF0400 CONSTANT IRQC-IO
 // IRQ-ON ( line -- ) let interrupt line 0 .. 15 interrupt (its MASK bit 1; the device
 // must enable its interrupt too). The lines: 0 display line, 1 frame, 2 sound, 3 timer
-// 0, 4 Ethernet, 8 serial port, 10 keyboard, 12 timer 1, 14 buttons, 15 real-time clock
+// 0, 4 Ethernet, 7 input 0, 8 serial port, 9 input 1, 10 keyboard, 11 input 2, 12 timer
+// 1, 13 input 3, 14 buttons, 15 real-time clock
 : IRQ-ON ( line -- )  1 SWAP 15 AND LSHIFT  IRQC-IO 4 + DUP >R @ OR  R> ! ;
 // IRQ-OFF ( line -- ) keep interrupt line 0 .. 15 from interrupting (its MASK bit 0);
 // the device still asks (PENDING)
 : IRQ-OFF ( line -- )  1 SWAP 15 AND LSHIFT INVERT  IRQC-IO 4 + DUP >R @ AND  R> ! ;
 // FLASH-IO ( -- a ) the SPI flash: +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE
 $FFFF0500 CONSTANT FLASH-IO
+// EXT-IO ( -- a ) the four interrupt inputs (LED0 .. LED3's pins): +0 PINS, +4 FLAGS,
+// +8 IE, +12 MODE, +16 FILTER
+$FFFF0A00 CONSTANT EXT-IO
 // KBD-IO ( -- a ) the keyboard and the mouse: +0 STATUS, +4 KEYS0, +8 KEYS1, +12 MOUSE,
 // +16 BUTTONS, +20 LEDS, +24 CTRL
 $FFFF0600 CONSTANT KBD-IO
@@ -197,9 +201,9 @@ $FFFFC000 CONSTANT SAMPLE-RAM
 : T1-WAIT ( -- )  BEGIN PAUSE T1? UNTIL ;
 
 // ================================================================ LEDs and buttons
-// The board's LEDs (LEDS-IO: bits 3..0, 1 lit; COLD lights 0 .. 3; LED4's pin is the
-// real-time clock's SQW, LED5's is not used: bits 5, 4 light nothing) and its two
-// buttons. S1 is the reset unless S1-BUTTON makes it a button; S2 held at COLD skips
+// The board's LEDs: none left (LED0 .. LED3's pins are the interrupt inputs, LED4's
+// the real-time clock's SQW, LED5's is not used); LEDS-IO still keeps bits 5..0, so the
+// LED words below still work, but light nothing. The two buttons: S1 is the reset unless S1-BUTTON makes it a button; S2 held at COLD skips
 // the startup block. A press is debounced and remembered until BUTTON? takes it.
 
 // LEDS@ ( -- x ) the board's LEDs: bits 5..0, 1 lit
@@ -212,6 +216,25 @@ $FFFFC000 CONSTANT SAMPLE-RAM
 : LED-OFF ( n -- )  1 SWAP LSHIFT INVERT LEDS@ AND LEDS! ;
 // LED-TOGGLE ( n -- ) LED n (0 .. 5) the other way
 : LED-TOGGLE ( n -- )  1 SWAP LSHIFT LEDS@ XOR LEDS! ;
+// ================================================================ the interrupt inputs
+// Four inputs on LED0 .. LED3's pins (15 .. 18), 3.3 V, pulled up: input k's event
+// (MODE: 0 a falling edge, 1 rising, 2 both, 3 low) sets its flag; with IE it
+// interrupts on line 7, 9, 11, 13 (vectors 23, 25, 27, 29; the kernel has no handler
+// for them: FORTH asks with EXT?). FILTER debounces (12.5 ms) for switches.
+
+// EXT@ ( -- x ) the inputs now: bits 3..0 (1 high)
+: EXT@ ( -- x )  EXT-IO @ 15 AND ;
+// EXT? ( k -- f ) input k (0 .. 3) had its event since it was last asked (clears it)
+: EXT? ( k -- f )
+    1 SWAP 3 AND LSHIFT  DUP EXT-IO 4 + @ AND IF EXT-IO 4 + ! TRUE ELSE DROP FALSE THEN ;
+// EXT-MODE ( mode k -- ) input k's event: 0 a falling edge, 1 rising, 2 both, 3 low
+: EXT-MODE ( mode k -- )
+    3 AND 2* >R  3 AND R@ LSHIFT  3 R> LSHIFT INVERT EXT-IO 12 + @ AND OR  EXT-IO 12 + ! ;
+// EXT-FILTER ( f k -- ) input k debounced (f true) or not
+: EXT-FILTER ( f k -- )
+    1 SWAP 3 AND LSHIFT  SWAP IF EXT-IO 16 + @ OR ELSE INVERT EXT-IO 16 + @ AND THEN
+    EXT-IO 16 + ! ;
+
 // BUTTONS@ ( -- x ) the buttons as they are now: bit 0 S1, bit 1 S2 (1 pressed)
 : BUTTONS@ ( -- x )  LEDS-IO 4 + @ 3 AND ;
 // BUTTON? ( n -- f ) button n (1 S1, 2 S2) pressed since the last BUTTON? n; S1 only

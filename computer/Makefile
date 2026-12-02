@@ -64,6 +64,7 @@ MEM = ../cpu/stage4/memsys.v ../cpu/stage4/membus.v ../cpu/stage4/bram.v \
       ../cache/cache.v ../cache/sdram.v
 DEV = iodec.v ../uart/uart.v ../uart/uart_rx.v ../uart/uart_tx.v ../uart/fifo.v \
       ../sdcard/sdcard.v ../audio/audio.v ../keyboard/keyboard.v ../timer/timer.v ../rtc/i2c.v \
+      ../extint/extint.v \
       ../display/video.v ../display/sprites.v raster.v tmds.v \
       ../net/eth.v ../net/rmii_rx.v ../net/rmii_tx.v ../net/crc32.v
 COMPUTER = computer.v $(CPU) $(MEM) $(DEV)
@@ -127,9 +128,12 @@ $(BUILD)/iodec_tb.vvp: iodec_tb.v iodec.v ../cpu/irqc.v
 # ---------------------------------------------------------------- the board
 board: $(BUILD)/top.fs
 
+# -nowidelut: no MUX2_LUT5 .. LUT8. The wide muxes need whole groups of LUTs in a
+# fixed place; at 87 % of the LUTs the placer found none left (2026-12-03: "Unable to
+# find legal placement"). Without them: 77 % of the LUTs, and it places and routes.
 $(BUILD)/top.json: $(BOARD) $(DATA)
 	cd $(BUILD) && yosys -q -l synth.log -p "read_verilog $(addprefix ../,$(BOARD)); \
-		synth_gowin -top top -json top.json"
+		synth_gowin -top top -nowidelut -json top.json"
 
 $(BUILD)/top_pnr.json: $(BUILD)/top.json top.cst
 	nextpnr-himbaechel --json $< --write $@ --device $(DEVICE) \

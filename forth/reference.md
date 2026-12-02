@@ -1,6 +1,6 @@
 # mp32 FORTH word reference
 
-Every word, 629 in all, by vocabulary: FORTH (277), COMPUTER (190), EDITOR (78), FILE (69), ROOT (11), SYSTEM (4).
+Every word, 634 in all, by vocabulary: FORTH (277), COMPUTER (195), EDITOR (78), FILE (69), ROOT (11), SYSTEM (4).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `editor.fs` and `source/file.fb` (the words written in
@@ -302,7 +302,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## COMPUTER
 
-190 words.
+195 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -352,6 +352,11 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `EE-WRITE` | `( a n ee -- )` | F | the n bytes at a into the EEPROM, from ee on: a page (32 bytes) at a time, each waited for |
 | `EEC!` | `( c ee -- )` | F | byte ee (0 .. 4095) of the EEPROM; waits until it is written |
 | `EEC@` | `( ee -- c )` | F | byte ee (0 .. 4095) of the EEPROM |
+| `EXT-FILTER` | `( f k -- )` | F | input k debounced (f true) or not |
+| `EXT-IO` | `( -- a )` | F | the four interrupt inputs (LED0 .. LED3's pins): +0 PINS, +4 FLAGS, +8 IE, +12 MODE, +16 FILTER |
+| `EXT-MODE` | `( mode k -- )` | F | input k's event: 0 a falling edge, 1 rising, 2 both, 3 low |
+| `EXT?` | `( k -- f )` | F | input k (0 .. 3) had its event since it was last asked (clears it) |
+| `EXT@` | `( -- x )` | F | the inputs now: bits 3..0 (1 high) |
 | `FLASH-IO` | `( -- a )` | F | the SPI flash: +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE |
 | `FONT` | `( n f -- )` |  | Load font n from the card (the range FONTS) into font f of the font RAM. |
 | `FONT-RAM` | `( -- a )` | F | the font RAM: 4 fonts of 2 KB, font f at FONT-RAM + 2048 f |
@@ -374,7 +379,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `I2C-WRITE` | `( a n reg dev -- f )` | F | the n bytes at a into device dev's registers, from reg on; false: the device did not answer |
 | `I2C?` | `( dev -- f )` | F | device dev answers on the bus |
 | `IRQ-OFF` | `( line -- )` | F | keep interrupt line 0 .. 15 from interrupting (its MASK bit 0); the device still asks (PENDING) |
-| `IRQ-ON` | `( line -- )` | F | let interrupt line 0 .. 15 interrupt (its MASK bit 1; the device must enable its interrupt too). The lines: 0 display line, 1 frame, 2 sound, 3 timer 0, 4 Ethernet, 8 serial port, 10 keyboard, 12 timer 1, 14 buttons, 15 real-time clock |
+| `IRQ-ON` | `( line -- )` | F | let interrupt line 0 .. 15 interrupt (its MASK bit 1; the device must enable its interrupt too). The lines: 0 display line, 1 frame, 2 sound, 3 timer 0, 4 Ethernet, 7 input 0, 8 serial port, 9 input 1, 10 keyboard, 11 input 2, 12 timer 1, 13 input 3, 14 buttons, 15 real-time clock |
 | `IRQC-IO` | `( -- a )` | F | the interrupt controller: +0 PENDING, +4 MASK, +8 NUMBER, +12 ISR / EOI |
 | `JIFFIES` | `( -- a )` |  | Variable: the jiffies since COLD, one each vertical sync (the frame interrupt); the same as FRAMES. |
 | `KBD-IO` | `( -- a )` | F | the keyboard and the mouse: +0 STATUS, +4 KEYS0, +8 KEYS1, +12 MOUSE, +16 BUTTONS, +20 LEDS, +24 CTRL |
@@ -384,7 +389,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `LED-ON` | `( n -- )` | F | LED n (0 .. 5) on |
 | `LED-TOGGLE` | `( n -- )` | F | LED n (0 .. 5) the other way |
 | `LEDS!` | `( x -- )` | F | set the board's LEDs: bits 5..0, 1 lit |
-| `LEDS-IO` | `( -- a )` | F | the board: +0 LEDS (bits 5..0, 1 lit), +4 BUTTONS (bit 0 S1, bit 1 S2), +8 TICKS, +12 CTRL (the buttons' interrupts) |
+| `LEDS-IO` | `( -- a )` | F | the board: +0 LEDS (bits 5..0, 1 lit; no LED left), +4 BUTTONS (bit 0 S1, bit 1 S2), +8 TICKS, +12 CTRL (the buttons' interrupts) |
 | `LEDS@` | `( -- x )` | F | the board's LEDs: bits 5..0, 1 lit |
 | `LOUDNESS` | `( -- a )` | F | the height of TONE's square wave: 0 .. 32767 (8000 at COLD) |
 | `MILLIS` | `( -- a )` |  | Variable: the milliseconds since COLD, counted by timer 0's interrupt (vector 19); MS waits on it. |

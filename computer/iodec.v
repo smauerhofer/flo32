@@ -23,13 +23,14 @@
 //                                 2  the sound
 //                                 3  timer 0, the fast one
 //                                 4  Ethernet
-//                                 5 .. 7  free (vectors 21 .. 23)
+//                                 5, 6  free (vectors 21, 22)
+//                                 7  interrupt input 0 (pin 15, ../extint/extint.v)
 //                                 8  the serial port
-//                                 9  free (vector 25)
+//                                 9  interrupt input 1 (pin 16)
 //                                 10 the keyboard and the mouse
-//                                 11 free (vector 27)
+//                                 11 interrupt input 2 (pin 17)
 //                                 12 timer 1, the slow one
-//                                 13 free (vector 29)
+//                                 13 interrupt input 3 (pin 18)
 //                                 14 the buttons (made here, see below)
 //                                 15 the real-time clock: SQW fell (../rtc/i2c.v)
 //                               Ordered by how long a device can wait: the display's
@@ -50,6 +51,8 @@
 //   0xFFFF_D800 - 0xFFFF_DFFF   Ethernet's send window: the frame to send next
 //   0xFFFF_0900 - 0xFFFF_09FF   the real-time clock's I2C bus (../rtc/i2c.v): +0 CMD,
 //                               +4 STATUS, +8 DIV, +12 SECS, +16 CTRL (SECIE)
+//   0xFFFF_0A00 - 0xFFFF_0AFF   the four interrupt inputs (../extint/extint.v): +0 PINS,
+//                               +4 FLAGS, +8 IE, +12 MODE, +16 FILTER
 //   0xFFFF_C000 - 0xFFFF_CFFF   the sound's sample memory: two banks of 1024 samples,
 //                               two to a word (bank 0 at C000, bank 1 at C800)
 //   0xFFFF_4000 - 0xFFFF_BFFF   the video unit (../display/video.v), whose own
@@ -148,6 +151,11 @@ module iodec #(
     input  wire [31:0] i2c_rdata,
     input  wire        i2c_ready,
 
+    // ---- the interrupt inputs
+    output wire        ext_sel,
+    input  wire [31:0] ext_rdata,
+    input  wire        ext_ready,
+
     // ---- the sound
     output wire        audio_sel,
     output wire [12:0] audio_addr,     // bit 12: the sample memory
@@ -167,7 +175,7 @@ module iodec #(
     input  wire        vid_ready,
 
     // ---- the board
-    output reg  [5:0]  leds,           // 1 = lit
+    output reg  [5:0]  leds,           // 1 = lit (no LED left on the board: top.v)
     input  wire [1:0]  buttons,        // 1 = pressed (already on clk)
     output wire        s1_reset,       // 1: S1 is the reset (CTRL.S1INT = 0), to top.v
     // ---- the interrupt controller
@@ -187,6 +195,7 @@ module iodec #(
     wire is_kbd   = (io_addr[15:8] == 8'h06);
     wire is_timer = (io_addr[15:8] == 8'h07);
     wire is_i2c   = (io_addr[15:8] == 8'h09);
+    wire is_ext   = (io_addr[15:8] == 8'h0A);
     wire is_irqc  = (io_addr[15:8] == 8'h04);
     wire is_board = (io_addr[15:8] == 8'h02) | is_irqc;   // answered here
     wire is_amem  = (io_addr[15:12] == 4'hC);         // 0xC000 - 0xCFFF
@@ -198,7 +207,7 @@ module iodec #(
     wire is_vid   = is_font | is_regs | is_modes | is_spat;
     wire is_ewin  = (io_addr[15:12] == 4'hD);         // 0xD000 - 0xDFFF
     wire is_eth   = (io_addr[15:8] == 8'h08) | is_ewin;
-    wire is_none  = !(is_uart | is_sd | is_flash | is_kbd | is_timer | is_board | is_audio | is_vid | is_eth | is_i2c);
+    wire is_none  = !(is_uart | is_sd | is_flash | is_kbd | is_timer | is_board | is_audio | is_vid | is_eth | is_i2c | is_ext);
 
     assign uart_sel = sel & is_uart;
     assign sd_sel   = sel & is_sd;
@@ -206,6 +215,7 @@ module iodec #(
     assign kbd_sel  = sel & is_kbd;
     assign timer_sel = sel & is_timer;
     assign i2c_sel  = sel & is_i2c;
+    assign ext_sel  = sel & is_ext;
     assign audio_sel = sel & is_audio;
     assign audio_addr = is_amem ? {1'b1, io_addr[11:0]} : {5'b00000, io_addr[7:0]};
     assign eth_sel  = sel & is_eth;
@@ -307,6 +317,7 @@ module iodec #(
         else if (is_kbd)  begin dev_rdata = kbd_rdata;  dev_ready = kbd_ready;  end
         else if (is_timer) begin dev_rdata = timer_rdata; dev_ready = timer_ready; end
         else if (is_i2c)  begin dev_rdata = i2c_rdata;  dev_ready = i2c_ready;  end
+        else if (is_ext)  begin dev_rdata = ext_rdata;  dev_ready = ext_ready;  end
         else if (is_audio) begin dev_rdata = audio_rdata; dev_ready = audio_ready; end
         else if (is_vid)  begin dev_rdata = vid_rdata;  dev_ready = vid_ready;  end
         else if (is_eth)  begin dev_rdata = eth_rdata;  dev_ready = eth_ready;  end

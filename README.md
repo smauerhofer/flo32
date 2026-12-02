@@ -36,6 +36,7 @@ mp32 FORTH, 2080656 bytes free
 | `sdcard` | The microSD card, with a model of the card |
 | `timer` | Two timers, one for slow and one for fast events |
 | `rtc` | The real-time clock: an I2C master for a DS3231 module (and its EEPROM), the DS3231's 1 Hz |
+| `extint` | Four interrupt inputs on the pins of LED0 .. LED3 (edge or level, debounce), lines 7, 9, 11, 13 |
 | `leds` | The board's LEDs |
 | `computer` | The whole computer: the top of the design, the address map, the boot loader (`boot.s`) and a first OS |
 | `forth` | The FORTH kernel: subroutine threaded with inlining, tasks, 4 KB blocks on the SD card |

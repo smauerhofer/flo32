@@ -1,6 +1,5 @@
 // timer.v: two timers of the mp32 computer, for regular interrupts. They are the
-// same; they differ only in their line of the interrupt controller, the two least
-// urgent ones:
+// same; they differ only in their line of the interrupt controller:
 //
 //   timer 0  line 3, vector 19   the fast one: e.g. 1 ms (MS, TICKS, the scheduler)
 //   timer 1  line 12, vector 28   the slow one: e.g. 100 ms or 1 s (the cursor's
@@ -62,7 +61,7 @@ module timer #(
     output reg         io_ready,
 
     output wire        irq0,           // timer 0: line 3 of the interrupt controller
-    output wire        irq1            // timer 1: line 7
+    output wire        irq1            // timer 1: line 12
 );
     wire we = io_sel & io_we & !io_ready;          // once, in the first tick
 

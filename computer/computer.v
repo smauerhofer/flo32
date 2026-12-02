@@ -14,6 +14,7 @@
 //   ../timer/timer.v             two timers: regular interrupts, fast and slow
 //   ../rtc/i2c.v                 the I2C bus of the real-time clock (a DS3231 module,
 //                                with an AT24C32 EEPROM), and the DS3231's 1 Hz
+//   ../extint/extint.v           four interrupt inputs, on the pins of LED0 .. LED3
 //   ../net/eth.v                 Ethernet: a MAC of our own for a LAN8720 module (RMII)
 //   ../display/video.v          the picture: text and graphics from the SDRAM
 //   raster.v, tmds.v             the raster and the HDMI encoders (the book's)
@@ -75,6 +76,7 @@ module computer #(
     output wire        rtc_sda_low,     //   1 = pull SDA low
     input  wire        rtc_sda,         //   SDA as it is on the pin
     input  wire        rtc_sqw,         //   the DS3231's 1 Hz square wave (SQW)
+    input  wire [3:0]  ext_in,          // the four interrupt inputs (LED0 .. LED3's pins)
     input  wire        eth_ref_clk,     // Ethernet: the LAN8720 module (RMII)
     input  wire        eth_crs_dv,
     input  wire [1:0]  eth_rxd,
@@ -171,6 +173,9 @@ module computer #(
     wire [17:0] vid_addr;
     wire        eth_sel, eth_ready, eth_irq;
     wire        rtc_irq;            // the real-time clock: SQW fell (the DS3231's second)
+    wire        ext_sel, ext_ready;
+    wire [31:0] ext_rdata;
+    wire [3:0]  ext_irq;            // the four interrupt inputs
     wire [12:0] eth_addr;
     wire [31:0] eth_rdata;
 
@@ -184,13 +189,15 @@ module computer #(
         .kbd_sel(kbd_sel), .kbd_rdata(kbd_rdata), .kbd_ready(kbd_ready),
         .timer_sel(timer_sel), .timer_rdata(timer_rdata), .timer_ready(timer_ready),
         .i2c_sel(i2c_sel), .i2c_rdata(i2c_rdata), .i2c_ready(i2c_ready),
+        .ext_sel(ext_sel), .ext_rdata(ext_rdata), .ext_ready(ext_ready),
         .audio_sel(audio_sel), .audio_addr(audio_addr), .audio_rdata(audio_rdata), .audio_ready(audio_ready),
         .vid_sel(vid_sel), .vid_addr(vid_addr), .vid_rdata(vid_rdata), .vid_ready(vid_ready),
         .eth_sel(eth_sel), .eth_addr(eth_addr), .eth_rdata(eth_rdata), .eth_ready(eth_ready),
         .leds(leds), .buttons(buttons), .s1_reset(s1_reset),
-        // line 14, the buttons, is made in iodec.v; lines 5, 6, 7, 9, 11 and 13 are free
-        .irq_lines({rtc_irq, 2'd0, timer1_irq, 1'b0, kbd_irq, 1'b0, uart_irq, 3'd0,
-                    eth_irq, timer0_irq, audio_irq, frame_irq, line_irq}),
+        // line 14, the buttons, is made in iodec.v; lines 5 and 6 are free
+        .irq_lines({rtc_irq, 1'b0, ext_irq[3], timer1_irq, ext_irq[2], kbd_irq, ext_irq[1],
+                    uart_irq, ext_irq[0], 2'd0, eth_irq, timer0_irq, audio_irq, frame_irq,
+                    line_irq}),
         .irq(irq), .irq_num(irq_num), .irq_ack(irq_ack), .irq_ack_num(irq_ack_num)
     );
 
@@ -249,6 +256,14 @@ module computer #(
         .io_wdata(io_wdata), .io_rdata(i2c_rdata), .io_ready(i2c_ready),
         .irq(rtc_irq),                                     // line 15: vector 31
         .scl_low(rtc_scl_low), .sda_low(rtc_sda_low), .sda_in(rtc_sda), .sqw_in(rtc_sqw)
+    );
+
+    // lines 7, 9, 11, 13: the interrupt inputs 0 .. 3
+    extint inputs (
+        .clk(clk), .reset(reset),
+        .io_sel(ext_sel), .io_we(io_we), .io_be(io_be), .io_addr(io_addr[4:2]),
+        .io_wdata(io_wdata), .io_rdata(ext_rdata), .io_ready(ext_ready),
+        .pins(ext_in), .irq(ext_irq)                   // vectors 23, 25, 27, 29
     );
 
     eth #(.SLOT_BITS(ETH_SLOTS)) net (
