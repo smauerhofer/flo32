@@ -144,6 +144,16 @@ CREATE FORMATS
         THEN
         R> 8 +
     REPEAT DROP 2DROP 21 0 ;
+// S-NAME ( -- a ) ADD-SOURCE: the entry's name, from the title
+CREATE S-NAME  32 ALLOT
+// >S-NAME ( a -- a' n ) a title (32 characters at a) as a name in
+// S-NAME: without the spaces at its end, the others and / as -
+: >S-NAME ( a -- a' n )
+    S-NAME 32 MOVE  S-NAME 32 -TRAILING
+    2DUP 0 ?DO
+        DUP I + C@ DUP BL = SWAP [CHAR] / = OR
+        IF [CHAR] - OVER I + C! THEN
+    LOOP DROP ;
 // VOL ( -- a ) the volume block, block 0 (not a volume: -262)
 : VOL ( -- a )  0 BLOCK DUP @ $900DCA4D <> IF -262 THROW THEN ;
 // DIR-RANGE ( -- u n ) the range DIR: its first block and how many
@@ -344,6 +354,17 @@ VARIABLE ALLOC-MOVED
 // kinds below 16, DATA for the others
 : KIND-RANGE ( kind -- lo hi )
     16 < IF S" RANGE SOURCE" ELSE S" RANGE DATA" THEN EVALUATE OVER + ;
+// S-LAST ( u -- u' ) the last block of the program from source block
+// u: the chain of its next blocks (forward only), their shadow blocks
+// counted; one that is not a source block: -259
+: S-LAST ( u -- u' )
+    DUP                                        ( last u )
+    BEGIN
+        DUP BLOCK DUP SOURCE-BLOCK? 0= IF -259 THROW THEN
+        DUP 40 + @ SWAP 36 + @                 ( last u sh nx )
+        >R ROT MAX OVER MAX SWAP R>            ( last' u nx )
+        2DUP < WHILE NIP
+    REPEAT 2DROP ;
 @block title="FILE: showing them" type=part
 // .ENTRY ( e -- ) a line of DIR: name, kind, format, first block,
 // blocks, bytes, when it was added
@@ -383,13 +404,25 @@ VARIABLE F-CELL
 : ?FORMAT ( e kind format -- e )
     2 PICK E-FORMAT C@ = >R  OVER E-KIND C@ = R> AND
     0= IF -273 THROW THEN ;
+// LS-COL ( -- a ) LS: the column the next name begins at
+VARIABLE LS-COL
+// (LS) ( e -- ) LS: an entry's name, / after a directory's, in
+// columns of 16; a new line when it would go past column 79
+: (LS) ( e -- )
+    DUP 32 -TRAILING  ROT E-KIND C@ 3 = >R        ( a n )
+    DUP R@ IF 1+ THEN                              ( a n w )
+    DUP LS-COL @ + 79 >  LS-COL @ AND IF CR 0 LS-COL ! THEN
+    >R TYPE R> R> IF [CHAR] / EMIT THEN            ( w )
+    LS-COL @ +  DUP 16 + -16 AND                   ( end next )
+    DUP 80 < IF TUCK SWAP - SPACES ELSE 2DROP CR 0 THEN LS-COL ! ;
 @block title="FILE: the words 1" type=part
 FORTH-WORDLIST SET-CURRENT   // the words for the user into FORTH
 // PWD ( -- ) the current directory's path
 : PWD ( -- )
     HERE-DIR DUP BLOCK 40 + @ IF (PWD) ELSE DROP [CHAR] / EMIT THEN ;
 // DIR ( -- ) the current directory: its path, then a line for each
-// entry: name, kind, format, first block, blocks, bytes, when added
+// entry: name, kind, format, first block, blocks, bytes, when added;
+// a new line at the end
 : DIR ( -- )
     BASE @ >R DECIMAL
     CR PWD
@@ -398,7 +431,7 @@ FORTH-WORDLIST SET-CURRENT   // the words for the user into FORTH
             DUP I ENTRY DUP C@ IF CR .ENTRY ELSE DROP THEN
         LOOP
         DIR-NEXT
-    REPEAT
+    REPEAT  CR
     R> BASE ! ;
 // CD ( "path" -- ) the current directory the one of the path (CD /
 // the root, CD .. the one above)
@@ -434,6 +467,15 @@ FORTH-WORDLIST SET-CURRENT   // the words for the user into FORTH
     R@ E-FIRST @  R@ E-COUNT @  R@ E-LEN @
     R@ E-KIND C@  R> E-FORMAT C@ ;
 @block title="FILE: the words 2" type=part
+// ADD-SOURCE ( u -- ) a new entry in the current directory for the
+// program from source block u: its title the name (spaces and / as -),
+// its type the kind, blocks u .. S-LAST, shadow blocks counted (not a
+// source block: -259, no title: -16, the name there already: -268)
+: ADD-SOURCE ( u -- )
+    DUP BLOCK DUP SOURCE-BLOCK? 0= IF -259 THROW THEN
+    DUP 56 + C@ >R  4 + >S-NAME ?NAME  R> -ROT     ( u kind a n )
+    2>R >R  DUP S-LAST OVER - 1+                   ( u n )
+    DUP 4096 *  R> 0 2R> HERE-DIR (ADD)  SAVE-BUFFERS ;
 // SET-SIZE ( w h "path" -- ) a file's two cells for its kind: a
 // picture's width and height for SHOW, a sound's samples a second, 0
 : SET-SIZE ( w h "path" -- )
@@ -491,6 +533,28 @@ FORTH-WORDLIST SET-CURRENT   // the words for the user into FORTH
         2 +LOOP DROP
         4096 - SWAP 1+ SWAP
     REPEAT 2DROP ;
+// LS ( "path" -- ) the names in a directory, in columns, a directory's
+// with / after it, then a new line (no path: the current directory;
+// not a directory: -266)
+: LS ( "path" -- )
+    PARSE-NAME DUP IF PATH ROT STEP ELSE 2DROP HERE-DIR THEN
+    0 LS-COL !  CR
+    BEGIN ?DUP WHILE
+        DIR-ENTRIES 0 DO
+            DUP I ENTRY DUP C@ IF (LS) ELSE DROP THEN
+        LOOP
+        DIR-NEXT
+    REPEAT  LS-COL @ IF CR THEN ;
+// RM ( "path" -- ) an entry away: a file's (its blocks stay as they
+// are, free for another file) or an empty directory's (not empty:
+// -270); none: -266
+: RM ( "path" -- )
+    PARSE-NAME PATH ROT FIND-ENTRY 0= IF -266 THROW THEN    ( u i )
+    2DUP ENTRY DUP E-KIND C@ 3 = IF
+        E-FIRST @  DUP DIR-EMPTY? 0= IF -270 THROW THEN
+        DUP CWD @ = IF DUP BLOCK 40 + @ CWD ! THEN  FREE-CHAIN
+    ELSE DROP THEN
+    ENTRY 64 0 FILL UPDATE  SAVE-BUFFERS ;
 // .FORMATS ( -- ) the kinds and the formats: the kind, its name, the
 // format, its name (the extension EXT>KIND takes)
 : .FORMATS ( -- )

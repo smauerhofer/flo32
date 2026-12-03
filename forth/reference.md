@@ -1,6 +1,6 @@
 # mp32 FORTH word reference
 
-Every word, 634 in all, by vocabulary: FORTH (277), COMPUTER (195), EDITOR (78), FILE (69), ROOT (11), SYSTEM (4).
+Every word, 662 in all, by vocabulary: FORTH (280), COMPUTER (193), EDITOR (100), FILE (74), ROOT (11), SYSTEM (4).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `editor.fs` and `source/file.fb` (the words written in
@@ -18,7 +18,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## FORTH
 
-277 words.
+280 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -98,6 +98,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `ABS` | `( n -- u )` |  | Absolute value. |
 | `ACCEPT` | `( a n1 -- n2 )` |  | Read a line of at most n1 characters into a, with echo and backspace editing; n2 is its length. |
 | `ADD-FILE` | `( u n len kind format "path" -- )` | F | a new entry: blocks u .. u + n - 1 that are on the card already, len bytes; kind -1: kind and format by the name's extension, .MP3: sound, MP3 |
+| `ADD-SOURCE` | `( u -- )` | F | a new entry in the current directory for the program from source block u: its title the name (spaces and / as -), its type the kind, blocks u .. S-LAST, shadow blocks counted (not a source block: -259, no title: -16, the name there already: -268) |
 | `AGAIN` | `( -- )` | I C | Loop back to BEGIN forever. |
 | `ALIGN` | `( -- )` |  | Align HERE to a cell. |
 | `ALIGNED` | `( a -- a' )` |  | Round a up to a cell boundary. |
@@ -141,14 +142,14 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `DELETE` | `( "path" -- )` | F | a file's entry away (its blocks stay as they are, free for another file); a directory: -269 (RMDIR) |
 | `DEPTH` | `( -- n )` |  | The number of items on the parameter stack. |
 | `DIGIT?` | `( c -- f )` | F | c is '0' .. '9' |
-| `DIR` | `( -- )` | F | the current directory: its path, then a line for each entry: name, kind, format, first block, blocks, bytes, when added |
+| `DIR` | `( -- )` | F | the current directory: its path, then a line for each entry: name, kind, format, first block, blocks, bytes, when added; a new line at the end |
 | `DO` | `( limit start -- )` | I C | Start a counted loop. |
 | `DOC` | `( u -- )` |  | LIST the shadow block of block u. |
 | `DOES>` | `( -- )` | I C | In a defining word: the code after it becomes the run-time action of the words it CREATEs. |
 | `DROP` | `( x -- )` |  | Remove the top of the stack. |
 | `DUMP` | `( a n -- )` |  | Print n bytes from a in hex. |
 | `DUP` | `( x -- x x )` |  | Copy the top of the stack. |
-| `EDIT` | `( u -- )` | F | edit source block u on the whole screen. F1 title / text, F2 write the block, F3 restore it from the card, F4 the next block (LOAD goes on with it), F5 F6 insert / delete a line, F7 the block's type, Page Up / Page Down the block 2 before / after, Insert insert / overwrite, F10 exit, F11 set the shadow block, F12 go to it (from a shadow block: back to its source block). The screen comes back as it was. A directory block (FILE): -265, it is not changed. |
+| `EDIT` | `( u -- )` | F | edit source block u on the whole screen. F1 title / text, F2 write the block, F3 restore it from the card, F4 the next block (LOAD goes on with it), F5 F6 insert / delete a line, F7 the block's type, Page Up / Page Down the block 2 before / after, Insert insert / overwrite, F10 exit, F11 set the shadow block, F12 go to it (from a shadow block: back to its source block). A click of the mouse's left button puts the cursor on the character under the pointer (the text or the title); a click on a function key in the bottom row (or PgUp, Dn) is that key. The screen and the mouse come back as they were. A directory block (FILE): -265, it is not changed. |
 | `EDITOR` | `( -- )` | F | the vocabulary of the editor's words (ED-...) |
 | `EKEY` | `( -- x )` | F | the next key: a character (0 .. 255), or a key without one: K-UP, K-F1, ... (0: a sequence it does not know). ESC alone (nothing after it within 50 ms) is 27. |
 | `ELSE` | `( -- )` | I C | The other branch of an IF. |
@@ -202,6 +203,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `LITERAL` | `( x -- )` | I C | Compile x as a literal. |
 | `LOAD` | `( u -- )` |  | Interpret source block u (and the blocks it CHAINs to). |
 | `LOOP` | `( -- )` | I C | Add 1 to the index; loop until it reaches the limit. |
+| `LS` | `( "path" -- )` | F | the names in a directory, in columns, a directory's with / after it, then a new line (no path: the current directory; not a directory: -266) |
 | `LSHIFT` | `( x u -- x' )` |  | Shift left by u bits. |
 | `M*` | `( n1 n2 -- d )` |  | Signed 32 x 32 multiply, 64-bit result. |
 | `MAX` | `( n1 n2 -- n )` |  | The larger (signed). |
@@ -239,6 +241,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `RECEIVED` | `( -- a )` |  | Variable: the length in bytes of the last RECEIVE's payload (a multiple of 4: the image pads it). |
 | `RECURSE` | `( -- )` | I C | Compile a call of the word being defined. |
 | `REPEAT` | `( -- )` | I C | Loop back to BEGIN. |
+| `RM` | `( "path" -- )` | F | an entry away: a file's (its blocks stay as they are, free for another file) or an empty directory's (not empty: -270); none: -266 |
 | `RMDIR` | `( "path" -- )` | F | a directory away: only an empty one (-270); not a directory: -266 |
 | `ROT` | `( a b c -- b c a )` |  | Rotate the third item to the top. |
 | `RSHIFT` | `( x u -- x' )` |  | Logical shift right by u bits (0s shifted in). |
@@ -302,7 +305,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## COMPUTER
 
-195 words.
+193 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -311,6 +314,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `(DATE!)` | `( day month year -- )` | F | set the date only (DATE! sets the DS3231 too); the time stays |
 | `(EE-AT)` | `( ee -- )` | F | the EEPROM's address ee (0 .. 4095) to go on from (a START, the device, 2 bytes); ABORT when there is no EEPROM |
 | `(EE-WAIT)` | `( -- )` | F | wait while the EEPROM writes (it does not answer then), 20 ms at most |
+| `(EXT-CTRL)` | `( x mask k -- )` | F | the bits of mask in input k's 4 bits of CTRL to x's |
 | `(HOUR>)` | `( x -- hour )` | F | the DS3231's hours register as 0 .. 23 (24-hour mode, or 12-hour with AM / PM) |
 | `(I2C)` | `( cmd -- status )` | F | a command to the I2C bus (CMD); waits until it is done |
 | `(PMASK)` | `( mask colour row p -- )` | F | the pixels of a row of pattern p in the colour: those whose bit is 1 in mask, bit 15 the column 0 |
@@ -331,6 +335,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `BEEP` | `( -- )` | F | a short beep: 880 Hz, 100 ms (the program goes on) |
 | `BLINK` | `( -- )` |  | What EMIT and T! write from now on blinks (bit 15 of COLOURS). |
 | `BLINK-RATE` | `( n -- )` |  | Blinking characters are shown for n frames, then hidden for n (0 .. 63; 30 after the FPGA is loaded: once a second; 0: they do not blink, and the cursor stays inverted). |
+| `BOARD-IO` | `( -- a )` | F | the board: +4 BUTTONS (bit 0 S1, bit 1 S2), +8 TICKS, +12 CTRL (the buttons' interrupts) |
 | `BUTTON?` | `( n -- f )` | F | button n (1 S1, 2 S2) pressed since the last BUTTON? n; S1 only after S1-BUTTON |
 | `BUTTONS@` | `( -- x )` | F | the buttons as they are now: bit 0 S1, bit 1 S2 (1 pressed) |
 | `CLG` | `( -- )` |  | Fill every pixel with the current paper colour. |
@@ -352,9 +357,11 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `EE-WRITE` | `( a n ee -- )` | F | the n bytes at a into the EEPROM, from ee on: a page (32 bytes) at a time, each waited for |
 | `EEC!` | `( c ee -- )` | F | byte ee (0 .. 4095) of the EEPROM; waits until it is written |
 | `EEC@` | `( ee -- c )` | F | byte ee (0 .. 4095) of the EEPROM |
+| `EXT-CTRL!` | `( x k -- )` | F | input k's 4 bits of CTRL: bit 0 EN, 1 LEVEL, 2 POL, 3 FILTER |
 | `EXT-FILTER` | `( f k -- )` | F | input k debounced (f true) or not |
-| `EXT-IO` | `( -- a )` | F | the four interrupt inputs (LED0 .. LED3's pins): +0 PINS, +4 FLAGS, +8 IE, +12 MODE, +16 FILTER |
-| `EXT-MODE` | `( mode k -- )` | F | input k's event: 0 a falling edge, 1 rising, 2 both, 3 low |
+| `EXT-IO` | `( -- a )` | F | the four interrupt inputs (LED0 .. LED3's pins): +0 PINS, +4 FLAGS, +8 CTRL (4 bits per input k at 4k: EN, LEVEL, POL, FILTER) |
+| `EXT-IRQ` | `( f k -- )` | F | input k's flag interrupts (f true: EN) or not |
+| `EXT-MODE` | `( mode k -- )` | F | input k's event (its LEVEL and POL): 0 a falling edge, 1 a rising edge, 2 the level low, 3 the level high |
 | `EXT?` | `( k -- f )` | F | input k (0 .. 3) had its event since it was last asked (clears it) |
 | `EXT@` | `( -- x )` | F | the inputs now: bits 3..0 (1 high) |
 | `FLASH-IO` | `( -- a )` | F | the SPI flash: +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE |
@@ -385,12 +392,6 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `KBD-IO` | `( -- a )` | F | the keyboard and the mouse: +0 STATUS, +4 KEYS0, +8 KEYS1, +12 MOUSE, +16 BUTTONS, +20 LEDS, +24 CTRL |
 | `KEY-DELAY` | `( -- a )` | F | Variable: the ms a key is held before it repeats (500 at COLD; 0: no repeat). The kernel's keyboard handler and timer 0 keep it in DRIVERS + $78. |
 | `KEY-RATE` | `( -- a )` | F | Variable: the ms between the repeats of a held key (33 at COLD: 30 a second) |
-| `LED-OFF` | `( n -- )` | F | LED n (0 .. 5) off |
-| `LED-ON` | `( n -- )` | F | LED n (0 .. 5) on |
-| `LED-TOGGLE` | `( n -- )` | F | LED n (0 .. 5) the other way |
-| `LEDS!` | `( x -- )` | F | set the board's LEDs: bits 5..0, 1 lit |
-| `LEDS-IO` | `( -- a )` | F | the board: +0 LEDS (bits 5..0, 1 lit; no LED left), +4 BUTTONS (bit 0 S1, bit 1 S2), +8 TICKS, +12 CTRL (the buttons' interrupts) |
-| `LEDS@` | `( -- x )` | F | the board's LEDs: bits 5..0, 1 lit |
 | `LOUDNESS` | `( -- a )` | F | the height of TONE's square wave: 0 .. 32767 (8000 at COLD) |
 | `MILLIS` | `( -- a )` |  | Variable: the milliseconds since COLD, counted by timer 0's interrupt (vector 19); MS waits on it. |
 | `MODE-RAM` | `( -- a )` | F | the mode RAM: 3 cells a text row, bit c mod 32 of cell 3 r + c / 32 is 1: the 8 x 8 block at row r, column c shows pixels |
@@ -504,13 +505,15 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## EDITOR
 
-78 words.
+100 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
 | `(ED-SAVE)` | `( -- )` | F | ED-BUF onto the card as block ED-BLK, then read back (its new version and CRC) |
+| `ED-#HOTS` | `( -- a )` | F | how many of ED-HOTS are filled |
 | `ED-.0R` | `( u w -- )` | F | u in w decimal digits, with leading 0s |
 | `ED-.R` | `( u w -- )` | F | u in decimal, right-aligned in w columns |
+| `ED-ALERT` | `( -- )` | F | write in black on pink (CHANGED in the header) |
 | `ED-ALL?` | `( -- a )` | F | true: draw all 56 lines next time (else the cursor's lines only) |
 | `ED-ARMED?` | `( -- a )` | F | true: F10 was pressed with changes: once more ends without them |
 | `ED-ASK` | `( a n u0 -- u true \| false )` | F | a number typed in the status row after the prompt a n, u0 to start with (a digit first replaces it, Backspace edits it): Enter takes it, Esc gives up |
@@ -519,43 +522,60 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `ED-BACK` | `( -- )` | F | Page Up: the block 2 before (a source block's source block before it) |
 | `ED-BLANK?` | `( l -- f )` | F | line l all spaces |
 | `ED-BLK` | `( -- a )` | F | the block being edited |
-| `ED-BRIGHT` | `( -- )` | F | write in yellow on black (the messages) |
+| `ED-BRIGHT` | `( -- )` | F | write in pale yellow on dark grey (the status row's messages) |
 | `ED-BS` | `( -- )` | F | backspace: the character left of the cursor out (overwrite: blank) |
 | `ED-BUF` | `( -- a )` | F | the copy of the block being edited, 4 KB |
+| `ED-CELL` | `( col row -- a )` | F | the screen cell col row in the text memory |
 | `ED-CHANGE` | `( -- )` | F | ED-BUF was changed |
 | `ED-CHANGED?` | `( -- a )` | F | true: ED-BUF has changes not written to the card |
+| `ED-CLICK` | `( -- x )` | F | a click where the pointer is: on the title (row 0) or a line of the text (rows 2 .. 57) the cursor there (x 0); on a function key of the bottom row (or PgUp, Dn) that key, x; anywhere else nothing (x 0) |
 | `ED-COL` | `( -- a )` | F | the cursor in the text: its column, 0 .. 71 |
 | `ED-COLOURS` | `( ink paper -- )` | F | the colours to write in (of the palette) |
 | `ED-CURSOR` | `( -- )` | F | the screen's cursor (KEY shows it) where the editor's is |
+| `ED-CURSOR-XY` | `( -- col row )` | F | the screen cell of the editor's cursor |
 | `ED-DEL` | `( -- )` | F | the character at the cursor out, the rest of the line to the left |
 | `ED-DEL-LINE` | `( -- )` | F | F6: the cursor's line out, the lines below one up |
-| `ED-DIM` | `( -- )` | F | write in dark green on black |
 | `ED-DONE?` | `( -- a )` | F | true: EDIT ends |
 | `ED-DRAW` | `( -- )` | F | draw what changed: the rows around the text always, the lines all or only the cursor's (and the one it left) |
 | `ED-DRAW-LINE` | `( l -- )` | F | draw line l (screen row l + 2) |
 | `ED-EMIT` | `( c -- )` | F | the character c at ED-X ED-Y (a control code as a space; past column 79 nothing); then the next column |
 | `ED-EOL` | `( -- )` | F | spaces to the end of the row |
 | `ED-EXIT` | `( -- )` | F | F10: end (with changes: only when pressed twice) |
-| `ED-FKEY` | `( a n u -- )` | F | the function key u in the bottom row: its number, its name |
+| `ED-FKEY` | `( a n u -- )` | F | the function key u in the bottom row: its number, its name (a click on them presses it) |
+| `ED-FLASH` | `( f -- )` | F | the cursor's cell flashing (true) or not (FLASH: bit 14) |
 | `ED-FLIP` | `( -- )` | F | F12: the shadow block, from a shadow block back to its source block; the cursor stays on its line and column (a shadow line documents the same line) |
+| `ED-FRAME` | `( -- )` | F | write in periwinkle on black (the bars around the text) |
 | `ED-FRESH?` | `( -- a )` | F | true: ED-ASK shows its first number, the first digit replaces it |
+| `ED-GAP` | `( -- )` | F | write on black (the gaps between the function keys) |
 | `ED-GO` | `( u -- )` | F | edit block u instead (refused while there are changes) |
 | `ED-GO?` | `( u -- f )` | F | edit block u instead (refused while there are changes); f: done |
+| `ED-HEAD` | `( -- )` | F | write in black on pastel blue (the header's labels) |
 | `ED-HEADER` | `( -- )` | F | draw row 0 |
 | `ED-HERE` | `( -- a )` | F | the cursor's character in ED-BUF |
+| `ED-HOT` | `( col x -- )` | F | a click from column col to ED-X (not including it) presses key x |
+| `ED-HOT@` | `( col -- x )` | F | the key a click at column col of the bottom row presses (0: none) |
+| `ED-HOTS` | `( -- a )` | F | the bottom row's places a click presses a key at: 14 of 3 cells, the first column, the column after the last, the key (ED-KEYS fills it) |
+| `ED-INPUT` | `( -- )` | F | write in green on dark grey (a number typed in the status row) |
 | `ED-INS-LINE` | `( -- )` | F | F5: a blank line at the cursor, the lines below one down (the last line must be blank) |
 | `ED-INSERT?` | `( -- a )` | F | true: a character goes in before the cursor, false: over it |
-| `ED-INVERSE` | `( -- )` | F | write in black on green |
-| `ED-KEY` | `( x -- )` | F | a key: the function keys, Insert, Page Up / Down, then the title's or the text's keys |
+| `ED-K-CLICK` | `( -- x )` | F | what ED-WAIT gives for a click of the left button (no key's code) |
+| `ED-KEY` | `( x -- )` | F | a key: a click (ED-K-CLICK; on the bottom row its key), the function keys, Insert, Page Up / Down, then the title's or the text's keys |
+| `ED-KEYNAME` | `( -- )` | F | write in black on lavender (a function key's name) |
+| `ED-KEYNUM` | `( -- )` | F | write in pink on black (a function key's number) |
 | `ED-KEYS` | `( -- )` | F | draw row 59 |
 | `ED-LAST` | `( a n -- u )` | F | the index after the last character (not a space) of a n |
 | `ED-LINE` | `( l -- a )` | F | line l of ED-BUF |
 | `ED-LOAD` | `( u -- )` | F | block u into ED-BUF (not a source block: a new one), the cursor at its start; SCR = u |
-| `ED-LOOP` | `( -- )` | F | draw, wait for a key, do it; until F10 |
+| `ED-LOOP` | `( -- )` | F | draw, wait for a key or a click, do it; until F10 |
+| `ED-MARK` | `( -- )` | F | write in black on pale yellow (the cursor's column and line marked) |
+| `ED-MOUSE-OFF` | `( -- )` | F | EDIT ends: the mouse as EDIT found it |
+| `ED-MOUSE-ON` | `( -- )` | F | EDIT starts: the mouse followed and its pointer shown (where it was, when it was already followed), no click from before |
+| `ED-MOUSE-WAS` | `( -- a )` | F | MOUSE-FLAGS as EDIT found them (put back at the end) |
 | `ED-MSG` | `( -- a )` | F | the message in the status row: its address and length (2 cells) |
 | `ED-NEW` | `( u -- )` | F | ED-BUF a new source block u: the magic, the header 0 (an even block: its shadow block u + 1), the title and the text blank |
 | `ED-NEXT-TYPE` | `( -- )` | F | F7: the block's type, the next one: 0 ordinary, 1 a part, 2 an application, 4 documentation, 0 again (3 is a directory's) |
-| `ED-NORMAL` | `( -- )` | F | write in green on black |
+| `ED-NORMAL` | `( -- )` | F | write in green on black (the text and the title) |
+| `ED-NUM` | `( -- )` | F | write in peach on black (the line numbers) |
 | `ED-OLDROW` | `( -- a )` | F | the cursor's line when it was drawn last |
 | `ED-ON` | `( -- )` | F | Page Down: the block 2 after |
 | `ED-PARTNER` | `( -- u )` | F | where F12 goes: the shadow block, or with none the other block of the pair (even u: u + 1, odd u: u - 1) |
@@ -563,6 +583,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `ED-PUT` | `( c -- )` | F | a character at the cursor (inserted or over it), the cursor on |
 | `ED-RESTORE` | `( -- )` | F | F3: the block again as it is on the card (the changes lost) |
 | `ED-ROW` | `( -- a )` | F | the cursor in the text: its line, 0 .. 55 |
+| `ED-RULE` | `( -- )` | F | write in lavender on black (the ruler) |
 | `ED-RULER` | `( -- )` | F | draw row 1 |
 | `ED-RULER-CHAR` | `( i -- c )` | F | the ruler over column i: the tens, + at the fives, dots |
 | `ED-SAVE` | `( -- )` | F | F2: write the block |
@@ -574,6 +595,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `ED-SHADOW@` | `( -- u )` | F | the shadow block in ED-BUF's header (0: none) |
 | `ED-SPACES` | `( n -- )` | F | n spaces (none for n < 1) |
 | `ED-STAMP` | `( secs -- )` | F | a time stamp (the seconds since 2020-01-01): yyyy-mm-dd hh:mm |
+| `ED-STAT` | `( -- )` | F | write in pale cyan on dark grey (the status row) |
 | `ED-STATUS` | `( -- )` | F | draw row 58 |
 | `ED-T-DEL` | `( -- )` | F | the title's character at the cursor out, the rest to the left |
 | `ED-TCOL` | `( -- a )` | F | the cursor in the title: 0 .. 31 |
@@ -584,12 +606,13 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `ED-TITLE?` | `( -- a )` | F | true: the keys go to the title, false: to the text |
 | `ED-TYPE` | `( a n -- )` | F | a string with ED-EMIT |
 | `ED-TYPE-NAME` | `( n -- a n )` | F | the name of a block type, 5 characters |
+| `ED-WAIT` | `( -- x )` | F | the next key (EKEY), or ED-K-CLICK for a click of the left button; the cursor flashes meanwhile |
 | `ED-X` | `( -- a )` | F | where the editor writes next: the column |
 | `ED-Y` | `( -- a )` | F | where the editor writes next: the row |
 
 ## FILE
 
-69 words.
+74 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -598,12 +621,14 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `(EACH)` | `( xt d -- )` | F | xt ( e -- ) for every entry of directory d and of the directories below it |
 | `(FREE)` | `( n lo hi -- u )` | F | the first n blocks in a row in lo .. hi - 1 that no file has; none: -271 |
 | `(FREE-DIR)` | `( hi lo -- u \| 0 )` | F | the first block of lo .. hi - 1 that is not a directory block (0: none) |
+| `(LS)` | `( e -- )` | F | LS: an entry's name, / after a directory's, in columns of 16; a new line when it would go past column 79 |
 | `(OPEN)` | `( a n -- e )` | F | the entry of a path (none: -266); its address until the next BLOCK |
 | `(PWD)` | `( d -- )` | F | the path of directory d below the root: /name/name |
 | `(READ)` | `( a off n -- )` | F | n bytes of the file at F-BLK from its byte off on, to a |
 | `(USED)` | `( e -- )` | F | USED-END: ALLOC-AT past the file of entry e, when it begins in ALLOC-LO .. ALLOC-HI - 1 |
 | `.ENTRY` | `( e -- )` | F | a line of DIR: name, kind, format, first block, blocks, bytes, when it was added |
 | `.L` | `( a n w -- )` | F | a string in a field of w characters: cut, or spaces after it |
+| `>S-NAME` | `( a -- a' n )` | F | a title (32 characters at a) as a name in S-NAME: without the spaces at its end, the others and / as - |
 | `?FORMAT` | `( e kind format -- e )` | F | entry e is of that kind and format (else -273) |
 | `?NAME` | `( a n -- a n )` | F | a name for a new entry: not empty, not . or .. (-16), up to 32 characters, else -19 |
 | `ALLOC-AT` | `( -- a )` | F | FREE-RANGE, USED-END: the room found so far |
@@ -649,6 +674,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `HERE-DIR` | `( -- u )` | F | the current directory (the root when CWD is not a directory) |
 | `KIND-NAME` | `( kind -- a n )` | F | the name of a kind |
 | `KIND-RANGE` | `( kind -- lo hi )` | F | where files of a kind go: SOURCE for kinds below 16, DATA for the others |
+| `LS-COL` | `( -- a )` | F | LS: the column the next name begins at |
 | `NAME-IS` | `( e -- f )` | F | entry e has the name F-A F-N |
 | `NAME=` | `( a1 n1 a2 n2 -- f )` | F | the two names are the same (case-insensitive) |
 | `NEW-DIR` | `( parent a n -- u )` | F | a new directory block, empty, named a n, below the directory parent (0: none, the root); changed, not written |
@@ -656,6 +682,8 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `P-DIR` | `( -- a )` | F | PATH: the directory reached so far |
 | `PATH` | `( a n -- d a' n' )` | F | a path: the directory its last name is in, and that name (no path: -16) |
 | `ROOT-DIR` | `( -- u )` | F | the root directory: the volume's (+12), made when there is none |
+| `S-LAST` | `( u -- u' )` | F | the last block of the program from source block u: the chain of its next blocks (forward only), their shadow blocks counted; one that is not a source block: -259 |
+| `S-NAME` | `( -- a )` | F | ADD-SOURCE: the entry's name, from the title |
 | `S16` | `( x -- n )` | F | the low 16 bits of x, signed |
 | `SLASH` | `( a n -- i )` | F | where the first / is in a n (-1: none) |
 | `STEP` | `( a n d -- d' )` | F | from directory d to the one named a n in it: .. the one above, . or nothing d itself (no such directory: -266) |

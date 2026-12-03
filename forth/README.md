@@ -40,7 +40,8 @@ mp32 FORTH, 2080656 bytes free
 > 
 ```
 
-LED0 .. LED2 are the loader's phases; LED3 goes on when FORTH runs.
+The loader's phases show on the screen and by beeps (the board's LEDs are gone: their
+pins are the interrupt inputs).
 
 ## What is where
 
@@ -141,9 +142,9 @@ LED0 .. LED2 are the loader's phases; LED3 goes on when FORTH runs.
 | the system's variables (vocabulary SYSTEM) | `CONTEXT #ORDER CURRENT VOC-LINK` |
 | the frames, the clock (COMPUTER) | `FRAMES JIFFIES CLOCK CLOCK-JIFFY VSYNC-RATE DAYS TIME@ TIME! .TIME DATE@ DATE! .DATE TIME&DATE DAYS>DATE DATE>DAYS .STAMP` |
 | the timers (COMPUTER) | `MILLIS MS CPU-HZ CYCLES T1-START T1-STOP T1? T1-WAIT` |
-| LEDs and buttons (COMPUTER) | `LEDS@ LEDS! LED-ON LED-OFF LED-TOGGLE BUTTONS@ BUTTON? S1-BUTTON S1-RESET` |
+| buttons and interrupt inputs (COMPUTER) | `BUTTONS@ BUTTON? S1-BUTTON S1-RESET EXT@ EXT? EXT-MODE EXT-IRQ EXT-FILTER EXT-CTRL!` |
 | the sound (COMPUTER) | `SOUND-ON SOUND-OFF LOUDNESS SAMPLE-RATE TONE TONE? NOTE BEEP SAMPLE` |
-| the device addresses (COMPUTER) | `TEXT-RAM PIXEL-RAM UART-IO SD-IO LEDS-IO SOUND-IO IRQC-IO FLASH-IO KBD-IO TIMER-IO FONT-RAM VIDEO-IO PALETTE MODE-RAM SAMPLE-RAM` |
+| the device addresses (COMPUTER) | `TEXT-RAM PIXEL-RAM UART-IO SD-IO BOARD-IO SOUND-IO IRQC-IO FLASH-IO KBD-IO TIMER-IO FONT-RAM VIDEO-IO PALETTE MODE-RAM SAMPLE-RAM` |
 | dictionary | `HERE ALLOT ALIGN ALIGNED , C, UNUSED >BODY EXECUTE` |
 | tasks | `PAUSE STOP WAKE SLEEP` |
 | terminal | `EMIT KEY KEY? EKEY TYPE CR SPACE SPACES PAGE AT-XY ACCEPT` (and `(EMIT) (KEY)`, the vectors' defaults) |
@@ -164,7 +165,7 @@ LED0 .. LED2 are the loader's phases; LED3 goes on when FORTH runs.
 | blocks | `BLOCKS BLOCK BUFFER UPDATE SAVE-BUFFERS EMPTY-BUFFERS FLUSH BLK SCR NEW-SOURCE LINE LOAD THRU LIST` |
 | source blocks | `TITLE CHAIN SHADOW DOC INDEX EDIT BLOCK-TYPE BLOCK-TYPE@ MODIFIED@ TYPE-INDEX APPS SOURCE-BLOCK?` |
 | the volume | `NEW-VOLUME VOLUME RANGE SET-RANGE STARTUP RECEIVE RECEIVED INSTALL` |
-| directories | `DIR PWD CD CD.. MKDIR RMDIR ADD-FILE OPEN SET-SIZE DELETE RUN FREE-RANGE RECEIVE-FILE SHOW PLAY .FORMATS` (the vocabulary FILE, from the card: `source/file.fb`; its helpers: `ALSO FILE`) |
+| directories | `DIR LS PWD CD CD.. MKDIR RMDIR RM ADD-FILE ADD-SOURCE OPEN SET-SIZE DELETE RUN FREE-RANGE RECEIVE-FILE SHOW PLAY .FORMATS` (the vocabulary FILE, from the card: `source/file.fb`; its helpers: `ALSO FILE`) |
 
 **Text and graphics.** Each 8 x 8 block of the screen shows text or pixels, as the
 mode RAM says; both are always kept, so switching a block back shows what was there.
@@ -349,10 +350,10 @@ Timer 1 is free for a program, polled: `T1-START` ( us -- ) a period, `T1?` whet
 one has passed since it last asked, `T1-WAIT` waits for the next one (a loop that
 runs at a steady rate), `T1-STOP`.
 
-    > 500000 T1-START  : BLINK 10 0 DO 5 LED-TOGGLE T1-WAIT LOOP ;  BLINK
+    > 500000 T1-START  : TICK 10 0 DO [CHAR] . EMIT T1-WAIT LOOP ;  TICK
 
-**LEDs and buttons.** `LEDS@` / `LEDS!` the six LEDs (bits 5..0, 1 lit; COLD lights
-0 .. 3), `LED-ON` `LED-OFF` `LED-TOGGLE` ( n -- ) one of them. `BUTTONS@` the buttons
+**Buttons.** (The board's LEDs are gone: their pins are the interrupt inputs, `EXT@`
+`EXT?` `EXT-MODE` `EXT-IRQ` `EXT-FILTER` `EXT-CTRL!`.) `BUTTONS@` the buttons
 as they are (bit 0 S1, bit 1 S2), `BUTTON?` ( n -- f ) whether button n (1, 2) was
 pressed since it last asked (debounced, remembered by the hardware). S1 is the board's
 reset until `S1-BUTTON` makes it a button; `S1-RESET` makes it the reset again.
@@ -408,11 +409,16 @@ case-insensitive.
     > CD /  RUN apps/demo                   // LOADs block 1024
 
 `DIR` shows the current directory: name, kind, format, first block, blocks, bytes,
-when it was added. `PWD` its path, `CD path` (`CD /`, `CD ..`) and `CD..` change it.
-`MKDIR path` makes a directory, `RMDIR path` takes an empty one away. `u n len kind
+when it was added. `LS path` only the names of a directory, in columns, a
+directory's with `/` after it (`LS` alone: the current directory). `PWD` its path,
+`CD path` (`CD /`, `CD ..`) and `CD..` change it.
+`MKDIR path` makes a directory, `RMDIR path` takes an empty one away, `RM path` a file
+or an empty directory. `u n len kind
 format ADD-FILE path` puts blocks that are on the card already into a directory (kind
--1: the kind and the format by the name's extension); `OPEN path` ( -- u n len kind
-format ) gives an entry; `DELETE path` takes an entry away (the blocks stay, free for
+-1: the kind and the format by the name's extension); `u ADD-SOURCE` does it for
+the program from source block u: its title the name (spaces and `/` as `-`), its type
+the kind, the blocks from u to the last of its chain with the shadow blocks;
+`OPEN path` ( -- u n len kind format ) gives an entry; `DELETE path` takes an entry away (the blocks stay, free for
 another file); `RUN path` LOADs a program's first block. `n kind FREE-RANGE` ( -- u )
 finds n free blocks in a row: in SOURCE for the kinds below 16, in DATA for the others
 (free: no entry of any directory has them).
@@ -463,7 +469,7 @@ vocabulary goes in front, `PREVIOUS` takes the first out again (not the last one
 | vocabulary | what |
 |---|---|
 | **FORTH** | the kernel and everything else, the standard's variables too (`BASE STATE >IN BLK SCR`) |
-| **COMPUTER** | the words that use the hardware: the screen (text, graphics, the text window), the SD card, the fonts, the frame counter, the clock and the date, and the device addresses as constants (`TEXT-RAM PIXEL-RAM UART-IO SD-IO LEDS-IO SOUND-IO IRQC-IO FLASH-IO KBD-IO TIMER-IO FONT-RAM VIDEO-IO PALETTE MODE-RAM SAMPLE-RAM`); searched after FORTH (its word list: `COMPUTER-WORDLIST`, a chain of its own in `forth.s`) |
+| **COMPUTER** | the words that use the hardware: the screen (text, graphics, the text window), the SD card, the fonts, the frame counter, the clock and the date, and the device addresses as constants (`TEXT-RAM PIXEL-RAM UART-IO SD-IO BOARD-IO SOUND-IO IRQC-IO FLASH-IO KBD-IO TIMER-IO FONT-RAM VIDEO-IO PALETTE MODE-RAM SAMPLE-RAM`); searched after FORTH (its word list: `COMPUTER-WORDLIST`, a chain of its own in `forth.s`) |
 | **ROOT** | the search order's own words: `FORTH ONLY ALSO PREVIOUS DEFINITIONS ORDER WORDS GET-ORDER SET-ORDER FORTH-WORDLIST ROOT-WORDLIST`; always searched last, not part of `GET-ORDER` (`ORDER` shows it as `(ROOT)`) |
 | **SYSTEM** | the system's own variables: `CONTEXT #ORDER CURRENT VOC-LINK` (its word list: `SYSTEM-WORDLIST`, a chain of its own in `forth.s`) |
 | **EDITOR** | the block editor's own words, `ED-...` (`EDIT` itself is in FORTH) |
@@ -485,7 +491,7 @@ FORTH COMPUTER:
     search: COMPUTER COMPUTER (ROOT)
     definitions: FORTH  ok
     > ONLY FORTH       // ... but ROOT's are: back to FORTH COMPUTER
-    > $0F LEDS-IO !    // four LEDs lit
+    > BOARD-IO 8 + @ . // TICKS
     > ALSO SYSTEM  #ORDER @ .  PREVIOUS
 
 `WORDS` lists the first word list of the search order. A vocabulary of your own:
