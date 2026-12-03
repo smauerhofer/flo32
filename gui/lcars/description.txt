@@ -1,0 +1,20 @@
+1) the LCARS GUI must be usable with text and graphic content.
+2) the title, status and menu are normally text
+3) the height of the horizontal bar should be 12 pixel. the end of the bar must be rounded. the upper and lower border within the text is 2 pixel.
+4) the width of the vertical bar can vary, depending on how many character are displayed. the basi rule is 8*x+4 pixel. a 2 pixel border must be left and right. its size it at least 20 pixel.
+5) the content can be text of graphic. its position and size must be a multiple of 8. it can be splitted into 2 panes.
+6) there are 7 frame types:
+  - single (top-left single elbow)
+  - stacked (stacked split)
+  - open (open-sided frame)
+  - mirrored (mirrored frame)
+  - paired (paired header/footer)
+  - side (side-by-side split)
+  - closed (closed frame)
+7) the ellbow should be smooth. it possible color aliasing should be used.
+8) the background is black.
+9) horizontal and vertical bars can contain black lines to segment the content.
+10) there are 3 popup options:
+  - status (status message)
+  - confirm (confirmation)
+  - popup (popup menu)
