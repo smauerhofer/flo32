@@ -18,3 +18,7 @@
   - status (status message)
   - confirm (confirmation)
   - popup (popup menu)
+11) the FORTH for LCARS are defined in the dictionary "GUI"
+12) the LCARS source blocks start at block 10000. block 10000 must be an app block. "10000 load" must load and start the GUI. the word "LCARS" must restart the GUI.
+13) the GUI must be usable with keyboard and/or mouse. this means that menus or actions can also be activated with the keyboard.
+14) the GUI can be left at the top level when pressing the ESC key or click the ellbow with the mouse.
