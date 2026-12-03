@@ -47,7 +47,7 @@ The other registers (`forth.s`):
 | `F000_0000 - F000_1FFF` | 8 KB | the boot loader (block RAM), as before |
 | `FFFF_0000 - FFFF_FFFF` | | the I/O, as before (`../computer/README.md`) |
 
-The image is loaded at 0, as `os.s` is: one contiguous program from the vector table
+The image is loaded at 0: one contiguous program from the vector table
 on, and the dictionary right after it. The fixed part lives at the top of the RAM,
 below the screen, where it needs no room in the image (the BSS is not loaded, and
 the loader does not clear it). Its address hardly matters: the code reaches it
@@ -113,7 +113,7 @@ it, change `SYSTEM` in `memmap.inc`.
 | `0088`, `008C` | 8, 12 | `G_ERRADDR`, `G_ERRLEN` | the word an error is about |
 | `0090` | 16 | `G_ABORTMSG` | `ABORT"`: its message |
 | `0094` | 20 | `G_EXCPC` | an exception: where it happened |
-| `0098` | 24 | `G_LEDS` | `$FFFF_0200` |
+| `0098` | 24 | `G_BOARD` | `$FFFF_0200` (the board: BUTTONS, TICKS, CTRL) |
 | `009C` | 28 | `G_KTAB` | the keyboard's table |
 | `00A0` | 32 | `G_SD` | `$FFFF_0100`: the SD card |
 | `00A4` | 36 | `G_SDHC` | the card: -1 not started yet, 0 byte addresses (SDSC), 1 block addresses |
@@ -405,9 +405,9 @@ again the next time. `SD-INFO` shows what the CSD and the CID say.
 
 ## Changes to what is there
 
-- the image stays at 0, as `os.s`: `forth.cfg` links it there, `mp32img` without
+- the image stays at 0: `forth.cfg` links it there, `mp32img` without
   `--load`.
 - r30 and r31 are reserved (GP, UP): no handler and no code word may use them for
-  anything else (`os.s`'s handlers use them for `frames` and the video registers).
-- the LISP heap of `os.s` (1 MB .. 7.5 MB) moves to the free memory above the
+  anything else.
+- the LISP heap of the old demo OS (1 MB .. 7.5 MB) moves to the free memory above the
   dictionary.

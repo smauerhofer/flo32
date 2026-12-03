@@ -1,20 +1,20 @@
 # The mp32 computer on the Tang Nano 20K.
-#   make test       the boot loader and the operating system, then the whole computer
-#                   in simulation (computer_tb.v, with models of the SDRAM, the SPI
-#                   flash and the microSD card): it boots from each of the three
+#   make test       the boot loader, then the whole computer in simulation
+#                   (computer_tb.v, with models of the SDRAM, the SPI flash and the
+#                   microSD card): it boots an image of its own from each of the three
 #   make test-iodec the I/O decoder's board registers and the buttons (iodec_tb.v)
 #   make boot       only the boot loader: build/boot.hex (and boot.lst, boot.map)
-#   make os         only the operating system: build/os.img (and os.lst, os.map)
 #   make board      synthesize, place and route, pack: build/top.fs
 #   make flash      send it to the board (into its SRAM: gone after power-off)
 #   make burn       write it into the board's flash (stays)
-#   make os-burn    write build/os.img into the board's flash at $400000, where the
-#                   boot loader looks first (the bitstream at 0 stays)
+#   make os-burn    write the operating system (OS_IMG: FORTH, ../forth/build/forth.img,
+#                   made there) into the board's flash at $400000, where the boot
+#                   loader looks first (the bitstream at 0 stays)
 #   make os-send PORT=COM4
-#                   send build/os.img over the serial port, to a boot loader that
-#                   found nothing in the flash and on the card
+#                   send OS_IMG over the serial port, to a boot loader that found
+#                   nothing in the flash and on the card
 #   make boot-serial PORT=COM4
-#                   start the board again and boot build/os.img over the serial port:
+#                   start the board again and boot OS_IMG over the serial port:
 #                   loads the bitstream into the board (as make flash: that resets
 #                   it), waits until the boot loader asks for the image, sends it,
 #                   then shows what the board says (Ctrl-C to stop). For it the flash
@@ -31,8 +31,8 @@
 #
 # The assembler, the linker and mp32img come from ../toolchain/bin: build the
 # toolchain first (see ../toolchain/README.md). Everything is built in build/, where
-# the memory files (boot.hex, startfonts.hex, palette.hex, os.img) are put next to what
-# reads them.
+# the memory files (boot.hex, startfonts.hex, palette.hex) are put next to what reads
+# them.
 
 BUILD   ?= build
 DEVICE   = GW2AR-LV18QN88C8/I7
@@ -47,6 +47,8 @@ IMG      = $(TOOLS)/mp32img
 TOOLDEP  = $(wildcard $(TOOLS)/mp32as.dll $(TOOLS)/mp32ld.dll $(TOOLS)/Mp32.Core.dll)
 # where the image goes in the flash: FLASH_IMAGE in boot.s
 OS_FLASH = 0x400000
+# the operating system: FORTH (make it in ../forth first)
+OS_IMG  ?= ../forth/build/forth.img
 PORT    ?= COM4
 PYTHON  ?= python
 # boot-serial: how long to wait for the boot loader to ask for the image (s)
@@ -84,20 +86,6 @@ $(BUILD)/boot.o: boot.s $(TOOLDEP)
 $(BUILD)/boot.hex: $(BUILD)/boot.o boot.cfg $(TOOLDEP)
 	$(LD) -C boot.cfg -o $@ -m $(BUILD)/boot.map $(BUILD)/boot.o
 
-# ---------------------------------------------------------------- the operating system
-os: $(BUILD)/os.img
-
-$(BUILD)/os.o: os.s $(TOOLDEP)
-	mkdir -p $(BUILD)
-	$(AS) -o $@ -l $(BUILD)/os.lst $<
-
-$(BUILD)/os.bin: $(BUILD)/os.o os.cfg $(TOOLDEP)
-	$(LD) -C os.cfg -o $@ -m $(BUILD)/os.map $(BUILD)/os.o
-
-$(BUILD)/os.img: $(BUILD)/os.bin
-	$(IMG) -o $@ $<
-	$(IMG) --info $@
-
 $(BUILD)/%.hex: ../display/%.hex
 	mkdir -p $(BUILD)
 	cp $< $@
@@ -110,7 +98,7 @@ $(BUILD)/%.bin: ../display/%.hex ../display/tools/font_bin.py
 	$(PYTHON) ../display/tools/font_bin.py $< $@
 
 # ---------------------------------------------------------------- simulation
-test: $(BUILD)/computer_tb.vvp $(DATA) $(BUILD)/os.img
+test: $(BUILD)/computer_tb.vvp $(DATA)
 	cd $(BUILD) && vvp computer_tb.vvp
 
 $(BUILD)/computer_tb.vvp: computer_tb.v $(COMPUTER) $(MODELS)
@@ -149,21 +137,21 @@ flash: $(BUILD)/top.fs
 burn: $(BUILD)/top.fs
 	openFPGALoader -b tangnano20k -f $<
 
-os-burn: $(BUILD)/os.img
+os-burn: $(OS_IMG)
 	openFPGALoader -b tangnano20k --external-flash -o $(OS_FLASH) --file-type bin $<
 
-os-send: $(BUILD)/os.img
+os-send: $(OS_IMG)
 	$(PYTHON) boot_serial.py --port $(PORT) --image $< --send-only
 
 # The port is opened before the bitstream goes in, so nothing the board says is
 # missed; the loader's lines are shown until it asks for the image, then the image
 # goes out and the rest is shown.
-boot-serial: $(BUILD)/top.fs $(BUILD)/os.img
+boot-serial: $(BUILD)/top.fs $(OS_IMG)
 	$(PYTHON) boot_serial.py --port $(PORT) --bitstream $(BUILD)/top.fs \
-		--image $(BUILD)/os.img --wait $(WAIT)
+		--image $(OS_IMG) --wait $(WAIT)
 
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all boot os test test-iodec board flash burn os-burn os-send boot-serial fonts-sd clean
-.PRECIOUS: $(BUILD)/%.json $(BUILD)/boot.o $(BUILD)/os.o $(BUILD)/os.bin
+.PHONY: all boot test test-iodec board flash burn os-burn os-send boot-serial fonts-sd clean
+.PRECIOUS: $(BUILD)/%.json $(BUILD)/boot.o

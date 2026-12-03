@@ -13,8 +13,8 @@
 //   LEDs           none left: LED0 .. LED3's pins (15 .. 18) are the four interrupt
 //                  inputs (../extint/extint.v; an LED lights while its input is low),
 //                  LED4's pin (19) is the RTC's SQW (LED4 lights while SQW is low),
-//                  LED5's pin (20) is not used: its I/O cell is kept. LEDS (iodec.v)
-//                  is still there, but drives nothing
+//                  LED5's pin (20) is not used: its I/O cell is kept. There is no
+//                  LEDS register any more
 //   USB-C          the serial port to the PC (the BL616), 115,200 baud 8N1
 //   HDMI           640 x 480 at 60 Hz
 //   microSD        in SPI mode
@@ -108,13 +108,12 @@ module top #(
     end
 
     // ================================================================ the computer
-    wire [5:0] leds;
     wire [9:0] blue_code, green_code, red_code;
     wire       rtc_scl_low, rtc_sda_low;
 
     computer #(.RD_LAT(3), .RD_NEG(1)) mp32 (   // see computer.v
         .clk(cpu_clk), .pixel_clk(pixel_clk), .reset(reset),
-        .buttons({s2[1], s1[1]}), .leds(leds), .s1_reset(s1_reset),
+        .buttons({s2[1], s1[1]}), .s1_reset(s1_reset),
         .uart_rx(rx[1]), .uart_tx(uart_tx),
         .sd_clk(sd_clk), .sd_mosi(sd_mosi), .sd_miso(sd_miso), .sd_cs_n(sd_cs_n),
         .flash_clk(flash_clk), .flash_mosi(flash_mosi), .flash_miso(flash_miso),
@@ -134,7 +133,6 @@ module top #(
         .pc()
     );
 
-    // leds: the LEDS register goes nowhere (its pins are inputs now)
 
     // the I2C lines: pulled low, or let go (the pull-ups make them 1)
     assign rtc_scl = rtc_scl_low ? 1'b0 : 1'bz;

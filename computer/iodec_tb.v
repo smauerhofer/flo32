@@ -1,4 +1,4 @@
-// iodec_tb.v: tests the board's registers of iodec.v (LEDS, BUTTONS, TICKS, CTRL) and
+// iodec_tb.v: tests the board's registers of iodec.v (BUTTONS, TICKS, CTRL) and
 // the buttons' interrupt (line 14, vector 30), at 42 MHz.
 //
 //   make test-iodec
@@ -29,7 +29,6 @@ module iodec_tb;
     reg  [31:0] io_wdata = 0;
     wire [31:0] io_rdata;
     wire        io_ready;
-    wire [5:0]  leds;
     reg  [1:0]  buttons = 2'b00;
     wire        s1_reset, irq;
     wire [7:0]  irq_num;
@@ -45,7 +44,7 @@ module iodec_tb;
         .timer_sel(), .timer_rdata(32'h0), .timer_ready(1'b0),
         .audio_sel(), .audio_addr(), .audio_rdata(32'h0), .audio_ready(1'b0),
         .vid_sel(), .vid_addr(), .vid_rdata(32'h0), .vid_ready(1'b0),
-        .leds(leds), .buttons(buttons), .s1_reset(s1_reset),
+        .buttons(buttons), .s1_reset(s1_reset),
         .irq_lines(16'h0000), .irq(irq), .irq_num(irq_num),
         .irq_ack(1'b0), .irq_ack_num(8'h00)
     );
@@ -103,8 +102,8 @@ module iodec_tb;
         check(s1_reset, 1, "s1_reset after reset");
         check(irq, 0, "irq after reset");
 
-        // the LEDs still work
-        write(LEDS, 32'h2A);  read(LEDS); check(rd, 32'h2A, "LEDS");
+        // +0, once LEDS, reads 0 and takes no write
+        write(LEDS, 32'h2A);  read(LEDS); check(rd, 32'h0, "no LEDS register");
 
         // ---- S1IE without S1INT stays 0
         write(CTRL, 32'h2);   read(CTRL); check(rd, 32'h0, "S1IE without S1INT");

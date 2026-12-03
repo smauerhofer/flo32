@@ -3,7 +3,7 @@
 
   python boot_serial.py --port COM4                 load build/top.fs into the board,
                                                     wait for the boot loader to ask,
-                                                    send build/os.img, show the rest
+                                                    send the image, show the rest
   python boot_serial.py --port COM4 --no-load       the same without loading the
                                                     bitstream (press S1 yourself)
   python boot_serial.py --port COM4 --send-only     only send the image, at once
@@ -166,7 +166,7 @@ def main():
     ap.add_argument("--port", default="COM4")
     ap.add_argument("--baud", type=int, default=115200)
     ap.add_argument("--bitstream", default="build/top.fs")
-    ap.add_argument("--image", default="build/os.img")
+    ap.add_argument("--image", default="../forth/build/forth.img")
     ap.add_argument("--wait", type=float, default=30.0,
                     help="seconds to wait for the boot loader to ask (default 30)")
     ap.add_argument("--no-load", action="store_true", help="do not load the bitstream")

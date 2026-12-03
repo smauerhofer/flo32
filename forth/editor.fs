@@ -127,9 +127,9 @@ $790000 CONSTANT PIXEL-RAM
 $FFFF0000 CONSTANT UART-IO
 // SD-IO ( -- a ) the microSD card: +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE
 $FFFF0100 CONSTANT SD-IO
-// LEDS-IO ( -- a ) the board: +0 LEDS (bits 5..0, 1 lit; no LED left), +4 BUTTONS (bit 0 S1, bit 1
-// S2), +8 TICKS, +12 CTRL (the buttons' interrupts)
-$FFFF0200 CONSTANT LEDS-IO
+// BOARD-IO ( -- a ) the board: +4 BUTTONS (bit 0 S1, bit 1 S2), +8 TICKS, +12 CTRL
+// (the buttons' interrupts)
+$FFFF0200 CONSTANT BOARD-IO
 // SOUND-IO ( -- a ) the sound: +0 DATA, +4 STATUS, +8 CTRL, +12 DIV, +16 TONE, +20 LEN,
 // +24 BSTATUS, +28 BLEN, +32 READY
 $FFFF0300 CONSTANT SOUND-IO
@@ -147,7 +147,7 @@ $FFFF0400 CONSTANT IRQC-IO
 // FLASH-IO ( -- a ) the SPI flash: +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE
 $FFFF0500 CONSTANT FLASH-IO
 // EXT-IO ( -- a ) the four interrupt inputs (LED0 .. LED3's pins): +0 PINS, +4 FLAGS,
-// +8 IE, +12 MODE, +16 FILTER
+// +8 CTRL (4 bits per input k at 4k: EN, LEVEL, POL, FILTER)
 $FFFF0A00 CONSTANT EXT-IO
 // KBD-IO ( -- a ) the keyboard and the mouse: +0 STATUS, +4 KEYS0, +8 KEYS1, +12 MOUSE,
 // +16 BUTTONS, +20 LEDS, +24 CTRL
@@ -183,7 +183,7 @@ $FFFFC000 CONSTANT SAMPLE-RAM
 // CPU-HZ ( -- u ) the processor's ticks a second (the timers' FREQ: 42,000,000)
 : CPU-HZ ( -- u )  TIMER-IO 32 + @ ;
 // CYCLES ( -- u ) the processor's ticks so far (the board's TICKS; round at 2^32: 102 s)
-: CYCLES ( -- u )  LEDS-IO 8 + @ ;
+: CYCLES ( -- u )  BOARD-IO 8 + @ ;
 // MS ( u -- ) wait u milliseconds (MILLIS); the other tasks run meanwhile
 : MS ( u -- )  MILLIS @ +  BEGIN PAUSE  MILLIS @ OVER - 0>= UNTIL  DROP ;
 // T1-START ( us -- ) timer 1: a period of us microseconds (1 .. 50,000,000), from now
@@ -200,54 +200,53 @@ $FFFFC000 CONSTANT SAMPLE-RAM
 // once, then T1-WAIT each round); the other tasks run meanwhile
 : T1-WAIT ( -- )  BEGIN PAUSE T1? UNTIL ;
 
-// ================================================================ LEDs and buttons
-// The board's LEDs: none left (LED0 .. LED3's pins are the interrupt inputs, LED4's
-// the real-time clock's SQW, LED5's is not used); LEDS-IO still keeps bits 5..0, so the
-// LED words below still work, but light nothing. The two buttons: S1 is the reset unless S1-BUTTON makes it a button; S2 held at COLD skips
-// the startup block. A press is debounced and remembered until BUTTON? takes it.
-
-// LEDS@ ( -- x ) the board's LEDs: bits 5..0, 1 lit
-: LEDS@ ( -- x )  LEDS-IO @ 63 AND ;
-// LEDS! ( x -- ) set the board's LEDs: bits 5..0, 1 lit
-: LEDS! ( x -- )  63 AND LEDS-IO ! ;
-// LED-ON ( n -- ) LED n (0 .. 5) on
-: LED-ON ( n -- )  1 SWAP LSHIFT LEDS@ OR LEDS! ;
-// LED-OFF ( n -- ) LED n (0 .. 5) off
-: LED-OFF ( n -- )  1 SWAP LSHIFT INVERT LEDS@ AND LEDS! ;
-// LED-TOGGLE ( n -- ) LED n (0 .. 5) the other way
-: LED-TOGGLE ( n -- )  1 SWAP LSHIFT LEDS@ XOR LEDS! ;
 // ================================================================ the interrupt inputs
-// Four inputs on LED0 .. LED3's pins (15 .. 18), 3.3 V, pulled up: input k's event
-// (MODE: 0 a falling edge, 1 rising, 2 both, 3 low) sets its flag; with IE it
-// interrupts on line 7, 9, 11, 13 (vectors 23, 25, 27, 29; the kernel has no handler
-// for them: FORTH asks with EXT?). FILTER debounces (12.5 ms) for switches.
+// Four inputs on LED0 .. LED3's pins (15 .. 18), 3.3 V, pulled up. CTRL holds 4 bits
+// for each input k, at bit 4k: EN, its flag interrupts; LEVEL, 0 an edge, 1 a level;
+// the polarity POL, for an edge 0 falling, 1 rising, for a level 0 low, 1 high; and
+// FILTER, debounced (12.5 ms, for switches). The event sets the flag (a level: the
+// flag follows it), with EN 0 too; with EN it interrupts on line 7, 9, 11, 13 (vectors
+// 23, 25, 27, 29; the kernel has no handler for them: FORTH asks with EXT?). After
+// reset: all 0.
 
 // EXT@ ( -- x ) the inputs now: bits 3..0 (1 high)
 : EXT@ ( -- x )  EXT-IO @ 15 AND ;
 // EXT? ( k -- f ) input k (0 .. 3) had its event since it was last asked (clears it)
 : EXT? ( k -- f )
     1 SWAP 3 AND LSHIFT  DUP EXT-IO 4 + @ AND IF EXT-IO 4 + ! TRUE ELSE DROP FALSE THEN ;
-// EXT-MODE ( mode k -- ) input k's event: 0 a falling edge, 1 rising, 2 both, 3 low
-: EXT-MODE ( mode k -- )
-    3 AND 2* >R  3 AND R@ LSHIFT  3 R> LSHIFT INVERT EXT-IO 12 + @ AND OR  EXT-IO 12 + ! ;
+// (EXT-CTRL) ( x mask k -- ) the bits of mask in input k's 4 bits of CTRL to x's
+: (EXT-CTRL) ( x mask k -- )
+    3 AND 2* 2* >R  R@ LSHIFT  SWAP R> LSHIFT SWAP
+    DUP INVERT EXT-IO 8 + @ AND >R  AND R> OR  EXT-IO 8 + ! ;
+// EXT-CTRL! ( x k -- ) input k's 4 bits of CTRL: bit 0 EN, 1 LEVEL, 2 POL, 3 FILTER
+: EXT-CTRL! ( x k -- )  15 SWAP (EXT-CTRL) ;
+// EXT-MODE ( mode k -- ) input k's event (its LEVEL and POL): 0 a falling edge, 1 a
+// rising edge, 2 the level low, 3 the level high
+: EXT-MODE ( mode k -- )  >R  DUP 1 AND 2* 2* SWAP 2 AND OR  6 R> (EXT-CTRL) ;
+// EXT-IRQ ( f k -- ) input k's flag interrupts (f true: EN) or not
+: EXT-IRQ ( f k -- )  >R IF 1 ELSE 0 THEN 1 R> (EXT-CTRL) ;
 // EXT-FILTER ( f k -- ) input k debounced (f true) or not
-: EXT-FILTER ( f k -- )
-    1 SWAP 3 AND LSHIFT  SWAP IF EXT-IO 16 + @ OR ELSE INVERT EXT-IO 16 + @ AND THEN
-    EXT-IO 16 + ! ;
+: EXT-FILTER ( f k -- )  >R IF 8 ELSE 0 THEN 8 R> (EXT-CTRL) ;
+
+// ================================================================ the buttons
+// The board's two buttons (its LEDs are gone: LED0 .. LED3's pins are the interrupt
+// inputs, LED4's the real-time clock's SQW, LED5's is not used). S1 is the reset
+// unless S1-BUTTON makes it a button; S2 held at COLD skips the startup block. A press
+// is debounced and remembered until BUTTON? takes it.
 
 // BUTTONS@ ( -- x ) the buttons as they are now: bit 0 S1, bit 1 S2 (1 pressed)
-: BUTTONS@ ( -- x )  LEDS-IO 4 + @ 3 AND ;
+: BUTTONS@ ( -- x )  BOARD-IO 4 + @ 3 AND ;
 // BUTTON? ( n -- f ) button n (1 S1, 2 S2) pressed since the last BUTTON? n; S1 only
 // after S1-BUTTON
 : BUTTON? ( n -- f )
-    7 + 1 SWAP LSHIFT  LEDS-IO 12 + @  2DUP AND IF
-        7 AND OR LEDS-IO 12 + !  TRUE
+    7 + 1 SWAP LSHIFT  BOARD-IO 12 + @  2DUP AND IF
+        7 AND OR BOARD-IO 12 + !  TRUE
     ELSE 2DROP FALSE THEN ;
 // S1-BUTTON ( -- ) S1 a button for BUTTON?, no longer the reset (S1-RESET: the reset
 // again; until then only a new bitstream or power brings the reset back)
-: S1-BUTTON ( -- )  LEDS-IO 12 + @ 6 AND  $101 OR  LEDS-IO 12 + ! ;
+: S1-BUTTON ( -- )  BOARD-IO 12 + @ 6 AND  $101 OR  BOARD-IO 12 + ! ;
 // S1-RESET ( -- ) S1 the reset again (held: the whole computer starts again)
-: S1-RESET ( -- )  LEDS-IO 12 + @ 4 AND  LEDS-IO 12 + ! ;
+: S1-RESET ( -- )  BOARD-IO 12 + @ 4 AND  BOARD-IO 12 + ! ;
 
 // ================================================================ the sound
 // The board's amplifier and speaker (SOUND-IO). TONE plays a square wave made in the
@@ -867,14 +866,36 @@ VARIABLE ED-X
 VARIABLE ED-Y
 // ED-COLOURS ( ink paper -- ) the colours to write in (of the palette)
 : ED-COLOURS ( ink paper -- )  16 LSHIFT SWAP 24 LSHIFT OR ED-ATTR ! ;
-// ED-NORMAL ( -- ) write in green on black
+// The text (the 56 lines and the title) stays green on black; the areas around it
+// each have a pastel colour of their own (palette 16 + 36 r + 6 g + b, r g b 0 .. 5):
+//   82 green  153 pastel blue  189 lavender  223 peach  229 pale yellow
+//   218 pink  159 pale cyan  104 periwinkle  236 dark grey  0 black
+// ED-NORMAL ( -- ) write in green on black (the text and the title)
 : ED-NORMAL ( -- )  82 0 ED-COLOURS ;
-// ED-INVERSE ( -- ) write in black on green
-: ED-INVERSE ( -- )  0 82 ED-COLOURS ;
-// ED-DIM ( -- ) write in dark green on black
-: ED-DIM ( -- )  28 0 ED-COLOURS ;
-// ED-BRIGHT ( -- ) write in yellow on black (the messages)
-: ED-BRIGHT ( -- )  226 0 ED-COLOURS ;
+// ED-HEAD ( -- ) write in black on pastel blue (the header's labels)
+: ED-HEAD ( -- )  0 153 ED-COLOURS ;
+// ED-ALERT ( -- ) write in black on pink (CHANGED in the header)
+: ED-ALERT ( -- )  0 218 ED-COLOURS ;
+// ED-RULE ( -- ) write in lavender on black (the ruler)
+: ED-RULE ( -- )  189 0 ED-COLOURS ;
+// ED-NUM ( -- ) write in peach on black (the line numbers)
+: ED-NUM ( -- )  223 0 ED-COLOURS ;
+// ED-MARK ( -- ) write in black on pale yellow (the cursor's column and line marked)
+: ED-MARK ( -- )  0 229 ED-COLOURS ;
+// ED-FRAME ( -- ) write in periwinkle on black (the bars around the text)
+: ED-FRAME ( -- )  104 0 ED-COLOURS ;
+// ED-STAT ( -- ) write in pale cyan on dark grey (the status row)
+: ED-STAT ( -- )  159 236 ED-COLOURS ;
+// ED-BRIGHT ( -- ) write in pale yellow on dark grey (the status row's messages)
+: ED-BRIGHT ( -- )  229 236 ED-COLOURS ;
+// ED-INPUT ( -- ) write in green on dark grey (a number typed in the status row)
+: ED-INPUT ( -- )  82 236 ED-COLOURS ;
+// ED-KEYNUM ( -- ) write in pink on black (a function key's number)
+: ED-KEYNUM ( -- )  218 0 ED-COLOURS ;
+// ED-KEYNAME ( -- ) write in black on lavender (a function key's name)
+: ED-KEYNAME ( -- )  0 189 ED-COLOURS ;
+// ED-GAP ( -- ) write on black (the gaps between the function keys)
+: ED-GAP ( -- )  189 0 ED-COLOURS ;
 // ED-AT ( col row -- ) write there next
 : ED-AT ( col row -- )  ED-Y ! ED-X ! ;
 // ED-EMIT ( c -- ) the character c at ED-X ED-Y (a control code as a space; past
@@ -1013,29 +1034,30 @@ CREATE ED-MSG 0 , 0 ,
 VARIABLE ED-TITLE-COL
 // ED-HEADER ( -- ) draw row 0
 : ED-HEADER ( -- )
-    0 0 ED-AT ED-INVERSE  S"  BLOCK " ED-TYPE  ED-BLK @ 7 ED-.R  S"   TITLE " ED-TYPE
+    0 0 ED-AT ED-HEAD  S"  BLOCK " ED-TYPE  ED-BLK @ 7 ED-.R  S"   TITLE " ED-TYPE
     ED-X @ ED-TITLE-COL !  ED-NORMAL ED-TITLE 32 ED-TYPE
-    ED-INVERSE S"   NEXT " ED-TYPE  ED-BUF 36 + @ 7 ED-.R
-    ED-CHANGED? @ IF S"  CHANGED" ELSE S"         " THEN ED-TYPE  ED-EOL ;
+    ED-HEAD S"   NEXT " ED-TYPE  ED-BUF 36 + @ 7 ED-.R  BL ED-EMIT
+    ED-CHANGED? @ IF ED-ALERT S"  CHANGED " ED-TYPE ED-HEAD ELSE S"          " ED-TYPE THEN
+    ED-EOL ;
 // ED-RULER-CHAR ( i -- c ) the ruler over column i: the tens, + at the fives, dots
 : ED-RULER-CHAR ( i -- c )
     1+ DUP 10 MOD 0= IF 10 / 10 MOD [CHAR] 0 + EXIT THEN
     5 MOD 0= IF [CHAR] + ELSE [CHAR] . THEN ;
 // ED-RULER ( -- ) draw row 1
 : ED-RULER ( -- )
-    0 1 ED-AT ED-DIM 4 ED-SPACES
+    0 1 ED-AT ED-RULE 4 ED-SPACES
     72 0 DO
-        I ED-COL @ = ED-TITLE? @ 0= AND IF ED-INVERSE ELSE ED-DIM THEN
+        I ED-COL @ = ED-TITLE? @ 0= AND IF ED-MARK ELSE ED-RULE THEN
         I ED-RULER-CHAR ED-EMIT
     LOOP
-    ED-DIM ED-EOL ;
+    ED-RULE ED-EOL ;
 // ED-DRAW-LINE ( l -- ) draw line l (screen row l + 2)
 : ED-DRAW-LINE ( l -- )
     DUP 2 + 0 SWAP ED-AT
-    DUP ED-ROW @ = ED-TITLE? @ 0= AND IF ED-INVERSE ELSE ED-DIM THEN  DUP 2 ED-.R
-    ED-DIM BL ED-EMIT [CHAR] | ED-EMIT
+    DUP ED-ROW @ = ED-TITLE? @ 0= AND IF ED-MARK ELSE ED-NUM THEN  DUP 2 ED-.R
+    ED-FRAME BL ED-EMIT [CHAR] | ED-EMIT
     ED-NORMAL ED-LINE 72 ED-TYPE
-    ED-DIM [CHAR] | ED-EMIT ED-EOL ;
+    ED-FRAME [CHAR] | ED-EMIT ED-EOL ;
 // ED-.0R ( u w -- ) u in w decimal digits, with leading 0s
 : ED-.0R ( u w -- )  >R 0 <# R> 0 ?DO # LOOP #> ED-TYPE ;
 // ED-STAMP ( secs -- ) a time stamp (the seconds since 2020-01-01): yyyy-mm-dd hh:mm
@@ -1051,7 +1073,7 @@ VARIABLE ED-TITLE-COL
     4 = IF S" doc  " ELSE S" ?    " THEN ;
 // ED-STATUS ( -- ) draw row 58
 : ED-STATUS ( -- )
-    0 58 ED-AT ED-DIM
+    0 58 ED-AT ED-STAT
     ED-INSERT? @ IF S"  INS" ELSE S"  OVR" THEN ED-TYPE
     2 ED-SPACES ED-ROW @ 2 ED-.R [CHAR] : ED-EMIT ED-COL @ 2 ED-.0R
     S"   v" ED-TYPE ED-BUF 44 + @ 4 ED-.R
@@ -1065,15 +1087,36 @@ VARIABLE ED-TITLE-COL
             S" modified " ED-TYPE ED-BUF 52 + @ ED-STAMP
         ELSE S" never written" ED-TYPE THEN
     THEN  ED-EOL ;
-// ED-FKEY ( a n u -- ) the function key u in the bottom row: its number, its name
-: ED-FKEY ( a n u -- )  ED-NORMAL DUP 10 < IF 1 ELSE 2 THEN ED-.R  ED-INVERSE ED-TYPE  ED-DIM BL ED-EMIT ;
+// ED-HOTS ( -- a ) the bottom row's places a click presses a key at: 14 of 3 cells,
+// the first column, the column after the last, the key (ED-KEYS fills it)
+CREATE ED-HOTS 14 3 * CELLS ALLOT
+// ED-#HOTS ( -- a ) how many of ED-HOTS are filled
+VARIABLE ED-#HOTS
+// ED-HOT ( col x -- ) a click from column col to ED-X (not including it) presses key x
+: ED-HOT ( col x -- )
+    ED-#HOTS @ 14 < IF
+        ED-#HOTS @ 3 * CELLS ED-HOTS + >R
+        R@ 2 CELLS + !  R@ !  ED-X @ R> CELL+ !  1 ED-#HOTS +!
+    ELSE 2DROP THEN ;
+// ED-HOT@ ( col -- x ) the key a click at column col of the bottom row presses (0: none)
+: ED-HOT@ ( col -- x )
+    ED-#HOTS @ 0 ?DO
+        I 3 * CELLS ED-HOTS +  2DUP 2@ SWAP WITHIN IF NIP 2 CELLS + @ UNLOOP EXIT THEN DROP
+    LOOP  DROP 0 ;
+// ED-FKEY ( a n u -- ) the function key u in the bottom row: its number, its name (a
+// click on them presses it)
+: ED-FKEY ( a n u -- )
+    ED-X @ >R  DUP >R
+    ED-KEYNUM DUP 10 < IF 1 ELSE 2 THEN ED-.R  ED-KEYNAME ED-TYPE
+    R> 1- K-F1 +  R> SWAP ED-HOT  ED-GAP BL ED-EMIT ;
 // ED-KEYS ( -- ) draw row 59
 : ED-KEYS ( -- )
-    0 59 ED-AT
+    0 59 ED-AT  0 ED-#HOTS !
     S" Title" 1 ED-FKEY  S" Save" 2 ED-FKEY  S" Restore" 3 ED-FKEY  S" Next" 4 ED-FKEY
     S" +Line" 5 ED-FKEY  S" -Line" 6 ED-FKEY  S" Type" 7 ED-FKEY
     S" Exit" 10 ED-FKEY  S" Shad#" 11 ED-FKEY  S" Shadow" 12 ED-FKEY
-    ED-DIM S"  PgUp/Dn" ED-TYPE  ED-EOL ;      // 80 columns (ED-EMIT cuts the rest)
+    ED-KEYNUM BL ED-EMIT  ED-X @ S" PgUp" ED-TYPE K-PRIOR ED-HOT
+    ED-X @ S" /Dn" ED-TYPE K-NEXT ED-HOT  ED-EOL ;      // 80 columns (ED-EMIT cuts the rest)
 // ED-DRAW ( -- ) draw what changed: the rows around the text always, the lines all or
 // only the cursor's (and the one it left)
 : ED-DRAW ( -- )
@@ -1084,9 +1127,59 @@ VARIABLE ED-TITLE-COL
         ED-OLDROW @ ED-DRAW-LINE  ED-ROW @ ED-DRAW-LINE
     THEN
     ED-ROW @ ED-OLDROW !  ED-STATUS ;
+// ED-CURSOR-XY ( -- col row ) the screen cell of the editor's cursor
+: ED-CURSOR-XY ( -- col row )
+    ED-TITLE? @ IF ED-TCOL @ ED-TITLE-COL @ + 0 ELSE ED-COL @ 4 + ED-ROW @ 2 + THEN ;
 // ED-CURSOR ( -- ) the screen's cursor (KEY shows it) where the editor's is
-: ED-CURSOR ( -- )
-    ED-TITLE? @ IF ED-TCOL @ ED-TITLE-COL @ + 0 ELSE ED-COL @ 4 + ED-ROW @ 2 + THEN AT-XY ;
+: ED-CURSOR ( -- )  ED-CURSOR-XY AT-XY ;
+
+// ================================================================ the mouse
+// EDIT follows the mouse (MOUSE-ON): a click of the left button puts the cursor on the
+// character under the pointer, in the text (a click on a line's number or a bar: the
+// line's first or last column) or in the title. ED-WAIT waits for a key or a click,
+// so it shows the cursor itself (the cell's FLASH bit, as KEY does).
+
+// ED-K-CLICK ( -- x ) what ED-WAIT gives for a click of the left button (no key's code)
+$1FF CONSTANT ED-K-CLICK
+// ED-MOUSE-WAS ( -- a ) MOUSE-FLAGS as EDIT found them (put back at the end)
+VARIABLE ED-MOUSE-WAS
+// ED-CELL ( col row -- a ) the screen cell col row in the text memory
+: ED-CELL ( col row -- a )  80 * + CELLS TEXT-RAM + ;
+// ED-FLASH ( f -- ) the cursor's cell flashing (true) or not (FLASH: bit 14)
+: ED-FLASH ( f -- )
+    ED-CURSOR-XY ED-CELL DUP @ $4000 INVERT AND  ROT IF $4000 OR THEN  SWAP ! ;
+// ED-WAIT ( -- x ) the next key (EKEY), or ED-K-CLICK for a click of the left button;
+// the cursor flashes meanwhile
+: ED-WAIT ( -- x )
+    TRUE ED-FLASH
+    BEGIN
+        KEY? IF FALSE ED-FLASH EKEY EXIT THEN
+        0 MOUSE-CLICK? IF FALSE ED-FLASH ED-K-CLICK EXIT THEN
+        PAUSE
+    AGAIN ;
+// ED-CLICK ( -- x ) a click where the pointer is: on the title (row 0) or a line of
+// the text (rows 2 .. 57) the cursor there (x 0); on a function key of the bottom row
+// (or PgUp, Dn) that key, x; anywhere else nothing (x 0)
+: ED-CLICK ( -- x )
+    MOUSE-CELL                                          ( col row )
+    DUP 0= IF
+        DROP ED-TITLE-COL @ -  DUP 0 32 WITHIN IF
+            ED-TCOL !  TRUE ED-TITLE? !
+        ELSE DROP THEN 0 EXIT
+    THEN
+    DUP 2 58 WITHIN IF
+        2 - ED-ROW !  4 - 0 MAX 71 MIN ED-COL !  FALSE ED-TITLE? ! 0 EXIT
+    THEN
+    59 = IF ED-HOT@ ELSE DROP 0 THEN ;
+// ED-MOUSE-ON ( -- ) EDIT starts: the mouse followed and its pointer shown (where it
+// was, when it was already followed), no click from before
+: ED-MOUSE-ON ( -- )
+    MOUSE-FLAGS @ DUP ED-MOUSE-WAS !
+    IF MOUSE-SHOW ELSE MOUSE-ON THEN  0 MOUSE-CLICK? DROP ;
+// ED-MOUSE-OFF ( -- ) EDIT ends: the mouse as EDIT found it
+: ED-MOUSE-OFF ( -- )
+    ED-MOUSE-WAS @ DUP 0= IF DROP MOUSE-OFF EXIT THEN
+    3 = IF MOUSE-SHOW ELSE MOUSE-HIDE THEN ;
 
 // ================================================================ editing
 // ED-PRINTABLE? ( x -- f ) a character that goes into the text (32 .. 126, 160 .. 255)
@@ -1130,7 +1223,7 @@ VARIABLE ED-FRESH?
 : ED-ASK ( a n u0 -- u true | false )
     >R  TRUE ED-FRESH? !
     BEGIN
-        0 58 ED-AT ED-BRIGHT 2DUP ED-TYPE  ED-NORMAL R@ 0 ED-.R
+        0 58 ED-AT ED-BRIGHT 2DUP ED-TYPE  ED-INPUT R@ 0 ED-.R
         ED-X @ ED-EOL 58 AT-XY
         EKEY
         DUP 13 = IF DROP 2DROP R> TRUE EXIT THEN
@@ -1145,7 +1238,8 @@ VARIABLE ED-FRESH?
 // ED-SET ( a n u0 offset -- ) F4, F11: ask for a block number (u0 to start with), into
 // the header at offset (a change only when it differs)
 : ED-SET ( a n u0 offset -- )
-    >R ED-ASK IF
+    >R ED-ASK  0 MOUSE-CLICK? DROP      // a click while asking: dropped
+    IF
         ED-BUF R@ + 2DUP @ <> IF ! ED-CHANGE ELSE 2DROP THEN
     THEN R> DROP ;
 // ED-SHADOW-U0 ( -- u ) F11 starts with: the shadow block; none: an even block u + 1
@@ -1190,10 +1284,13 @@ VARIABLE ED-FRESH?
     DUP 8 = OVER 127 = OR IF DROP ED-TCOL @ IF -1 ED-TCOL +! ED-T-DEL THEN EXIT THEN
     DUP ED-PRINTABLE? IF ED-TITLE ED-TCOL @ + C!  ED-TCOL @ 1+ 31 MIN ED-TCOL !  ED-CHANGE EXIT THEN
     DROP ;
-// ED-KEY ( x -- ) a key: the function keys, Insert, Page Up / Down, then the title's
-// or the text's keys
+// ED-KEY ( x -- ) a key: a click (ED-K-CLICK; on the bottom row its key), the function keys, Insert, Page Up /
+// Down, then the title's or the text's keys
 : ED-KEY ( x -- )
     0 0 ED-SAY
+    DUP ED-K-CLICK = IF                 // a click: the key it pressed, or done
+        DROP ED-CLICK ?DUP 0= IF FALSE ED-ARMED? ! EXIT THEN
+    THEN
     DUP K-F1 9 + <> IF FALSE ED-ARMED? ! THEN
     DUP K-F1 = IF DROP ED-TITLE? @ 0= ED-TITLE? ! EXIT THEN
     DUP K-F1 1 + = IF DROP ED-SAVE EXIT THEN
@@ -1209,10 +1306,10 @@ VARIABLE ED-FRESH?
     DUP K-F1 10 + = IF DROP S" shadow block (0: none): " ED-SHADOW-U0 40 ED-SET EXIT THEN
     DUP K-F1 11 + = IF DROP ED-FLIP EXIT THEN
     ED-TITLE? @ IF ED-TITLE-KEY ELSE ED-TEXT-KEY THEN ;
-// ED-LOOP ( -- ) draw, wait for a key, do it; until F10
+// ED-LOOP ( -- ) draw, wait for a key or a click, do it; until F10
 : ED-LOOP ( -- )
     FALSE ED-DONE? !  FALSE ED-ARMED? !
-    BEGIN ED-DRAW ED-CURSOR EKEY ED-KEY ED-DONE? @ UNTIL ;
+    BEGIN ED-DRAW ED-CURSOR ED-WAIT ED-KEY ED-DONE? @ UNTIL ;
 FORTH-WORDLIST SET-CURRENT            // EDIT into FORTH, EDITOR still searched
 
 // EDIT ( u -- ) edit source block u on the whole screen. F1 title / text, F2 write the
@@ -1220,16 +1317,19 @@ FORTH-WORDLIST SET-CURRENT            // EDIT into FORTH, EDITOR still searched
 // insert / delete a line, F7 the block's type, Page Up / Page Down the block 2
 // before / after, Insert
 // insert / overwrite, F10 exit, F11 set the shadow block, F12 go to it (from a shadow block:
-// back to its source block). The screen comes back as it was. A directory block
+// back to its source block). A click of the mouse's left button puts the cursor on
+// the character under the pointer (the text or the title); a click on a function key
+// in the bottom row (or PgUp, Dn) is that key. The screen and the mouse
+// come back as they were. A directory block
 // (FILE): -265, it is not changed.
 : EDIT ( u -- )
     DUP BLOCK @ $900DF11E = IF -265 THROW THEN   // not there: the error now
     BASE @ >R DECIMAL                   // the numbers in decimal (BASE back after)
     ED-SCREEN SCREEN-SAVE
     TEXT 0 60 TEXT-WINDOW
-    TRUE ED-INSERT? !  0 ED-OLDROW !
+    TRUE ED-INSERT? !  0 ED-OLDROW !  ED-MOUSE-ON
     ['] ED-LOAD CATCH ?DUP 0= IF ['] ED-LOOP CATCH THEN
-    ED-SCREEN SCREEN-RESTORE
+    ED-MOUSE-OFF  ED-SCREEN SCREEN-RESTORE
     R> BASE !  THROW ;
 
 ONLY FORTH DEFINITIONS

@@ -191,7 +191,7 @@ G_ERRADDR   = $88 - $80         ; the word the error is about (its name) ...
 G_ERRLEN    = $8C - $80         ; ... and its length
 G_ABORTMSG  = $90 - $80         ; ABORT": the message (a counted string)
 G_EXCPC     = $94 - $80         ; an exception: where it happened
-G_LEDS      = $98 - $80         ; $FFFF_0200 the LEDs
+G_BOARD     = $98 - $80         ; $FFFF_0200 the board: BUTTONS, TICKS, CTRL
 G_KTAB      = $9C - $80         ; the keyboard's table (key codes to characters)
 ; the SD card and the blocks
 G_SD        = $A0 - $80         ; $FFFF_0100 the card

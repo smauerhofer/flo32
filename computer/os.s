@@ -5,8 +5,7 @@
 ; It sets up the stacks and the LISP heap, leaves what the boot loader wrote on the
 ; screen (green on black, as a PET) and goes on at row 8: it writes "mp32 ready" there
 ; and to the serial port, beeps, and then echoes every byte that comes in on the
-; serial port, to the serial port and to the screen. The LEDs count
-; the bytes. A CR starts a new line on the screen; when the screen is full it starts
+; serial port, to the serial port and to the screen. A CR starts a new line on the screen; when the screen is full it starts
 ; at the top again, clearing each line as it gets there.
 ;
 ; The bytes come in by interrupt: the serial port's handler puts them into a ring
@@ -39,7 +38,6 @@
 ;
 ; The I/O (see computer/iodec.v):
 ;   $FFFF_0000  UART: +0 DATA (write: send; read: bit 8 = a byte came, bits 7..0 the byte)
-;   $FFFF_0200  LEDs: bits 5..0, 1 = lit
 ;   $FFFF_0300  sound: +8 CTRL (bit 0 the amplifier on), +16 TONE, +20 LEN
 ;   $FFFF_0400  the interrupt controller (cpu/irqc.v): +4 MASK, +12 EOI
 ;   $FFFF_A000  video registers ($FFFF_A020 text_base, $FFFF_A024 pixel_base,
@@ -49,7 +47,7 @@
 ;               ../display/tools/make_startfonts.py)
 ;
 ; Registers kept across the whole program:
-;   r10 UART  r11 text  r12 column * 4  r13 LEDs  r14 the row's address
+;   r10 UART  r11 text  r12 column * 4  r14 the row's address
 ;   r16 the colors of a character (ink 82, paper 0, font 0)  r17 320 (a row)
 ;   r18 the end of the text  r19 where the main loop reads the ring buffer
 ;   r20 the address of rxhead  r21 the ring buffer  r22 255
@@ -186,8 +184,6 @@ start:  LEA     pstack_top              ; the stacks: in the SDRAM (BSS)
 
         LIT     -$10000                 ; $FFFF_0000: the UART
         MOVR    r10, T
-        LIT     -$FE00                  ; $FFFF_0200: the LEDs
-        MOVR    r13, T
         LIT     TEXT
         MOVR    r11, T
         LIT     TEXT_END
@@ -202,9 +198,6 @@ start:  LEA     pstack_top              ; the stacks: in the SDRAM (BSS)
         MOVR    L, T
         LIT     HEAP_END - 7            ; ... HLIM the last one
         MOVR    HLIM, T
-
-        MOVI2   r8, 1                   ; LED 0: alive
-        STR     r8, r13
 
         ; ---- the interrupts: the serial port's bytes, the display's frames
         LEA     rxbuf
@@ -249,8 +242,6 @@ loop:   LDR     r3, r20                 ; the ring buffer: a byte? (rxhead)
         INCR    r19
         AND2    r19, r22
         CALL    putc
-        INCR    r8                      ; the LEDs count the bytes
-        STR     r8, r13
         B       A, loop
 
 ; ---------------------------------------------------------------- putc

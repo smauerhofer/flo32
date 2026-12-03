@@ -3,25 +3,25 @@
 ; here after reset.
 ;
 ; It loads the operating system into the SDRAM and starts it, in four phases. The
-; LEDs and the speaker say how far it got (LED0 is the one nearest the USB-C port):
+; screen, the serial port and the speaker say how far it got (the board's LEDs are
+; gone: their pins are inputs, see ../extint/extint.v):
 ;
-;   0. all six LEDs off
 ;   1. initialize the processor: the stacks, the registers, the screen
-;      -> LED0 on, a short beep (0.1 s)
+;      -> "mp32 boot", a short beep (0.1 s)
 ;   2. find a boot method: the first place that holds an image with a good header,
 ;      in this order:
 ;        - the SPI flash, at $400000 (the bitstream is at 0; see FLASH_IMAGE)
 ;        - the microSD card, from block 8 (the raw card, no file system; SD_LBA)
 ;        S2 held at reset: neither, the serial port at once
 ;        - the serial port: it waits for an image to come, as long as it takes
-;      -> LED1 on
+;      -> "flash: ...", "sd card: ...", "serial port: ..."
 ;      failed (the image from the serial port has a bad header):
-;      -> LED1 blinks at 1 Hz, 2 long beeps (0.5 s, with the LED), and it stops
+;      -> "serial port: bad header", 2 long beeps (0.5 s, one a second), and it stops
 ;   3. load the operating system: copy the payload, add its words up
-;      -> LED2 blinks at 2 Hz while it loads, then stays on
+;      -> "loading ..." with a dot every 64 KB
 ;      failed (a read error, or the sum is wrong):
-;      -> LED2 blinks at 1 Hz, 3 long beeps, and it stops
-;   4. jump to the operating system (LED0 .. LED2 stay on until it changes them)
+;      -> why, 3 long beeps, and it stops
+;   4. jump to the operating system ("ok, start at ...")
 ;
 ; Once it stopped, only S1 (or a new bitstream) starts it again. A place without an
 ; image, or with a bad header, in phase 2 is no failure: the next place is tried.
@@ -47,18 +47,18 @@
 ;
 ; Everything else is as the loader left it: the stacks (PSP, RSP) still point into the
 ; block RAM, the card's and the flash's chip selects are off, the screen shows what the
-; loader wrote, LED0 .. LED2 are on, the amplifier is on. The operating system sets up
+; loader wrote, the amplifier is on. The operating system sets up
 ; its own stacks first.
 ;
 ; The loader does not use interrupts. Its vector table (at $F000_0000, VEC after
 ; reset) only catches what should not happen: an undefined opcode, an exception, an
-; interrupt; each says so, lights all six LEDs and stops.
+; interrupt; each says so and stops.
 ;
 ; The I/O (see iodec.v):
 ;   $FFFF_0000  UART: +0 DATA (write: send; read: bit 8 = a byte came, bits 7..0 the
 ;               byte), +4 STATUS (bit 2 TXE: all sent)
 ;   $FFFF_0100  microSD (../sdcard/sdcard.v): +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE
-;   $FFFF_0200  +0 LEDS: bits 5..0, 1 = lit; +8 TICKS: the processor's clock, 42 MHz
+;   $FFFF_0200  the board: +4 BUTTONS (bit 1 S2), +8 TICKS: the processor's clock, 42 MHz
 ;   $FFFF_0300  the sound (../audio/audio.v): +8 CTRL (bit 0 ON), +16 TONE, +20 LEN
 ;   $FFFF_0500  SPI flash: as the microSD
 ;   $0078_0000  the screen's text: 60 rows of 80 words (code, font, paper, ink); the
@@ -66,7 +66,7 @@
 ;               ../display/tools/make_startfonts.py)
 ;
 ; Registers kept across the whole loader:
-;   r9  $100  r10 UART  r11 text  r12 column * 4  r13 LEDs  r14 the row's address
+;   r9  $100  r10 UART  r11 text  r12 column * 4  r13 the board  r14 the row's address
 ;   r16 the colors of a character (ink 82, paper 0, font 0)  r17 320 (a row)
 ;   r18 the end of the text  r20 the source (1 flash, 2 card, 3 serial port)
 ;   r21 the source's SPI device (flash or card)  r22 the card: words left in the block
@@ -76,7 +76,7 @@
 ;   r23 the card: the next block  r24 the card: 1 = block addresses (SDHC), 0 = bytes
 ;   r25 -1 (four bytes of $FF to send)  r31 0
 ;   r26 load  r27 size  r28 entry  r29 sum (from the header, phase 2 on)
-; payload uses r0, r7, r8, r15, r19, r30; the routines below it use r1 .. r6.
+; payload uses r7, r8, r15, r19; the routines below it use r1 .. r6.
 
 TEXT        = $780000
 TEXT_END    = $780000 + 60 * 320
@@ -89,12 +89,7 @@ FLASH       = -$FB00                    ; $FFFF_0500: the SPI flash
 SOUND       = -$FD00                    ; $FFFF_0300: the sound
 SD_SLOW     = 52 << 8                   ; CTRL: DIV 52, 396 kHz (the card's start)
 
-LED0        = 1
-LED1        = 2
-LED2        = 4
-
 HALF_S      = 21000000 >> 8             ; 0.5 s of TICKS, / 256 (LIT, then LSLI 8)
-QUARTER_S   = 10500000 >> 8             ; 0.25 s
 SHORT_BEEP  = 4688                      ; 0.1 s of samples (46,875 a second)
 LONG_BEEP   = 23438                     ; 0.5 s
 
@@ -117,15 +112,11 @@ unexpected:
         LEA     msg_unexpected
 halt:   MOVR    r6, T                   ; say so, and stop
         CALL    puts
-        MOVI2   r1, $3F                 ; all LEDs
-        STR     r1, r13
 @stop:  B       A, @stop
 
-; ================================================================ 0. the LEDs off
-start:  LIT     -$FE00                  ; $FFFF_0200: the LEDs
+; ================================================================ 0. the board
+start:  LIT     -$FE00                  ; $FFFF_0200: BUTTONS, TICKS
         MOVR    r13, T
-        MOVI2   r1, 0
-        STR     r1, r13
 
 ; ================================================================ 1. the processor
         LEA     pstack_top              ; the stacks: in the block RAM (BSS)
@@ -159,15 +150,11 @@ start:  LIT     -$FE00                  ; $FFFF_0200: the LEDs
         MOVR    r6, T
         CALL    puts
 
-        MOVI2   r1, LED0
-        STR     r1, r13
         LIT     SHORT_BEEP
         MOVR    r1, T
         CALL    tone                    ; (it plays by itself)
 
 ; ================================================================ 2. a boot method
-        MOVI2   r1, LED0 | LED1
-        STR     r1, r13
         LDR3    r1, r13, 4              ; BUTTONS: S2 held? then the serial port only
         MOVI2   r2, 2                   ; (an image on the flash or the card that
         AND2    r1, r2                  ; does not work is passed over)
@@ -236,9 +223,7 @@ start:  LIT     -$FE00                  ; $FFFF_0200: the LEDs
         CALL    puts
         MOV2    r6, r7
         CALL    puts
-        MOVI2   r26, LED0               ; failed: LED1 blinks, 2 long beeps
-        MOVI2   r27, LED1
-        MOVI2   r28, 2
+        MOVI2   r28, 2                  ; failed: 2 long beeps
         B       A, stop
 
 ; ================================================================ 3. load it
@@ -266,13 +251,9 @@ phase3: MOVI2   r1, 3
         B       EQ, @loaded
         CALL    puts                    ; why (r6)
         CALL    close
-        MOVI2   r26, LED0 | LED1        ; failed: LED2 blinks, 3 long beeps
-        MOVI2   r27, LED2
-        MOVI2   r28, 3
+        MOVI2   r28, 3                  ; failed: 3 long beeps
         B       A, stop
 @loaded:
-        MOVI2   r1, LED0 | LED1 | LED2
-        STR     r1, r13
 
 ; ================================================================ 4. start it
         LEA     msg_start               ; "ok, start at <entry>"
@@ -370,8 +351,7 @@ header: CALL    get_magic
 
 ; ================================================================ payload
 ; Phase 3: the payload from the source to r26, size r27, its words added up and
-; compared with r29. LED2 blinks at 2 Hz meanwhile; LED0 and LED1 stay on. r1 = 0: it
-; is there; or r1 != 0 and r6 = why not: "read error", "bad checksum".
+; compared with r29. r1 = 0: it is there; or r1 != 0 and r6 = why not: "read error", "bad checksum".
 payload:
         MOV2    r15, r26                ; where the next word goes
         MOVR    T, r27
@@ -380,30 +360,12 @@ payload:
         MOVI2   r7, 0                   ; their sum
         LIT     16384                   ; a dot every 64 KB
         MOVR    r8, T
-        MOVI2   r30, LED0 | LED1 | LED2 ; the LEDs, LED2 on first
-        STR     r30, r13
-        LDR3    r0, r13, 8              ; r0: when LED2 changes next
-        LIT     QUARTER_S
-        LSLI    8
-        MOVR    r1, T
-        ADD2    r0, r1
 @word:  CALL    get32
         CMP2    r1, r31
         B       NE, @ioerr
         STR     r2, r15
         ADD2    r7, r2
         INCWR   r15
-        LDR3    r1, r13, 8              ; time for LED2?
-        SUB2    r1, r0
-        B       MI, @noblink
-        MOVI2   r1, LED2
-        XOR2    r30, r1
-        STR     r30, r13
-        LIT     QUARTER_S
-        LSLI    8
-        MOVR    r1, T
-        ADD2    r0, r1
-@noblink:
         DECR    r8
         B       NE, @nodot
         MOVI2   r1, '.'
@@ -434,21 +396,18 @@ close:  MOVI2   r1, 1
         RET
 
 ; ================================================================ failed: stop
-; stop: LED r27 blinks at 1 Hz, with LEDs r26 on; the first r28 times it is on, a
-; long beep sounds. For ever.
+; stop: r28 long beeps, one a second (0.5 s on, 0.5 s off), then nothing, for ever.
 stop:   LDR3    r0, r13, 8              ; r0: the next half second
-@blink: OR3     r1, r26, r27            ; on ...
-        STR     r1, r13
-        CMP2    r28, r31
-        B       EQ, @quiet
+@beep:  CMP2    r28, r31
+        B       EQ, @end
         DECR    r28
-        LIT     LONG_BEEP               ; ... with a beep
+        LIT     LONG_BEEP
         MOVR    r1, T
         CALL    tone
-@quiet: CALL    half
-        STR     r26, r13                ; ... off
-        CALL    half
-        B       A, @blink
+        CALL    half                    ; the beep ...
+        CALL    half                    ; ... and the pause
+        B       A, @beep
+@end:   B       A, @end
 
 ; half: wait until r0 + 0.5 s; r0 = that. Uses r1.
 half:   LIT     HALF_S

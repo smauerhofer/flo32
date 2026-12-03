@@ -48,7 +48,6 @@ module forth_tb;
     reg  [1:0]  buttons = 2'b00;        // bit 1: S2
     reg         rx = 1;
     wire        tx;
-    wire [5:0]  leds;
     wire [31:0] pc;
     wire        f_clk, f_mosi, f_miso, f_cs_n;
     wire        c_clk, c_mosi, c_miso, c_cs_n;
@@ -62,7 +61,7 @@ module forth_tb;
 
     computer #(.UART_DIV(DIV), .KBD_DIV(DIV), .BOOT("boot.hex")) dut (
         .clk(clk), .pixel_clk(pixel_clk), .reset(reset),
-        .buttons(buttons), .leds(leds), .uart_rx(rx), .uart_tx(tx), .ext_in(4'hF),
+        .buttons(buttons), .uart_rx(rx), .uart_tx(tx), .ext_in(4'hF),
         .sd_clk(c_clk), .sd_mosi(c_mosi), .sd_miso(c_miso), .sd_cs_n(c_cs_n),
         .flash_clk(f_clk), .flash_mosi(f_mosi), .flash_miso(f_miso), .flash_cs_n(f_cs_n),
         .hp_bck(), .hp_ws(), .hp_din(), .pa_en(),
@@ -481,7 +480,6 @@ module forth_tb;
         expect("mp32 FORTH, ", 1000);                 // (COLD compiles editor.fs first)
         expect({" bytes free", CRLF}, 20);
         $display("booted: the banner after %0.2f ms", ($time - t0) / 1.0e6);
-        if (leds !== 6'h0F) begin errors = errors + 1; $display("FAIL: LEDs %b, expected 001111", leds); end
         #100000;
         // the loader's two lines, then the banner on row 2
         check_row(0, "mp32 boot", 9);

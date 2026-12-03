@@ -1,35 +1,33 @@
 // computer_tb.v: the whole mp32 computer (computer.v) with models of the SDRAM, the SPI
-// flash and the microSD card, running the boot loader (boot.s, as build/boot.hex),
-// which loads the operating system os.s (build/os.img, made by mp32img).
+// flash and the microSD card, running the boot loader (boot.s, as build/boot.hex).
+// What it loads is an image the test bench makes itself (make_image): the header as
+// mp32img writes it, then 1 KB of payload whose first instruction is a jump to itself
+// (B A, 0: 81 ED FF) and the rest a pattern. The loader adds the payload's words up
+// and compares them with the header's sum before it says "ok": so "ok" says it came
+// over whole; after it the processor must keep going round at 0.
 //
 //   make test
 //
 // The clocks as on the board: 42 MHz for the processor, 25.2 MHz for the pixels. The
 // serial port runs at 42 MHz / 16 here (UART_DIV = 16), so the bytes do not take long.
-// The test bench plays the PC on the serial port. Six boots, each from reset. In each
-// the loader's phases show on the LEDs: LED0 (1, with a short beep: LEN 4688), LED1
-// (3), LED2 (7) - or a stop, with an LED blinking at 1 Hz and long beeps (LEN 23438).
-// Half a second is long to simulate: for the blinking the test bench moves TICKS on
-// by 21,000,000 at a time.
+// The test bench plays the PC on the serial port. Six boots, each from reset. Each
+// begins with a short beep (LEN 4688); a stop gives long beeps (LEN 23438), one a
+// second. Half a second is long to simulate: for the stop the test bench moves TICKS
+// on by 21,000,000 at a time.
 //
-//   1. from the flash: the image at $400000. Then the operating system's own checks:
-//      "mp32 ready" on the serial port and the screen (row 8, ink 82, paper 0), the
-//      echo of what it is sent ("hi" and a CR) on both, the LEDs counting the bytes
-//      (1 + 3 = 4), the beep (+4000 for 53 samples, then -4000, on both channels),
-//      VEC = 0. The echo runs on the serial port's interrupt, through the vector table
-//      at 0.
+//   1. from the flash: the image at $400000. Then: "mp32 boot" in row 0 of the screen
+//      (ink 82, paper 0), the loader's short beep (+4000 for 53 samples, then -4000, on
+//      both channels), VEC = 0.
 //   2. from the card: the flash erased ("no image"), the card holds the image from
 //      block 0 (SDHC: start, ACMD41 busy at first, CMD58, CMD17 block after block).
 //   3. from the serial port: the flash erased, there is no card ("no card"); the
-//      test bench sends three bytes of noise, then the image. Halfway, TICKS moves on
-//      by a quarter of a second: LED2 goes off (it blinks at 2 Hz while loading).
+//      test bench sends three bytes of noise, then the image.
 //   4. from an older card, SDSC: byte addresses, CMD16; the flash erased.
 //   5. phase 3 fails: the flash holds the image with one byte of its payload changed:
-//      a good header, so the flash is the boot method, but "bad checksum": LED2 blinks
-//      (LED0 and LED1 on), three long beeps, then only the blinking.
+//      a good header, so the flash is the boot method, but "bad checksum": three long
+//      beeps, then silence.
 //   6. phase 2 fails: the flash erased, no card, and the serial port sends a header
-//      with a byte changed ("serial port: bad header"): LED1 blinks (LED0 on), two
-//      long beeps.
+//      with a byte changed ("serial port: bad header"): two long beeps.
 //
 // Before boots 2 to 6 the start of the SDRAM is cleared, so the operating system
 // can only run if it was loaded again. At the end: no SDRAM timing errors, and the
@@ -53,7 +51,6 @@ module computer_tb;
     reg         reset = 1;
     reg         rx = 1;
     wire        tx;
-    wire [5:0]  leds;
     wire [31:0] pc;
     wire        bck, ws, din, pa_en;
     wire        f_clk, f_mosi, f_miso, f_cs_n;
@@ -69,7 +66,7 @@ module computer_tb;
 
     computer #(.UART_DIV(DIV)) dut (
         .clk(clk), .pixel_clk(pixel_clk), .reset(reset),
-        .buttons(buttons), .leds(leds), .uart_rx(rx), .uart_tx(tx), .ext_in(4'hF),
+        .buttons(buttons), .uart_rx(rx), .uart_tx(tx), .ext_in(4'hF),
         .sd_clk(c_clk), .sd_mosi(c_mosi), .sd_miso(c_miso), .sd_cs_n(c_cs_n),
         .flash_clk(f_clk), .flash_mosi(f_mosi), .flash_miso(f_miso), .flash_cs_n(f_cs_n),
         .hp_bck(bck), .hp_ws(ws), .hp_din(din), .pa_en(pa_en),
@@ -107,14 +104,55 @@ module computer_tb;
     endtask
 
     // ---------------------------------------------------------------- the image
-    reg [7:0] img [0:65535];
-    integer   img_size, fd;
-    initial begin
-        fd = $fopen("os.img", "rb");
-        if (fd == 0) begin $display("FAIL: no os.img"); $finish; end
-        img_size = $fread(img, fd);
-        $fclose(fd);
-    end
+    // the header (8 little-endian words: "mp32", load 0, size, entry 0, sum, 0, 0, check:
+    // the eight add up to 0), then PAYLOAD bytes: B A, 0 (a jump to itself), then a
+    // pattern
+    localparam PAYLOAD = 1024;
+    reg [7:0]  img [0:65535];
+    integer    img_size = 32 + PAYLOAD;
+    reg [31:0] hdr [0:7];
+
+    function [31:0] img_word(input integer a);
+        img_word = {img[a + 3], img[a + 2], img[a + 1], img[a]};
+    endfunction
+
+    task make_image;
+        integer k;
+        reg [31:0] sum;
+        begin
+            for (k = 0; k < PAYLOAD; k = k + 1) img[32 + k] = (k * 37 + 11) & 8'hFF;
+            img[32] = 8'h81; img[33] = 8'hED; img[34] = 8'hFF;
+            sum = 0;
+            for (k = 0; k < PAYLOAD; k = k + 4) sum = sum + img_word(32 + k);
+            hdr[0] = 32'h3233706D;             // "mp32"
+            hdr[1] = 0;                        // load
+            hdr[2] = PAYLOAD;                  // size
+            hdr[3] = 0;                        // entry
+            hdr[4] = sum;
+            hdr[5] = 0;
+            hdr[6] = 0;
+            hdr[7] = 0;
+            for (k = 0; k < 7; k = k + 1) hdr[7] = hdr[7] - hdr[k];
+            for (k = 0; k < 32; k = k + 1) img[k] = hdr[k / 4] >> (8 * (k % 4));
+        end
+    endtask
+
+    // the image into the flash at $400000 (the rest erased), or onto the card at
+    // block 8 (SD_LBA, FORTH's block 1; the rest 0)
+    task put_flash;
+        integer k;
+        begin
+            flash.erase;
+            for (k = 0; k < img_size; k = k + 1) flash.mem[k] = img[k];
+        end
+    endtask
+    task put_card;
+        integer k;
+        begin
+            for (k = 0; k < card.SIZE; k = k + 1) card.mem[k] = 8'h00;
+            for (k = 0; k < img_size; k = k + 1) card.mem[8 * 512 + k] = img[k];
+        end
+    endtask
 
     // ---------------------------------------------------------------- the PC's side
     // everything that comes in on tx
@@ -246,28 +284,18 @@ module computer_tb;
     always @(posedge clk) if (dut.vmem_ack) fetches = fetches + 1;
 
     // ---------------------------------------------------------------- the phases
-    // the LEDs as they change, and the tone's lengths as they are written, since the
-    // last reset
-    reg [5:0]  ledlog [0:63];
-    integer    nled = 0, nbeep = 0;
+    // the tone's lengths as they are written, since the last reset
+    integer    nbeep = 0;
     reg [23:0] beeplog [0:15];
-    always @(leds) if (nled < 64) begin ledlog[nled] = leds; nled = nled + 1; end
     always @(posedge clk)
         if (dut.sound.wr_reg && dut.sound.reg_no == dut.sound.R_LEN && nbeep < 16) begin
             beeplog[nbeep] = dut.io_wdata[23:0];
             nbeep = nbeep + 1;
         end
 
-    // the first n LED values since the reset are a, b, c (n = 2 or 3)
-    task check_phases(input integer n, input [5:0] a, input [5:0] b, input [5:0] c);
-        begin
-            if (nled < n || ledlog[0] !== a || ledlog[1] !== b || (n > 2 && ledlog[2] !== c)) begin
-                errors = errors + 1;
-                $display("FAIL: the LEDs went %0d, %0d, %0d (of %0d changes), expected %0d, %0d, %0d",
-                         ledlog[0], ledlog[1], ledlog[2], nled, a, b, n > 2 ? c : 6'd0);
-            end
-            if (nbeep < 1 || beeplog[0] !== 24'd4688) fail("no short beep in phase 1");
-        end
+    // phase 1's short beep
+    task check_phases;
+        if (nbeep < 1 || beeplog[0] !== 24'd4688) fail("no short beep in phase 1");
     endtask
 
     // half a second on: TICKS moved on, then a little time for the loader
@@ -279,22 +307,13 @@ module computer_tb;
         end
     endtask
 
-    // the stop: LED blink blinks at 1 Hz, steady stays on, with beeps long beeps
-    task check_stop(input [5:0] steady, input [5:0] blink, input integer beeps,
-                    input [8*12-1:0] what);
+    // the stop: beeps long beeps, one a second, then no more
+    task check_stop(input integer beeps, input [8*12-1:0] what);
         integer k;
         begin
             #30_000;
             for (k = 0; k < beeps + 2; k = k + 1) begin
-                if (leds !== (steady | blink)) begin
-                    errors = errors + 1;
-                    $display("FAIL: %0s: LEDs %b while on, expected %b", what, leds, steady | blink);
-                end
                 half_second;
-                if (leds !== steady) begin
-                    errors = errors + 1;
-                    $display("FAIL: %0s: LEDs %b while off, expected %b", what, leds, steady);
-                end
                 half_second;
             end
             // the short beep, then the long ones
@@ -318,7 +337,7 @@ module computer_tb;
             repeat (8) @(posedge clk);
             for (a = 0; a < 16384; a = a + 4)       // no operating system left over
                 chip.mem[chip_index(a)] = 32'h0;
-            nled = 0; nbeep = 0;
+            nbeep = 0;
             reset = 0;
             #250_000;                               // the power-up: 200 us, 8 refreshes
             reset_errors = reset_errors + (chip.errors - e0);
@@ -326,49 +345,45 @@ module computer_tb;
         end
     endtask
 
-    // what the loader says for a good image from the flash or the card
+    time t_run;
+    // what the loader says for a good image, then the image's loop at 0
     task expect_load(input real ms);
         begin
             expect("loading ", ms);
             expect({" bytes to 00000000 ok, start at 00000000", CRLF}, ms);
-            expect({"mp32 ready", CRLF}, 10);
+            // the loader waits for the serial port, closes the source, then jumps;
+            // the image's loop is 3 bytes at 0 (pc may show the fetch a little ahead)
+            t_run = $time;
+            while (pc >= 32'h10 && $time < t_run + 5_000_000) #10_000;
+            if (pc >= 32'h10) begin
+                errors = errors + 1;
+                $display("FAIL: the image does not run: pc %h, expected its loop at 0", pc);
+            end
         end
     endtask
 
     integer t0, mark1;
     initial begin
-        flash.load("os.img");
-        card.load_at("os.img", 8 * 512);       // SD_LBA = 8: FORTH's block 1
+        make_image;
+        put_flash;
+        put_card;
         repeat (8) @(posedge clk);
 
         // ================================================ 1. from the flash
         t0 = $time;
-        nled = 0; nbeep = 0;
+        nbeep = 0;
         reset = 0;
         expect({"mp32 boot", CRLF, "flash: "}, 10);
         expect_load(5);
-        check_phases(3, 6'd1, 6'd3, 6'd7);
+        check_phases;
         mark1 = mark;
-        $display("1. from the flash: \"mp32 ready\" after %0.2f ms", ($time - t0) / 1.0e6);
+        $display("1. from the flash: running after %0.2f ms", ($time - t0) / 1.0e6);
         if (dut.processor.ex.vec_r !== 22'd0) fail("VEC is not 0");
 
-        // the screen: the loader's first line stays, the operating system at row 8
-        #2000;
+        // the screen: the loader's first line
         check_row(0, "mp32 boot", 9);
-        check_row(8, "mp32 ready", 10);
-        check_row(9, "", 0);
 
-        // the echo, on the serial port's interrupt (vector 24, at 0 + 96)
-        send("h"); send("i"); send(8'd13);
-        expect({"hi", 8'd13}, 5);
-        #100000;                                // the CR clears the next row first
-        check_row(9, "hi", 2);
-        if (leds !== 6'd4) begin
-            errors = errors + 1;
-            $display("FAIL: LEDs %0d, expected 4", leds);
-        end
-
-        // the beep (started after the banner)
+        // the loader's short beep (started after the banner)
         wait (minus || $time > t0 + 20_000_000);
         if (pa_en !== 1'b1) fail("the amplifier is not on");
         if (!minus) fail("the tone never went to -4000");
@@ -376,7 +391,7 @@ module computer_tb;
             errors = errors + 1;
             $display("FAIL: the tone: %0d samples of +4000, expected 53", plus);
         end
-        $display("   the echo, the screen, the beep (%0d samples of +4000, then -4000)", plus);
+        $display("   the screen, the beep (%0d samples of +4000, then -4000)", plus);
 
         // ================================================ S2 held: the serial port
         buttons = 2'b10;
@@ -392,8 +407,8 @@ module computer_tb;
         restart;
         expect({"mp32 boot", CRLF, "flash: no image", CRLF, "sd card: "}, 10);
         expect_load(20);
-        check_phases(3, 6'd1, 6'd3, 6'd7);
-        $display("2. from the card: \"mp32 ready\" after %0.2f ms (%0d commands, %0d blocks)",
+        check_phases;
+        $display("2. from the card: running after %0.2f ms (%0d commands, %0d blocks)",
                  ($time - t0) / 1.0e6, card.commands, card.blocks_read);
         if (card.blocks_read != (img_size + 511) / 512) fail("the card: not as many blocks as the image has");
 
@@ -405,18 +420,10 @@ module computer_tb;
         expect({"sd card: no card", CRLF}, 10);
         expect({"serial port: send the image", CRLF}, 10);
         send(8'h00); send("m"); send("p");          // noise first
-        for (i = 0; i < img_size; i = i + 1) begin
-            if (i == img_size / 2) begin            // a quarter of a second into the load
-                @(negedge clk);
-                dut.io.ticks = dut.io.ticks + 32'd10_500_000;
-            end
-            send(img[i]);
-        end
+        for (i = 0; i < img_size; i = i + 1) send(img[i]);
         expect_load(5);
-        check_phases(3, 6'd1, 6'd3, 6'd7);
-        // LED2 blinked once (off, then on) during the load, and stayed on
-        if (nled < 5 || ledlog[3] !== 6'd3 || ledlog[4] !== 6'd7) fail("LED2 did not blink while loading");
-        $display("3. from the serial port: \"mp32 ready\" after %0.2f ms (%0d bytes sent)",
+        check_phases;
+        $display("3. from the serial port: running after %0.2f ms (%0d bytes sent)",
                  ($time - t0) / 1.0e6, img_size + 3);
 
         // ================================================ 4. from an SDSC card
@@ -428,23 +435,23 @@ module computer_tb;
         restart;
         expect({"mp32 boot", CRLF, "flash: no image", CRLF, "sd card: "}, 10);
         expect_load(20);
-        check_phases(3, 6'd1, 6'd3, 6'd7);
-        $display("4. from an SDSC card: \"mp32 ready\" after %0.2f ms (%0d blocks)",
+        check_phases;
+        $display("4. from an SDSC card: running after %0.2f ms (%0d blocks)",
                  ($time - t0) / 1.0e6, card.blocks_read);
         if (card.blocks_read != (img_size + 511) / 512) fail("the SDSC card: not as many blocks as the image has");
 
         // ================================================ 5. phase 3 fails
-        flash.load("os.img");
+        put_flash;
         flash.mem[100] = flash.mem[100] ^ 8'h01;    // one bit of the payload
         card.present = 0;
         t0 = $time;
         restart;
         expect({"mp32 boot", CRLF, "flash: loading "}, 10);
         expect({" bytes to 00000000 bad checksum", CRLF}, 10);
-        check_phases(3, 6'd1, 6'd3, 6'd7);
-        check_stop(6'b000011, 6'b000100, 3, "phase 3");
+        check_phases;
+        check_stop(3, "phase 3");
         if (find("sd card", 7, mark) >= 0) fail("phase 3 failed, but it went on to the card");
-        $display("5. phase 3 failed: LED2 blinking, %0d long beeps", nbeep - 1);
+        $display("5. phase 3 failed: %0d long beeps", nbeep - 1);
 
         // ================================================ 6. phase 2 fails
         flash.erase;
@@ -453,9 +460,9 @@ module computer_tb;
         expect({"serial port: send the image", CRLF}, 10);
         for (i = 0; i < 32; i = i + 1) send((i == 13) ? img[i] ^ 8'h01 : img[i]);
         expect({"serial port: bad header", CRLF}, 5);
-        check_phases(2, 6'd1, 6'd3, 6'd0);
-        check_stop(6'b000001, 6'b000010, 2, "phase 2");
-        $display("6. phase 2 failed: LED1 blinking, %0d long beeps", nbeep - 1);
+        check_phases;
+        check_stop(2, "phase 2");
+        $display("6. phase 2 failed: %0d long beeps", nbeep - 1);
 
         // ================================================ the rest
         if (chip.errors != reset_errors) begin

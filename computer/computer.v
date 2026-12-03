@@ -54,7 +54,6 @@ module computer #(
 
     // ---- the board
     input  wire [1:0]  buttons,         // 1 = pressed, already on clk
-    output wire [5:0]  leds,            // 1 = lit
     output wire        s1_reset,        // 1: S1 is the reset (iodec.v, CTRL.S1INT = 0)
     input  wire        uart_rx,
     output wire        uart_tx,
@@ -193,7 +192,7 @@ module computer #(
         .audio_sel(audio_sel), .audio_addr(audio_addr), .audio_rdata(audio_rdata), .audio_ready(audio_ready),
         .vid_sel(vid_sel), .vid_addr(vid_addr), .vid_rdata(vid_rdata), .vid_ready(vid_ready),
         .eth_sel(eth_sel), .eth_addr(eth_addr), .eth_rdata(eth_rdata), .eth_ready(eth_ready),
-        .leds(leds), .buttons(buttons), .s1_reset(s1_reset),
+        .buttons(buttons), .s1_reset(s1_reset),
         // line 14, the buttons, is made in iodec.v; lines 5 and 6 are free
         .irq_lines({rtc_irq, 1'b0, ext_irq[3], timer1_irq, ext_irq[2], kbd_irq, ext_irq[1],
                     uart_irq, ext_irq[0], 2'd0, eth_irq, timer0_irq, audio_irq, frame_irq,

@@ -7,7 +7,7 @@
 //   0xFFFF_0100 - 0xFFFF_01FF   the microSD card (../sdcard/sdcard.v): +0 DATA,
 //                               +4 DATA32, +8 CTRL
 //   0xFFFF_0200 - 0xFFFF_02FF   the board, here:
-//                               +0 LEDS     bits 5..0, 1 = lit (read: as written)
+//                               +0          reads 0 (the LEDs' register is gone)
 //                               +4 BUTTONS  read: bit 0 S1, bit 1 S2 (1 = pressed)
 //                               +8 TICKS    read: the ticks of the processor's clock
 //                                           since reset (counts on, 32 bits)
@@ -52,7 +52,7 @@
 //   0xFFFF_0900 - 0xFFFF_09FF   the real-time clock's I2C bus (../rtc/i2c.v): +0 CMD,
 //                               +4 STATUS, +8 DIV, +12 SECS, +16 CTRL (SECIE)
 //   0xFFFF_0A00 - 0xFFFF_0AFF   the four interrupt inputs (../extint/extint.v): +0 PINS,
-//                               +4 FLAGS, +8 IE, +12 MODE, +16 FILTER
+//                               +4 FLAGS, +8 CTRL (per input: EN, LEVEL, POL, FILTER)
 //   0xFFFF_C000 - 0xFFFF_CFFF   the sound's sample memory: two banks of 1024 samples,
 //                               two to a word (bank 0 at C000, bank 1 at C800)
 //   0xFFFF_4000 - 0xFFFF_BFFF   the video unit (../display/video.v), whose own
@@ -175,7 +175,6 @@ module iodec #(
     input  wire        vid_ready,
 
     // ---- the board
-    output reg  [5:0]  leds,           // 1 = lit (no LED left on the board: top.v)
     input  wire [1:0]  buttons,        // 1 = pressed (already on clk)
     output wire        s1_reset,       // 1: S1 is the reset (CTRL.S1INT = 0), to top.v
     // ---- the interrupt controller
@@ -260,7 +259,6 @@ module iodec #(
 
     always @(posedge clk) begin
         if (reset) begin
-            leds       <= 6'h00;
             ticks      <= 32'h0;
             here_ready <= 1'b0;
             s1int      <= 1'b0;
@@ -273,8 +271,6 @@ module iodec #(
         end else begin
             ticks      <= ticks + 32'd1;
             here_ready <= here_sel & !here_ready;
-            if (board_we & (io_addr[7:2] == 6'd0) & io_be[0])
-                leds <= io_wdata[5:0];
 
             // debounce: count while a button differs from down, take it when it has
             // differed long enough, start again from 0 when it agrees
@@ -299,7 +295,6 @@ module iodec #(
         if (!is_board)                 here_rdata = 32'h0;
         else if (is_irqc)              here_rdata = (io_addr[7:4] == 4'h0) ? irqc_rdata : 32'h0;
         else case (io_addr[7:2])
-            6'd0:    here_rdata = {26'h0, leds};
             6'd1:    here_rdata = {30'h0, buttons};
             6'd2:    here_rdata = ticks;
             6'd3:    here_rdata = {22'h0, flag, 5'h0, s2ie, s1ie, s1int};

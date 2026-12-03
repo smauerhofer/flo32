@@ -811,8 +811,8 @@ critical path is from TMPL / the stack pointers through the ALU's adder to
 - Prefetch the next line into a second buffer, so moving into the next line costs
   no fill.
 - Function of R beyond the return stack's top. (L is the allocation pointer of LISP.)
-- A garbage collector at VEC + 16 in the operating system (`computer/os.s`, VEC = 0
-  after the boot loader; it says "heap full" and stops).
+- A garbage collector at VEC + 16 in the operating system (FORTH, `forth/forth.s`,
+  VEC = 0 after the boot loader; now THROW -257, "heap full").
 - 63 MHz: see Timing. It would need a deeper pipeline; the registered `mem_stall` (a
   tick per memory access) is not done.
 - `display2`: at 42 and 54 MHz (`make test-clocks`) the video test bench reports 78

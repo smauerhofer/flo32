@@ -254,10 +254,10 @@ and every global symbol by name and by address.
 The boot loader in the block RAM (`computer/boot.s`) loads an operating system from
 the SPI flash, the microSD card or the serial port. `mp32img` makes what it loads: a
 header of 32 bytes, then the program, the linker's raw output (`format = bin`, see
-`computer/os.cfg`) padded to a multiple of 4 bytes.
+`forth/forth.cfg`) padded to a multiple of 4 bytes.
 
-    mp32ld -C os.cfg -o build/os.bin -m build/os.map build/os.o
-    mp32img -o build/os.img build/os.bin
+    mp32ld -C forth.cfg -o build/forth.bin -m build/forth.map build/forth.o
+    mp32img -o build/forth.img build/forth.bin
 
 | offset | word (little-endian) |
 |---|---|

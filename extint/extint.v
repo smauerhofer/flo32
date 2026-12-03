@@ -13,7 +13,7 @@
 // the input is low: the source sinks its few mA.
 //
 // Each input goes through two flip-flops (the pins are not on clk), and, with its
-// FILTER bit, through a debounce for switches and buttons: it is sampled every
+// FILTER bit in CTRL, through a debounce for switches and buttons: it is sampled every
 // 2^DEBOUNCE ticks (12.5 ms at 42 MHz, one counter for all four), and a change counts
 // when two samples in a row agree (after 12.5 .. 25 ms). A bounce shorter than 12.5 ms
 // is not seen.
@@ -24,16 +24,19 @@
 //     1  FLAGS   read: bits 3..0 F: input k's event since F was cleared.
 //                write: a 1 in bit k clears F k; a 0 leaves it. An event in the same
 //                tick wins over the clear.
-//     2  IE      bits 3..0: 1 = F k interrupts (irq k = F k & IE k, a level)
-//     3  MODE    bits 2k+1..2k, input k's event:
-//                  0  a falling edge (high to low)     after reset
-//                  1  a rising edge (low to high)
-//                  2  both edges
-//                  3  low: F k is 1 while the input is low (a clear does nothing)
-//     4  FILTER  bits 3..0: 1 = input k debounced (two samples 2^DEBOUNCE ticks apart)
-//   the others read 0; IE, MODE, FILTER take io_be[0]; FLAGS too
+//     2  CTRL    4 bits for each input, input k in bits 4k+3 .. 4k:
+//                  bit 4k     EN      1: F k interrupts (irq k = F k & EN k, a level).
+//                                     F k records the events with EN 0 too (polling)
+//                  bit 4k+1   LEVEL   0: an edge sets F k (it stays until cleared)
+//                                     1: a level: F k is 1 while the input is at it
+//                                        (a clear does nothing then)
+//                  bit 4k+2   POL     with LEVEL 0: 0 a falling edge, 1 a rising edge
+//                                     with LEVEL 1: 0 while low,      1 while high
+//                  bit 4k+3   FILTER  1: debounced (two samples 2^DEBOUNCE ticks apart)
+//                bits 31..16 read 0
+//   the others read 0; CTRL takes io_be[1:0], FLAGS io_be[0]
 //
-//   After reset: all 0 (falling edges, no filter, no irq); F starts 0.
+//   After reset: CTRL 0 (no irq, falling edges, no filter); F starts 0.
 //
 // A handler: write a 1 to its bit of FLAGS (after the cause is served; in mode 3 the
 // source must let go first), then EOI, RTI.
@@ -74,9 +77,8 @@ module extint #(
     end
 
     // ================================================================ the registers
-    wire       we = io_sel & io_we & !io_ready & io_be[0];   // once, in the first tick
-    reg  [3:0] ie, filter;
-    reg  [7:0] mode;
+    wire       we = io_sel & io_we & !io_ready;   // once, in the first tick
+    reg  [15:0] ctrl;                  // per input k: bits 4k+3 .. 4k FILTER POL LEVEL EN
     reg  [DEBOUNCE-1:0] pre = 0;       // the debounce's sampling: tick every 2^DEBOUNCE
     wire       tick = &pre;
     wire [3:0] val;                    // the inputs after the filter
@@ -90,13 +92,11 @@ module extint #(
         case (io_addr)
             3'd0:    io_rdata = {28'h0, val};
             3'd1:    io_rdata = {28'h0, f};
-            3'd2:    io_rdata = {28'h0, ie};
-            3'd3:    io_rdata = {24'h0, mode};
-            3'd4:    io_rdata = {28'h0, filter};
+            3'd2:    io_rdata = {16'h0, ctrl};
             default: io_rdata = 32'h0;
         endcase
 
-    assign irq = f & ie;
+    assign irq = f & {ctrl[12], ctrl[8], ctrl[4], ctrl[0]};
 
     always @(posedge clk)
         if (reset) pre <= 0;
@@ -110,13 +110,12 @@ module extint #(
             reg  v = 1'b1;                 // the input after the filter
             reg  last = 1'b1;              // v a tick ago: the edges
             reg  fk = 1'b0;                // its flag
-            wire [1:0] m = mode[2*k+1:2*k];
-            wire fall = last & !v;
-            wire rise = !last & v;
-            wire hit  = (m == 2'd0) ? fall :
-                        (m == 2'd1) ? rise :
-                        (m == 2'd2) ? (fall | rise) : !v;
-            wire clr  = we & (io_addr == 3'd1) & io_wdata[k];
+            wire level  = ctrl[4*k+1];
+            wire pol    = ctrl[4*k+2];
+            wire filt   = ctrl[4*k+3];
+            wire edge_k = pol ? (!last & v) : (last & !v);    // rising : falling
+            wire at     = pol ? v : !v;                       // high : low
+            wire clr    = we & io_be[0] & (io_addr == 3'd1) & io_wdata[k];
 
             assign val[k] = v;
             assign f[k]   = fk;
@@ -130,26 +129,22 @@ module extint #(
                 end else begin
                     // the filter: at each tick a sample; two in a row the same, v
                     // takes it. Without it v follows s1
-                    if (!filter[k])
+                    if (!filt)
                         v <= s1[k];
                     else if (tick) begin
                         smp <= s1[k];
                         if (s1[k] == smp) v <= s1[k];
                     end
                     last <= v;
-                    fk   <= (m == 2'd3) ? !v : ((fk & !clr) | hit);
+                    fk   <= level ? at : ((fk & !clr) | edge_k);
                 end
         end
     endgenerate
 
     always @(posedge clk)
-        if (reset) begin
-            ie     <= 4'h0;
-            mode   <= 8'h00;
-            filter <= 4'h0;
-        end else if (we) begin
-            if (io_addr == 3'd2) ie     <= io_wdata[3:0];
-            if (io_addr == 3'd3) mode   <= io_wdata[7:0];
-            if (io_addr == 3'd4) filter <= io_wdata[3:0];
+        if (reset) ctrl <= 16'h0000;
+        else if (we && io_addr == 3'd2) begin
+            if (io_be[0]) ctrl[7:0]  <= io_wdata[7:0];
+            if (io_be[1]) ctrl[15:8] <= io_wdata[15:8];
         end
 endmodule

@@ -3,23 +3,24 @@
 The whole computer: the processor (`../cpu`), its memory (block RAM, cache, the 8 MB
 SDRAM inside the chip), a serial port, the microSD card, the SPI flash, the sound (the
 board's MAX98357A and a speaker), a USB keyboard and mouse (through a CH9350L module)
-and the picture (HDMI, 640 x 480), with a boot loader and a first operating system for
-it to load.
+and the picture (HDMI, 640 x 480), with a boot loader that loads the operating system
+(FORTH, `../forth`).
 
 ```
-make test       the boot loader and the operating system, then the whole computer in
-                simulation: it boots from the flash, the card and the serial port
+make test       the boot loader, then the whole computer in simulation: it boots an
+                image of the test bench's own from the flash, the card and the
+                serial port
 make board      build/top.fs for the board
 make flash      load it into the board (until power-off)
 make burn       write it into the board's flash
-make os         build/os.img, the operating system's image
-make os-burn    write build/os.img into the board's flash at $400000
+make os-burn    write the operating system (OS_IMG, ../forth/build/forth.img) into
+                the board's flash at $400000
 make os-send PORT=/dev/ttyS3
-                send build/os.img over the serial port (COM4 is /dev/ttyS3)
+                send OS_IMG over the serial port (COM4 is /dev/ttyS3)
 make boot-serial PORT=/dev/ttyS3
                 start the board again (the bitstream into it, as make flash) and
-                boot build/os.img over the serial port; shows what the board says
-                until Ctrl-C
+                boot OS_IMG over the serial port; shows what the board says until
+                Ctrl-C
 ```
 
 Rename `Makefile.txt` to `Makefile` first. The assembler, the linker and `mp32img`
@@ -34,7 +35,6 @@ come from `../toolchain/bin`.
 | `computer.v` | the computer: processor, memory system, I/O decoder, devices, picture |
 | `iodec.v` | the address map of the I/O devices, and the interrupt controller |
 | `boot.s`, `boot.cfg` | the boot loader (in the block RAM) and its linker configuration |
-| `os.s`, `os.cfg` | a first operating system (in the SDRAM from 0) and its linker configuration |
 | `top.cst` | the pins |
 | `computer_tb.v` | the whole computer in simulation, with the models of the SDRAM, the flash (`flash_model.v`) and the card (`../sdcard/sd_model.v`) |
 | `raster.v`, `tmds.v`, `serializer.v` | copies of the book's (6502-gate-by-gate, chapter 23) |
@@ -51,7 +51,7 @@ come from `../toolchain/bin`.
 | `F000_0000 - F000_00BF` | its vector table (VEC after reset): entry n at `F000_0000 + 4n` (0 reset, 1 undefined opcode, the rest: "unexpected") |
 | `FFFF_0000` | serial port: +0 DATA, +4 STATUS, +8 DIV, +12 CTRL (`../uart/uart.v`) |
 | `FFFF_0100` | microSD: +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE (`../sdcard/sdcard.v`) |
-| `FFFF_0200` | +0 LEDS (bits 5..0 kept, but no LED left: LED0 .. LED3's pins are the interrupt inputs, LED4's the RTC's SQW, LED5's is given up), +4 BUTTONS (bit 0 S1, bit 1 S2), +8 TICKS, +12 CTRL (the buttons: bit 0 S1INT, 1 S1IE, 2 S2IE, 8 S1F, 9 S2F; see below) |
+| `FFFF_0200` | the board: +0 reads 0 (no LEDS register: LED0 .. LED3's pins are the interrupt inputs, LED4's the RTC's SQW, LED5's is given up), +4 BUTTONS (bit 0 S1, bit 1 S2), +8 TICKS, +12 CTRL (the buttons: bit 0 S1INT, 1 S1IE, 2 S2IE, 8 S1F, 9 S2F; see below) |
 | `FFFF_0300` | sound: +0 DATA, +4 STATUS, +8 CTRL, +12 DIV, +16 TONE, +20 LEN, +24 BSTATUS, +28 BLEN, +32 READY (`../audio/audio.v`) |
 | `FFFF_0400` | interrupt controller: +0 PENDING (read), +4 MASK, +8 NUMBER (read), +12 ISR (read) / EOI (write) (`../cpu/irqc.v`) |
 | `FFFF_0500` | SPI flash: +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE (`../sdcard/sdcard.v` again, 21 MHz) |
@@ -59,7 +59,7 @@ come from `../toolchain/bin`.
 | `FFFF_4000 - FFFF_7FFF` | the sprites' patterns: 64 of 16 x 16 bytes, pattern p row r column c at `FFFF_4000 + 256 p + 16 r + c` (write only; `../display/sprites.v`) |
 | `FFFF_0700` | two timers: +0 T0CTRL, +4 T0PERIOD, +8 T0COUNT, +16 T1CTRL, +20 T1PERIOD, +24 T1COUNT, +32 FREQ (`../timer/timer.v`) |
 | `FFFF_0900` | the real-time clock's I2C bus: +0 CMD, +4 STATUS (bit 0 SECF, 1 SQW, 2 BUSY, 3 NAK, 15..8 RX), +8 DIV, +12 SECS, +16 CTRL (bit 0 SECIE) (`../rtc/i2c.v`; see below) |
-| `FFFF_0A00` | the four interrupt inputs on LED0 .. LED3's pins: +0 PINS, +4 FLAGS, +8 IE, +12 MODE, +16 FILTER (`../extint/extint.v`; see below) |
+| `FFFF_0A00` | the four interrupt inputs on LED0 .. LED3's pins: +0 PINS, +4 FLAGS, +8 CTRL (`../extint/extint.v`; see below) |
 | `FFFF_0800` | Ethernet: +0 CTRL, +4 STATUS, +8 RXNEXT, +12 TXGO, +16 MACHI, +20 MACLO, +24 MDIO, +28 RXDROP, +32 RXBAD (`../net/eth.v`) |
 | `FFFF_8000 - FFFF_9FFF` | the video unit's font RAM: 4 fonts of 2 KB, font f at `FFFF_8000 + 2048 f`; after reset: 0 Latin-1, 1 PETSCII, 2 PETSCII text, 3 the book's font |
 | `FFFF_A000 - FFFF_AFFF` | its registers: `A020` text_base, `A024` pixel_base, `A028` IRQ_LINE, `A02C` IRQ_CTRL, `A030` IRQ_STATUS, `A034` LINE, `A038` SCROLL (the text window: TOP, ROWS << 8, OFFSET << 16), `A03C` BLINK (RATE: frames shown, then hidden, 30 after reset, 0 no blinking; bit 8 HIDDEN, read only; a FLASH cell is inverted while HIDDEN is 0), `A040` SPR_CTRL, `A044` SPR_STATUS, `A048` SS_COLL, `A04C` SB_COLL (the sprites), `A400 - A7FF` palette, `A800 - A8FF` the sprite table (sprite n: POS at `A800 + 8n`, LOOK at `+4`) |
@@ -71,22 +71,18 @@ come from `../toolchain/bin`.
 ## The boot loader
 
 `boot.s`, in the block RAM: the processor starts it after reset (and after S1). It
-loads the operating system into the SDRAM and starts it, in four phases; the screen
-and the speaker say how far it got. The LEDs column is what it writes to LEDS: since
-LED0 .. LED3's pins became the interrupt inputs, no LED shows it (an input pulled low
-lights its LED instead):
+loads the operating system into the SDRAM and starts it, in four phases; the screen,
+the serial port and the speaker say how far it got (the board's LEDs are gone):
 
-| phase | what | LEDs | sound | failed |
+| phase | what | says | sound | failed |
 |---|---|---|---|---|
-| 0 | | all off | | |
-| 1 | initialize the processor: stacks, registers, screen | LED0 | a short beep (0.1 s) | |
-| 2 | find a boot method: the first place with an image whose header is good | LED0, LED1 | | LED1 blinks at 1 Hz, 2 long beeps |
-| 3 | load the operating system: copy it, check its sum | LED0, LED1; LED2 blinks at 2 Hz while loading, then stays on | | LED2 blinks at 1 Hz, 3 long beeps |
-| 4 | jump to it | LED0 .. LED2 (until it changes them) | | |
+| 1 | initialize the processor: stacks, registers, screen | `mp32 boot` | a short beep (0.1 s) | |
+| 2 | find a boot method: the first place with an image whose header is good | `flash: ...`, `sd card: ...`, `serial port: ...` | | `serial port: bad header`, 2 long beeps |
+| 3 | load the operating system: copy it, check its sum | `loading ...`, a dot every 64 KB | | `read error` or `bad checksum`, 3 long beeps |
+| 4 | jump to it | `ok, start at ...` | | |
 
-A long beep is 0.5 s, while the LED is on. After a failure the loader stops for
-good: the LED goes on blinking (the beeps only the first times), until S1 or a new
-bitstream starts it again.
+A long beep is 0.5 s, one a second. After a failure the loader stops for good, silent
+after its beeps, until S1 or a new bitstream starts it again.
 
 The places it looks in phase 2, in this order:
 
@@ -125,14 +121,14 @@ is done (the OS would find it busy).
 Loading from the serial port, the loader writes the `loading ...` line to the screen
 while the image comes in and to the serial port only once it is all there (without
 the dots): the board's USB serial bridge (the BL616) loses bytes to the PC while the
-PC sends. The screen keeps what the loader wrote; `os.s` goes on below it, at row 8.
-All LEDs at once (LEDS 0 .. 3, no longer seen on the board): an undefined opcode, an
-exception or an interrupt in the loader itself; it also says so on the screen.
+PC sends. The screen keeps what the loader wrote; FORTH goes on below it.
+An undefined opcode, an exception or an interrupt in the loader itself: it says so on
+the screen and the serial port, and stops.
 
 ### The image
 
 `mp32img` (`../toolchain`) puts a header of 8 little-endian words in front of the
-program (the linker's raw `bin` output, see `os.cfg`):
+program (the linker's raw `bin` output, see `../forth/forth.cfg`):
 
 | offset | word |
 |---|---|
@@ -151,14 +147,14 @@ image is reported, and the next place is tried.
 ### Putting the image there
 
 - **flash:** `make os-burn`, i.e. `openFPGALoader -b tangnano20k --external-flash -o
-  0x400000 --file-type bin build/os.img`. The bitstream (`make burn`) stays at 0. The
+  0x400000 --file-type bin ../forth/build/forth.img`. The bitstream (`make burn`) stays at 0. The
   flash's pins (59 .. 62) belong to the FPGA only after configuration, and only with
   `gowin_pack --mspi_as_gpio` (in the Makefile). With Gowin's programmer: External
   Flash Mode, exFlash C Bin Erase, Program, address `0x400000`.
 - **card:** FORTH puts it there (the card is FORTH's, it never goes into a PC):
   boot FORTH, type `INSTALL`, and `boot_serial.py --terminal-only --send
-  build/os.img` sends the image when FORTH asks for it (`make install` in
-  `../forth` for FORTH itself). It goes to the card's block 8 on (FORTH's range
+  <image>` sends the image when FORTH asks for it (`make install` in `../forth` for
+  FORTH itself). It goes to the card's block 8 on (FORTH's range
   `BOOT`, `../forth/memory.md`).
 - **serial port:** `make boot-serial PORT=/dev/ttyS3` (COM4) does it all: it loads
   the bitstream into the board (which starts the loader again), waits until the
@@ -167,7 +163,7 @@ image is reported, and the next place is tried.
   gets to the serial port; no terminal program may have the port open. By hand:
   press S1, wait for `serial port: send the image`, then `make os-send
   PORT=/dev/ttyS3`, or from cmd: `mode COM4 BAUD=115200 PARITY=n DATA=8 STOP=1` and
-  `copy /b build\os.img COM4`. 1 MB takes about 90 s at 115,200 baud.
+  `copy /b ..\forth\build\forth.img COM4`. 1 MB takes about 90 s at 115,200 baud.
 
 ### The handover
 
@@ -191,17 +187,6 @@ The operating system is FORTH now: `../forth` (`forth.s`, built there into
 `../forth`'s `make boot-serial` boots it over the serial port with the bitstream of
 this directory and then gives a terminal (`boot_serial.py --terminal`).
 
-`os.s`, the demo that used to be the boot program, linked with `os.cfg` to run from
-0: its vector table first (256 entries), then the code. It clears the screen (green on black),
-writes `mp32 ready` on it and to the serial port, beeps (442 Hz, 0.1 s: a speaker on
-the board's 2-pin header), then echoes what comes in on the serial port (115,200 baud,
-8N1) to both; the LEDs count the bytes. On the PC: any terminal on the board's COM
-port.
-
-It also sets up the LISP heap (L, HLIM: 1 MB to 7.5 MB of the SDRAM). Its vector table
-sends an undefined opcode, a full heap (there is no garbage collector yet) and any
-interrupt it does not expect to small handlers that say so on the serial port and the
-screen and stop.
 
 The echo runs on interrupts: the serial port's handler (vector 24) puts every byte
 that comes into a ring buffer of 256 bytes, the main loop takes them out. The
@@ -335,13 +320,24 @@ input is low.
 | register | what |
 |---|---|
 | +0 PINS | read: bits 3..0 the inputs now (1 high) |
-| +4 FLAGS | bit k: input k's event since it was cleared; write 1 to clear |
-| +8 IE | bit k: the flag interrupts |
-| +12 MODE | 2 bits per input (k at 2k): 0 falling edge (after reset), 1 rising, 2 both, 3 low (the flag follows the level) |
-| +16 FILTER | bit k: debounce input k (12.5 ms), for switches and buttons |
+| +4 FLAGS | bit k: input k's event since it was cleared; write 1 to clear (a level: the flag follows it, a clear does nothing) |
+| +8 CTRL | 4 bits per input, input k at bits 4k+3 .. 4k (input 0: 3..0, 1: 7..4, 2: 11..8, 3: 15..12) |
 
-FORTH: `EXT@`, `EXT?`, `EXT-MODE`, `EXT-FILTER` (`../forth/editor.fs`); the kernel has no
-handler for them (polled).
+Each input's 4 bits in CTRL:
+
+| bit | name | 0 | 1 |
+|---|---|---|---|
+| 4k | EN | no interrupt (the flag is still set: polling) | the flag interrupts |
+| 4k+1 | LEVEL | an edge sets the flag (until cleared) | a level: the flag is 1 while the input is at it |
+| 4k+2 | POL | a falling edge / while low | a rising edge / while high |
+| 4k+3 | FILTER | as it is | debounced (two samples 12.5 ms apart agree), for switches and buttons |
+
+After reset CTRL is 0: no interrupts, falling edges, no filter. Example: `$7351` gives
+input 0 falling edge, input 1 rising edge, input 2 low level, input 3 high level, all
+interrupting.
+
+FORTH: `EXT@`, `EXT?`, `EXT-MODE`, `EXT-IRQ`, `EXT-FILTER`, `EXT-CTRL!`
+(`../forth/editor.fs`); the kernel has no handler for them (polled).
 
 ## The real-time clock
 
@@ -391,7 +387,7 @@ The PET's screen codes (fonts 1 and 2):
 | `$40 - $7F` | the 64 graphics characters: lines, corners, blocks, card suits, circles, π, checkerboards | `$41 - $5A` A .. Z; `$5E $5F $69 $7A` a checkerboard, two striped triangles, a check mark; the rest as font 1 |
 | `$80 - $FF` | the same, inverted: reverse video | the same, inverted |
 
-The boot loader, `os.s` and FORTH write green (ink 82, `$5FFF00`) on black (paper 0),
+The boot loader and FORTH write green (ink 82, `$5FFF00`) on black (paper 0),
 as on the PET, in font 0: `putc` puts the byte into the cell as it is, so the screen
 shows small letters and the Latin-1 characters. FORTH's cursor swaps a cell's ink and
 paper.

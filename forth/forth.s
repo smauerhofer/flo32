@@ -798,7 +798,7 @@ cold:   CLRE
         LIT     -$FA00                  ; $FFFF_0600
         STR3    T, r30, G_KBD
         LIT     -$FE00                  ; $FFFF_0200
-        STR3    T, r30, G_LEDS
+        STR3    T, r30, G_BOARD
         LIT     -$F900                  ; $FFFF_0700
         STR3    T, r30, G_TIMER
         LIT     -$F700                  ; $FFFF_0900
@@ -985,9 +985,6 @@ cold:   CLRE
         LDR3    r0, r30, G_IRQC
         LDA     r1, %1000010100001010
         STR3    r1, r0, 4               ; MASK: lines 1, 3, 8, 10, 15 (15: RTC-LOAD sets SECIE)
-        LDR3    r0, r30, G_LEDS
-        MOVI2   r1, $0F
-        STR     r1, r0                  ; LEDS 0 .. 3: FORTH runs (no LED shows it now)
         SETE
 
         PUSHL   fsource                 ; the words written in FORTH (editor.fs)
@@ -1041,7 +1038,7 @@ only_forth:
 ; vocabulary FILE: source/file.fb, make system); nothing with S2 held at reset, or
 ; without a card, a volume, the range SYSTEM or a source block there
 sysload:
-        LDR3    r0, r30, G_LEDS         ; BUTTONS: S2
+        LDR3    r0, r30, G_BOARD        ; BUTTONS: S2
         LDR3    r1, r0, 4
         MOVI2   r2, 2
         AND2    r1, r2
@@ -1088,7 +1085,7 @@ fsource:
 ; autoload: the volume's startup block, LOADed; nothing with S2 held at reset, or
 ; without a card or a volume
 autoload:
-        LDR3    r0, r30, G_LEDS         ; BUTTONS: S2
+        LDR3    r0, r30, G_BOARD        ; BUTTONS: S2
         LDR3    r1, r0, 4
         MOVI2   r2, 2
         AND2    r1, r2
