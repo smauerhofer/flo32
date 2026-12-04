@@ -1,9 +1,12 @@
-# LCARS, the GUI of the mp32's FORTH (rename to Makefile: mv Makefile.txt Makefile).
-#   make                  build/lcars.blk: the source blocks of lcars.fb (from block
-#                         10000), made by ../../forth/tools/blocks.py
-#   make send PORT=COM4   build/lcars.blk, then the terminal: type 10000 RECEIVE on the
-#                         board, then 10000 LOAD (it loads and starts the GUI)
-#   make term PORT=COM4   only the terminal (FORTH already runs)
+# LCARS, the GUI of the mp32's FORTH, and LEDIT, its block editor (rename to Makefile:
+# mv Makefile.txt Makefile).
+#   make                        build/lcars.blk (blocks 10000 ..) and build/ledit.blk
+#                               (blocks 11000 ..), made by ../../forth/tools/blocks.py
+#   make send PORT=COM4         build/lcars.blk, then the terminal: type 10000 RECEIVE on
+#                               the board, then 10000 LOAD (it loads and starts the GUI)
+#   make send-ledit PORT=COM4   build/ledit.blk, then the terminal: type 11000 RECEIVE,
+#                               then 11000 LOAD (loads LCARS too when needed, edits SCR)
+#   make term PORT=COM4         only the terminal (FORTH already runs)
 #   make clean
 #
 # FORTH must run on the board first (../../forth: make boot-serial, or the card boots
@@ -14,16 +17,26 @@ BUILD  ?= build
 PYTHON ?= python
 PORT   ?= COM4
 FIRST  ?= 10000
+LEDIT  ?= 11000
 FORTH   = ../../forth
 COMP    = ../../computer
 
-all: $(BUILD)/lcars.blk
+all: $(BUILD)/lcars.blk $(BUILD)/ledit.blk
 
 $(BUILD)/lcars.blk: lcars.fb $(FORTH)/tools/blocks.py
 	mkdir -p $(BUILD)
 	$(PYTHON) $(FORTH)/tools/blocks.py --first $(FIRST) -o $@ lcars.fb
 
+$(BUILD)/ledit.blk: ledit.fb $(FORTH)/tools/blocks.py
+	mkdir -p $(BUILD)
+	$(PYTHON) $(FORTH)/tools/blocks.py --first $(LEDIT) -o $@ ledit.fb
+
+ledit: $(BUILD)/ledit.blk
+
 send: $(BUILD)/lcars.blk
+	$(PYTHON) $(COMP)/boot_serial.py --port $(PORT) --terminal-only --send $<
+
+send-ledit: $(BUILD)/ledit.blk
 	$(PYTHON) $(COMP)/boot_serial.py --port $(PORT) --terminal-only --send $<
 
 term:
@@ -32,4 +45,4 @@ term:
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all send term clean
+.PHONY: all ledit send send-ledit term clean

@@ -5,6 +5,8 @@
     font 2   PETSCII, the PET's text set (small letters and capitals)
     font 3   the book's font: font.hex as it is (font8x8_basic, ASCII; 128 .. 255 the
              same characters, inverted)
+    font 4 .. 7  blank: not assigned, free for programs to fill (a game's own
+             characters, ...)
 
 Fonts 0 and 3 hold ASCII and Latin-1 by their codes. Font 0, Latin-1:
     $00 - $1F   control codes: blank
@@ -36,11 +38,11 @@ each character is, not their ROM bit for bit.
 
 2,048 bytes a font, bit 7 the pixel on the left, the top row first. startfonts.hex
 holds words, one a line, the way the font RAM holds them: 4 rows of a character a word,
-the top row in bits 7..0 (512 words a font, 2,048 for the 4 fonts).
+the top row in bits 7..0 (512 words a font, 4,096 for the 8 fonts, 4 .. 7 all 0).
 
 Usage: python3 tools/make_startfonts.py font.hex font8x8_ext_latin.h startfonts.hex
                                         [startfonts.bin]
-       startfonts.bin: the 4 fonts as 8,192 raw bytes (for the SD card)
+       startfonts.bin: fonts 0 .. 3 as 8,192 raw bytes (for the SD card)
 """
 import re
 import sys
@@ -322,11 +324,13 @@ pet_text = with_reverse(text)
 
 fonts = latin1 + pet_graphics + pet_text + ascii_font
 assert len(fonts) == 8192
+FREE_FONTS = 4                          # fonts 4 .. 7: blank, free to use
 words = [fonts[i] | fonts[i + 1] << 8 | fonts[i + 2] << 16 | fonts[i + 3] << 24
          for i in range(0, len(fonts), 4)]
+words += [0] * (512 * FREE_FONTS)
 with open(sys.argv[3], "w") as f:
     f.writelines(f"{w:08X}\n" for w in words)
-print(f"{sys.argv[3]}: {len(words)} words: font 0 Latin-1, 1 PETSCII, 2 PETSCII text, 3 the book's")
+print(f"{sys.argv[3]}: {len(words)} words: font 0 Latin-1, 1 PETSCII, 2 PETSCII text, 3 the book's, 4 .. 7 blank")
 
 if len(sys.argv) > 4:
     with open(sys.argv[4], "wb") as f:

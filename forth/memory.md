@@ -141,7 +141,23 @@ it, change `SYSTEM` in `memmap.inc`.
 | `00EC` | 108 | `G_TIMER` | `$FFFF_0700`: the timers (for timer 0's handler) |
 | `00F0` | 112 | `G_T0ACK` | `$303`: T0CTRL with F, OVR cleared and EN, IE kept |
 | `00F4` | 116 | `RECEIVED` | the length of the last `RECEIVE`'s payload (`RECEIVE-FILE`) |
-| `00F8 - 03FF` | | | free |
+| `00F8` | 120 | `CLOCK-RTC` | 0: the clock counts `VSYNC-RATE` jiffies a second; else `$FFFF_0900` (the real-time clock's I2C bus): a second at each fall of the DS3231's SQW |
+| `00FC` | 124 | `G_I2C` | `$FFFF_0900`: the real-time clock's I2C bus (for its handler) |
+| `0100` | | `GUI-CODE` | the GUI that runs now, by its code: 0 none, 1 LCARS (see below) |
+| `0104` | | `GUI-XT` | the xt that starts the GUI loaded last, 0 none |
+| `0108 - 03FF` | | | free |
+
+`GUI-CODE` and `GUI-XT` are beyond GP's reach (an `LDR3` reaches -128 .. 124): the
+kernel only clears them at COLD, FORTH uses them by their addresses. A GUI (LCARS,
+`../gui/lcars`) sets `GUI-XT` to the word that starts it when it is loaded, and
+`GUI-CODE` to its code while it runs (0 again when it ends). So
+
+    GUI-CODE @                    // 0: no GUI runs; else which one (1 LCARS)
+    GUI-XT @ ?DUP IF EXECUTE THEN // starts the GUI loaded last (0: none loaded)
+
+A GUI does not start while `GUI-CODE` is not 0, and a program that takes the whole
+screen (a game) refuses to start then: the screen is the GUI's. The codes: 1 LCARS;
+a new GUI takes the next free one.
 
 ### The drivers' state (SYSTEM + `0C00`, `G_DRV`)
 
@@ -335,11 +351,14 @@ boots), and `COLD` does not load the startup block: a way out of a bad image or 
 startup block that hangs.
 
 The screen starts with font 0, Latin-1; font 1 is PETSCII, font 2 PETSCII's text set
-(small letters), font 3 the book's font (`../computer/README.md`, the fonts). `FONT`
-loads one from the card over any of them:
+(small letters), font 3 the book's font (`../computer/README.md`, the fonts). Fonts
+4 .. 7 are blank: not assigned, free for programs (a game's own characters). `FONT`
+loads one from the card over any of the 8:
 
     FONT ( n f -- )      font n of the card into font f of the font RAM
-                         (card sectors 8 * FONTS + 4n .. + 3 to $FFFF_8000 + 2048 f)
+                         (card sectors 8 * FONTS + 4n .. + 3 to FONT-ADDR f)
+    FONT-ADDR ( f -- a ) where font f is: $FFFF_8000 + 2048 f for 0 .. 3,
+                         $FFFF_E000 + 2048 (f - 4) for 4 .. 7
 
     1 1 FONT            // bold (the card's font 1) into font 1
     0 0 FONT            // the old normal font instead of Latin-1

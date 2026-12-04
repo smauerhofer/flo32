@@ -144,7 +144,8 @@ V_BLINK     = $3C               ; the video unit's BLINK: RATE (frames shown, th
 BLINK       = $8000             ; a text cell's (and COLOURS') bit 15: the character blinks
 FLASH       = $4000             ; bit 14: ink and paper swap while blinking characters are shown (the cursor)
 MODES       = $FFFFB000         ; the mode RAM: 3 words a row, bit c%32 of word r*3 + c/32: 1 graphics
-FONTRAM     = $FFFF8000         ; font f at FONTRAM + 2048 * f; 0 Latin-1, 1 .. 2 PETSCII, 3 the book's
+FONTRAM     = $FFFF8000         ; fonts 0 .. 3 at FONTRAM + 2048 * f; 0 Latin-1, 1 .. 2 PETSCII, 3 the book's
+FONTRAM_HI  = $FFFFE000         ; fonts 4 .. 7 (blank, free) at FONTRAM_HI + 2048 * (f - 4)
 INK_GREEN   = 82                ; $5FFF00, the PET's green
 PAPER_BLACK = 0
 
@@ -225,6 +226,9 @@ G_RTC       = $F8 - $80         ; CLOCK-RTC: 0, the clock counts VSYNC-RATE jiff
                                 ; at each fall of the DS3231's SQW (its interrupt, vector
                                 ; 31), set by RTC-LOAD
 G_I2C       = $FC - $80         ; $FFFF_0900 the real-time clock's I2C bus (for its handler)
+; beyond GP's reach (only FORTH uses them, by their addresses); COLD clears them too
+GUI_CODE    = GLOBALS + $100    ; GUI-CODE: the GUI that runs now, by its code (0: none)
+GUI_XT      = GLOBALS + $104    ; GUI-XT: the xt that starts the GUI loaded last (0: none)
 
 ; ---------------------------------------------------------------- the user area (r31)
 ; the scheduler's cells first: PAUSE uses them

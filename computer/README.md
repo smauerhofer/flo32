@@ -61,12 +61,13 @@ come from `../toolchain/bin`.
 | `FFFF_0900` | the real-time clock's I2C bus: +0 CMD, +4 STATUS (bit 0 SECF, 1 SQW, 2 BUSY, 3 NAK, 15..8 RX), +8 DIV, +12 SECS, +16 CTRL (bit 0 SECIE) (`../rtc/i2c.v`; see below) |
 | `FFFF_0A00` | the four interrupt inputs on LED0 .. LED3's pins: +0 PINS, +4 FLAGS, +8 CTRL (`../extint/extint.v`; see below) |
 | `FFFF_4000 - FFFF_7FFF` | the sprites' patterns: 64 of 16 x 16 bytes, pattern p row r column c at `FFFF_4000 + 256 p + 16 r + c` (write only; `../display/sprites.v`) |
-| `FFFF_8000 - FFFF_9FFF` | the video unit's font RAM: 4 fonts of 2 KB, font f at `FFFF_8000 + 2048 f`; after reset: 0 Latin-1, 1 PETSCII, 2 PETSCII text, 3 the book's font |
+| `FFFF_8000 - FFFF_9FFF` | the video unit's font RAM, fonts 0 .. 3 (2 KB each), font f at `FFFF_8000 + 2048 f`; after reset: 0 Latin-1, 1 PETSCII, 2 PETSCII text, 3 the book's font |
 | `FFFF_A000 - FFFF_AFFF` | its registers: `A020` text_base, `A024` pixel_base, `A028` IRQ_LINE, `A02C` IRQ_CTRL, `A030` IRQ_STATUS, `A034` LINE, `A038` SCROLL (the text window: TOP, ROWS << 8, OFFSET << 16), `A03C` BLINK (RATE: frames shown, then hidden, 30 after reset, 0 no blinking; bit 8 HIDDEN, read only; a FLASH cell is inverted while HIDDEN is 0), `A040` SPR_CTRL, `A044` SPR_STATUS, `A048` SS_COLL, `A04C` SB_COLL (the sprites), `A400 - A7FF` palette, `A800 - A8FF` the sprite table (sprite n: POS at `A800 + 8n`, LOOK at `+4`) |
 | `FFFF_B000 - FFFF_BFFF` | its mode RAM (which blocks are graphics) |
 | `FFFF_C000 - FFFF_CFFF` | the sound's sample memory: bank 0 at `C000`, bank 1 at `C800`, 1024 samples each, two to a word (write only) |
 | `FFFF_D000 - FFFF_D7FF` | Ethernet's receive window: the oldest frame kept, its status word at `D000`, the frame from `D004` (read only) |
 | `FFFF_D800 - FFFF_DFFF` | Ethernet's send window: the frame to send next (write only) |
+| `FFFF_E000 - FFFF_FFFF` | the font RAM's fonts 4 .. 7, font f at `FFFF_E000 + 2048 (f - 4)`: blank after reset, free for programs |
 
 ## The boot loader
 
@@ -368,8 +369,9 @@ clears SECF before its EOI). FORTH counts the clock's seconds by it (CLOCK-RTC),
 
 ## The fonts
 
+The font RAM holds 8 fonts (`FONT_BITS` = 3 in `computer.v`, 16 KB, 8 block RAMs).
 The video unit starts with `../display/startfonts.hex` (`tools/make_startfonts.py`).
-A cell's byte 1 picks the font:
+A cell's byte 1 picks the font (bits 2..0):
 
 | font | what | the code byte |
 |---|---|---|
@@ -377,6 +379,7 @@ A cell's byte 1 picks the font:
 | 1 | PETSCII, the PET's graphics set: capitals and the 64 graphics characters | a PET screen code |
 | 2 | PETSCII, the PET's text set: small letters and capitals | a PET screen code |
 | 3 | the book's font (`../display/font.hex`): ASCII, `$80 - $FF` the same inverted | the character |
+| 4 .. 7 | blank: not assigned, free for programs (a game's own characters); at `FFFF_E000 + 2048 (f - 4)` | as the program wants |
 
 The PET's screen codes (fonts 1 and 2):
 

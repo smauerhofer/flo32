@@ -36,7 +36,9 @@
 module computer #(
     parameter        CLK_MHZ      = 42,
     parameter        BOOT         = "boot.hex",
-    parameter        FONT_FILE    = "startfonts.hex", // 0 Latin-1, 1 PETSCII, 2 PETSCII text, 3 the book's
+    parameter        FONT_FILE    = "startfonts.hex", // 0 Latin-1, 1 PETSCII, 2 PETSCII text, 3 the book's;
+                                                     // 4 .. 7 blank, free for programs
+    parameter        FONT_BITS    = 3,                // 2^3 = 8 fonts of 2 KB in the font RAM
     parameter        PALETTE_FILE = "palette.hex",
     parameter [15:0] UART_DIV     = 16'd365,       // 115,200 baud at 42 MHz
     parameter [7:0]  AUDIO_DIV    = 8'd7,          // 46,875 Hz at 42 MHz
@@ -285,7 +287,7 @@ module computer #(
     wire [7:0] red, green, blue;
     wire       visible_d, hsync_d, vsync_d;
 
-    video #(.FONT_FILE(FONT_FILE), .PALETTE_FILE(PALETTE_FILE), .MODE_FILE("")) picture (
+    video #(.FONT_BITS(FONT_BITS), .FONT_FILE(FONT_FILE), .PALETTE_FILE(PALETTE_FILE), .MODE_FILE("")) picture (
         .clk(pixel_clk), .x(x), .y(y), .visible(visible), .hsync(hsync), .vsync(vsync),
         .red(red), .green(green), .blue(blue),
         .visible_delayed(visible_d), .hsync_delayed(hsync_d), .vsync_delayed(vsync_d),

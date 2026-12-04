@@ -161,8 +161,12 @@ $770C7C CONSTANT KEY-RATE
 // TIMER-IO ( -- a ) the two timers: +0 T0CTRL, +4 T0PERIOD, +8 T0COUNT, +16 T1CTRL,
 // +20 T1PERIOD, +24 T1COUNT, +32 FREQ
 $FFFF0700 CONSTANT TIMER-IO
-// FONT-RAM ( -- a ) the font RAM: 4 fonts of 2 KB, font f at FONT-RAM + 2048 f
+// FONT-RAM ( -- a ) the font RAM's fonts 0 .. 3, 2 KB each, font f at FONT-RAM + 2048 f;
+// fonts 4 .. 7 are at $FFFFE000 (FONT-ADDR)
 $FFFF8000 CONSTANT FONT-RAM
+// FONT-ADDR ( f -- a ) the address of font f (0 .. 7) in the font RAM: 0 .. 3 from
+// FONT-RAM, 4 .. 7 (blank at the start, free for programs) from $FFFFE000
+: FONT-ADDR ( f -- a )  7 AND  DUP 11 LSHIFT  SWAP 4 AND 12 LSHIFT +  FONT-RAM + ;
 // VIDEO-IO ( -- a ) the video registers: +$20 text_base, +$24 pixel_base, +$28
 // IRQ_LINE, +$2C IRQ_CTRL, +$30 IRQ_STATUS, +$34 LINE, +$38 SCROLL
 $FFFFA000 CONSTANT VIDEO-IO

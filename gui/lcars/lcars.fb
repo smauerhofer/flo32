@@ -34,7 +34,7 @@ CREATE G-RGB  $FF9C40 , $AA99EE , $EE88AA , $88DDBB ,
 VARIABLE V-W            // the vertical bars' width: 8 x + 4, >= 20
 
 // the state of the GUI
-VARIABLE G-ON           // it runs (LCARS does not start it twice)
+1 CONSTANT LCARS-CODE   // GUI-CODE while it runs (no GUI starts twice)
 VARIABLE G-LAYOUT       // the layout: 0 .. 6
 VARIABLE CUR            // the screen shown (its record)
 VARIABLE SEL            // the menu item selected (of all shown)
@@ -63,6 +63,8 @@ E-RI     the inner radius of an elbow (its outer one: as wide as the
 SLOT-W   the room for the status in a bar: 16 characters
 V-W      the width of the vertical bars: 8 x + 4 for labels of x
          characters (2 pixels each side), at least 20
+LCARS-CODE  LCARS's code in GUI-CODE (the kernel's global: the GUI
+         running now, 0 none) while it runs
 G-QUIT   all screens are left at once, without drawing them again
 G-RUN    the first block of an app LOADed when the GUI has ended
          (BROWSE), 0 none
@@ -411,10 +413,11 @@ CAPTURE  ( xt -- code ) runs xt (CATCH) with what it EMITs going into
 // a screen: menu A, menu B (0: none), the key handler, the init
 // (it fills the panes), the title, the status
 : SCREEN ( ma mb handler init "name" -- )
-    CREATE 2SWAP SWAP , , SWAP , , ;
+    CREATE 2SWAP SWAP , , SWAP , ,  0 , ;   // its layout: G-LAYOUT's
+: FIXED ( xt scr -- )  4 CELLS + ! ;   // a layout of its own
 : TEXT" ( "text<quote>" -- )  32 ," ;
-: TITLE$ ( -- a n )  CUR @ 4 CELLS + COUNT ;
-: STATUS$ ( -- a n )  CUR @ 4 CELLS + 32 + COUNT ;
+: TITLE$ ( -- a n )  CUR @ 5 CELLS + COUNT ;
+: STATUS$ ( -- a n )  CUR @ 5 CELLS + 32 + COUNT ;
 : TLEN ( -- px )  TITLE$ NIP 8 * ;
 : MENU-W ( -- w )   // the vertical bars' width for the menus
     0  CUR @ @ ?DUP IF M-WIDTH MAX THEN
@@ -442,8 +445,9 @@ M-WIDTH  ( m -- n ) the longest label's length
 
 A screen (SCREEN name) is a record: menu A, menu B (0: none), the
 handler of the keys the GUI does not take itself ( x -- ), the init
-that fills the panes ( -- ), then the title and the status, each a
-counted string in 32 bytes (TEXT" ..."):
+that fills the panes ( -- ), its layout (0: G-LAYOUT's; FIXED ( xt
+scr -- ) gives it one of its own), then the title and the status,
+each a counted string in 32 bytes (TEXT" ..."):
     M-MAIN M-AUX ' MENU-KEYS ' WELCOME SCREEN S-MAIN
     TEXT" MP32 LCARS"  TEXT" READY"
 CUR is the screen shown; TITLE$ STATUS$ ( -- a n ) its texts.
@@ -508,7 +512,7 @@ VARIABLE ST-X  VARIABLE ST-Y  VARIABLE ST-ON  VARIABLE ST-COL
     STATUS$ 16 MIN  ST-X @ SLOT-W 2 PICK 8 * - 2/ +  ST-Y @ 2 +
     ST-COL @ BAR-TEXT ;
 : STATUS! ( a n -- )   // a new status, shown
-    31 MIN  CUR @ 4 CELLS + 32 +  2DUP C!  1+ SWAP MOVE  STATUS-DRAW ;
+    31 MIN  CUR @ 5 CELLS + 32 +  2DUP C!  1+ SWAP MOVE  STATUS-DRAW ;
 
 // an elbow that leaves the screen when clicked (code 255)
 : ELBOW+ ( x y dir c -- )
@@ -857,31 +861,33 @@ PM-KEY   ( x -- r ) what an event does: the item, -1 none, -2 not
     FALSE 0 AREA 4 CELLS + !  FALSE 1 AREA 4 CELLS + !
     GRAPHIC  0 0 640 480 0 G-RECT
     MENU-W V-W !
-    G-LAYOUT @ CELLS LAYOUTS + @ EXECUTE
+    CUR @ 4 CELLS + @ ?DUP 0= IF G-LAYOUT @ CELLS LAYOUTS + @ THEN
+    EXECUTE
     SEL @ NITEMS 1- MIN 0 MAX SEL !
     0 DRAW-MENU  1 DRAW-MENU  STATUS-DRAW
     #PANES @ 0 ?DO I PANE P-TEXT LOOP  0 PANE
     CUR @ 3 CELLS + @ EXECUTE ;
 : BACK ( -- )  TRUE G-LEAVE ! ;      // leave the screen
+VARIABLE G-BACK   // what ESC and the elbows do: BACK, or the screen's
 : RUN-ITEM ( gi -- )   // select it, run it (an error: a message)
     DUP SEL!  ITEM-AT I-XT CATCH ?DUP IF ERR$ MESSAGE THEN ;
 : F-KEY? ( x -- f )  K-F1 DUP 12 + WITHIN ;
 : DISPATCH ( x -- )
     DUP CLICK AND IF
-        CLICK -  DUP 255 = IF DROP BACK EXIT THEN
+        CLICK -  DUP 255 = IF DROP G-BACK @ EXECUTE EXIT THEN
         DUP NITEMS < IF RUN-ITEM EXIT THEN  CLICK +
     ELSE
-        DUP 27 = IF DROP BACK EXIT THEN
+        DUP 27 = IF DROP G-BACK @ EXECUTE EXIT THEN
         DUP F-KEY? IF
-            K-F1 -  DUP NITEMS < IF RUN-ITEM ELSE DROP THEN EXIT
+            DUP K-F1 - DUP NITEMS < IF NIP RUN-ITEM EXIT THEN DROP
         THEN
     THEN
     CUR @ 2 CELLS + @ CATCH ?DUP IF NIP ERR$ MESSAGE THEN ;
 : SCREEN-RUN ( scr -- )   // show it until it is left, then the one
-    CUR @ >R  SEL @ >R                        // before it again
-    CUR !  0 SEL !  REDRAW  FALSE G-LEAVE !
+    CUR @ >R  SEL @ >R  G-BACK @ >R           // before it again
+    CUR !  0 SEL !  ['] BACK G-BACK !  REDRAW  FALSE G-LEAVE !
     BEGIN EVENT DISPATCH G-LEAVE @ G-QUIT @ OR UNTIL
-    FALSE G-LEAVE !  R> SEL !
+    FALSE G-LEAVE !  R> G-BACK !  R> SEL !
     R> DUP CUR !  G-QUIT @ 0= AND IF REDRAW THEN ;
 
 // the keys of a menu: Up, Down, Enter, a letter
@@ -900,12 +906,16 @@ REDRAW   ( -- ) the screen CUR anew: all graphics and black, the
          layout G-LAYOUT with its menus, status and panes (text,
          blank), then the screen's init fills them
 BACK     ( -- ) leave the screen (a menu item can do it)
+G-BACK   what ESC and a click on an elbow do: BACK; a screen's init
+         can put another xt there (the editor asks first when its
+         block is not written); SCREEN-RUN keeps the one before
 RUN-ITEM ( gi -- ) select item gi and run its xt; an error THROWn
          in it is shown as a status message
 DISPATCH ( x -- ) an event: a click on an item runs it, on an elbow
-         leaves (BACK); ESC leaves; F1 .. F12 run item 1 .. 12; any
-         other key or click goes to the screen's handler (an error
-         in it: a status message)
+         leaves (G-BACK); ESC the same; F1 .. F12 run item 1 .. 12;
+         any other key or click (a function key without an item too)
+         goes to the screen's handler (an error in it: a status
+         message)
 SCREEN-RUN ( scr -- ) the screen shown, its events until it is left;
          then the screen before it (CUR, SEL) drawn again (not when
          G-QUIT leaves them all)
@@ -1291,13 +1301,15 @@ VARIABLE G-MOUSE
 VARIABLE G-TOP
 : MAIN ( -- )  G-TOP @ SCREEN-RUN ;
 : GUI-RUN ( scr -- )   // the GUI with screen scr at the top; then
-    G-ON @ IF DROP EXIT THEN  G-TOP !  TRUE G-ON !   // the app chosen
+    GUI-CODE @ IF DROP EXIT THEN       // the app chosen; not while a
+    G-TOP !  LCARS-CODE GUI-CODE !     // GUI runs (this one or another)
     FALSE G-QUIT !  0 G-RUN !  BASE @ >R DECIMAL
     GUI-START  ['] MAIN CATCH  GUI-END
-    FALSE G-ON !  R> BASE !  THROW  G-RUN @ ?DUP IF LOAD THEN ;
+    0 GUI-CODE !  R> BASE !  THROW  G-RUN @ ?DUP IF LOAD THEN ;
 
 FORTH-WORDLIST SET-CURRENT       // LCARS in FORTH: found anywhere
 : LCARS ( -- )  S-MAIN GUI-RUN ;
+' LCARS GUI-XT !                 // the GUI loaded last: LCARS
 GUI DEFINITIONS
 : (START) ( -- )   // the GUI, at the end of the LOAD: this block's
     SOURCE NIP >IN !         // text done (its buffer may be another
@@ -1322,8 +1334,10 @@ GUI-END  ( -- ) the mouse and the palette as they were; the screen all
 GUI-RUN  ( scr -- ) the GUI with screen scr at the top, until it is
          left; an error ends it, and is THROWn after GUI-END (a
          program of its own: S-MINE GUI-RUN). An app chosen in BROWSE
-         is LOADed after it (G-RUN)
-LCARS    ( -- ) in FORTH: starts the GUI (not while it runs)
+         is LOADed after it (G-RUN). It does not start while a GUI runs
+         (GUI-CODE not 0); while it runs GUI-CODE is LCARS-CODE (1)
+LCARS    ( -- ) in FORTH: starts the GUI (not while a GUI runs). The
+         LOAD puts its xt into GUI-XT: GUI-XT @ EXECUTE starts LCARS
 (START)  ( -- ) the last word of the LOAD: the rest of this block
          skipped (LOAD reads the text from the block's buffer, and the
          GUI reads blocks too), the search order FORTH COMPUTER again

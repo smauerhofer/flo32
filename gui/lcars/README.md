@@ -14,6 +14,13 @@ make send PORT=COM4        build/lcars.blk (rename Makefile.txt to Makefile firs
 > LCARS                    starts it again
 ```
 
+It uses the kernel's two GUI globals (`../../forth/memory.md`, the globals):
+`GUI-CODE` is 1 (`LCARS-CODE`) while LCARS runs and 0 again when it ends, and LCARS
+does not start while it is not 0 (no GUI starts twice); the LOAD puts `LCARS`'s xt
+into `GUI-XT`, so `GUI-XT @ EXECUTE` starts it again (the GUI loaded last). A
+program that takes the whole screen asks `GUI-CODE @` first (Chess refuses to start
+inside LCARS's console).
+
 ![the seven layouts](preview-layouts.png)
 
 ![the pop-ups and the console](preview-popups.png)
@@ -116,6 +123,8 @@ ALSO GUI S-MINE GUI-RUN PREVIOUS
 |---|---|---|
 | `MENU` `ITEM"` `END-MENU` | | a menu: `MENU name  xt ITEM" LABEL" ...  END-MENU` (15 characters a label) |
 | `SCREEN` `TEXT"` | ( ma mb handler init "name" -- ) | a screen, then its title and its status |
+| `FIXED` | ( xt scr -- ) | the screen gets a layout of its own (xt draws it), not `G-LAYOUT`'s |
+| `G-BACK` | ( -- a ) | what ESC and a click on an elbow do: `BACK`; a screen's init can put its own xt there |
 | `GUI-RUN` | ( scr -- ) | the GUI with scr at the top (`LCARS` is `S-MAIN GUI-RUN`) |
 | `SCREEN-RUN` | ( scr -- ) | another screen, from inside the GUI; the one before it again after |
 | `BACK` | ( -- ) | leave the screen |
@@ -139,6 +148,45 @@ ALSO GUI S-MINE GUI-RUN PREVIOUS
 
 The shadow blocks (10001, 10003, ...) say what each word does: `10000 DOC`, or F12 in
 the editor.
+
+## LEDIT: the block editor
+
+`ledit.fb`, blocks 11000 .. 11011: EDIT in an LCARS frame. The same block on the whole
+screen (the 72 x 56 characters all shown), the same keys and the same words underneath
+(the vocabulary EDITOR: `ED-BUF ED-LOAD ED-SAVE ED-TEXT-KEY ...`); only the screen and
+the questions for a number are its own.
+
+```
+make send-ledit PORT=COM4       build/ledit.blk, then the terminal
+> 11000 RECEIVE                 on the board: the blocks 11000 .. 11011
+> 11000 LOAD                    loads it (LCARS too, not started, when it is not
+                                loaded) and edits block SCR (1024 below 1024)
+> 1030 LEDIT                    edits block 1030
+```
+
+The text is as far right as it goes (x 64 .. 639). The top bar: the block, its title,
+the next block; it turns red while there are changes not written. The bottom bar:
+INSERT / OVERWRITE, the line and the column, CHANGED. The menu in the left bar
+(lavender, the frame orange): a button for each key, the key on the first line, what
+it does on the second (cut to 5 characters: RESTO, SHADO); a click on one is that key.
+A click on the text or the title puts the cursor there.
+
+| key | |
+|---|---|
+| F1 | title / text (Up from the first line goes to the title too) |
+| F2 F3 | write the block, restore it from the card |
+| F4 | the next block (LOAD goes on with it): a pop-up asks for the number |
+| F5 F6 | insert, delete a line |
+| F7 | the block's type: block, part, app, doc |
+| F8 | the details: version, shadow block, type, when it was written (new) |
+| F10, ESC, an elbow | exit; with changes not written a confirmation first |
+| F11 F12 | the shadow block (asked in a pop-up), go to it and back |
+| Page Up / Page Down | the block 2 before / after (not with changes) |
+| Insert | insert / overwrite |
+
+Started from the FORTH prompt, LEDIT is the GUI's only screen (and the screen is blank
+text after it, as after LCARS); typed into LCARS's console, it opens over LCARS and ESC
+goes back to the console. Its words are in the vocabulary `LEDITOR`, `LEDIT` in FORTH.
 
 ## Not yet
 

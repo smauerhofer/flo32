@@ -29,7 +29,7 @@ mp32 FORTH, 2080656 bytes free
 | `cpu` | The processor: one folder per pipeline stage (`stage1` fetch ... `stage5`), the interrupt controller, the instruction set (`isa.md`) and its design (`cpu.md`) |
 | `cache` | The cache and the SDRAM controller, with a model of the SDRAM |
 | `decode` | The instruction decoder |
-| `display` | The video unit: 80 x 60 cells, each 8 x 8 block text or 8-bit graphics, a 256-colour palette, four fonts, lines read from the SDRAM in bursts |
+| `display` | The video unit: 80 x 60 cells, each 8 x 8 block text or 8-bit graphics, a 256-colour palette, eight fonts (four free), lines read from the SDRAM in bursts |
 | `keyboard` | USB keyboard and mouse through a CH9350 module, both ways (the LEDs go back to the keyboard) |
 | `audio` | Sound through the board's I2S amplifier: two banks of samples, an interrupt when one is played |
 | `uart` | The serial port |
