@@ -1,6 +1,6 @@
 # mp32 FORTH word reference
 
-Every word, 662 in all, by vocabulary: FORTH (280), COMPUTER (193), EDITOR (100), FILE (74), ROOT (11), SYSTEM (4).
+Every word, 663 in all, by vocabulary: FORTH (280), COMPUTER (193), EDITOR (100), FILE (74), ROOT (11), SYSTEM (5).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `editor.fs` and `source/file.fb` (the words written in
@@ -711,11 +711,12 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## SYSTEM
 
-4 words.
+5 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
 | `#ORDER` | `( -- a )` |  | User variable: how many word lists of CONTEXT are searched (1 .. 8). |
 | `CONTEXT` | `( -- a )` |  | User variable: the search order, 8 cells; CONTEXT @ is searched first (GET-ORDER, SET-ORDER). |
 | `CURRENT` | `( -- a )` |  | User variable: the word list new definitions go into (GET-CURRENT, SET-CURRENT). |
+| `DICT-LIMIT!` | `( a -- )` |  | Move the end of the dictionary and the start of the free memory (and the CONS heap, L) to a: on a 16-byte line, HERE .. the end of the free memory (else THROW -24); only while the CONS heap is empty (else THROW -274). COLD sets the build's split back ($200000). |
 | `VOC-LINK` | `( -- a )` | F | the newest vocabulary's body (0: none); each body links to the one before |

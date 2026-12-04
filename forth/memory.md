@@ -42,6 +42,10 @@ The other registers (`forth.s`):
 | `0000_0400 - ...` | ~16..32 KB | the kernel: primitives and the core words, headers and code |
 | `HERE - 001F_FFFF` | ~2 MB | **the dictionary** grows up from the end of the kernel; the task areas of `TASK` / `TERMINAL` are allotted in it |
 | `0020_0000 - 0076_FFFF` | 5.4 MB | free memory: `ALLOCATE` and the CONS heap (L, HLIM), split later |
+
+The boundary between the dictionary and the free memory (`0020_0000` after COLD:
+`DICT_END`, `HEAP0` in `memmap.inc`) can be moved while FORTH runs with
+`DICT-LIMIT!` (below).
 | `0077_0000 - 0077_FFFF` | 64 KB | **the system area**: the globals, the queues, OPERATOR's task area and its stacks. Fixed addresses, not in the image; COLD clears and fills it |
 | `0078_0000 - 007F_FFFF` | 512 KB | the screen (write-through): text at `0078_0000`, pixels at `0079_0000` |
 | `F000_0000 - F000_1FFF` | 8 KB | the boot loader (block RAM), as before |
@@ -272,6 +276,15 @@ to the new word reloads it.
 
 5.4 MB, for `ALLOCATE` / `FREE` and for the CONS heap of the LISP opcodes (L, HLIM).
 Where one ends and the other begins is not decided yet: COLD takes it from `HEAP`.
+
+`a DICT-LIMIT!` (word list SYSTEM) moves the boundary with the dictionary to `a`
+while FORTH runs: `DICT-END` (what `UNUSED` counts to) and `HEAP` become `a`, and L
+`a + 1`. HLIM stays (`HEAP_END - 7`). It checks that `a` is on a 16-byte line, not
+below `HERE` and not above `HEAP_END` (else THROW -24), and that the CONS heap is
+still empty, L = `HEAP` + 1 (else THROW -274: moving it would lose its cells). COLD
+sets the boundary back to `DICT_END` / `HEAP0`, so a program that needs a larger
+dictionary does it first, e.g. `HEX 400000 DICT-LIMIT! DECIMAL` (4 MB dictionary,
+3.4 MB free memory).
 L and HLIM are the same for all tasks; the tasks do not interrupt each other
 (`tasks.md`), so a CONS is never cut in half by another task.
 

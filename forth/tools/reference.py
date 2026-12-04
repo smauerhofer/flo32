@@ -117,6 +117,7 @@ KERNEL = {
 "CONTEXT":("-- a","User variable: the search order, 8 cells; CONTEXT @ is searched first (GET-ORDER, SET-ORDER)."),
 "#ORDER":("-- a","User variable: how many word lists of CONTEXT are searched (1 .. 8)."),
 "CURRENT":("-- a","User variable: the word list new definitions go into (GET-CURRENT, SET-CURRENT)."),
+"DICT-LIMIT!":("a --","Move the end of the dictionary and the start of the free memory (and the CONS heap, L) to a: on a 16-byte line, HERE .. the end of the free memory (else THROW -24); only while the CONS heap is empty (else THROW -274). COLD sets the build's split back ($200000)."),
 "FORTH-WORDLIST":("-- wid","The FORTH word list: the kernel's words and the rest of the system."),
 "SYSTEM-WORDLIST":("-- wid","The word list SYSTEM: the system's variables (CONTEXT, #ORDER, CURRENT, VOC-LINK)."),
 "MILLIS":("-- a","Variable: the milliseconds since COLD, counted by timer 0's interrupt (vector 19); MS waits on it."),

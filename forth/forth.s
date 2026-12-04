@@ -2789,6 +2789,39 @@ cmove_down:
         USERV   w_context, 0, "CONTEXT", 7, U_CONTEXT
         USERV   w_norder, w_context, "#ORDER", 6, U_NORDER
         USERV   w_current, w_norder, "CURRENT", 7, U_CURRENT
+; DICT-LIMIT! ( a -- ): the dictionary ends at a, the free memory (G_HEAP, the CONS
+; heap: L) begins there; COLD sets both back to DICT_END / HEAP0. a must be on a
+; 16-byte line, not below HERE and not above HEAP_END (else THROW -24); the CONS heap
+; must still be empty, L = G_HEAP + 1 (else THROW -274: its cells would be lost)
+        HEAD    w_dictlim, w_current, "DICT-LIMIT!", 11, 0, 0
+        MOV2    r0, T                   ; r0 = a
+        MOVI2   r1, 15
+        AND2    r1, r0
+        B       NE, @bad                ; not on a 16-byte line
+        LDR3    r1, r31, U_DP
+        CMP2    r0, r1
+        B       LO, @bad                ; below HERE
+        LDA     r1, HEAP_END
+        CMP2    r0, r1
+        B       HI, @bad                ; above the free memory's end
+        DUP
+        MOVR    T, L                    ; the CONS heap still empty: L = G_HEAP + 1
+        MOV2    r2, T
+        DROP
+        LDR3    r1, r30, G_HEAP
+        ADDI2   r1, 1
+        CMP2    r2, r1
+        B       NE, @used
+        STR3    T, r30, G_DICTEND       ; the dictionary's end (UNUSED)
+        STR3    T, r30, G_HEAP          ; the free memory's start
+        ADDI2   T, 1
+        MOVR    L, T                    ; the CONS heap's first cell (tagged: + 1)
+        DROP
+        RET
+@bad:   MOVI2   r0, -24
+        B       A, throw_r0
+@used:  LDA     r0, -274
+        B       A, throw_r0
 ; @chain ROOT
 ; the words found whatever the search order is: (FIND) searches ROOT after it, a
 ; chain of its own (ROOT_LAST); editor.fs adds FORTH ONLY ALSO PREVIOUS ORDER ...
@@ -5923,6 +5956,7 @@ errtab: .word   -3, msg_m3
         .word   -10, msg_m10
         .word   -16, msg_m16
         .word   -19, msg_m19
+        .word   -24, msg_m24
         .word   -33, msg_m33
         .word   -34, msg_m34
         .word   -35, msg_m35
@@ -5946,6 +5980,7 @@ errtab: .word   -3, msg_m3
         .word   -271, msg_m271
         .word   -272, msg_m272
         .word   -273, msg_m273
+        .word   -274, msg_m274
         .word   0, 0
 msg_m3:   .asciiz "stack overflow"
 msg_m4:   .asciiz "stack underflow"
@@ -5954,6 +5989,7 @@ msg_m6:   .asciiz "return stack underflow"
 msg_m10:  .asciiz "division by zero"
 msg_m16:  .asciiz "a name is missing"
 msg_m19:  .asciiz "name too long"
+msg_m24:  .asciiz "invalid numeric argument"
 msg_m33:  .asciiz "block read error (no card?)"
 msg_m34:  .asciiz "block write error"
 msg_m35:  .asciiz "invalid block number"
@@ -5977,6 +6013,7 @@ msg_m270: .asciiz "directory not empty"
 msg_m271: .asciiz "no room for it in the range"
 msg_m272: .asciiz "not a program (RUN loads source blocks)"
 msg_m273: .asciiz "not that kind or format"
+msg_m274: .asciiz "the CONS heap is in use"
 
 ; the keyboard: USB key codes 0 .. KBD_KEYS - 1 to characters, the US layout; first
 ; without Shift, then with it (0: no character)
@@ -6030,6 +6067,6 @@ fs_text:
 fs_end:
 
 KERNEL_LAST = w_install
-SYSTEM_LAST = w_current                 ; the newest word of the word list SYSTEM
+SYSTEM_LAST = w_dictlim                 ; the newest word of the word list SYSTEM
 COMPUTER_LAST = w_font                  ; the newest word of the word list COMPUTER
 ROOT_LAST = w_words                     ; the newest word of the word list ROOT
