@@ -56,11 +56,11 @@ come from `../toolchain/bin`.
 | `FFFF_0400` | interrupt controller: +0 PENDING (read), +4 MASK, +8 NUMBER (read), +12 ISR (read) / EOI (write) (`../cpu/irqc.v`) |
 | `FFFF_0500` | SPI flash: +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE (`../sdcard/sdcard.v` again, 21 MHz) |
 | `FFFF_0600` | keyboard and mouse: +0 STATUS, +4 KEYS0, +8 KEYS1, +12 MOUSE, +16 BUTTONS, +20 LEDS, +24 CTRL (`../keyboard/keyboard.v`) |
-| `FFFF_4000 - FFFF_7FFF` | the sprites' patterns: 64 of 16 x 16 bytes, pattern p row r column c at `FFFF_4000 + 256 p + 16 r + c` (write only; `../display/sprites.v`) |
 | `FFFF_0700` | two timers: +0 T0CTRL, +4 T0PERIOD, +8 T0COUNT, +16 T1CTRL, +20 T1PERIOD, +24 T1COUNT, +32 FREQ (`../timer/timer.v`) |
+| `FFFF_0800` | Ethernet: +0 CTRL, +4 STATUS, +8 RXNEXT, +12 TXGO, +16 MACHI, +20 MACLO, +24 MDIO, +28 RXDROP, +32 RXBAD (`../net/eth.v`) |
 | `FFFF_0900` | the real-time clock's I2C bus: +0 CMD, +4 STATUS (bit 0 SECF, 1 SQW, 2 BUSY, 3 NAK, 15..8 RX), +8 DIV, +12 SECS, +16 CTRL (bit 0 SECIE) (`../rtc/i2c.v`; see below) |
 | `FFFF_0A00` | the four interrupt inputs on LED0 .. LED3's pins: +0 PINS, +4 FLAGS, +8 CTRL (`../extint/extint.v`; see below) |
-| `FFFF_0800` | Ethernet: +0 CTRL, +4 STATUS, +8 RXNEXT, +12 TXGO, +16 MACHI, +20 MACLO, +24 MDIO, +28 RXDROP, +32 RXBAD (`../net/eth.v`) |
+| `FFFF_4000 - FFFF_7FFF` | the sprites' patterns: 64 of 16 x 16 bytes, pattern p row r column c at `FFFF_4000 + 256 p + 16 r + c` (write only; `../display/sprites.v`) |
 | `FFFF_8000 - FFFF_9FFF` | the video unit's font RAM: 4 fonts of 2 KB, font f at `FFFF_8000 + 2048 f`; after reset: 0 Latin-1, 1 PETSCII, 2 PETSCII text, 3 the book's font |
 | `FFFF_A000 - FFFF_AFFF` | its registers: `A020` text_base, `A024` pixel_base, `A028` IRQ_LINE, `A02C` IRQ_CTRL, `A030` IRQ_STATUS, `A034` LINE, `A038` SCROLL (the text window: TOP, ROWS << 8, OFFSET << 16), `A03C` BLINK (RATE: frames shown, then hidden, 30 after reset, 0 no blinking; bit 8 HIDDEN, read only; a FLASH cell is inverted while HIDDEN is 0), `A040` SPR_CTRL, `A044` SPR_STATUS, `A048` SS_COLL, `A04C` SB_COLL (the sprites), `A400 - A7FF` palette, `A800 - A8FF` the sprite table (sprite n: POS at `A800 + 8n`, LOOK at `+4`) |
 | `FFFF_B000 - FFFF_BFFF` | its mode RAM (which blocks are graphics) |

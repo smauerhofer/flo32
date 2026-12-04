@@ -5,7 +5,7 @@
 //   0xFFFF_0000 - 0xFFFF_00FF   the serial port (../uart/uart.v): +0 DATA, +4 STATUS,
 //                               +8 DIV, +12 CTRL
 //   0xFFFF_0100 - 0xFFFF_01FF   the microSD card (../sdcard/sdcard.v): +0 DATA,
-//                               +4 DATA32, +8 CTRL
+//                               +4 DATA32, +8 CTRL, +12 DATA32LE
 //   0xFFFF_0200 - 0xFFFF_02FF   the board, here:
 //                               +0          reads 0 (the LEDs' register is gone)
 //                               +4 BUTTONS  read: bit 0 S1, bit 1 S2 (1 = pressed)
@@ -47,14 +47,10 @@
 //   0xFFFF_0800 - 0xFFFF_08FF   Ethernet (../net/eth.v): +0 CTRL, +4 STATUS,
 //                               +8 RXNEXT, +12 TXGO, +16 MACHI, +20 MACLO, +24 MDIO,
 //                               +28 RXDROP, +32 RXBAD
-//   0xFFFF_D000 - 0xFFFF_D7FF   Ethernet's receive window: the oldest frame kept
-//   0xFFFF_D800 - 0xFFFF_DFFF   Ethernet's send window: the frame to send next
 //   0xFFFF_0900 - 0xFFFF_09FF   the real-time clock's I2C bus (../rtc/i2c.v): +0 CMD,
 //                               +4 STATUS, +8 DIV, +12 SECS, +16 CTRL (SECIE)
 //   0xFFFF_0A00 - 0xFFFF_0AFF   the four interrupt inputs (../extint/extint.v): +0 PINS,
 //                               +4 FLAGS, +8 CTRL (per input: EN, LEVEL, POL, FILTER)
-//   0xFFFF_C000 - 0xFFFF_CFFF   the sound's sample memory: two banks of 1024 samples,
-//                               two to a word (bank 0 at C000, bank 1 at C800)
 //   0xFFFF_4000 - 0xFFFF_BFFF   the video unit (../display/video.v), whose own
 //                               addresses (18 bits) are mapped so:
 //                               0xFFFF_4000 - 0x7FFF  sprite patterns video 0x34000 - 0x37FFF
@@ -65,6 +61,10 @@
 //                                    0xA400 - 0xA7FF the palette,
 //                                    0xA800 - 0xA8FF the sprite table)
 //                               0xFFFF_B000 - 0xBFFF  mode RAM      video 0x31000 - 0x31FFF
+//   0xFFFF_C000 - 0xFFFF_CFFF   the sound's sample memory: two banks of 1024 samples,
+//                               two to a word (bank 0 at C000, bank 1 at C800)
+//   0xFFFF_D000 - 0xFFFF_D7FF   Ethernet's receive window: the oldest frame kept
+//   0xFFFF_D800 - 0xFFFF_DFFF   Ethernet's send window: the frame to send next
 //   anything else               reads 0, writes are ignored
 //
 // The handshake is the cache's (see stage4/membus.v): io_sel and the rest are held
