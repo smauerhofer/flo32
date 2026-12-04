@@ -1,6 +1,6 @@
 # mp32 FORTH word reference
 
-Every word, 663 in all, by vocabulary: FORTH (280), COMPUTER (193), EDITOR (100), FILE (74), ROOT (11), SYSTEM (5).
+Every word, 670 in all, by vocabulary: FORTH (284), COMPUTER (196), EDITOR (100), FILE (74), ROOT (11), SYSTEM (5).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `editor.fs` and `source/file.fb` (the words written in
@@ -18,7 +18,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## FORTH
 
-280 words.
+284 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -92,6 +92,8 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `?` | `( a -- )` |  | Print the cell at a. |
 | `?DO` | `( limit start -- )` | I C | As DO, but skip the loop if start = limit. |
 | `?DUP` | `( x -- 0 \| x x )` |  | Copy x only if it is not 0. |
+| `?\S` | `( f -- )` |  | `\S` if f is true. |
+| `?\\S` | `( f -- )` |  | `\\S` if f is true. |
 | `@` | `( a -- x )` |  | Fetch a cell. |
 | `ABORT` | `( -- )` |  | THROW -1: empty the stacks and go back to QUIT, silently. |
 | `ABORT"` | `( f "ccc"" -- )` | I C | If f is true: THROW -2 with the message. |
@@ -301,11 +303,13 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `[` | `( -- )` | I | Switch to interpreting. |
 | `[']` | `( "name" -- )` | I C | Compile the xt of name as a literal. |
 | `[CHAR]` | `( "c" -- )` | I C | Compile a character as a literal. |
+| `\S` | `( -- )` |  | Skip the rest of the block being LOADed (at the prompt: of the line); LOAD goes on with the block it CHAINs to. |
+| `\\S` | `( -- )` |  | Skip the rest of the block being LOADed and end its chain: LOAD follows no CHAIN (BLK 0); an outer LOAD or THRU goes on. |
 | `]` | `( -- )` |  | Switch to compiling. |
 
 ## COMPUTER
 
-193 words.
+196 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -365,8 +369,9 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `EXT?` | `( k -- f )` | F | input k (0 .. 3) had its event since it was last asked (clears it) |
 | `EXT@` | `( -- x )` | F | the inputs now: bits 3..0 (1 high) |
 | `FLASH-IO` | `( -- a )` | F | the SPI flash: +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE |
-| `FONT` | `( n f -- )` |  | Load font n from the card (the range FONTS) into font f of the font RAM. |
-| `FONT-RAM` | `( -- a )` | F | the font RAM: 4 fonts of 2 KB, font f at FONT-RAM + 2048 f |
+| `FONT` | `( n f -- )` |  | Load font n from the card (the range FONTS) into font f (0 .. 7) of the font RAM. |
+| `FONT-ADDR` | `( f -- a )` | F | the address of font f (0 .. 7) in the font RAM: 0 .. 3 from FONT-RAM, 4 .. 7 (blank at the start, free for programs) from $FFFFE000 |
+| `FONT-RAM` | `( -- a )` | F | the font RAM's fonts 0 .. 3, 2 KB each, font f at FONT-RAM + 2048 f; fonts 4 .. 7 are at $FFFFE000 (FONT-ADDR) |
 | `FRAME-WAIT` | `( -- )` | F | wait for the next frame interrupt (FRAMES + 1: the vertical blank starts); the other tasks run meanwhile |
 | `FRAMES` | `( -- a )` |  | Variable: the number of video frames since COLD (counted by the frame interrupt, VSYNC-RATE per second); JIFFIES is the same. |
 | `G-COL` | `( col -- )` |  | Make a column of blocks show graphics. |
@@ -375,6 +380,8 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `G-XY` | `( col row -- )` |  | Make one 8x8 block show graphics. |
 | `GRAB` | `( x y p -- )` | F | the 16 x 16 pixels of the graphics (PIXEL-RAM) at x y (0 .. 624, 0 .. 464) into pattern p: draw a sprite with P! P-LINE G-RECT .., then GRAB it |
 | `GRAPHIC` | `( -- )` |  | Make the whole screen show graphics (every block). |
+| `GUI-CODE` | `( -- a )` |  | Variable: the GUI running now, by its code: 0 none, 1 LCARS (another GUI takes a code of its own). A GUI sets it when it starts and sets it to 0 when it ends (0 at COLD). |
+| `GUI-XT` | `( -- a )` |  | Variable: the xt that starts the GUI loaded last, 0 none (at COLD). A GUI sets it when it is loaded; GUI-XT @ ?DUP IF EXECUTE THEN starts it. |
 | `I2C-GET` | `( -- b )` | F | a byte from the device, and another one wanted (ACK) |
 | `I2C-IO` | `( -- a )` | F | the real-time clock's I2C bus: +0 CMD, +4 STATUS (bit 0 SECF, 1 SQW, 2 BUSY, 3 NAK, 15..8 the byte read), +8 DIV, +12 SECS, +16 CTRL (bit 0 SECIE: SECF interrupts, line 15) |
 | `I2C-LAST` | `( -- b )` | F | the last byte from the device (NACK), then a STOP |

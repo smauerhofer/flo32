@@ -98,7 +98,8 @@ pins are the interrupt inputs).
   black, font 0 Latin-1
   (the byte as it is). The cursor (the cell's ink and paper swapped) shows while
   `KEY` waits. Fonts 1 and 2 are PETSCII (capitals and graphics, small letters), font
-  3 the book's font (`../computer/README.md`, the fonts).
+  3 the book's font, fonts 4 .. 7 blank and free for programs (`../computer/README.md`,
+  the fonts).
 - **The text window**: `top rows TEXT-WINDOW` makes rows top .. top + rows - 1 the
   rows that scroll (then `PAGE`: the window blank, the cursor at its top);
   `TEXT-WINDOW@ ( -- top rows )`. After a boot it is the whole screen (0 60); COLD keeps
@@ -144,6 +145,7 @@ pins are the interrupt inputs).
 | the timers (COMPUTER) | `MILLIS MS CPU-HZ CYCLES T1-START T1-STOP T1? T1-WAIT` |
 | buttons and interrupt inputs (COMPUTER) | `BUTTONS@ BUTTON? S1-BUTTON S1-RESET EXT@ EXT? EXT-MODE EXT-IRQ EXT-FILTER EXT-CTRL!` |
 | the sound (COMPUTER) | `SOUND-ON SOUND-OFF LOUDNESS SAMPLE-RATE TONE TONE? NOTE BEEP SAMPLE` |
+| the GUI (COMPUTER) | `GUI-CODE GUI-XT` (the GUI running now, 0 none; the xt that starts the GUI loaded last: `memory.md`, the globals) |
 | the device addresses (COMPUTER) | `TEXT-RAM PIXEL-RAM UART-IO SD-IO BOARD-IO SOUND-IO IRQC-IO FLASH-IO KBD-IO TIMER-IO FONT-RAM VIDEO-IO PALETTE MODE-RAM SAMPLE-RAM` |
 | dictionary | `HERE ALLOT ALIGN ALIGNED , C, UNUSED >BODY EXECUTE` |
 | tasks | `PAUSE STOP WAKE SLEEP` |
@@ -162,7 +164,7 @@ pins are the interrupt inputs).
 | control | `IF ELSE THEN BEGIN UNTIL AGAIN WHILE REPEAT DO ?DO LEAVE LOOP +LOOP UNLOOP I J FOR NEXT` |
 | strings | `S" ." ABORT"` |
 | the SD card (COMPUTER) | `SD-INIT SD-INFO SD-BLOCKS SD-CSD SD-CID SD-READ SD-WRITE FONT` |
-| blocks | `BLOCKS BLOCK BUFFER UPDATE SAVE-BUFFERS EMPTY-BUFFERS FLUSH BLK SCR NEW-SOURCE LINE LOAD THRU LIST` |
+| blocks | `BLOCKS BLOCK BUFFER UPDATE SAVE-BUFFERS EMPTY-BUFFERS FLUSH BLK SCR NEW-SOURCE LINE LOAD THRU \S ?\S \\S ?\\S LIST` |
 | source blocks | `TITLE CHAIN SHADOW DOC INDEX EDIT BLOCK-TYPE BLOCK-TYPE@ MODIFIED@ TYPE-INDEX APPS SOURCE-BLOCK?` |
 | the volume | `NEW-VOLUME VOLUME RANGE SET-RANGE STARTUP RECEIVE RECEIVED INSTALL` |
 | directories | `DIR LS PWD CD CD.. MKDIR RMDIR RM ADD-FILE ADD-SOURCE OPEN SET-SIZE DELETE RUN FREE-RANGE RECEIVE-FILE SHOW PLAY .FORMATS` (the vocabulary FILE, from the card: `source/file.fb`; its helpers: `ALSO FILE`) |
@@ -212,8 +214,8 @@ registers (16 bytes each, as the card sends them, the highest bits first), `SD-I
 
 `SD-READ` and `SD-WRITE` ( addr lba -- ior ) move one 512-byte block of the card;
 ior is 0 when it went well. `FONT` ( n f -- ) puts the card's font n (from the range
-`FONTS`) into font f of the font RAM: `1 1 FONT`, then a cell with 1 in its byte 1
-shows bold.
+`FONTS`) into font f (0 .. 7) of the font RAM: `1 1 FONT`, then a cell with 1 in its
+byte 1 shows bold. `FONT-ADDR` ( f -- a ) is where font f is (4 .. 7: from $FFFFE000).
 
 **Source blocks.** A block of 4,096 bytes that holds FORTH text is a source block:
 

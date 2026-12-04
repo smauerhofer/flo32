@@ -120,6 +120,8 @@ KERNEL = {
 "DICT-LIMIT!":("a --","Move the end of the dictionary and the start of the free memory (and the CONS heap, L) to a: on a 16-byte line, HERE .. the end of the free memory (else THROW -24); only while the CONS heap is empty (else THROW -274). COLD sets the build's split back ($200000)."),
 "FORTH-WORDLIST":("-- wid","The FORTH word list: the kernel's words and the rest of the system."),
 "SYSTEM-WORDLIST":("-- wid","The word list SYSTEM: the system's variables (CONTEXT, #ORDER, CURRENT, VOC-LINK)."),
+"GUI-CODE":("-- a","Variable: the GUI running now, by its code: 0 none, 1 LCARS (another GUI takes a code of its own). A GUI sets it when it starts and sets it to 0 when it ends (0 at COLD)."),
+"GUI-XT":("-- a","Variable: the xt that starts the GUI loaded last, 0 none (at COLD). A GUI sets it when it is loaded; GUI-XT @ ?DUP IF EXECUTE THEN starts it."),
 "MILLIS":("-- a","Variable: the milliseconds since COLD, counted by timer 0's interrupt (vector 19); MS waits on it."),
 "ROOT-WORDLIST":("-- wid","The word list ROOT: the search order's words (FORTH ONLY ALSO PREVIOUS DEFINITIONS ORDER WORDS ...); (FIND) always searches it after the search order."),
 "(SEARCH)":("a n wid -- a n 0 | xt h -1","Find the word a n in the word list wid only (not the search order, not ROOT); h its header cell (SEARCH-WORDLIST)."),
@@ -265,6 +267,10 @@ KERNEL = {
 "SCR":("-- a","Variable: the block LIST showed last (or NEW-SOURCE made)."),
 "LOAD":("u --","Interpret source block u (and the blocks it CHAINs to)."),
 "THRU":("u1 u2 --","LOAD blocks u1 to u2."),
+"\\S":("--","Skip the rest of the block being LOADed (at the prompt: of the line); LOAD goes on with the block it CHAINs to."),
+"?\\S":("f --","`\\S` if f is true."),
+"\\\\S":("--","Skip the rest of the block being LOADed and end its chain: LOAD follows no CHAIN (BLK 0); an outer LOAD or THRU goes on."),
+"?\\\\S":("f --","`\\\\S` if f is true."),
 "LIST":("u --","Show source block u: 56 lines of 72 characters; sets SCR."),
 "NEW-SOURCE":("u --","Make block u a new, blank source block (the magic, the header cleared); sets SCR."),
 "LINE":("n -- addr","Address of line n (0..55) of block SCR."),
@@ -274,7 +280,7 @@ KERNEL = {
 "SD-CSD":("-- addr","The card's CSD register (16 bytes)."),
 "SD-CID":("-- addr","The card's CID register (16 bytes)."),
 "SD-INFO":("--","Print the card's type, capacity, maker, product, serial and date."),
-"FONT":("n f --","Load font n from the card (the range FONTS) into font f of the font RAM."),
+"FONT":("n f --","Load font n from the card (the range FONTS) into font f (0 .. 7) of the font RAM."),
 "TITLE":("addr n --","Set the title of block SCR (32 characters at most)."),
 "CHAIN":("u --","LOAD of block SCR continues with block u (0: none)."),
 "SHADOW":("u --","Block u documents block SCR (0: none)."),
@@ -316,7 +322,7 @@ def kernel_words(path):
             continue
         m = HEAD_RE.match(line)
         if m:
-            name = m.group(2).replace('\\"', '"')
+            name = re.sub(r'\\(.)', r'\1', m.group(2))   # \" \\ as the assembler reads them
             flags = m.group(3).strip() if m.group(1) == "HEAD" else "0"
             words.append((name, flags, voc))
     return words

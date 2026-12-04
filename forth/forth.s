@@ -2713,6 +2713,62 @@ t_ploop_end:
         DROP
         MOVR    r0, T
         DROP
+; Upwards, as byte by byte from the lowest address, but by whole 16-byte lines or
+; words when from and to are at the same offset in one (then they are at least 16
+; or 4 apart, so a line or word is read only after all of its bytes are written:
+; the result is that of the bytes, even for to = from + 1 .. which goes by bytes).
+move_up:
+        CMPI2   r2, 16
+        B       LT, cmove_up            ; under 16 bytes (or n <= 0): byte by byte
+        XOR3    r4, r0, r1              ; the bits where from and to differ
+        MOVI2   r6, 15
+        AND3    r5, r4, r6
+        B       EQ, @fast               ; same place in a 16-byte line: whole lines
+        MOVI2   r6, 3
+        AND3    r5, r4, r6
+        B       NE, cmove_up            ; not in the same place in a word: bytes
+; r6 = the chunk's mask: 15 (lines of 16 bytes) or 3 (words); n >= 16
+@fast:  CMP2    r1, r0
+        B       EQ, @ret                ; to = from: nothing to do
+        MOVI2   r5, 0
+        SUB2    r5, r0
+        AND2    r5, r6                  ; r5 = the bytes up to a chunk's boundary
+        B       EQ, @a
+        SUB2    r2, r5
+@h:     LDRB    r3, r0
+        STRB    r3, r1
+        INCR    r0
+        INCR    r1
+        DECR    r5
+        B       NE, @h
+@a:     CMPI2   r6, 15
+        B       NE, @w
+        MOVI2   r7, 4
+        LSR3    r5, r2, r7              ; the whole lines
+        B       EQ, @t
+        DECR    r5                      ; NEXT runs the body r5 + 1 times
+@l:     LDR     r8, r0
+        LDR3    r9, r0, 4
+        LDR3    r10, r0, 8
+        LDR3    r11, r0, 12
+        STR     r8, r1
+        STR3    r9, r1, 4
+        STR3    r10, r1, 8
+        STR3    r11, r1, 12
+        ADDI2   r0, 16
+        ADDI2   r1, 16
+        NEXT    r5, @l
+        B       A, @t
+@ret:   RET                             ; (to = from)
+@w:     MOVI2   r7, 2
+        LSR3    r5, r2, r7              ; the whole words (at least 3)
+        DECR    r5
+@wl:    LDR     r3, r0
+        STR     r3, r1
+        INCWR   r0
+        INCWR   r1
+        NEXT    r5, @wl
+@t:     AND2    r2, r6                  ; the bytes left over
 cmove_up:
         CMPI2   r2, 0
         B       LE, @r
@@ -2730,6 +2786,61 @@ cmove_up:
         DROP
         MOVR    r0, T
         DROP
+; Downwards, as byte by byte from the highest address, by lines or words as
+; move_up does.
+move_down:
+        CMPI2   r2, 16
+        B       LT, cmove_down
+        XOR3    r4, r0, r1
+        MOVI2   r6, 15
+        AND3    r5, r4, r6
+        B       EQ, @fast
+        MOVI2   r6, 3
+        AND3    r5, r4, r6
+        B       NE, cmove_down
+@fast:  CMP2    r1, r0
+        B       EQ, @ret
+        ADD2    r0, r2                  ; from the ends
+        ADD2    r1, r2
+        AND3    r5, r0, r6              ; r5 = the bytes above a chunk's boundary
+        B       EQ, @a
+        SUB2    r2, r5
+@h:     DECR    r0
+        DECR    r1
+        LDRB    r3, r0
+        STRB    r3, r1
+        DECR    r5
+        B       NE, @h
+@a:     CMPI2   r6, 15
+        B       NE, @w
+        MOVI2   r7, 4
+        LSR3    r5, r2, r7              ; the whole lines
+        B       EQ, @t
+        DECR    r5
+@l:     LDR3    r8, r0, -16
+        LDR3    r9, r0, -12
+        LDR3    r10, r0, -8
+        LDR3    r11, r0, -4
+        STR3    r8, r1, -16
+        STR3    r9, r1, -12
+        STR3    r10, r1, -8
+        STR3    r11, r1, -4
+        ADDI2   r0, -16
+        ADDI2   r1, -16
+        NEXT    r5, @l
+        B       A, @t
+@ret:   RET                             ; (to = from)
+@w:     MOVI2   r7, 2
+        LSR3    r5, r2, r7              ; the whole words (at least 3)
+        DECR    r5
+@wl:    DECWR   r0
+        DECWR   r1
+        LDR     r3, r0
+        STR     r3, r1
+        NEXT    r5, @wl
+@t:     AND2    r2, r6                  ; the bytes left over, below r0 / r1:
+        SUB2    r0, r2                  ; cmove_down starts at from + n, to + n
+        SUB2    r1, r2
 cmove_down:
         ADD2    r0, r2
         ADD2    r1, r2
@@ -2750,8 +2861,8 @@ cmove_down:
         MOVR    r0, T
         DROP
         CMP2    r1, r0
-        B       HI, cmove_down
-        B       A, cmove_up
+        B       HI, move_down           ; to > from: highest address first
+        B       A, move_up
         HEAD    w_fill, w_move, "FILL", 4, 0, 0
         MOVR    r2, T                   ; ( a n c -- )
         DROP
@@ -2783,6 +2894,16 @@ cmove_down:
         GLOBV   w_days, w_vrate, "DAYS", 4, G_DAYS
         GLOBV   w_millis, w_days, "MILLIS", 6, G_TICKS
         GLOBV   w_clockrtc, w_millis, "CLOCK-RTC", 9, G_RTC
+; GUI-CODE ( -- a ): the GUI running now, by its code (0: none; LCARS 1). A GUI sets
+; it when it starts and clears it when it ends, so it does not start twice and a
+; program knows the screen is the GUI's. GUI-XT ( -- a ): the xt that starts the GUI
+; loaded last (0: none yet), set by the GUI when it is loaded: GUI-XT @ EXECUTE
+        HEAD    w_guicode, w_clockrtc, "GUI-CODE", 8, 0, 0
+        PUSHL   GUI_CODE
+        RET
+        HEAD    w_guixt, w_guicode, "GUI-XT", 6, 0, 0
+        PUSHL   GUI_XT
+        RET
 ; @chain SYSTEM
 ; the system's variables: in the word list SYSTEM (ALSO SYSTEM finds them), a chain of
 ; their own (SYSTEM_LAST)
@@ -3100,7 +3221,7 @@ cmove_down:
 ; rows that scroll; then PAGE (the window blank, the cursor at its top). top 0 .. 59,
 ; rows 1 .. 60 - top (clamped). The rows outside it keep their text and do not
 ; scroll: graphics (the mode RAM), a status line, ...
-        HEAD    w_twin, w_clockrtc, "TEXT-WINDOW", 11, 0, 0
+        HEAD    w_twin, w_guixt, "TEXT-WINDOW", 11, 0, 0
         MOVR    r1, T                   ; rows
         DROP
         MOVR    r0, T                   ; top
@@ -5118,11 +5239,13 @@ block_common:
         CALL    w_evaluate
         PUSHL   0                       ; then the block it CHAINs to (its buffer
         LDR3    T, r30, G_BLK           ; may hold another block by now)
+        CMPI2   T, 0                    ; BLK 0: \\S ended the chain
+        B       EQ, @end
         CALL    w_block
         LDR3    T, T, SRC_NEXT
         CMPI2   T, 0
         B       NE, @blk
-        POP
+@end:   POP
         STR3    T, r30, G_BLK
         DROP
         RET
@@ -5138,7 +5261,28 @@ block_common:
 @done:  DROP
         DROP
         RET
-        HEAD    w_list, w_thru, "LIST", 4, 0, 0
+; \S ?\S \\S ?\\S: a block ends its own LOAD. \S skips the rest of the source (>IN =
+; #SOURCE); LOAD then goes on with the block it CHAINs to. \\S also sets BLK to 0, so
+; LOAD follows no CHAIN; an outer LOAD or THRU goes on. At the prompt: the rest of the line.
+        HEAD    w_bslashs, w_thru, "\\S", 2, 0, 0
+        LDR3    r0, r31, U_NSOURCE      ; ( -- ): the rest of the source skipped
+        STR3    r0, r31, U_IN
+        RET
+        HEAD    w_qbslashs, w_bslashs, "?\\S", 3, 0, 0
+        CMPI2   T, 0                    ; ( f -- ): \S if f is true
+        DROP
+        B       NE, w_bslashs
+        RET
+        HEAD    w_bslash2s, w_qbslashs, "\\\\S", 3, 0, 0
+        MOVI2   r0, 0                   ; ( -- ): \S, and no CHAIN after this block
+        STR3    r0, r30, G_BLK
+        B       A, w_bslashs
+        HEAD    w_qbslash2s, w_bslash2s, "?\\\\S", 4, 0, 0
+        CMPI2   T, 0                    ; ( f -- ): \\S if f is true
+        DROP
+        B       NE, w_bslash2s
+        RET
+        HEAD    w_list, w_qbslash2s, "LIST", 4, 0, 0
         STR3    T, r30, G_SCR           ; ( u -- ): source block u, 56 lines of 72
         CALL    w_block
         CALL    src_check
@@ -5416,10 +5560,15 @@ digit_emit:
         MOVI2   r1, BLK_SHIFT
         LSL2    r22, r1
         ADD2    r19, r22
-        MOVI2   r1, 3
+        MOVI2   r1, 7                   ; f: 0 .. 7
         AND2    r18, r1
         MOVI2   r1, 11
-        LSL3    r20, r18, r1
+        LSL3    r20, r18, r1            ; 2048 f
+        MOVI2   r1, 4                   ; fonts 4 .. 7 are $4000 higher
+        AND3    r2, r18, r1             ; ($FFFF_E000 on: FONTRAM_HI)
+        MOVI2   r1, 12
+        LSL2    r2, r1
+        ADD2    r20, r2
         LDA     r1, FONTRAM
         ADD2    r20, r1
         MOVI2   r21, 3
