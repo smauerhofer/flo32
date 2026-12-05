@@ -4,13 +4,21 @@ drawn in pixels, its text in letters of font 0 at any size.
   make blocks FB=source/entris.fb FIRST=20000 PORT=COM4
   on the board:  20000 RECEIVE   then  20000 LOAD   (loads it and starts it)
 
+The letters are smooth (anti-aliased): an outline font that the PC
+renders (tools/entris_font.py, Pillow), at block 20100 (about 40 blocks):
+  python tools/entris_font.py source/entris.fb build/entris.fnt
+  ../toolchain/bin/mp32img -o build/entris.fnt.img build/entris.fnt
+  make term PORT=COM4 SEND=build/entris.fnt.img
+  on the board:  20100 RECEIVE
+Again when a string gets a character the font has not yet.
+
 Eleven slides: the title (a bank building), the six competences, the
 facts and figures (counted up), the cash machines, Global Custody (a
 turning globe), Trading & Treasury (a price chart), pensions (stacks of
 coins), the partner banks (a network round a Swiss flag), EntriX Payment
 Services (payments flowing), the people, and the contact; then from the
 start again. Each slide stays a few seconds; a key: the next one, Left:
-the one before, P: pause (the slide stays, P again goes on), ESC: the
+the one before, P or S2: pause (the slide stays, again: on), ESC: the
 end. ENTRIS starts it again. Its words are in
 the vocabulary ENTRISV (ALSO ENTRISV finds them), ENTRIS itself in FORTH.
 
@@ -30,14 +38,15 @@ ALSO SYSTEM                         // FRAMES
 VARIABLE SLIDE                      // the slide shown, 0 .. 10
 VARIABLE E-QUIT  VARIABLE E-NEXT  VARIABLE E-STEP  VARIABLE SEED
 VARIABLE E-PAUSED                   // P: the show stands still
-VARIABLE 'HINT                      // shows the keys (HINT, later)
+VARIABLE 'HINT                      // shows PAUSE (HINT, later)
+VARIABLE 'TICK  ' DROP 'TICK !      // the ticker on (TICK, later)
 
-: E-KEY ( -- )   // a key? P: pause; ESC: the end, Left: back, else on
+: TOGGLE ( -- )  E-PAUSED @ 0= E-PAUSED !  'HINT @ EXECUTE ;
+: E-KEY ( -- )   // a key? P, S2: pause; ESC: the end, Left: back
+    2 BUTTON? IF TOGGLE THEN               // the button S2: as P
     KEY? 0= IF EXIT THEN
     EKEY
-    DUP 32 OR [CHAR] p = IF               // P or p: pause / go on
-        DROP  E-PAUSED @ 0= E-PAUSED !  'HINT @ EXECUTE  EXIT
-    THEN
+    DUP 32 OR [CHAR] p = IF DROP TOGGLE EXIT THEN  // P or p: pause
     DUP 27 = IF TRUE E-QUIT ! THEN
     K-LEFT = IF -1 ELSE 1 THEN E-STEP !  TRUE E-NEXT ! ;
 : WAIT ( n -- )   // n frames (60 a second), not counted while paused;
@@ -46,6 +55,7 @@ VARIABLE 'HINT                      // shows the keys (HINT, later)
     BEGIN DUP 0>  E-NEXT @ 0= AND WHILE
         PAUSE E-KEY
         FRAMES @ DUP >R ROT -              ( n frames-gone )
+        DUP IF DUP 'TICK @ EXECUTE THEN    // the ticker: never paused
         E-PAUSED @ IF DROP ELSE - THEN  R> SWAP
     REPEAT 2DROP ;
 : NEXT? ( -- f )  E-NEXT @ ;
@@ -67,9 +77,12 @@ E-NEXT   a key was pressed: this slide ends (every WAIT after it in
 E-STEP   where the key goes: 1 the next slide, -1 (Left) the one before
 E-PAUSED P was pressed (an odd number of times): WAIT counts no
          frames, so the slide and its animation stand still
-'HINT    the xt of HINT (defined later): the keys in the bottom row
-E-KEY    ( -- ) a key? it is taken (EKEY): P (or p) toggles
-         E-PAUSED and shows it (HINT); any other key sets the three
+'HINT    the xt of HINT (defined later): PAUSE in the bottom row
+'TICK    the xt of TICK (defined later; DROP until then): WAIT moves
+         the ticker of the clients on by the frames gone, paused or not
+TOGGLE   ( -- ) pause, or go on: E-PAUSED toggled, shown (HINT)
+E-KEY    ( -- ) the button S2 pressed (BUTTON?): TOGGLE; a key? it is
+         taken (EKEY): P (or p) TOGGLE; any other key sets the three
 WAIT     ( n -- ) waits for n frames (60 a second), a key ends it;
          the other tasks run meanwhile (PAUSE)
 NEXT?    ( -- f ) the slide is to end
@@ -85,21 +98,35 @@ RND      ( n -- u ) a random number 0 .. n-1 (a linear congruential
 
 : RGB ( r g b -- x )  16 LSHIFT SWAP 8 LSHIFT OR OR ;  // $00BBGGRR
 : PAL! ( x n -- )  CELLS PALETTE + ! ;
+CREATE RGBS 256 CELLS ALLOT        // the palette as the show has it
+: MIRROR ( x n -- )  CELLS RGBS + ! ;
+: COLOUR! ( x n -- )  2DUP PAL! MIRROR ;
 : MIX ( a b i -- c )  >R OVER - R> * 31 / + ;    // a .. b, i of 31
 : NAVY-I ( i -- x )
     >R  4 40 R@ MIX  12 96 R@ MIX  30 180 R> MIX  RGB ;
 : SILVER-I ( i -- x )
     >R  40 240 R@ MIX  46 243 R@ MIX  56 248 R> MIX  RGB ;
-: BRAND ( -- )   // the two ramps into the palette
-    32 0 DO
-        I NAVY-I NAVY I + PAL!  I SILVER-I SILVER I + PAL!
-    LOOP ;
 
 CREATE LEVELS  0 C, 95 C, 135 C, 175 C, 215 C, 255 C,
 : LV ( k -- v )  LEVELS + C@ ;
 : CUBE ( n -- x )   // colour n of the cube, as the palette starts
     16 - 36 /MOD SWAP 6 /MOD SWAP  ROT LV ROT LV ROT LV  RGB ;
 : CUBES ( -- )  192 128 DO I CUBE I PAL! LOOP ;
+: GREY ( n -- x )  10 * 8 + DUP DUP RGB ;
+HEX
+CREATE C64S  000000 , FFFFFF , 000088 , EEFFAA , CC44CC , 55CC00 ,
+    AA0000 , 77EEEE , 5588DD , 004466 , 7777FF , 333333 , 777777 ,
+    66FFAA , FF8800 , BBBBBB ,
+DECIMAL
+: DEFAULTS ( -- )   // RGBS: the palette as the computer starts it
+    16 0 DO I CELLS C64S + @ I MIRROR LOOP
+    232 16 DO I CUBE I MIRROR LOOP
+    24 0 DO I GREY 232 I + MIRROR LOOP ;
+: BRAND ( -- )   // the two ramps into the palette (and RGBS)
+    DEFAULTS
+    32 0 DO
+        I NAVY-I NAVY I + COLOUR!  I SILVER-I SILVER I + COLOUR!
+    LOOP ;
 @shadow
 The palette (../display/tools/make_palette.py): 0 .. 15 the C64's
 colours, 16 .. 231 the cube 16 + 36 r + 6 g + b, 232 .. 255 greys; a
@@ -114,39 +141,182 @@ WHITE SKY GOLD OCHRE RED GREEN  colours of the cube for the rest
 
 RGB      ( r g b -- x ) a palette entry
 PAL!     ( x n -- ) entry n of the palette
+RGBS     the palette as the show has it, for the smooth letters (they
+         look for the colours between two others: BLENDED)
+MIRROR   ( x n -- ) entry n of RGBS;  COLOUR! ( x n -- ) both
 MIX      ( a b i -- c ) the step i of 31 from a to b
 NAVY-I SILVER-I  ( i -- x ) step i of a ramp
-BRAND    ( -- ) both ramps into the palette
 LV       ( k -- v ) the cube's level k (0 .. 5) as 0 .. 255
 CUBE     ( n -- x ) the cube's colour n (16 .. 231)
 CUBES    ( -- ) the entries 128 .. 191 the cube's again
+GREY     ( n -- x ) grey n (0 .. 23) of 232 .. 255
+C64S     the C64's 16 colours, $00BBGGRR
+DEFAULTS ( -- ) RGBS as make_palette.py has the palette
+BRAND    ( -- ) RGBS, and both ramps into the palette and RGBS
+
+@block title="Entris: the font" type=part
+// the smooth font: tools/entris_font.py renders it on the PC (16
+// levels a pixel), RECEIVE puts it at EFONT-BLOCK, EFONT-LOAD in EFONT
+20100 CONSTANT EFONT-BLOCK            // its first block
+64 CONSTANT #EFONT-MAX                // its blocks at most
+CREATE EFONT  #EFONT-MAX 4096 * ALLOT
+VARIABLE EFONT-OK
+: W@ ( a -- u )  DUP C@ SWAP 1+ C@ 8 LSHIFT OR ;   // 16 bits, LE
+: SW@ ( a -- n )  W@ DUP 32767 > IF 65536 - THEN ; // signed
+: L@ ( a -- u )  DUP W@ SWAP 2 + W@ 16 LSHIFT OR ; // 32 bits
+: EFONT-LOAD ( -- )   // the font from the card into EFONT, once
+    EFONT-OK @ IF EXIT THEN
+    EFONT-BLOCK BLOCK EFONT 4096 MOVE
+    EFONT L@ 825247301 <>                         // "EF01"
+    ABORT" Entris: no font at block 20100 (tools/entris_font.py)"
+    EFONT 10 + L@ 4095 + 4096 /  DUP #EFONT-MAX >
+    ABORT" Entris: the font is too big"
+    1 ?DO EFONT-BLOCK I + BLOCK  EFONT I 4096 * +  4096 MOVE LOOP
+    TRUE EFONT-OK ! ;
+
+VARIABLE GTAB  VARIABLE GBASE      // the size in use: glyphs, base
+: SIZE-REC ( i -- a )  16 * 14 + EFONT + ;
+: USE-REC ( a -- )  DUP 4 + W@ GBASE !  8 + L@ EFONT + GTAB ! ;
+: USE-SIZE ( s -- )   // the font's size for the scale s (1 2 3 5 6)
+    EFONT 4 + W@ 0 ?DO
+        I SIZE-REC W@ OVER = IF DROP I SIZE-REC USE-REC UNLOOP EXIT THEN
+    LOOP DROP  0 SIZE-REC USE-REC ;
+: GENTRY ( c -- e )  32 - 0 MAX 223 MIN 16 * GTAB @ + ;
+: ADVANCE ( c -- w )  GENTRY W@ ;
+@shadow
+The letters come from an outline font (Segoe UI, bold for the big
+sizes) that tools/entris_font.py renders on the PC with 16 levels of
+coverage a pixel, in 5 sizes, one for each scale the slides use:
+  scale 1: 13 pixels (the small text)   2: 21   3: 31   5: 50   6: 60
+its capitals as high as the old 8 x 8 font's at that scale (7 s).
+The PC sends it (an image) and RECEIVE puts it at 20100, 20101, ...;
+EFONT-LOAD copies it into EFONT when the show starts the first time.
+
+The font (all numbers little-endian):
+  0   "EF01"               4  the sizes (16 bits)
+  6   the first character (32)   8  the characters (224)
+  10  the font's length in bytes (32 bits)
+  14  a record of 16 bytes a size: the scale (16 bits), the em, the
+      baseline below the capitals' top, the line, the glyphs' table
+      (32 bits, from the font's start)
+  a table: 16 bytes a character 32 .. 255: the advance, x and y of
+      the glyph's top left (from the pen at the baseline, signed),
+      its width and height, -, its pixels (32 bits, from the start)
+  the pixels: a row after the other, 2 a byte (the left one in the
+      high half), each row whole bytes; 0 nothing .. 15 all
+W@ SW@ L@  ( a -- n ) 16 bits, 16 bits signed, 32 bits, little-endian
+EFONT-LOAD  ( -- ) the font into EFONT (not again once there); no font:
+         ABORT"
+GTAB GBASE  the size in use: its table, its baseline below BY
+SIZE-REC ( i -- a ) the record of size i;  USE-REC ( a -- ) use it
+USE-SIZE ( s -- ) use the size made for the scale s (else the first)
+GENTRY    ( c -- e ) c's entry in the table (32 .. 255)
+ADVANCE  ( c -- w ) how far c moves the pen
+
+@block title="Entris: blending" type=part
+// smooth edges: a pixel of coverage a (1 .. 14) gets the palette's
+// colour nearest to a / 15 of the letter's colour over what is there;
+// worked out once for each colour under a letter, then kept
+CREATE FGS 16 ALLOT   VARIABLE #FG   VARIABLE SLOT  // letters' colours
+CREATE KNOWN 4096 ALLOT          // background * 16 + slot: worked out
+CREATE BLENDS 65536 ALLOT        // (background * 16 + slot) * 16 + a
+: COMPS ( x -- r g b )
+    DUP 255 AND  OVER 8 RSHIFT 255 AND  ROT 16 RSHIFT 255 AND ;
+VARIABLE NR  VARIABLE NG  VARIABLE NB  VARIABLE BEST  VARIABLE BESTD
+: NEAREST ( r g b -- n )   // the palette's colour nearest to r g b
+    NB ! NG ! NR !  1 30 LSHIFT BESTD !  0 BEST !
+    256 0 DO
+        I CELLS RGBS + @ COMPS
+        NB @ - DUP * 3 *  SWAP NG @ - DUP * 4 * +
+        SWAP NR @ - DUP * 2* +
+        DUP BESTD @ < IF BESTD ! I BEST ! ELSE DROP THEN
+    LOOP BEST @ ;
+: MIX15 ( a b i -- c )  >R OVER - R> * 15 / + ;
+VARIABLE KB  VARIABLE KF               // background, letter: colours
+: PART ( shift i -- c )   // a part (red 0, green 8, blue 16) mixed
+    >R  KB @ OVER RSHIFT 255 AND  KF @ ROT RSHIFT 255 AND  R> MIX15 ;
+: WORK-OUT ( k -- )   // the 14 mixes of background k/16, slot k&15
+    DUP 4 RSHIFT CELLS RGBS + @ KB !
+    DUP 15 AND FGS + C@ CELLS RGBS + @ KF !
+    15 1 DO
+        0 I PART  8 I PART  16 I PART  NEAREST
+        OVER 16 * I + BLENDS + C!
+    LOOP
+    1 SWAP KNOWN + C! ;
+: FG-SLOT ( c -- slot )   // c's place in FGS (16 at most)
+    #FG @ 0 ?DO DUP FGS I + C@ = IF DROP I UNLOOP EXIT THEN LOOP
+    #FG @ 16 < IF  FGS #FG @ + C!  #FG @  1 #FG +!  EXIT THEN
+    FGS 15 + C!                                  // full: the last one
+    256 0 DO 0 I 16 * 15 + KNOWN + C! LOOP  15 ;
+: BLENDED ( bg a -- c )   // the colour of coverage a over bg
+    SWAP 16 * SLOT @ +  DUP KNOWN + C@ 0= IF DUP WORK-OUT THEN
+    16 * + BLENDS + C@ ;
+: FORGET-BLENDS ( -- )  0 #FG !  KNOWN 4096 0 FILL ;
+FORGET-BLENDS
+@shadow
+The palette has 256 colours, no mixing: an edge pixel that the letter
+covers by a / 15 gets the colour of the palette nearest to the mix of
+the letter's colour and the pixel's colour under it. Searching 256
+colours for each pixel would be slow; so the 14 mixes of a pair
+(background, letter colour) are worked out the first time the pair
+comes up and kept in BLENDS (64 KB).
+FGS #FG  the letters' colours seen so far (16 at most: then the 16th
+         place is reused); SLOT the place of the colour in use
+KNOWN    a byte for each pair: its mixes are in BLENDS
+BLENDS   the mixes: (background * 16 + slot) * 16 + a
+COMPS    ( x -- r g b ) a palette entry's parts
+NEAREST  ( r g b -- n ) the palette's colour (RGBS) nearest to r g b:
+         the least 2 dr^2 + 4 dg^2 + 3 db^2
+MIX15    ( a b i -- c ) a + (b - a) i / 15
+KB KF    the background's and the letter's colour (RGB) worked on
+PART     ( shift i -- c ) one part of them mixed, i of 15
+WORK-OUT ( k -- ) the mixes 1 .. 14 of pair k, KNOWN set
+FG-SLOT  ( c -- slot ) the place of the letters' colour c in FGS
+BLENDED  ( bg a -- c ) the colour for coverage a over bg (SLOT's)
+FORGET-BLENDS ( -- ) nothing known (the palette is the same each
+         show, so it stays known from show to show)
 
 @block title="Entris: letters" type=part
-// letters in pixels at any size: font 0's characters, copied to F0
-CREATE F0 2048 ALLOT               // font 0, from the font RAM
+// letters: the font's glyphs drawn smooth into the pixels
 VARIABLE BX  VARIABLE BY  VARIABLE BS  VARIABLE BC
-: GLYPH ( c -- )   // c at BX BY, BS times as big, colour BC; BX on
-    8 * F0 +
-    8 0 DO
-        DUP I + C@
-        8 0 DO
-            DUP 128 I RSHIFT AND IF
-                BX @ I BS @ * +  BY @ J BS @ * +
-                BS @ 1 = IF BC @ P! ELSE BS @ DUP BC @ G-RECT THEN
-            THEN
-        LOOP DROP
-    LOOP DROP  BS @ 8 * BX +! ;
-: (BIG) ( a n -- )  0 ?DO DUP I + C@ GLYPH LOOP DROP ;
-: WIDTH ( n -- w )  8 * BS @ * ;
+VARIABLE GW  VARIABLE GH  VARIABLE GD  VARIABLE GRB  VARIABLE GP
+VARIABLE CANVAS  VARIABLE CW  VARIABLE CH    // where letters go
+: ON-SCREEN ( -- )  PIXEL-RAM CANVAS !  640 CW !  480 CH ! ;
+: PIX ( a addr -- )   // coverage a (1 .. 15) at the pixel addr
+    OVER 15 = IF NIP BC @ SWAP C! EXIT THEN
+    DUP C@ ROT BLENDED SWAP C! ;
+: ROWS ( -- )   // the glyph's pixels: 2 a byte, the high half first
+    GH @ 0 ?DO
+        GD @ I GRB @ * +  GP @ I CW @ * +            ( src dst )
+        GW @ 0 ?DO
+            OVER I 2/ + C@  I 1 AND IF 15 AND ELSE 4 RSHIFT THEN
+            ?DUP IF OVER I + PIX THEN
+        LOOP 2DROP
+    LOOP ;
+: FITS? ( x y -- x y f )   // the glyph lies on the canvas
+    OVER 0< OVER 0< OR 0=
+    2 PICK GW @ + CW @ >  2 PICK GH @ + CH @ >  OR 0= AND ;
+: GLYPH ( c -- )   // c at BX (left), BY (the capitals' top); BX on
+    GENTRY >R
+    R@ 6 + W@ GW !  R@ 8 + W@ GH !  R@ 12 + L@ EFONT + GD !
+    GW @ 1+ 2/ GRB !
+    BX @ R@ 2 + SW@ +  BY @ GBASE @ + R@ 4 + SW@ +       ( x y )
+    R> W@ BX +!
+    FITS? IF CW @ * + CANVAS @ + GP ! ROWS ELSE 2DROP THEN ;
+: SETUP ( -- )  BS @ USE-SIZE  BC @ FG-SLOT SLOT ! ;
+: (BIG) ( a n -- )  SETUP 0 ?DO DUP I + C@ GLYPH LOOP DROP ;
+: WIDTH ( a n -- w )   // the string's width at the size BS
+    BS @ USE-SIZE  0 SWAP 0 ?DO OVER I + C@ ADVANCE + LOOP NIP ;
 : BIG ( a n x y s c -- )  BC ! BS ! BY ! BX ! (BIG) ;
-: CBIG ( a n y s c -- )   // centred across the screen
-    BC ! BS ! BY !  DUP WIDTH 640 SWAP - 2/ BX ! (BIG) ;
-: SBIG ( a n y s c -- )   // centred, with a shadow
-    BC ! BS ! BY !  DUP WIDTH 640 SWAP - 2/ BX !
-    BC @ >R  BX @ >R  NAVY BC !
-    BS @ 2/ 1 MAX DUP BX +! BY +!  2DUP (BIG)
-    R> BX !  BS @ 2/ 1 MAX NEGATE BY +!  R> BC ! (BIG) ;
-: SAY ( a n x y c -- )  1 SWAP BIG ;     // small: 8 x 8 a letter
+: INBOX ( a n x w y s c -- )   // centred between x and x + w
+    BC ! BS ! BY !  >R >R 2DUP WIDTH R> R> ROT - 2/ + BX ! (BIG) ;
+: CBIG ( a n y s c -- )  >R >R >R 0 640 R> R> R> INBOX ;
+VARIABLE SBY  VARIABLE SBS  VARIABLE SBC
+: SBIG ( a n y s c -- )   // centred, with a shadow down right
+    SBC ! SBS ! SBY !  SBS @ 2/ 1 MAX >R
+    2DUP R@ 640 SBY @ R> + SBS @ NAVY INBOX
+    0 640 SBY @ SBS @ SBC @ INBOX ;
+: SAY ( a n x y c -- )  1 SWAP BIG ;     // the small text
 : CSAY ( a n y c -- )  1 SWAP CBIG ;
 
 : N>S ( u -- a n )  0 <# #S #> ;
@@ -154,20 +324,30 @@ VARIABLE BX  VARIABLE BY  VARIABLE BS  VARIABLE BC
 : THOUS ( u -- a n )   // 200000: 200'000
     DUP 1000 < IF N>S EXIT THEN  0 <# # # # [CHAR] ' HOLD #S #> ;
 @shadow
-The letters are drawn into the pixels, not the text: they lie on the
-pictures (only their set pixels are drawn) and can be any size.
-F0       font 0 (Latin-1, 8 bytes a character, bit 7 the left pixel),
-         copied from the font RAM when the show starts
-BX BY    where the next letter goes (its top left corner)
-BS BC    its size (1: 8 x 8 pixels, s: 8s x 8s) and colour
-GLYPH    ( c -- ) a letter: each set pixel of the font a P! (size 1)
-         or a square of s x s (G-RECT); then BX on by its width
+The letters are drawn into the pixels (PIXEL-RAM), not the text: they
+lie on the pictures; a pixel the glyph covers wholly gets the colour
+BC, an edge pixel a mix with what is under it (BLENDED). The ticker
+draws them into its own strip (CANVAS).
+CANVAS CW CH  where the letters go: an address, its width (a line's
+         bytes) and height;  ON-SCREEN ( -- ) the screen
+BX BY    where the next letter goes: its left, the capitals' top
+BS BC    its size (the scale: 1 2 3 5 6, USE-SIZE) and colour
+GW GH GD GRB GP  the glyph drawn: width, height, its pixels, bytes a
+         row, the screen's address of its top left
+PIX      ( a addr -- ) a pixel of coverage a (1 .. 15)
+ROWS     ( -- ) the glyph's pixels, 0 (nothing) skipped
+FITS?    ( x y -- x y f ) the glyph lies wholly on the canvas (else it
+         is not drawn)
+GLYPH    ( c -- ) a letter at BX BY + the baseline, then BX on by its
+         advance (the size and colour set by SETUP)
+SETUP    ( -- ) the size BS and the colour BC in use
 (BIG)    ( a n -- ) a string at BX BY
-WIDTH    ( n -- w ) n letters' width in pixels at the size BS
-BIG      ( a n x y s c -- ) a string at x y, size s, colour c
+WIDTH    ( a n -- w ) a string's width in pixels at the size BS
+BIG      ( a n x y s c -- ) a string at x y, scale s, colour c
+INBOX    ( a n x w y s c -- ) a string centred between x and x + w
 CBIG     ( a n y s c -- ) a string centred in the screen's width
 SBIG     ( a n y s c -- ) the same with a dark shadow down right
-SAY CSAY ( a n x y c -- ) ( a n y c -- ) small text (size 1)
+SAY CSAY ( a n x y c -- ) ( a n y c -- ) the small text (scale 1)
 
 N>S      ( u -- a n ) a number as text
 DOTTED   ( u -- a n ) tenths: 112 as 11.2
@@ -226,15 +406,13 @@ SIN COS  ( i -- n ) the sine and cosine of i 16ths of a turn, * 100
 // every slide: its background, its title, the bottom row; the tiles
 : HEAD ( a n -- )   // the title, big, a gold line under it
     26 3 WHITE SBIG  220 62 200 3 GOLD G-RECT ;
-: HINT ( -- )   // the keys in the bottom row, or PAUSE
-    380 456 200 20 NAVY G-RECT
-    E-PAUSED @ IF  S" PAUSE   P: weiter" 380 462 GOLD SAY
-    ELSE  S" P Pause  ESC Ende" 380 462 SILVER 14 + SAY  THEN ;
+: HINT ( -- )   // the bottom row's left: who we are, or PAUSE
+    0 456 146 20 NAVY G-RECT
+    E-PAUSED @ IF  S" PAUSE" 12 462 GOLD SAY
+    ELSE  S" Entris Banking AG" 12 462 SILVER 26 + SAY  THEN ;
 ' HINT 'HINT !
-: FOOT ( -- )   // the bottom row: who we are, the keys, the page
+: FOOT ( -- )   // the bottom row: who we are, the ticker, the page
     0 452 640 28 NAVY G-RECT  0 639 452 SKY P-HLINE
-    S" Entris Banking AG  · Die Bank für Banken" 12 462
-        SILVER 26 + SAY
     HINT
     SLIDE @ 1+ N>S 586 462 WHITE SAY
     [CHAR] / GLYPH  #SLIDES N>S (BIG) ;
@@ -245,18 +423,17 @@ VARIABLE X0  VARIABLE Y0            // a tile's top left corner
     3 /MOD 170 * 100 + Y0 !  205 * 15 + X0 ! ;
 : TILE ( n -- )  POS  X0 @ Y0 @ 190 150 PANEL ;
 : BOXT ( a n dy s c -- )   // text centred in the tile, dy down
-    BC ! BS ! Y0 @ + BY !  DUP WIDTH 190 SWAP - 2/ X0 @ + BX !
-    (BIG) ;
+    >R >R  Y0 @ + >R  X0 @ 190 R> R> R> INBOX ;
 : TT ( a n -- )  76 1 GOLD BOXT ;            // the tile's title
 : TL ( a n dy -- )  1 SILVER 28 + BOXT ;     // a line of it
 @shadow
 HEAD     ( a n -- ) a slide's title at the top, 3 times as big, with
          a shadow, a gold line under it
-HINT     ( -- ) the keys in the bottom row (P Pause, ESC Ende), or
-         PAUSE in gold while the show stands still; E-KEY calls it
-         (through 'HINT) when P is pressed
-FOOT     ( -- ) the bottom row (452 .. 479): the company, the keys
-         (HINT), the slide's number of #SLIDES
+HINT     ( -- ) the bottom row's left: the company, or PAUSE in gold
+         while the show stands still; E-KEY calls it (through 'HINT)
+         when P is pressed
+FOOT     ( -- ) the bottom row (452 .. 479): the company (HINT), the
+         slide's number of #SLIDES; between them the ticker (TICK)
 FRAME    ( a n -- ) a slide: the navy background, the title, FOOT
 
 X0 Y0    a tile's top left corner
@@ -266,6 +443,107 @@ BOXT     ( a n dy s c -- ) a string centred in the tile's width, dy
          below its top, size s, colour c
 TT       ( a n -- ) the tile's title (gold, small)
 TL       ( a n dy -- ) a line of text in the tile, silver
+
+@block title="Entris: clients ticker" type=part
+// the bottom row: the clients of Entris scrolling by, on their own
+VARIABLE MEASURE  VARIABLE TW           // measuring: the width so far
+: ITEM ( a n -- )   // a client and a dot (or its width)
+    MEASURE @ IF WIDTH TW +!  S"   ·   " WIDTH TW +!  EXIT THEN
+    (BIG)  S"   ·   " (BIG) ;
+: CLIENTS ( -- )   // the clients, as entris.ch shows them (12/2026)
+    GOLD BC !  S" Unsere Kunden:" ITEM  SILVER 28 + BC !
+    S" acrevis Bank" ITEM  S" AEK Bank 1826" ITEM
+    S" Alpha Rheintal Bank" ITEM  S" Alternative Bank Schweiz" ITEM
+    S" Bank Avera" ITEM  S" Bank Brienz Oberhasli" ITEM
+    S" Bank BSU" ITEM  S" Bank EEK" ITEM  S" Bank EKI Interlaken" ITEM
+    S" Bank Gantrisch" ITEM  S" Bank in Zuzwil" ITEM
+    S" Bank Leerau" ITEM  S" Bank SLM" ITEM  S" Bank Thalwil" ITEM
+    S" Bank Vontobel" ITEM  S" Bank WIR" ITEM  S" Bank Zimmerberg" ITEM
+    S" Banque du Léman" ITEM  S" Bernerland Bank" ITEM
+    S" Bezirks-Sparkasse Dielsdorf" ITEM
+    S" Burgerliche Ersparniskasse Bern" ITEM
+    S" Caisse d'Epargne d'Aubonne" ITEM
+    S" Caisse d'Epargne de Cossonay" ITEM  S" Clientis" ITEM
+    S" Clientis Bank Aareland" ITEM  S" Clientis Bank im Thal" ITEM
+    S" Clientis Bank Oberaargau" ITEM  S" Clientis Bank Oberuzwil" ITEM
+    S" Clientis Bank Thur" ITEM  S" Clientis Bank Toggenburg" ITEM
+    S" Clientis Biene Bank im Rheintal" ITEM
+    S" Clientis BS Bank Schaffhausen" ITEM
+    S" Clientis Caisse d'Epargne Courtelary" ITEM
+    S" Clientis Entlebucher Bank" ITEM
+    S" Clientis Spar- und Leihkasse Thayngen" ITEM
+    S" Clientis Sparkasse Oftringen" ITEM
+    S" Clientis Sparkasse Sense" ITEM
+    S" Crédit Mutuel de la Vallée" ITEM  S" DC Bank" ITEM
+    S" Ersparniskasse Affoltern" ITEM
+    S" Ersparniskasse Rüeggisberg" ITEM
+    S" Ersparniskasse Schaffhausen" ITEM  S" Esprit Netzwerk" ITEM
+    S" Glarner Regionalbank" ITEM  S" Hypo Vorarlberg" ITEM
+    S" Hypothekarbank Lenzburg" ITEM  S" Leihkasse Stammheim" ITEM
+    S" Lienhardt & Partner Privatbank Zürich" ITEM
+    S" Regiobank Solothurn" ITEM  S" Saanen Bank" ITEM
+    S" Spar- und Leihkasse Bucheggberg" ITEM
+    S" Spar- und Leihkasse Frutigen" ITEM
+    S" Spar- und Leihkasse Riggisberg" ITEM  S" Sparhafen Bank" ITEM
+    S" Sparkasse Schwyz" ITEM  S" Valiant Bank" ITEM
+    S" VZ Depotbank" ITEM  S" Zähringer Privatbank" ITEM
+    S" Zürcher Landbank" ITEM ;
+@shadow
+The ticker's text: "Unsere Kunden:" in gold, then the 59 banks and
+networks whose logos entris.ch shows (12/2026), A to Z, a dot between
+them. Twice: once measured (MEASURE: the widths added in TW), once
+drawn into the strip.
+MEASURE  ITEM measures (true) or draws (false)
+TW       the width measured so far
+ITEM     ( a n -- ) a name and the dot after it: drawn at BX (in BC,
+         the small size), or its width added to TW
+CLIENTS  ( -- ) all of them, through ITEM
+
+@block title="Entris: ticker" type=part
+// the ticker: the text drawn once into a strip, a window of it shown
+16384 CONSTANT STRIP-MAX                // the strip: pixels wide
+20 CONSTANT TH                          // its height (rows)
+CREATE STRIP  STRIP-MAX TH * ALLOT
+VARIABLE SW   VARIABLE TOFF             // its width, where it shows
+150 CONSTANT WX   420 CONSTANT WW       // the window on the screen
+456 CONSTANT WY
+: BUILD-TICKER ( -- )   // the strip: NAVY, the clients on it
+    TRUE MEASURE !  0 TW !  1 BS !  CLIENTS
+    TW @ STRIP-MAX MIN  WW MAX SW !
+    STRIP SW @ TH * NAVY FILL
+    STRIP CANVAS !  SW @ CW !  TH CH !
+    FALSE MEASURE !  0 BX !  4 BY !  CLIENTS
+    ON-SCREEN  0 TOFF ! ;
+: ROW ( src dst -- )   // a row of the window, the strip round
+    SW @ TOFF @ - WW MIN                ( src dst n1 )
+    >R  OVER TOFF @ + OVER R@ MOVE
+    R@ WW < IF  R@ + WW R@ - MOVE  ELSE 2DROP THEN  R> DROP ;
+: TICK ( n -- )   // the ticker on by n pixels, shown
+    SW @ 0= IF DROP EXIT THEN
+    TOFF @ + SW @ MOD TOFF !
+    TH 0 DO
+        STRIP I SW @ * +  PIXEL-RAM WY I + 640 * + WX +  ROW
+    LOOP ;
+' TICK 'TICK !
+@shadow
+The bottom row's middle shows the clients scrolling by, a pixel a
+frame (60 a second). The text is drawn once, smooth, into a strip of
+its own (on NAVY, the bottom row's colour); each frame shows another
+window of it: no letters drawn again, only 20 rows copied (MOVE).
+WAIT moves it (through 'TICK) by the frames gone, also while the show
+is paused (P), from slide to slide: it never stops, only while a slide
+draws (between two WAITs) it waits a moment.
+STRIP-MAX TH  the strip: its pixels at most across (the text is about
+         10000 wide), its rows
+STRIP    the strip, a row after the other, SW bytes each
+SW TOFF  the strip's width (the text's), the first column shown
+WX WW WY the window: its left, its width, its top on the screen
+BUILD-TICKER ( -- ) the text measured, the strip filled with NAVY, the
+         text drawn into it (the capitals' top at row 4), the letters
+         back to the screen
+ROW      ( src dst -- ) a row of the window: from TOFF to the strip's
+         end, then on from its start (the text goes round)
+TICK     ( n -- ) n pixels on (round), the window copied to the screen
 
 @block title="Entris: title, competences" type=part
 // slide 1, the title: a bank building; slide 2, the six competences
@@ -280,7 +558,7 @@ TL       ( a n dy -- ) a line of text in the tile, silver
     128 258 384 10 SILVER 20 + G-RECT ;
 : S-TITLE ( -- )
     NAVY GRAD  FOOT  BANK
-    S" ENTRIS BANKING" 286 5 WHITE SBIG  30 WAIT
+    S" ENTRIS BANKING" 286 6 WHITE SBIG  30 WAIT
     S" Die Bank für Banken - seit 1994" 350 2 SKY CBIG  30 WAIT
     S" Ihr Partner für kleinere und mittlere Finanzinstitute"
         394 SILVER 28 + CSAY
@@ -379,14 +657,14 @@ cash machines, 200'000 pension accounts.
     86 116 200 310 NAVY 2 + G-RECT                  // its shadow
     80 110 200 310 SILVER 18 + G-RECT
     80 110 200 40 SKY G-RECT
-    S" BANCOMAT" 116 122 2 NAVY BIG
+    S" BANCOMAT" 80 200 122 2 NAVY INBOX
     104 162 152 96 NAVY 2 + G-RECT  104 162 152 96 SILVER 10 + P-RECT
     KEYPAD
     190 282 70 8 NAVY G-RECT                         // the card slot
     110 360 140 12 NAVY G-RECT ;                     // the cash slot
 : SCREEN ( a n -- )   // a line on the machine's screen
     106 196 148 20 NAVY 2 + G-RECT
-    DUP 8 * 152 SWAP - 2/ 104 +  202 SKY SAY ;
+    104 152 202 1 SKY INBOX ;
 : NOTES ( -- )   // a note comes out of the slot
     40 0 DO
         130 372 100 I 1+ GREEN G-RECT  130 229 372 I + WHITE P-HLINE
@@ -583,8 +861,7 @@ S-NET    slide 8: the partner banks of Entris round the flag; about
 @block title="Entris: EntriX Payment" type=part
 // slide 9: EntriX Payment Services, payments flowing
 : PBOX ( a n x -- )   // a box of the flow (140 x 70 at y 200), a line
-    >R  R@ 200 140 70 PANEL
-    DUP 8 * 140 SWAP - 2/ R> +  231 WHITE SAY ;
+    >R  R@ 200 140 70 PANEL  R> 140 231 1 WHITE INBOX ;
 : BAND ( -- )  0 170 640 130 NAVY 6 + G-RECT ;
 : BLANK ( x y -- )  90 10 NAVY 6 + G-RECT ;
 : PACKET ( x y c -- )  >R 8 8 R> G-RECT ;
@@ -601,7 +878,7 @@ S-NET    slide 8: the partner banks of Entris round the flag; about
     S" ist live!" 96 3 GOLD SBIG
     BAND
     S" Kundenbank" 20 PBOX  S" Zahlungsverkehr" 480 PBOX
-    250 200 140 70 PANEL  S" EntriX" 272 227 2 GOLD BIG
+    250 200 140 70 PANEL  S" EntriX" 250 140 227 2 GOLD INBOX
     165 235 70 SKY ARROW  395 235 70 SKY ARROW
     S" Wir gestalten den Schweizer Zahlungsverkehr aktiv mit."
         330 WHITE CSAY
@@ -677,7 +954,9 @@ CREATE SCENES
     ' S-CONTACT ,
 : (SHOW) ( -- )   // the slides, round and round, until ESC
     FALSE E-QUIT !  FALSE E-PAUSED !  0 SLIDE !  FRAMES @ SEED !
-    FONT-RAM F0 2048 MOVE  BRAND  SPRITES-OFF MOUSE-OFF  GRAPHIC
+    2 BUTTON? DROP                    // an old press of S2 forgotten
+    EFONT-LOAD  BRAND  ON-SCREEN  BUILD-TICKER
+    SPRITES-OFF MOUSE-OFF  GRAPHIC
     BEGIN
         FALSE E-NEXT !  1 E-STEP !
         SLIDE @ CELLS SCENES + @ EXECUTE
@@ -696,9 +975,9 @@ S-CONTACT  slide 11: the Swiss flag, the question, the address, the
          offices, the web site; 10 seconds
 
 SCENES   the slides' xts, in their order
-(SHOW)   the show: font 0 into F0, the brand's colours, no sprites,
-         the whole screen graphics; then the slides one after the
-         other, round and round: a slide that ends by itself goes on
+(SHOW)   the show: the font (EFONT-LOAD), the brand's colours, no
+         sprites, the whole screen graphics; then the slides one after
+         the other, round and round: a slide that ends by itself goes on
          to the next, a key to the next, Left to the one before; ESC
          (E-QUIT) ends it after the slide
 E-END    ( -- ) the cube's colours back, the whole screen text, the
