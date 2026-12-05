@@ -10,7 +10,8 @@ turning globe), Trading & Treasury (a price chart), pensions (stacks of
 coins), the partner banks (a network round a Swiss flag), EntriX Payment
 Services (payments flowing), the people, and the contact; then from the
 start again. Each slide stays a few seconds; a key: the next one, Left:
-the one before, ESC: the end. ENTRIS starts it again. Its words are in
+the one before, P: pause (the slide stays, P again goes on), ESC: the
+end. ENTRIS starts it again. Its words are in
 the vocabulary ENTRISV (ALSO ENTRISV finds them), ENTRIS itself in FORTH.
 
 The texts and figures are from entris.ch (12/2026).
@@ -28,18 +29,25 @@ ALSO SYSTEM                         // FRAMES
 11 CONSTANT #SLIDES
 VARIABLE SLIDE                      // the slide shown, 0 .. 10
 VARIABLE E-QUIT  VARIABLE E-NEXT  VARIABLE E-STEP  VARIABLE SEED
+VARIABLE E-PAUSED                   // P: the show stands still
+VARIABLE 'HINT                      // shows the keys (HINT, later)
 
-: E-KEY ( -- )   // a key? ESC: the end, Left: back, else on
+: E-KEY ( -- )   // a key? P: pause; ESC: the end, Left: back, else on
     KEY? 0= IF EXIT THEN
-    EKEY  DUP 27 = IF TRUE E-QUIT ! THEN
+    EKEY
+    DUP 32 OR [CHAR] p = IF               // P or p: pause / go on
+        DROP  E-PAUSED @ 0= E-PAUSED !  'HINT @ EXECUTE  EXIT
+    THEN
+    DUP 27 = IF TRUE E-QUIT ! THEN
     K-LEFT = IF -1 ELSE 1 THEN E-STEP !  TRUE E-NEXT ! ;
-: WAIT ( n -- )   // n frames (60 a second); a key ends it
-    E-NEXT @ IF DROP EXIT THEN
-    FRAMES @ +
-    BEGIN
+: WAIT ( n -- )   // n frames (60 a second), not counted while paused;
+    E-NEXT @ IF DROP EXIT THEN          // a key ends it
+    FRAMES @ SWAP                         ( last n )
+    BEGIN DUP 0>  E-NEXT @ 0= AND WHILE
         PAUSE E-KEY
-        E-NEXT @  FRAMES @ 2 PICK - 0>=  OR
-    UNTIL DROP ;
+        FRAMES @ DUP >R ROT -              ( n frames-gone )
+        E-PAUSED @ IF DROP ELSE - THEN  R> SWAP
+    REPEAT 2DROP ;
 : NEXT? ( -- f )  E-NEXT @ ;
 : RND ( n -- u )   // a random number 0 .. n-1
     SEED @ 1103515245 * 12345 + DUP SEED !
@@ -57,7 +65,11 @@ E-QUIT   ESC was pressed: the show ends
 E-NEXT   a key was pressed: this slide ends (every WAIT after it in
          the slide returns at once, its loops LEAVE)
 E-STEP   where the key goes: 1 the next slide, -1 (Left) the one before
-E-KEY    ( -- ) a key? it is taken (EKEY) and sets the three
+E-PAUSED P was pressed (an odd number of times): WAIT counts no
+         frames, so the slide and its animation stand still
+'HINT    the xt of HINT (defined later): the keys in the bottom row
+E-KEY    ( -- ) a key? it is taken (EKEY): P (or p) toggles
+         E-PAUSED and shows it (HINT); any other key sets the three
 WAIT     ( n -- ) waits for n frames (60 a second), a key ends it;
          the other tasks run meanwhile (PAUSE)
 NEXT?    ( -- f ) the slide is to end
@@ -214,11 +226,16 @@ SIN COS  ( i -- n ) the sine and cosine of i 16ths of a turn, * 100
 // every slide: its background, its title, the bottom row; the tiles
 : HEAD ( a n -- )   // the title, big, a gold line under it
     26 3 WHITE SBIG  220 62 200 3 GOLD G-RECT ;
+: HINT ( -- )   // the keys in the bottom row, or PAUSE
+    380 456 200 20 NAVY G-RECT
+    E-PAUSED @ IF  S" PAUSE   P: weiter" 380 462 GOLD SAY
+    ELSE  S" P Pause  ESC Ende" 380 462 SILVER 14 + SAY  THEN ;
+' HINT 'HINT !
 : FOOT ( -- )   // the bottom row: who we are, the keys, the page
     0 452 640 28 NAVY G-RECT  0 639 452 SKY P-HLINE
     S" Entris Banking AG  · Die Bank für Banken" 12 462
         SILVER 26 + SAY
-    S" Taste weiter  ESC Ende" 380 462 SILVER 14 + SAY
+    HINT
     SLIDE @ 1+ N>S 586 462 WHITE SAY
     [CHAR] / GLYPH  #SLIDES N>S (BIG) ;
 : FRAME ( a n -- )  NAVY GRAD  HEAD FOOT ;
@@ -235,8 +252,11 @@ VARIABLE X0  VARIABLE Y0            // a tile's top left corner
 @shadow
 HEAD     ( a n -- ) a slide's title at the top, 3 times as big, with
          a shadow, a gold line under it
-FOOT     ( -- ) the bottom row (452 .. 479): the company, the keys,
-         the slide's number of #SLIDES
+HINT     ( -- ) the keys in the bottom row (P Pause, ESC Ende), or
+         PAUSE in gold while the show stands still; E-KEY calls it
+         (through 'HINT) when P is pressed
+FOOT     ( -- ) the bottom row (452 .. 479): the company, the keys
+         (HINT), the slide's number of #SLIDES
 FRAME    ( a n -- ) a slide: the navy background, the title, FOOT
 
 X0 Y0    a tile's top left corner
@@ -317,7 +337,7 @@ CREATE FACTS   75 , ' N>S ,     112 , ' DOTTED ,     38 , ' N>S ,
 : S-FACTS ( -- )
     S" Fakten und Zahlen" FRAME
     6 0 DO I TILE LOOP
-    0 POS  S" Mitarbeitende" 100 TL
+    0 POS  S" Mitarbeiter" 100 TL
     1 POS  S" Mia." UNIT  S" Bilanzsumme in CHF" 100 TL
     2 POS  S" %" UNIT  S" Gesamtkapitalquote" 100 TL
     3 POS  S" Mia." UNIT  S" Assets under Custody" 100 TL
@@ -615,7 +635,7 @@ S-PAY    slide 9: EntriX Payment Services is live (10/2026): the
     310 SILVER 24 + PERSON
     40 110 340 210 SKY P-RECT
     S" 95 %" 400 120 6 GOLD BIG
-    S" unserer Mitarbeitenden sagen:" 400 186 WHITE SAY
+    S" unsere Mitarbeiter sagen:" 400 186 WHITE SAY
     S" Entris ist ein grossartiger" 400 202 WHITE SAY
     S" Arbeitsplatz." 400 218 WHITE SAY
     S" Great Place to Work" 400 250 SKY SAY
@@ -624,7 +644,7 @@ S" «Wir dürfen Bestehendes hinterfragen und neue Wege ausprobieren.»"
         344 WHITE CSAY
     S" Corina Schenk, Leiterin Kompetenzcenter Vorsorgen"
         362 SILVER 24 + CSAY
-    S" 75 Mitarbeitende in Gümligen und Zürich" 398 SKY CSAY
+    S" 75 Mitarbeiter in Gümligen und Zürich" 398 SKY CSAY
     480 WAIT ;
 @shadow
 PERSON   ( x c -- ) a person at x in the colour c: a head (a disc of
@@ -656,7 +676,7 @@ CREATE SCENES
     ' S-TRADE ,  ' S-VORSORGE ,  ' S-NET ,  ' S-PAY ,  ' S-PEOPLE ,
     ' S-CONTACT ,
 : (SHOW) ( -- )   // the slides, round and round, until ESC
-    FALSE E-QUIT !  0 SLIDE !  FRAMES @ SEED !
+    FALSE E-QUIT !  FALSE E-PAUSED !  0 SLIDE !  FRAMES @ SEED !
     FONT-RAM F0 2048 MOVE  BRAND  SPRITES-OFF MOUSE-OFF  GRAPHIC
     BEGIN
         FALSE E-NEXT !  1 E-STEP !
