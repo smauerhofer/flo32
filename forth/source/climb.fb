@@ -27,6 +27,7 @@ These lines, before the first @block, are a comment: they stay on the PC.
 
 @block title="Barrel Climb" type=app
 // Barrel Climb: the vocabulary, the constants, the variables
+[DEFINED] CLIMB [IF] CLIMB \\S [THEN]     // loaded: only started
 DECIMAL
 VOCABULARY CLIMBER
 ALSO CLIMBER DEFINITIONS            // the game's words into CLIMBER
@@ -65,6 +66,9 @@ VARIABLE HANIM  VARIABLE HLAD  VARIABLE JUMPING
 : JUMP? ( -- f )   $2C HELD? ;                  // Space
 : DX ( -- -1|0|1 )  0 LEFT? IF 1- THEN  RIGHT? IF 1+ THEN ;
 @shadow
+The first line guards the app: when CLIMB is there already (the app
+is loaded), a second LOAD only starts it (\\S: no more of the LOAD).
+
 Barrel Climb: block 1200 starts it, LOAD goes on with 1202, 1204, ...
 
 GIRDER-C LADDER-C  the colours of the girders (red) and the ladders

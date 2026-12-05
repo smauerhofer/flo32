@@ -265,7 +265,7 @@ KERNEL = {
 "FLUSH":("--","SAVE-BUFFERS, then EMPTY-BUFFERS."),
 "BLK":("-- a","Variable: the block being LOADed (0: none)."),
 "SCR":("-- a","Variable: the block LIST showed last (or NEW-SOURCE made)."),
-"LOAD":("u --","Interpret source block u (and the blocks it CHAINs to)."),
+"LOAD":("u --","Interpret source block u (and the blocks it CHAINs to). Its buffer is kept for it while its text is read, so a LOAD in it (and BLOCK) does not take it: LOADs nest (3 deep: 4 buffers; deeper THROW -275)."),
 "THRU":("u1 u2 --","LOAD blocks u1 to u2."),
 "\\S":("--","Skip the rest of the block being LOADed (at the prompt: of the line); LOAD goes on with the block it CHAINs to."),
 "?\\S":("f --","`\\S` if f is true."),

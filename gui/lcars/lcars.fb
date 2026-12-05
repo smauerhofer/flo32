@@ -16,6 +16,7 @@ These lines, before the first @block, are a comment: they stay here.
 @block title="LCARS GUI" type=app
 // LCARS: a GUI for the mp32 FORTH. 10000 LOAD loads it and starts it,
 // LCARS starts it again. Its words are in the vocabulary GUI.
+[DEFINED] LCARS [IF] LCARS \\S [THEN]     // loaded: only started
 DECIMAL
 VOCABULARY GUI
 ALSO FILE  ALSO GUI DEFINITIONS   // FILE: the directories (BROWSE)
@@ -47,6 +48,9 @@ VARIABLE #PANES         // panes in the layout: 1 or 2
 : DN8 ( n -- n' )  -8 AND ;          // down
 : NOTHING ( -- ) ;
 @shadow
+The first line guards the app: when LCARS is there already (the app
+is loaded), a second LOAD only starts it (\\S: no more of the LOAD).
+
 LCARS GUI: block 10000 starts it, LOAD goes on with 10002, 10004, ...;
 the last block starts the GUI (LCARS).
 

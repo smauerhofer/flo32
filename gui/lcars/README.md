@@ -10,7 +10,7 @@ directories, `../../forth/source/file.fb`), which COLD loads from the card.
 make send PORT=COM4        build/lcars.blk (rename Makefile.txt to Makefile first),
                            then the terminal
 > 10000 RECEIVE            on the board: the blocks 10000 .. 10045
-> 10000 LOAD               loads it and starts it
+> 10000 LOAD               loads it and starts it (once loaded: only starts it)
 > LCARS                    starts it again
 ```
 
@@ -160,7 +160,8 @@ the questions for a number are its own.
 make send-ledit PORT=COM4       build/ledit.blk, then the terminal
 > 11000 RECEIVE                 on the board: the blocks 11000 .. 11011
 > 11000 LOAD                    loads it (LCARS too, not started, when it is not
-                                loaded) and edits block SCR (1024 below 1024)
+                                loaded) and edits block SCR (1024 below 1024);
+                                once loaded it only edits
 > 1030 LEDIT                    edits block 1030
 ```
 

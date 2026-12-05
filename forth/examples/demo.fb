@@ -7,9 +7,13 @@ These lines, before the first @block, are a comment: they do not go to the board
 
 @block title="demo" type=app
 // demo: the application; LOAD goes on with block 1026 (its parts)
+[DEFINED] HELLO [IF] \\S [THEN]           // loaded already: nothing
 DECIMAL
 : HELLO ( -- )  CR ." hello from block 1024" ;
 @shadow
+The first line guards the app: when HELLO is there already (the app
+is loaded), a second LOAD only does nothing (\\S: no more of the LOAD).
+
 HELLO    prints a greeting on a line of its own
 DEMO     (block 1026) the whole demo: HELLO, then the squares of 0 .. 9
 

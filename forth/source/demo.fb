@@ -15,6 +15,7 @@ These lines, before the first @block, are a comment: they stay on the PC.
 
 @block title="mp32 demo" type=app
 // mp32 demo: the vocabulary, the variables, waiting for the frames
+[DEFINED] DEMO [IF] DEMO \\S [THEN]       // loaded: only started
 DECIMAL
 VOCABULARY DEMOS
 ALSO DEMOS DEFINITIONS              // the demo's words into DEMOS
@@ -42,6 +43,9 @@ VARIABLE BX  VARIABLE BY  VARIABLE DX  VARIABLE DY      // the ball
     SEED @ 1103515245 * 12345 + DUP SEED !
     15 RSHIFT 65535 AND SWAP MOD ;
 @shadow
+The first line guards the app: when DEMO is there already (the app
+is loaded), a second LOAD only starts it (\\S: no more of the LOAD).
+
 the mp32 demo: block 1024 starts it, LOAD goes on with 1026, 1028, ...
 
 VOCABULARY DEMOS: the demo's words, apart from FORTH's; ALSO SYSTEM

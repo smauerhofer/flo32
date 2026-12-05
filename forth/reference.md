@@ -1,6 +1,6 @@
 # mp32 FORTH word reference
 
-Every word, 670 in all, by vocabulary: FORTH (284), COMPUTER (196), EDITOR (100), FILE (74), ROOT (11), SYSTEM (5).
+Every word, 678 in all, by vocabulary: FORTH (292), COMPUTER (196), EDITOR (100), FILE (74), ROOT (11), SYSTEM (5).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `editor.fs` and `source/file.fb` (the words written in
@@ -18,7 +18,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## FORTH
 
-284 words.
+292 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -36,6 +36,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `(KEY)` | `( -- c )` |  | The default KEY: the next character from the input queue (serial port and keyboard alike); sleeps, showing the cursor, while it is empty. |
 | `(S")` | `( -- a n )` |  | Run-time part of S": the string compiled after the call. |
 | `(SEARCH)` | `( a n wid -- a n 0 \| xt h -1 )` |  | Find the word a n in the word list wid only (not the search order, not ROOT); h its header cell (SEARCH-WORDLIST). |
+| `(SKIP)` | `( -- )` | F | the input skipped up to the [ELSE] or [THEN] of this [IF] (the ones of [IF]s in between skipped with them), or to its end |
 | `(VOC)` | `( wid -- )` | F | the word list wid in place of the first of the search order |
 | `*` | `( n1 n2 -- n3 )` |  | Multiply (the low 32 bits). |
 | `*/` | `( n1 n2 n3 -- quot )` |  | n1 * n2 / n3, the product kept in 64 bits. |
@@ -119,6 +120,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `BUFFER` | `( u -- addr )` |  | A buffer for block u, not read. |
 | `C!` | `( c a -- )` |  | Store a byte. |
 | `C,` | `( c -- )` |  | Store a byte at HERE and advance HERE. |
+| `C-UPPER` | `( c -- c' )` | F | a small letter as a capital, any other character as it is |
 | `C@` | `( a -- c )` |  | Fetch a byte. |
 | `CATCH` | `( xt -- 0 \| n )` |  | Run xt; 0 if it ended normally, else the THROW code, with the stack depth restored. |
 | `CD` | `( "path" -- )` | F | the current directory the one of the path (CD / the root, CD .. the one above) |
@@ -203,7 +205,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `LINE` | `( n -- addr )` |  | Address of line n (0..55) of block SCR. |
 | `LIST` | `( u -- )` |  | Show source block u: 56 lines of 72 characters; sets SCR. |
 | `LITERAL` | `( x -- )` | I C | Compile x as a literal. |
-| `LOAD` | `( u -- )` |  | Interpret source block u (and the blocks it CHAINs to). |
+| `LOAD` | `( u -- )` |  | Interpret source block u (and the blocks it CHAINs to). Its buffer is kept for it while its text is read, so a LOAD in it (and BLOCK) does not take it: LOADs nest (3 deep: 4 buffers; deeper THROW -275). |
 | `LOOP` | `( -- )` | I C | Add 1 to the index; loop until it reaches the limit. |
 | `LS` | `( "path" -- )` | F | the names in a directory, in columns, a directory's with / after it, then a new line (no path: the current directory; not a directory: -266) |
 | `LSHIFT` | `( x u -- x' )` |  | Shift left by u bits. |
@@ -250,6 +252,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `RUN` | `( "path" -- )` | F | LOAD a program's first block (kind 0 .. 2; else -272) |
 | `S"` | `( "ccc"" -- a n )` | I | A string; compiled into a definition, or into a buffer while interpreting. |
 | `S>D` | `( n -- d )` |  | Sign-extend a single to a double. |
+| `SAME-NAME?` | `( a1 n1 a2 n2 -- f )` | F | the two words are the same, small and capital letters alike |
 | `SAVE-BUFFERS` | `( -- )` |  | Write the changed buffers to the card. |
 | `SCR` | `( -- a )` |  | Variable: the block LIST showed last (or NEW-SOURCE made). |
 | `SEARCH-WORDLIST` | `( a n wid -- 0 \| xt 1 \| xt -1 )` | F | the word a n in word list wid only: 1 immediate, -1 not |
@@ -303,6 +306,11 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `[` | `( -- )` | I | Switch to interpreting. |
 | `[']` | `( "name" -- )` | I C | Compile the xt of name as a literal. |
 | `[CHAR]` | `( "c" -- )` | I C | Compile a character as a literal. |
+| `[DEFINED]` | `( "name" -- f )` | F | name is found in the search order |
+| `[ELSE]` | `( -- )` | F | the end of [IF]'s true part: the text skipped up to its [THEN] |
+| `[IF]` | `( f -- )` | F | false: the text skipped up to its [ELSE] (then interpreted from there) or its [THEN]; true: the text interpreted (an [ELSE] then skips to the [THEN]) |
+| `[THEN]` | `( -- )` | F | the end of the [IF]: nothing to do |
+| `[UNDEFINED]` | `( "name" -- f )` | F | name is not found in the search order |
 | `\S` | `( -- )` |  | Skip the rest of the block being LOADed (at the prompt: of the line); LOAD goes on with the block it CHAINs to. |
 | `\\S` | `( -- )` |  | Skip the rest of the block being LOADed and end its chain: LOAD follows no CHAIN (BLK 0); an outer LOAD or THRU goes on. |
 | `]` | `( -- )` |  | Switch to compiling. |

@@ -22,6 +22,7 @@ These lines, before the first @block, are a comment: they stay on the PC.
 
 @block title="Space Invaders" type=app
 // Space Invaders: the vocabulary, the constants, the variables
+[DEFINED] INVADERS [IF] INVADERS \\S [THEN]   // loaded: only started
 DECIMAL
 VOCABULARY INVADE
 ALSO INVADE DEFINITIONS             // the game's words into INVADE
@@ -64,6 +65,9 @@ CREATE BT 3 CELLS ALLOT    CREATE BON 3 CELLS ALLOT
 : DRAIN ( -- )  BEGIN KEY? WHILE KEY DROP REPEAT ;
 : SND ( hz ms -- )  MUTE @ IF 2DROP ELSE TONE THEN ;
 @shadow
+The first line guards the app: when INVADERS is there already (the app
+is loaded), a second LOAD only starts it (\\S: no more of the LOAD).
+
 Space Invaders: block 1100 starts it, LOAD goes on with 1102, 1104, ...
 
 The colours of the field tell what a shot hits: INV-C (white) an

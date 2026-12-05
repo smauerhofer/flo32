@@ -72,7 +72,8 @@ it, change `SYSTEM` in `memmap.inc`.
 | `2200 - 61FF` | 16 KB | `BUFS`: the four block buffers (`BLOCK`), 4 KB each |
 | `6200 - 621F` | 32 B | `BTAB`: for each buffer its block (-1: none) and its state (bit 0 changed, 2: a damaged source block) |
 | `6220 - 661F` | 1 KB | `CRC_TAB`: the CRC-32 table (`crc_init` at `COLD`) |
-| `6620 - 6FFF` | 2.5 KB | free for now |
+| `6620 - 662F` | 16 B | `PINS`: for each buffer the `LOAD`s reading its text (pinned: not taken for another block while not 0) |
+| `6630 - 6FFF` | 2.5 KB | free for now |
 | `7000 - 77FF` | 2 KB | the **interrupts' return stack** (iRSP, 512 cells; `I_RSTACK`, empty at `I_R0`) |
 | `7800 - 7FFF` | 2 KB | the **interrupts' parameter stack** (iPSP, 512 cells; `I_PSTACK`, empty at `I_S0`) |
 | `8000 - BFFF` | 16 KB | OPERATOR's **return stack**: 4096 cells |
@@ -429,7 +430,12 @@ stream straight to the hardware.
 `SD-READ` / `SD-WRITE` ( addr lba -- ior ) are the card's blocks themselves; `BLOCK`,
 `BUFFER`, `UPDATE`, `SAVE-BUFFERS`, `EMPTY-BUFFERS`, `FLUSH`, `LOAD`, `THRU`, `LIST`
 the standard words on FORTH's blocks, with the four buffers (`BUFS`, `BTAB`): a buffer
-that is needed for another block is written back first if it was changed. The card
+that is needed for another block is written back first if it was changed. `LOAD` pins
+its block's buffer while it interprets the text (`PINS`): another block never takes
+it, so a `LOAD` in a `LOAD` (an app's block loading its other blocks), or a program
+that reads blocks while it runs from a `LOAD` (LCARS's directories), leaves the text
+in place. Three `LOAD`s can nest (the fourth buffer stays for `BLOCK`); one more:
+THROW -275. QUIT clears the pins before each line (an error may have left one). The card
 is started when it is first used, as the loader starts it (CMD0, CMD8, ACMD41,
 CMD58 or CMD16), then its CSD (CMD9: the capacity) and its CID (CMD10: maker,
 product, serial) are read, and it runs at 21 MHz; after an error it is started

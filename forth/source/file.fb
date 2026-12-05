@@ -9,6 +9,7 @@ reference.md: every word has its "// NAME ( stack ) what" line.
 // with names; the blocks stay as they are, LOAD and BLOCK take them by
 // number. The words for the user go into FORTH, the helpers into FILE
 // (ALSO FILE finds them). The layout: the shadow block, memory.md.
+[DEFINED] FILE [IF] \\S [THEN]            // loaded already: nothing
 DECIMAL
 // -TRAILING ( a n -- a n' ) the string without the spaces (and
 // control characters) at its end
@@ -54,6 +55,9 @@ $900DF11E CONSTANT DIR-MAGIC
         THEN
     LOOP 2DROP TRUE ;
 @shadow title="FILE: the layout"
+The first line guards it: when FILE is there already (COLD loaded
+it), a second LOAD does nothing (\\S: no more of the LOAD).
+
 A directory block (the range DIR, at the start of DATA) has the header
 of a source block with the magic $900DF11E: +4 the directory's name (32
 characters), +36 the next block of the same directory (more than 63

@@ -165,6 +165,7 @@ pins are the interrupt inputs).
 | strings | `S" ." ABORT"` |
 | the SD card (COMPUTER) | `SD-INIT SD-INFO SD-BLOCKS SD-CSD SD-CID SD-READ SD-WRITE FONT` |
 | blocks | `BLOCKS BLOCK BUFFER UPDATE SAVE-BUFFERS EMPTY-BUFFERS FLUSH BLK SCR NEW-SOURCE LINE LOAD THRU \S ?\S \\S ?\\S LIST` |
+| conditional text | `[IF] [ELSE] [THEN] [DEFINED] [UNDEFINED]` (and their helpers `(SKIP) SAME-NAME? C-UPPER`) |
 | source blocks | `TITLE CHAIN SHADOW DOC INDEX EDIT BLOCK-TYPE BLOCK-TYPE@ MODIFIED@ TYPE-INDEX APPS SOURCE-BLOCK?` |
 | the volume | `NEW-VOLUME VOLUME RANGE SET-RANGE STARTUP RECEIVE RECEIVED INSTALL` |
 | directories | `DIR LS PWD CD CD.. MKDIR RMDIR RM ADD-FILE ADD-SOURCE OPEN SET-SIZE DELETE RUN FREE-RANGE RECEIVE-FILE SHOW PLAY .FORMATS` (the vocabulary FILE, from the card: `source/file.fb`; its helpers: `ALSO FILE`) |
@@ -249,6 +250,20 @@ On the words for the header (all on the block SCR): `TITLE` ( addr n -- ), `CHAI
 header in its first line: `[1024] hello  version 1`. A block whose CRC does not match
 the text is **damaged**: `LIST` and `LOAD` refuse it (`source block damaged (its
 CRC)`).
+
+**LOAD in a LOAD, and loading once.** `LOAD` keeps its block's buffer for it while it
+interprets the text (`PINS`, `memory.md`): a block can `LOAD` others in the middle of
+its text, and a program that reads blocks while it runs (LCARS's directories) does
+not take it. Three `LOAD`s nest (the fourth buffer is left for `BLOCK`); deeper:
+`LOADs nested too deep` (-275). `[IF] [ELSE] [THEN] [DEFINED] [UNDEFINED]` (FORTH
+2012) choose text while loading; every app's block guards itself with them, so a
+second `LOAD` does not compile it again, it only starts it:
+
+    [DEFINED] INVADERS [IF] INVADERS \\S [THEN]     // loaded: started, the LOAD ends
+    [UNDEFINED] CHESS [IF] BLK @ 2 + LOAD [THEN]  CHESS   // or: the rest once, then run
+
+The skipped text is read word by word within one source: a block (all of it), an
+`EVALUATE` string, a typed line.
 
 **Types and the last change.** Each source block has a type (its kind, byte 56): 0 an
 ordinary block, 1 a part of a larger program, 2 a whole application, 4 documentation

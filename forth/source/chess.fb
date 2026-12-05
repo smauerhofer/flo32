@@ -3,6 +3,11 @@ chess.fb: Chess on the mp32, in FORTH: the board and the info panel.
   make blocks FB=source/chess.fb FIRST=1300 PORT=COM4
   on the board:  1300 RECEIVE   then  1300 LOAD   (loads it and starts it)
 
+1300 LOAD loads the game once (blocks 1302 .. 1330; again: only started)
+and, when LCARS is loaded (10000 LOAD), its LCARS screen too (1332, once);
+then it starts it: LCHESS in the LCARS GUI, else CHESS on the whole
+screen.
+
 The board is text: 4 x 4 characters a square, 32 x 32 pixels, in font 4
 (made at the start, GLYPHS: the font RAM's fonts 4 .. 7 are free). Its
 frame is text too: round corners, the files a .. h and the ranks 1 .. 8
@@ -13,25 +18,50 @@ captured pieces, the moves, a message and the keys.
 This is the user interface only: the pieces move freely (the side to
 move picks up one of its pieces and puts it down anywhere), no rules yet.
 
-Two ways to run it:
-  1300 LOAD      the whole screen (CHESS starts it again); ESC ends it
-  1330 LOAD      inside the LCARS GUI (LCARS loaded first: 10000 LOAD),
-                 the layout single: the board and the panel side by side
-                 in its pane; CHESS-LCARS starts it again
+Two ways it runs:
+  CHESS          the whole screen; ESC ends it
+  LCHESS         inside the LCARS GUI, the layout single: the board and
+                 the panel side by side in its pane; BACK (ESC) ends it
 
 Keys: the arrows move the cursor, Enter or Space picks up and puts down
 (a click on a square too), F flips the board, U or Backspace takes a
 move back, N a new game, ESC puts a piece back or leaves.
 
 Its words are in the vocabulary CHESSV (ALSO CHESSV finds them); CHESS
-and CHESS-LCARS are in FORTH.
+and LCHESS are in FORTH.
 
 These lines, before the first @block, are a comment: they stay on the PC.
 
-@block title="Chess" type=app
-// Chess: the board and the info panel. 1300 LOAD loads it and starts
-// it, CHESS starts it again; its words are in the vocabulary CHESSV.
-// The pieces move freely for now: no rules yet.
+@block title="Chess" type=app next=0
+// Chess: 1300 LOAD loads the game once (1302 ..), its LCARS screen
+// too (1332, once) when LCARS is loaded, then starts it: LCHESS in
+// LCARS, else CHESS on the whole screen. No rules yet: the pieces
+// move freely.
+DECIMAL
+[UNDEFINED] CHESS [IF] BLK @ 2 + LOAD [THEN]       // the game, once
+[DEFINED] LCARS [IF]                               // LCARS is loaded:
+    [UNDEFINED] LCHESS [IF] BLK @ 32 + LOAD [THEN] // its screen, once
+    LCHESS
+[ELSE] CHESS [THEN]
+@shadow
+Chess: the app's block. 1300 LOAD (or BROWSE in LCARS) loads what is
+not loaded yet and starts the game; this block ends the LOAD (next=0),
+it loads the others itself (a LOAD in a LOAD: the kernel keeps this
+block's text while the others are read).
+
+  - the game's blocks 1302 .. 1330 (the vocabulary CHESSV, CHESS),
+    unless CHESS is there already: they load only once
+  - when LCARS is loaded (LCARS is found): the LCARS screen, block
+    1332 (BLK + 32: LCHESS), unless LCHESS is there already; then
+    LCHESS, the game in the GUI
+  - else CHESS, the game on the whole screen
+A second 1300 LOAD only starts the game (and loads the LCARS screen,
+when LCARS was loaded in between). To LOAD a changed game again: a new
+boot first, else the old words stay.
+
+@block title="Chess: words" type=part
+// Chess: the board and the info panel; its words are in the
+// vocabulary CHESSV. The pieces move freely for now: no rules yet.
 DECIMAL
 VOCABULARY CHESSV
 ALSO CHESSV DEFINITIONS
@@ -77,9 +107,9 @@ CREATE THEME-L  199 C, 167 C, 0 C, 175 C, 0 C, 0 C, 191 C, 223 C,
 VARIABLE THEME  THEME-C THEME !
 : COL ( i -- n )  THEME @ + C@ ;
 @shadow
-Chess: block 1300 starts it, LOAD goes on with 1302, 1304, ... 1328,
-whose last line starts the game (CHESS). Block 1330 is the same game in
-the LCARS GUI.
+Chess's words: blocks 1302 .. 1330 (1300 LOADs them, once); LOAD goes
+on with 1304, 1306, ... 1330 (the last one, next=0). Block 1332 is the
+game's LCARS screen, loaded when LCARS is.
 
 Font 4 (GLYPHS): the pieces 32 x 32, each 16 characters (4 rows of 4,
 the top row first) from its base + 16 (p - 1): hollow ones from
@@ -833,10 +863,6 @@ FORTH-WORDLIST SET-CURRENT      // CHESS into FORTH
     GUI-CODE @ ABORT" a GUI runs: leave it first"
     ['] (CHESS) CATCH  CH-END  THROW ;
 ONLY FORTH DEFINITIONS
-: (CHESS-AUTO) ( -- )   // CHESS, unless Chess LCARS loads the game
-    S" CHESS-IN-LCARS" FORTH-WORDLIST SEARCH-WORDLIST
-    IF EXECUTE @ IF EXIT THEN THEN  CHESS ;
-(CHESS-AUTO)
 @shadow
 FULL-GEOM ( -- ) the whole screen: the board at 3 4 (to 36 37), the
          panel 38 x 52 at 39 4, the classic colours
@@ -852,44 +878,12 @@ CH-END   ( -- ) the mouse as it was, the screen all text and blank
 CHESS    in FORTH: the game; whatever happens (an error too) the screen
          is text after it. Not while a GUI runs (GUI-CODE not 0: typed
          in LCARS's console, it would draw over the GUI)
-(CHESS-AUTO) in FORTH: the last word of 1300 LOAD: CHESS, but not when
-         Chess LCARS (1330) loads the game (CHESS-IN-LCARS true)
 
-This block ends the LOAD (next=0): the LCARS blocks after it are an
-app of their own.
+This block ends the game's LOAD (next=0); block 1300 then starts it.
 
-@block title="Chess LCARS" type=app
-// Chess in the LCARS GUI: the board and the panel side by side in the
-// pane (the layout single). LCARS must be loaded: 10000 LOAD.
-// This block loads the game (1300 LOAD, not started), the next one
-// its screen and starts it; CHESS-LCARS starts it again.
-DECIMAL  ONLY FORTH DEFINITIONS
-: NEED-GUI ( -- )   // the vocabulary GUI (LCARS) is there
-    S" GUI" FORTH-WORDLIST SEARCH-WORDLIST
-    DUP 0= ABORT" LCARS is not loaded: 10000 LOAD first"  2DROP ;
-NEED-GUI
-VARIABLE CHESS-IN-LCARS
-: (CHESS-CORE) ( -- )   // the game's blocks; the rest of this one
-    SOURCE NIP >IN !            // skipped (its buffer may be another
-    TRUE CHESS-IN-LCARS !       // block's by then)
-    1300 LOAD  FALSE CHESS-IN-LCARS ! ;
-(CHESS-CORE)
-@shadow
-Chess LCARS: 1330 LOAD (or BROWSE in LCARS, when it is in a directory:
-ADD-SOURCE) loads the game and starts it in the GUI. LOAD goes on with
-1332, the screen.
-
-NEED-GUI ( -- ) in FORTH: an error unless LCARS is loaded (its
-         vocabulary GUI in FORTH)
-CHESS-IN-LCARS ( -- a ) in FORTH: TRUE while this block LOADs the game:
-         (CHESS-AUTO) does not start the whole-screen game then
-(CHESS-CORE) ( -- ) in FORTH: the rest of this block's text skipped
-         (>IN at its end: 1300 LOAD reads other blocks, the buffer of
-         this one may be gone after it), then the game's blocks 1300 ..
-         1328. LOAD then goes on with this block's next, 1332.
-
-@block title="Chess LCARS: the screen" type=part
-// the game's LCARS screen: menu NEW FLIP UNDO BACK
+@block title="Chess: LCARS screen" type=part next=0
+// the game's LCARS screen: menu NEW FLIP UNDO BACK (1300 LOADs it
+// when LCARS is loaded)
 ONLY FORTH ALSO GUI ALSO CHESSV DEFINITIONS
 : L-GEOM ( -- )   // the board, then the panel, in pane 0
     THEME-L THEME !  0 PANE
@@ -909,15 +903,13 @@ END-MENU
 M-CHESS 0 ' L-KEY ' L-INIT SCREEN S-CHESS
     TEXT" CHESS"  TEXT" READY"
 
-FORTH-WORDLIST SET-CURRENT      // CHESS-LCARS into FORTH
-: CHESS-LCARS ( -- )   // the game in the GUI, the layout single
+FORTH-WORDLIST SET-CURRENT      // LCHESS into FORTH
+: LCHESS ( -- )   // the game in the GUI, the layout single
     GUI-CODE @ ABORT" a GUI runs: leave it first"
     G-LAYOUT @ >R  0 G-LAYOUT !
     GLYPHS  FALSE FLIPPED !  NEW-GAME
     S-CHESS ['] GUI-RUN CATCH  R> G-LAYOUT !  THROW ;
-: (CHESS-GO) ( -- )   // the rest of this block skipped, the order
-    SOURCE NIP >IN !  ONLY FORTH DEFINITIONS  CHESS-LCARS ;
-(CHESS-GO)
+ONLY FORTH DEFINITIONS
 @shadow
 L-GEOM   ( -- ) where the board and the panel are: both in pane 0 (71
          x 55 cells), the board at its left a row below its top, the
@@ -933,11 +925,10 @@ L-KEY    ( x -- ) the screen's handler: a click on the board ACTs on
 M-CHESS  the menu: NEW (RESTART), FLIP (TURN-BOARD), UNDO, BACK; F1
          .. F4 or a click; the letters are the game's keys (N, F, U)
 S-CHESS  the screen: title CHESS
-CHESS-LCARS ( -- ) in FORTH: the game in the GUI with the layout single;
-         not while a GUI runs already (GUI-CODE)
+LCHESS   ( -- ) in FORTH: the game in the GUI with the layout single
          (G-LAYOUT 0, the old one again after it); font 4 made, a new
-         game. The clocks show what is left at each key or click (the
-         GUI waits for events, it does not tick).
-(CHESS-GO) ( -- ) in FORTH: the last word of the LOAD: the rest of the
-         block skipped (the GUI may read blocks), the search order
-         FORTH COMPUTER again, then CHESS-LCARS
+         game. Not while a GUI runs already (GUI-CODE). The clocks show
+         what is left at each key or click (the GUI waits for events,
+         it does not tick).
+This block ends its LOAD (next=0), the search order FORTH COMPUTER
+again; block 1300 then starts LCHESS.

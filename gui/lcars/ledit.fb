@@ -17,6 +17,7 @@ These lines, before the first @block, are a comment: they stay here.
 // LEDIT: the block editor of LCARS. 11000 LOAD loads it (LCARS first,
 // not started, when it is not loaded) and edits block SCR (1024 when
 // SCR is below it); LEDIT ( u -- ) edits block u.
+[DEFINED] LEDIT [IF] SCR @ 1024 MAX LEDIT \\S [THEN]  // loaded: edit
 DECIMAL
 : (NEED-LCARS) ( -- )   // LCARS's words, loaded when they are not
     SOURCE NIP >IN !       // there; the rest of this block skipped
@@ -25,6 +26,10 @@ DECIMAL
     10000 ['] LOAD CATCH  R> GUI-CODE !  THROW ;
 (NEED-LCARS)
 @shadow
+The first line guards the app: when LEDIT is there already (the app
+is loaded), a second LOAD only edits block SCR (1024 when SCR is below
+it; \\S: no more of the LOAD).
+
 LEDIT is EDIT in LCARS: block u on the whole screen, in a frame of
 bars and elbows. The keys are EDIT's: F1 title / text, F2 write, F3
 restore, F4 the next block, F5 F6 insert / delete a line, F7 the type,

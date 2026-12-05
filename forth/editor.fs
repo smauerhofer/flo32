@@ -2,6 +2,7 @@
 // (.incbin in forth.s) and COLD compiles it (EVALUATE) before the banner.
 //
 //   VOCABULARY ALSO ONLY ORDER ...   word lists and the search order (FORTH 2012)
+//   [IF] [ELSE] [THEN] [DEFINED] [UNDEFINED]   conditional text (FORTH 2012)
 //   TIME@ TIME! .TIME   the time of day clock (CLOCK, counted by the frame interrupt)
 //   DATE@ DATE! .DATE TIME&DATE   the date (DAYS, + 1 at midnight)
 //   RTC-LOAD RTC@ RTC! .RTC I2C-...   the real-time clock (a DS3231 on I2C) that keeps
@@ -111,6 +112,44 @@ ROOT-WORDLIST SET-CURRENT              // ORDER into ROOT too
     ." search: " GET-ORDER 0 ?DO .VOC LOOP  ." (ROOT)"
     CR ." definitions: " GET-CURRENT .VOC ;
 FORTH-WORDLIST SET-CURRENT
+
+// ================================================================ [IF] [DEFINED]
+// Conditional text (FORTH 2012): [IF] .. [ELSE] .. [THEN] interprets one part or the
+// other, also while compiling; they nest. The skipped text is only parsed, a word at
+// a time, within the input of the [IF]: a block (all of it), an EVALUATE string, a
+// line typed (not on to the next line). An app's block guards itself with them, so
+// a second LOAD only starts it:
+//     [UNDEFINED] INVADERS [IF] BLK @ 2 + LOAD [THEN]  INVADERS
+
+// C-UPPER ( c -- c' ) a small letter as a capital, any other character as it is
+: C-UPPER ( c -- c' )  DUP [CHAR] a [CHAR] z 1+ WITHIN IF 32 - THEN ;
+// SAME-NAME? ( a1 n1 a2 n2 -- f ) the two words are the same, small and capital
+// letters alike
+: SAME-NAME? ( a1 n1 a2 n2 -- f )
+    ROT OVER <> IF DROP 2DROP FALSE EXIT THEN
+    0 ?DO
+        OVER I + C@ C-UPPER  OVER I + C@ C-UPPER <> IF 2DROP FALSE UNLOOP EXIT THEN
+    LOOP 2DROP TRUE ;
+// (SKIP) ( -- ) the input skipped up to the [ELSE] or [THEN] of this [IF] (the ones
+// of [IF]s in between skipped with them), or to its end
+: (SKIP) ( -- )
+    1 BEGIN  PARSE-NAME DUP WHILE
+        2DUP S" [IF]" SAME-NAME? IF 2DROP 1+ ELSE
+        2DUP S" [ELSE]" SAME-NAME? IF 2DROP DUP 1 = IF DROP EXIT THEN ELSE
+        S" [THEN]" SAME-NAME? IF 1- DUP 0= IF DROP EXIT THEN THEN
+        THEN THEN
+    REPEAT 2DROP DROP ;
+// [IF] ( f -- ) false: the text skipped up to its [ELSE] (then interpreted from there)
+// or its [THEN]; true: the text interpreted (an [ELSE] then skips to the [THEN])
+: [IF] ( f -- )  0= IF (SKIP) THEN ; IMMEDIATE
+// [ELSE] ( -- ) the end of [IF]'s true part: the text skipped up to its [THEN]
+: [ELSE] ( -- )  (SKIP) ; IMMEDIATE
+// [THEN] ( -- ) the end of the [IF]: nothing to do
+: [THEN] ( -- ) ; IMMEDIATE
+// [DEFINED] ( "name" -- f ) name is found in the search order
+: [DEFINED] ( "name" -- f )  BL WORD FIND NIP 0<> ; IMMEDIATE
+// [UNDEFINED] ( "name" -- f ) name is not found in the search order
+: [UNDEFINED] ( "name" -- f )  BL WORD FIND NIP 0= ; IMMEDIATE
 
 // ================================================================ the hardware
 // From here to the source blocks: the vocabulary COMPUTER. The device addresses

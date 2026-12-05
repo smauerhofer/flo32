@@ -31,7 +31,8 @@ BUFS        = SYSTEM + $2200    ; the block buffers: NBUF of 4 KB
 NBUF        = 4
 BTAB        = SYSTEM + $6200    ; for each buffer: its block (-1: none), changed (8 bytes)
 CRC_TAB     = SYSTEM + $6220    ; the CRC-32's table (256 words), made by COLD
-FREE0       = SYSTEM + $6620    ; free, 2.5 KB
+PINS        = SYSTEM + $6620    ; for each buffer: the LOADs reading its text (a word)
+FREE0       = SYSTEM + $6630    ; free, 2.5 KB
 ; the interrupts' stacks (the second bank: iPSP, iRSP), 2 KB each; COLD sets them and
 ; their limits. A device's handler runs on them (I = 1), never on a task's stacks.
 I_RSTACK    = SYSTEM + $7000    ; the interrupts' return stack: 512 cells
