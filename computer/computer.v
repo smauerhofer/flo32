@@ -299,16 +299,27 @@ module computer #(
         .mem_word(vmem_word), .mem_valid(vmem_valid), .mem_ack(vmem_ack)
     );
 
+    // While reset is held (S1), the picture is black. The video unit has no reset: it
+    // would go on showing the last screen, its blinking cursor (BLINK) and its sprites,
+    // as if the processor were still running. reset comes over from clk through two
+    // flip-flops; HSYNC and VSYNC go on, so the monitor keeps its lock.
+    reg  [1:0] pix_reset = 2'b11;
+    always @(posedge pixel_clk) pix_reset <= {pix_reset[0], reset};
+    wire       dark = pix_reset[1];
+    wire [7:0] red_o   = dark ? 8'h00 : red;
+    wire [7:0] green_o = dark ? 8'h00 : green;
+    wire [7:0] blue_o  = dark ? 8'h00 : blue;
+
     tmds blue_encoder (
-        .clk(pixel_clk), .data(blue), .control({vsync_d, hsync_d}), .visible(visible_d),
+        .clk(pixel_clk), .data(blue_o), .control({vsync_d, hsync_d}), .visible(visible_d),
         .code(tmds_blue)
     );
     tmds green_encoder (
-        .clk(pixel_clk), .data(green), .control(2'b00), .visible(visible_d),
+        .clk(pixel_clk), .data(green_o), .control(2'b00), .visible(visible_d),
         .code(tmds_green)
     );
     tmds red_encoder (
-        .clk(pixel_clk), .data(red), .control(2'b00), .visible(visible_d),
+        .clk(pixel_clk), .data(red_o), .control(2'b00), .visible(visible_d),
         .code(tmds_red)
     );
 endmodule

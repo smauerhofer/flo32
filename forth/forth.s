@@ -844,6 +844,7 @@ cold:   CLRE
         MOVI2   r0, -1
         STR3    r0, r30, G_SDHC
         CALL    empty_bufs              ; no block in the buffers
+        CALL    pins_clear
         LDR3    r0, r30, G_DRV          ; the keyboard's state
         MOVI2   r1, 0
         STR3    r1, r0, D_PREV
@@ -1958,13 +1959,21 @@ block_get:
         INCR    r16
         CMPI2   r16, NBUF
         B       LO, @find
-        LDR3    r16, r30, G_BNEXT       ; no: the next buffer in turn
+        MOVI2   r19, NBUF - 1           ; no: the next buffer in turn that no
+@turn:  LDR3    r16, r30, G_BNEXT       ; LOAD reads (PINS 0)
         MOV2    r1, r16
         INCR    r1
         MOVI2   r2, NBUF - 1
         AND2    r1, r2
         STR3    r1, r30, G_BNEXT
-        CALL    buf_save                ; its block first back to the card
+        CALL    pin_ptr
+        LDR     r2, r1
+        CMPI2   r2, 0
+        B       EQ, @free
+        NEXT    r19, @turn
+        LDA     r0, -275                ; all of them: LOADs nested too deep
+        RET
+@free:  CALL    buf_save                ; its block first back to the card
         CMPI2   r0, 0
         B       NE, @werr
         MOVI2   r1, -1
@@ -2013,6 +2022,26 @@ block_get:
 @rerr:  MOVI2   r0, -33
         RET
 @werr:  MOVI2   r0, -34
+        RET
+
+; pin_ptr: r1 = buffer r16's entry in PINS (the LOADs reading its text: while it is
+; not 0, block_get does not take the buffer for another block). Uses r1, r2.
+pin_ptr:
+        MOVI2   r1, 2
+        LSL3    r2, r16, r1
+        LDA     r1, PINS
+        ADD2    r1, r2
+        RET
+
+; pins_clear: no buffer pinned (COLD; QUIT before each line: no LOAD runs then, one
+; an error ended left its pin). Uses r1, r2.
+pins_clear:
+        LDA     r1, PINS
+        MOVI2   r2, 0
+        .rept   NBUF
+        STR     r2, r1
+        ADDI2   r1, 4
+        .endr
         RET
 
 ; empty_bufs: no block in any buffer. Uses r0 .. r2.
@@ -4592,7 +4621,8 @@ errword:
         STR3    r0, r31, U_SOURCEID
         STR3    r0, r31, U_HANDLER
         SETE
-@line:  MOVI2   r0, 0                   ; no block (BLK 0)
+@line:  CALL    pins_clear              ; no LOAD runs: no buffer pinned
+        MOVI2   r0, 0                   ; no block (BLK 0)
         STR3    r0, r30, G_BLK
         ZDOTQ   "> "                    ; the prompt
         CALL    refill                  ; a line into the TIB
@@ -5234,9 +5264,30 @@ block_common:
 @blk:   STR3    T, r30, G_BLK           ; ( u -- ): interpret source block u
         CALL    w_block
         CALL    src_check               ; a source block: its text
+        LDR3    r16, r30, G_BCUR        ; its buffer pinned while the text is read:
+        CALL    pin_ptr                 ; no other block takes it (a LOAD in it,
+        LDR     r2, r1                  ; BLOCK, the GUI's directories)
+        INCR    r2
+        STR     r2, r1
+        DUP
+        MOVR    T, r16
+        PUSH                            ; the buffer kept on the return stack
+        DROP
         ADDI2   T, SRC_HEAD
         PUSHL   SRC_COLS * SRC_ROWS
-        CALL    w_evaluate
+        PUSHL   w_evaluate              ; caught: an error unpins it too
+        CALL    w_catch                 ; ( text n -- 0 | text n code )
+        DUP                             ; POP writes T: the result kept under it
+        POP                             ; ( .. code buf ): its pin away
+        MOVR    r16, T
+        DROP
+        CALL    pin_ptr
+        LDR     r2, r1
+        DECR    r2
+        STR     r2, r1
+        CMPI2   T, 0
+        B       NE, @thr
+        DROP
         PUSHL   0                       ; then the block it CHAINs to (its buffer
         LDR3    T, r30, G_BLK           ; may hold another block by now)
         CMPI2   T, 0                    ; BLK 0: \\S ended the chain
@@ -5249,6 +5300,13 @@ block_common:
         STR3    T, r30, G_BLK
         DROP
         RET
+@thr:   MOVR    r0, T                   ; an error in the text: BLK as before the
+        DROP                            ; LOAD, then THROW it on
+        DROP
+        POP                             ; text: the old BLK in its place
+        STR3    T, r30, G_BLK
+        DROP
+        B       A, throw_r0
         HEAD    w_thru, w_load, "THRU", 4, 0, 0
 @l:     CMP                             ; ( u1 u2 -- ): LOAD u1 .. u2
         B       GT, @done
@@ -6130,6 +6188,7 @@ errtab: .word   -3, msg_m3
         .word   -272, msg_m272
         .word   -273, msg_m273
         .word   -274, msg_m274
+        .word   -275, msg_m275
         .word   0, 0
 msg_m3:   .asciiz "stack overflow"
 msg_m4:   .asciiz "stack underflow"
@@ -6163,6 +6222,7 @@ msg_m271: .asciiz "no room for it in the range"
 msg_m272: .asciiz "not a program (RUN loads source blocks)"
 msg_m273: .asciiz "not that kind or format"
 msg_m274: .asciiz "the CONS heap is in use"
+msg_m275: .asciiz "LOADs nested too deep (all block buffers are being LOADed)"
 
 ; the keyboard: USB key codes 0 .. KBD_KEYS - 1 to characters, the US layout; first
 ; without Shift, then with it (0: no character)
