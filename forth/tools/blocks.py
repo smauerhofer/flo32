@@ -23,6 +23,9 @@ Lines before the first @block are a comment and left out. Options of @block:
                   (documentation; every shadow block is one)
     next=N        the block LOAD goes on with: auto (the default) the next @block of
                   the file, 0 none (the last @block: always 0 unless given), or a number
+    lang=L        the language of the text, the format byte (57): forth (0) or scheme
+                  (1: LOAD refuses it, Scheme's (load u) reads it). The default: scheme
+                  for a .scm file, else forth
 
 and of @shadow: title="..." (default: the source block's title).
 
@@ -34,7 +37,7 @@ the same block: the output is sent with
     make blocks FB=demo.fb FIRST=1024 PORT=COM4      then on the board:  1024 RECEIVE
 
 The output is the blocks as they are on the card, 4096 bytes each: the header (the
-magic $900DF00D, the title, next, shadow, the type; the version, CRC and last
+magic $900DF00D, the title, next, shadow, the type, the language; the version, CRC and last
 modified are 0: writing the block on the board fills them in), then the text.
 """
 import argparse
@@ -46,6 +49,7 @@ MAGIC = 0x900DF00D
 COLS, ROWS, HEAD = 72, 56, 64
 TYPES = {"0": 0, "block": 0, "1": 1, "part": 1, "2": 2, "app": 2, "application": 2,
          "4": 4, "doc": 4}
+LANGS = {"forth": 0, "0": 0, "scheme": 1, "scm": 1, "1": 1}
 
 
 class Error(Exception):
@@ -126,8 +130,8 @@ def title_bytes(path, sec, title):
     return t.ljust(32, b" ")
 
 
-def block(title, nxt, shadow, typ, text):
-    head = struct.pack("<I32sIIIIIB", MAGIC, title, nxt, shadow, 0, 0, 0, typ)
+def block(title, nxt, shadow, typ, text, fmt=0):
+    head = struct.pack("<I32sIIIIIBB", MAGIC, title, nxt, shadow, 0, 0, 0, typ, fmt)
     return head.ljust(HEAD, b"\0") + text
 
 
@@ -135,11 +139,12 @@ def build(path, first):
     if first % 2:
         raise Error(f"--first {first}: source blocks are even (their shadow blocks odd)")
     blocks = parse(path)
+    deflang = "scheme" if path.lower().endswith(".scm") else "forth"
     out = []
     for k, b in enumerate(blocks):
         u = first + 2 * k
         o = b["opts"]
-        unknown = set(o) - {"title", "type", "next"}
+        unknown = set(o) - {"title", "type", "next", "lang"}
         if unknown:
             raise Error(f"{path}({b['at']}): unknown options {sorted(unknown)}")
         typ = o.get("type", "0").lower()
@@ -153,9 +158,12 @@ def build(path, first):
                 nxt = int(nxt, 0)
             except ValueError:
                 raise Error(f"{path}({b['at']}): next={nxt}: auto, 0 or a block number")
+        lang = o.get("lang", deflang).lower()
+        if lang not in LANGS:
+            raise Error(f"{path}({b['at']}): lang={lang}: forth or scheme")
         title = o.get("title", "")
         out.append(block(title_bytes(path, b, title), nxt, u + 1, TYPES[typ],
-                         text_bytes(path, b)))
+                         text_bytes(path, b), LANGS[lang]))
         s = b["shadow"]
         if s is not None:
             unknown = set(s["opts"]) - {"title"}

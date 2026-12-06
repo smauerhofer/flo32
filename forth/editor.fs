@@ -7,7 +7,8 @@
 //   DATE@ DATE! .DATE TIME&DATE   the date (DAYS, + 1 at midnight)
 //   RTC-LOAD RTC@ RTC! .RTC I2C-...   the real-time clock (a DS3231 on I2C) that keeps
 //               the time while the board is off; EEC@ EEC! EE-READ EE-WRITE its EEPROM
-//   BLOCK-TYPE MODIFIED@ TYPE-INDEX APPS   a source block's type and last change
+//   BLOCK-TYPE BLOCK-FORMAT MODIFIED@ TYPE-INDEX APPS   a source block's type, its
+//               language: FORTH or Scheme, and its last change
 //   P-RECT G-RECT   a rectangle's outline, a filled rectangle
 //   SPRITE SPRITE-XY PATTERN GRAB ...   the 32 sprites (sprites.v); MOUSE-ON MOUSE@ ...
 //               the mouse, sprite 0 its pointer
@@ -784,7 +785,7 @@ FORTH-WORDLIST SET-CURRENT             // the rest into FORTH again
 // characters), +36 the block LOAD goes on with, +40 the shadow block, +44 the version,
 // +48 the CRC of the text, +52 last modified (the seconds since 2020-01-01: the block
 // write puts the clock there, with the version), +56 the type (a byte: the kind of
-// source/file.fb), +57 the format (0 for source), +58 the flags, +59 .. +63 free. The types:
+// source/file.fb), +57 the format (0 FORTH, 1 Scheme), +58 the flags, +59 .. +63 free. The types:
 // 0 an ordinary block, 1 a part of a larger program, 2 a whole application, 4
 // documentation; 3 is a directory block's (FILE). TYPE-INDEX finds the blocks of
 // one type, APPS the applications.
@@ -797,6 +798,12 @@ FORTH-WORDLIST SET-CURRENT             // the rest into FORTH again
     SCR @ BLOCK DUP SOURCE-BLOCK? 0= IF -259 THROW THEN  56 + C! UPDATE ;
 // BLOCK-TYPE@ ( u -- n ) the type of block u (-1: not a source block)
 : BLOCK-TYPE@ ( u -- n )  BLOCK DUP SOURCE-BLOCK? IF 56 + C@ ELSE DROP -1 THEN ;
+// BLOCK-FORMAT ( n -- ) the format of block SCR, the language of its text: 0 FORTH
+// (LOAD), 1 Scheme (its (load u), SCM-LOAD; LOAD refuses it: -278)
+: BLOCK-FORMAT ( n -- )
+    SCR @ BLOCK DUP SOURCE-BLOCK? 0= IF -259 THROW THEN  57 + C! UPDATE ;
+// BLOCK-FORMAT@ ( u -- n ) the format of block u (-1: not a source block)
+: BLOCK-FORMAT@ ( u -- n )  BLOCK DUP SOURCE-BLOCK? IF 57 + C@ ELSE DROP -1 THEN ;
 // MODIFIED@ ( u -- secs ) when block u was last written: the seconds since 2020-01-01
 // (0: never, or not a source block)
 : MODIFIED@ ( u -- secs )

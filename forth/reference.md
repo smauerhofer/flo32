@@ -1,6 +1,6 @@
 # mp32 FORTH word reference
 
-Every word, 678 in all, by vocabulary: FORTH (292), COMPUTER (196), EDITOR (100), FILE (74), ROOT (11), SYSTEM (5).
+Every word, 681 in all, by vocabulary: FORTH (295), COMPUTER (196), EDITOR (100), FILE (74), ROOT (11), SYSTEM (5).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `editor.fs` and `source/file.fb` (the words written in
@@ -18,7 +18,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## FORTH
 
-292 words.
+295 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -101,7 +101,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `ABS` | `( n -- u )` |  | Absolute value. |
 | `ACCEPT` | `( a n1 -- n2 )` |  | Read a line of at most n1 characters into a, with echo and backspace editing; n2 is its length. |
 | `ADD-FILE` | `( u n len kind format "path" -- )` | F | a new entry: blocks u .. u + n - 1 that are on the card already, len bytes; kind -1: kind and format by the name's extension, .MP3: sound, MP3 |
-| `ADD-SOURCE` | `( u -- )` | F | a new entry in the current directory for the program from source block u: its title the name (spaces and / as -), its type the kind, blocks u .. S-LAST, shadow blocks counted (not a source block: -259, no title: -16, the name there already: -268) |
+| `ADD-SOURCE` | `( u -- )` | F | a new entry in the current directory for the program from source block u: its title the name (spaces and / as -), its type the kind, its language the format, blocks u .. S-LAST, shadow blocks counted (not a source block: -259, no title: -16, the name there already: -268) |
 | `AGAIN` | `( -- )` | I C | Loop back to BEGIN forever. |
 | `ALIGN` | `( -- )` |  | Align HERE to a cell. |
 | `ALIGNED` | `( a -- a' )` |  | Round a up to a cell boundary. |
@@ -114,6 +114,8 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `BL` | `( -- 32 )` |  | The space character. |
 | `BLK` | `( -- a )` |  | Variable: the block being LOADed (0: none). |
 | `BLOCK` | `( u -- addr )` |  | FORTH block u (4 KB) in a buffer, read from the card if needed. |
+| `BLOCK-FORMAT` | `( n -- )` | F | the format of block SCR, the language of its text: 0 FORTH (LOAD), 1 Scheme (its (load u), SCM-LOAD; LOAD refuses it: -278) |
+| `BLOCK-FORMAT@` | `( u -- n )` | F | the format of block u (-1: not a source block) |
 | `BLOCK-TYPE` | `( n -- )` | F | the type of block SCR: 0 ordinary, 1 a part of a larger program, 2 an application, 4 documentation |
 | `BLOCK-TYPE@` | `( u -- n )` | F | the type of block u (-1: not a source block) |
 | `BLOCKS` | `( -- u )` |  | The number of FORTH blocks (4 KB) on the card. |
@@ -249,8 +251,9 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `RMDIR` | `( "path" -- )` | F | a directory away: only an empty one (-270); not a directory: -266 |
 | `ROT` | `( a b c -- b c a )` |  | Rotate the third item to the top. |
 | `RSHIFT` | `( x u -- x' )` |  | Logical shift right by u bits (0s shifted in). |
-| `RUN` | `( "path" -- )` | F | LOAD a program's first block (kind 0 .. 2; else -272) |
+| `RUN` | `( "path" -- )` | F | LOAD a program's first block (kind 0 .. 2; else -272); a Scheme program (format 1): SCM-LOAD (Scheme loaded first) |
 | `S"` | `( "ccc"" -- a n )` | I | A string; compiled into a definition, or into a buffer while interpreting. |
+| `S-FORMAT` | `( -- a )` | F | ADD-SOURCE: the block's format, its language |
 | `S>D` | `( n -- d )` |  | Sign-extend a single to a double. |
 | `SAME-NAME?` | `( a1 n1 a2 n2 -- f )` | F | the two words are the same, small and capital letters alike |
 | `SAVE-BUFFERS` | `( -- )` |  | Write the changed buffers to the card. |

@@ -114,6 +114,8 @@ SRC_KIND    = 56                ; a byte, the kind: 0 an ordinary block, 1 a par
                                 ; directory, 4 documentation; 16 .. data (source/file.fb)
 SRC_TYPE    = SRC_KIND          ; (its old name)
 SRC_FORMAT  = 57                ; a byte, the format within the kind (0: not known)
+SRC_SCHEME  = 1                 ; the format of Scheme text (lisp.md): LOAD refuses it,
+                                ; Scheme's (load u) reads it; 0: FORTH
 SRC_FLAGS   = 58                ; a byte: bit 0 read-only, bit 1 hidden, bit 2 system
                                 ; 59 .. 63 free
 ; a directory block (source/file.fb): the header of a source block with DIR_MAGIC (+4 its

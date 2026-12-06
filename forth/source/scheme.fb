@@ -5,7 +5,7 @@ forms, closures and tail calls, the first primitives, a REPL.
   make blocks FB=source/scheme.fb FIRST=5000 PORT=COM4
   on the board:  5000 RECEIVE   then  5000 LOAD   (loads it, starts it)
 
-5000 LOAD loads the words once (blocks 5002 .. 5030; again: only
+5000 LOAD loads the words once (blocks 5002 .. 5032; again: only
 started) and starts SCHEME, the REPL: "scheme> " asks for a datum,
 ".. " for the rest of one that goes on over more lines; (exit) goes back
 to FORTH.
@@ -24,18 +24,18 @@ SCHEME is in FORTH.
 These lines, before the first @block, are a comment: they stay on the PC.
 
 @block title="Scheme" type=app next=0
-// Scheme: 5000 LOAD loads it once (5002 .. 5030), then starts the
+// Scheme: 5000 LOAD loads it once (5002 .. 5032), then starts the
 // REPL SCHEME; (exit) goes back to FORTH.
 DECIMAL
 [UNDEFINED] SCHEME [IF] BLK @ 2 + LOAD [THEN]       // the words, once
 SCHEME
 @shadow
 Scheme: the app's block. 5000 LOAD (or BROWSE in LCARS) loads the words
-unless SCHEME is there already (blocks 5002 .. 5030, once), then starts
+unless SCHEME is there already (blocks 5002 .. 5032, once), then starts
 the REPL. This block ends the LOAD (next=0): it loads the others itself.
 
 The heap is set up once, when the words are loaded (SCHEME-INIT, block
-5030): what was read or defined stays from one SCHEME to the next. To
+5032): what was read or defined stays from one SCHEME to the next. To
 LOAD a changed Scheme again: a new boot first, else the old words stay.
 
 @block title="Scheme: primitives" type=part
@@ -352,14 +352,18 @@ CREATE LBUF 256 ALLOT   VARIABLE LLEN  0 LLEN !   VARIABLE LPOS
 VARIABLE 'LREFILL
 : LREFILL ( -- )  'LREFILL @ EXECUTE  0 LPOS ! ;
 : FLUSH-LINE ( -- )  LLEN @ 1+ LPOS ! ;   // the next PEEKC refills
-: PEEKC ( -- c )
-    BEGIN LPOS @ LLEN @ > WHILE LREFILL REPEAT
+VARIABLE EOF?  FALSE EOF? !     // the end of (load)'s blocks
+: PEEKC ( -- c )   // -1: the end of the input (EOF?)
+    BEGIN LPOS @ LLEN @ > WHILE
+        EOF? @ IF -1 EXIT THEN  LREFILL REPEAT
     LPOS @ LLEN @ = IF 10 ELSE LBUF LPOS @ + C@ THEN ;
+: EOF-ERR ( -- )  S" unexpected end of the blocks" ERROR ;
 : NEXTC ( -- c )  PEEKC  1 LPOS +! ;
 : UNREAD ( -- )  -1 LPOS +! ;
-: SKIP ( -- )   // blanks, newlines and ; comments
-    BEGIN PEEKC DUP BL <= IF DROP NEXTC DROP FALSE
-        ELSE [CHAR] ; = IF BEGIN NEXTC 10 = UNTIL FALSE
+: SKIP ( -- )   // blanks, newlines and ; comments (not the end)
+    BEGIN PEEKC DUP 0< IF DROP EXIT THEN
+        DUP BL <= IF DROP NEXTC DROP FALSE
+        ELSE [CHAR] ; = IF BEGIN NEXTC DUP 10 = SWAP 0< OR UNTIL FALSE
         ELSE TRUE THEN THEN
     UNTIL ;
 : DELIM? ( c -- f )   // ends a token
@@ -399,8 +403,9 @@ LBUF LLEN LPOS  the line being read, its length, where the reader is
 'LREFILL the xt that puts the next line into LBUF and LLEN (the REPL:
          a prompt, then ACCEPT; later: a block's lines)
 PEEKC    ( -- c ) the next character (10 at the line's end), kept;
-         past the end it refills first. NEXTC takes it, UNREAD gives
-         the last one back. FLUSH-LINE: the rest of the line is left
+         past the end it refills first; -1 at the end of the input
+         (EOF?: the end of (load)'s blocks). NEXTC takes it, UNREAD
+         gives the last one back. FLUSH-LINE: the line's rest left
 SKIP     ( -- ) blanks, line ends and ; comments up to the next datum
 DELIM?   ( c -- f ) a blank, ( ) " or ; : the end of a token
 
@@ -429,7 +434,7 @@ VARIABLE 'READ-ITEM
     >R READ NIL CONS  R> @ SWAP CONS ;
 CREATE STRBUF 1024 ALLOT
 : READ-STRING ( -- str )   // after its " : up to the next "
-    0 BEGIN NEXTC DUP [CHAR] " <> WHILE
+    0 BEGIN NEXTC DUP [CHAR] " <> WHILE  DUP 0< IF EOF-ERR THEN
         DUP [CHAR] \ = IF DROP NEXTC
             DUP [CHAR] n = IF DROP 10 THEN
             DUP [CHAR] t = IF DROP 9 THEN THEN
@@ -454,7 +459,7 @@ CREATE STRBUF 1024 ALLOT
     2DUP S" f" S= >R 2DUP S" false" S= R> OR IF 2DROP #F EXIT THEN
     2DROP S" bad # syntax" ERROR ;
 : (READ-ITEM) ( -- x | RPAREN | DOT )
-    SKIP NEXTC
+    SKIP NEXTC  DUP 0< IF EOF-ERR THEN
     DUP [CHAR] ( = IF DROP READ-LIST EXIT THEN
     DUP [CHAR] ) = IF DROP RPAREN EXIT THEN
     DUP [CHAR] ' = IF DROP S-QUOTE READ-QUOTED EXIT THEN
@@ -905,7 +910,7 @@ P-CAR ... P-GC  car cdr cons set-car! set-cdr! list length null? pair?
          (exit) sets DONE?: the REPL ends after this datum
 DEFPRIM  ( xt min max "name" -- ) an entry of the table (PRIM-LINK, a
          list in the dictionary: link, xt, min, max, the name counted).
-         max -1: any number. INIT-PRIMS (block 5030) makes a primitive
+         max -1: any number. INIT-PRIMS (block 5032) makes a primitive
          object of each and binds it to the symbol of its name.
 
 A new primitive: a word ( args -- v ), then  ' word min max DEFPRIM
@@ -979,6 +984,72 @@ DISPLAY  ( x -- ) strings and characters as they are
 A list nested deeper than the return stack allows (some thousands)
 ends with a FORTH error (-5), which the REPL shows.
 
+@block title="Scheme: load" type=part
+// (load u): Scheme text from source block u (format 1, Scheme) and
+// the blocks it CHAINs to; the input before it is kept (CTXS)
+1 CONSTANT FMT-SCHEME
+$770018 CONSTANT G-COL   // the cursor's column (memory.md: COL)
+: ?CR ( -- )  G-COL @ IF CR THEN ;
+VARIABLE SRC-BLK   VARIABLE SRC-LINE
+: SCHEME-BLOCK ( u -- a )   // block u: a Scheme block, else an error
+    BLOCK DUP SOURCE-BLOCK? 0= IF S" not a source block" ERROR THEN
+    DAMAGED? IF S" a damaged block (its CRC)" ERROR THEN
+    DUP 57 + C@ FMT-SCHEME <> IF S" not a Scheme block" ERROR THEN ;
+: BLOCK-REFILL ( -- )   // the next line of the blocks into LBUF
+    SRC-LINE @ 56 = IF
+        SRC-BLK @ BLOCK 36 + @  DUP SRC-BLK !  0 SRC-LINE !
+        DUP 0= IF DROP TRUE EOF? !  -1 LLEN ! EXIT THEN
+        SCHEME-BLOCK DROP
+    THEN
+    SRC-BLK @ BLOCK 64 + SRC-LINE @ 72 * +  LBUF 72 MOVE
+    LBUF 72 -TRAILING NIP LLEN !  1 SRC-LINE +! ;
+4 CONSTANT #LOADS   276 CONSTANT /CTX    // LBUF and 5 cells
+CREATE CTXS #LOADS /CTX * ALLOT   VARIABLE #CTX   0 #CTX !
+: CTX ( -- a )  CTXS #CTX @ /CTX * + ;
+: SAVE-SRC ( -- )   // the reader's input, for after the load
+    #CTX @ #LOADS = IF S" load: nested too deep" ERROR THEN
+    LBUF CTX 256 MOVE  CTX 256 +
+    LLEN @ OVER !  LPOS @ OVER 4 + !  'LREFILL @ OVER 8 + !
+    SRC-BLK @ OVER 12 + !  SRC-LINE @ SWAP 16 + !  1 #CTX +! ;
+: RESTORE-SRC ( -- )
+    -1 #CTX +!  CTX LBUF 256 MOVE  CTX 256 +
+    DUP @ LLEN !  DUP 4 + @ LPOS !  DUP 8 + @ 'LREFILL !
+    DUP 12 + @ SRC-BLK !  16 + @ SRC-LINE !  FALSE EOF? ! ;
+: LOAD-LOOP ( -- )   // each datum evaluated, to the end
+    BEGIN SKIP PEEKC 0< 0= WHILE READ NIL EVAL DROP REPEAT ;
+: .WHERE ( -- )  BASE @ DECIMAL  ?CR ." in block " SRC-BLK @ .
+    ." line " SRC-LINE @ 1- . CR  BASE ! ;
+: SCM-BLOCKS ( u -- )   // Scheme text from block u on
+    DUP SCHEME-BLOCK DROP  SAVE-SRC
+    SRC-BLK ! 0 SRC-LINE !  ['] BLOCK-REFILL 'LREFILL !
+    FALSE EOF? !  FLUSH-LINE
+    ['] LOAD-LOOP CATCH ?DUP IF .WHERE RESTORE-SRC THROW THEN
+    RESTORE-SRC ;
+: P-LOAD ( args -- u )  ARG1 NUM UNTAG SCM-BLOCKS UNSPEC ;
+: P-DEFINED? ( args -- x )   // a global variable with a value
+    ARG1 DUP SYMBOL? 0= IF S" not a symbol" ERROR-WITH THEN
+    SYM-VALUE @ UNBOUND <> TRUTH ;
+' P-LOAD 1 1 DEFPRIM load    ' P-DEFINED? 1 1 DEFPRIM defined?
+@shadow
+Scheme source blocks: source blocks (magic, title, next, CRC ...) whose
+format (byte 57) is 1, FMT-SCHEME: Scheme text. FORTH's LOAD refuses
+them (-278); 1 BLOCK-FORMAT marks block SCR as one, blocks.py makes them
+of a .scm file (lisp.md).
+SCHEME-BLOCK ( u -- a ) block u, checked: a source block, not damaged,
+         a Scheme block
+BLOCK-REFILL the reader's lines from SRC-BLK, line SRC-LINE (trailing
+         blanks cut), then the block it CHAINs to; at the chain's end
+         EOF? (PEEKC gives -1)
+SAVE-SRC RESTORE-SRC the reader's input (LBUF, LLEN, LPOS, 'LREFILL,
+         SRC-BLK, SRC-LINE) kept in CTXS while a load reads blocks: a
+         (load) in a typed line goes on with the rest of the line, a
+         (load) in a loaded block with the rest of its block; 4 deep
+LOAD-LOOP each datum read and evaluated, up to the end
+SCM-BLOCKS ( u -- ) the text from block u on; an error says where
+         (.WHERE: in block u line n), then goes on to the REPL
+P-LOAD   (load u): SCM-BLOCKS; P-DEFINED? (defined? 'x): x has a
+         global value. An app block guards itself with it:
+         (if (not (defined? 'queens)) (load 6002))  (queens)
 @block title="Scheme: REPL" type=part
 : MAKE-PRIM ( e -- prim )   // a DEFPRIM entry's primitive object
     16 T-PRIM ALLOC >R  DUP CELL+ @ R@ PAYLOAD !
@@ -988,8 +1059,6 @@ ends with a FORTH error (-5), which the REPL shows.
         DUP MAKE-PRIM >L  DUP 16 + COUNT INTERN      ( e sym )
         L> 2DUP SWAP SYM-VALUE !  PAYLOAD 12 + !  @
     REPEAT ;
-$770018 CONSTANT G-COL   // the cursor's column (memory.md: COL)
-: ?CR ( -- )  G-COL @ IF CR THEN ;
 VARIABLE CONT?
 : REPL-REFILL ( -- )   // the reader's next line: a prompt, ACCEPT
     CONT? @ IF ." .. " ELSE ." scheme> " THEN
@@ -1007,6 +1076,7 @@ VARIABLE CONT?
     THEN ." FORTH error " . CR ;
 : REPL ( -- )
     ['] REPL-REFILL 'LREFILL !  FLUSH-LINE  FALSE DONE? !
+    0 #CTX !  FALSE EOF? !
     BEGIN  L-EMPTY  ['] REPL-ONE CATCH ?DUP IF .ERROR FLUSH-LINE THEN
     DONE? @ UNTIL ;
 LVAR KEEP     // the tests of the heap, from FORTH (ALSO SCHEMEV)
@@ -1029,13 +1099,14 @@ FORTH-WORDLIST SET-CURRENT      // SCHEME into FORTH
 : SCHEME ( -- )   // the Scheme REPL; (exit) goes back to FORTH
     CR ." mp32 Scheme, (exit) to leave" CR
     REPL  ." back in FORTH" CR ;
+: SCM-LOAD ( u -- )   // (load u) from FORTH (and FILE's RUN)
+    L-EMPTY  0 #CTX !  ['] SCM-BLOCKS CATCH ?DUP IF .ERROR DROP THEN ;
 ONLY FORTH DEFINITIONS
 @shadow
 MAKE-PRIM ( e -- prim ) a primitive object of a DEFPRIM entry: its xt,
          least and most arguments (fixnums), and (INIT-PRIMS) its name
 INIT-PRIMS ( -- ) every primitive bound to its name: (car x) finds it
          as the global value of car (a define can replace it)
-?CR      ( -- ) a new line, unless the cursor is at the line's start
 REPL-REFILL the reader's lines: "scheme> " before a datum, ".. " while
          one goes on over more lines (CONT?), then ACCEPT
 REPL-ONE ( -- ) reads a datum, EVALs it in the global environment and
@@ -1054,4 +1125,5 @@ GC-TEST  ( n -- ) n rounds of 1000 cells of garbage, with a list in
          KEEP and the symbols checked after each GC:  500 GC-TEST
 
 SCHEME-INIT ( -- ) the heap, the symbols, the primitives: once, at the
-         LOAD. SCHEME ( -- ) in FORTH: the REPL
+         LOAD. SCHEME ( -- ) in FORTH: the REPL. SCM-LOAD ( u -- ) in
+         FORTH: (load u), its error shown (FILE's RUN of a .scm app)

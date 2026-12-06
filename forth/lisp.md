@@ -4,7 +4,7 @@ The mp32 is made for FORTH, C and LISP. For LISP the processor has tagged values
 list opcodes, an allocation pointer with a heap limit that traps to the garbage
 collector, and a stack of its own for the values the collector must find. On top of
 that runs a **Scheme**, written in FORTH as an app on the SD card (`source/scheme.fb`,
-blocks 5000 .. 5031).
+blocks 5000 .. 5033).
 
 This file is the whole picture: what the hardware gives (in short; the details are in
 `../cpu/isa.md`, LISP), how to use the Scheme, and how it is built.
@@ -31,7 +31,7 @@ The Scheme needs the bitstream with the Lisp stack (LSP, LPUSH, LPOP: `../comput
     on the board:   5000 RECEIVE      (once: the blocks stay on the card)
                     5000 LOAD
 
-`5000 LOAD` loads the words once (blocks 5002 .. 5030; a second LOAD only starts it),
+`5000 LOAD` loads the words once (blocks 5002 .. 5032; a second LOAD only starts it),
 sets up the heap and starts the REPL, `SCHEME` (a word in FORTH: later just `SCHEME`):
 
     mp32 Scheme, (exit) to leave
@@ -91,6 +91,7 @@ case (`Define` is `define`), as in R5RS, so the keyboard's capitals do no harm.
 | predicates | `null? pair? not number? symbol? string? boolean? procedure? eq? eqv? equal?` |
 | vectors | `vector-length vector-ref` |
 | output | `display write newline` |
+| loading | `load` (`(load u)`: the Scheme text of block u and its chain), `defined?` (`(defined? 'x)`: x has a global value) |
 | the rest | `apply` (`(apply f list)`), `exit`, `gc` (collects; the bytes free) |
 
 ## The hardware
@@ -298,6 +299,50 @@ and its body goes on in the loop.
 name` (max -1: any number of arguments) before `SCHEME-INIT`. If the word allocates,
 it takes what it needs out of args first (CONS's operands are safe).
 
+## Scheme source blocks
+
+Scheme programs live on the card as source blocks, the same as FORTH's: the magic,
+a title, `next` (the chain), a shadow block, the CRC, the last change; `LIST`, `EDIT`,
+`INDEX`, `APPS` and `RECEIVE` work on them as they are. The **format** byte (57) says
+the language of the text:
+
+| format | language | LOAD | Scheme's `(load u)` | extension |
+|---|---|---|---|---|
+| 0 | FORTH | interprets it | "not a Scheme block" | `.fb` |
+| 1 | Scheme | refuses it: -278 | reads it | `.scm` |
+
+`(load u)` reads block u's 56 lines (the blanks at their ends cut), then the block it
+`CHAIN`s to, and so on to a `next` of 0; each datum is evaluated in the global
+environment. The input it came from is kept: a `(load 6000)` typed in a line goes on
+with the rest of that line afterwards, and a `(load)` in a loaded block with the rest
+of its block (4 deep). An error says where it was (`in block 6002 line 7`), then the
+REPL shows it as always. From FORTH, `u SCM-LOAD` does the same (with the Scheme
+loaded first), and FILE's `RUN path` uses it for a `.scm` program.
+
+**Making them.** On the PC, a `.scm` file in the form `tools/blocks.py` knows
+(`@block` / `@shadow` sections) gives Scheme blocks: the language comes from the
+extension, or from `@block ... lang=scheme` in any file:
+
+```
+@block title="queens" type=app
+; queens: 6000 is the app's block; its code from 6002 on
+(if (not (defined? 'queens)) (load 6002))
+(queens 8)
+@shadow
+the eight queens: (queens n) prints the solutions for an n x n board
+@block title="queens: code" type=part
+(define (queens n) ...)
+```
+
+    make blocks FB=source/queens.scm FIRST=6000 PORT=COM4     on the board: 6000 RECEIVE
+
+On the board, `1 BLOCK-FORMAT` makes block SCR a Scheme block (`u BLOCK-FORMAT@`
+gives it). In a directory (`source/file.fb`) a Scheme program is kind 0 .. 2, format
+1, `SCM`: `ADD-SOURCE` takes the format from the block, `RUN` SCM-LOADs it.
+
+**Loading once.** As FORTH's apps, a Scheme app's block guards itself: `(defined?
+'queens)` is true once its code is loaded, so the second time only `(queens 8)` runs.
+
 ## The words (SCHEMEV)
 
 The Scheme's words are in the vocabulary SCHEMEV (`ALSO SCHEMEV` finds them); only
@@ -320,7 +365,8 @@ The Scheme's words are in the vocabulary SCHEMEV (`ALSO SCHEMEV` finds them); on
 | 5024 primitives 1 | `ARG1 ARG2 NUM (T+) (T-) P+ P- P* FIX* P-QUOTIENT P-REMAINDER P-MODULO COMPARE P= P< P> P<= P>= EQUAL?` |
 | 5026 primitives 2 | `P-CAR ... P-GC`, `DONE?`; `DEFPRIM PRIM-LINK` and the table of the primitives |
 | 5028 printer | `WRITE ( x -- ) DISPLAY ( x -- ) PRINT` |
-| 5030 REPL | `MAKE-PRIM INIT-PRIMS ?CR REPL REPL-ONE .ERROR`; the tests `IOTA LSUM .HEAP GC-TEST`; `SCHEME-INIT`; `SCHEME` (in FORTH) |
+| 5030 load | `FMT-SCHEME ?CR SCHEME-BLOCK BLOCK-REFILL SAVE-SRC RESTORE-SRC LOAD-LOOP .WHERE SCM-BLOCKS P-LOAD P-DEFINED?`; `EOF?` (block 5010) |
+| 5032 REPL | `MAKE-PRIM INIT-PRIMS REPL REPL-ONE .ERROR`; the tests `IOTA LSUM .HEAP GC-TEST`; `SCHEME-INIT`; `SCHEME` and `SCM-LOAD` (in FORTH) |
 
 Each source block has a shadow block (the odd one after it) that says what its words
 do: `5003 LIST`, or `5002 EDIT` and its shadow there.
@@ -333,7 +379,8 @@ next line:
 
 | what the REPL shows | from |
 |---|---|
-| `error: <message>` / `error: <message>: <value>` | a Scheme error: "unbound variable: foo", "not a procedure: 3", "wrong number of arguments", "not a number", "not a pair", "integer overflow", "division by zero", "unexpected )", "out of memory", ... |
+| `error: <message>` / `error: <message>: <value>` | a Scheme error: "unbound variable: foo", "not a procedure: 3", "wrong number of arguments", "not a number", "not a pair", "integer overflow", "division by zero", "unexpected )", "out of memory", "not a Scheme block", "unexpected end of the blocks", ... |
+| `in block u line n` (before the error) | the error came from a `(load)`: where it was reading |
 | `error: value stack full` / `empty` | exception 12 / 13 (`THROW -276` / `-277`): the Lisp stack |
 | `error: too deep (the return stack)` | `THROW -5`: calls nested too deep, not in tail positions (or a list nested too deep for the printer) |
 | `FORTH error <n>` | any other THROW |
@@ -360,7 +407,7 @@ the roots, and the symbol table found again after it.
 | 2 | symbols (the symbol table), the reader, a REPL that writes back what it read | done |
 | 3 | the heap: two spaces, a copying GC (Cheney), its roots; the Lisp stack in the CPU | done |
 | 4 | EVAL / APPLY: special forms (`quote if define set! lambda let begin cond and or`), closures, tail calls, primitives (`+ - * car cdr cons eq? ...`) | done |
-| 5 | errors as Scheme values, `load` from source blocks, named `let`, `let*`, `letrec`, strings and characters as primitives (`quasiquote`: done) | next |
+| 5 | errors as Scheme values, named `let`, `let*`, `letrec`, strings and characters as primitives (`quasiquote`, `load` from source blocks: done) | next |
 | 6 | the library in Scheme (`map`, `append`, `assoc` ...), the graphics, sound and mouse words | |
 | 7 | a compiler to mp32 code: subroutine threaded as FORTH, CAR / CDR / TADD inlined, `LDR3 T, LSP, 4n` for the arguments | |
 

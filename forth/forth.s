@@ -5335,6 +5335,9 @@ block_common:
 @blk:   STR3    T, r30, G_BLK           ; ( u -- ): interpret source block u
         CALL    w_block
         CALL    src_check               ; a source block: its text
+        LDRB3   r0, T, SRC_FORMAT       ; FORTH text, not Scheme's (-278)
+        CMPI2   r0, SRC_SCHEME
+        B       EQ, @scm
         LDR3    r16, r30, G_BCUR        ; its buffer pinned while the text is read:
         CALL    pin_ptr                 ; no other block takes it (a LOAD in it,
         LDR     r2, r1                  ; BLOCK, the GUI's directories)
@@ -5371,6 +5374,8 @@ block_common:
         STR3    T, r30, G_BLK
         DROP
         RET
+@scm:   LDA     r0, -278                ; a Scheme block: (load u) in Scheme
+        B       A, throw_r0
 @thr:   MOVR    r0, T                   ; an error in the text: BLK as before the
         DROP                            ; LOAD, then THROW it on
         DROP
@@ -6262,6 +6267,7 @@ errtab: .word   -3, msg_m3
         .word   -275, msg_m275
         .word   -276, msg_m276
         .word   -277, msg_m277
+        .word   -278, msg_m278
         .word   0, 0
 msg_m3:   .asciiz "stack overflow"
 msg_m4:   .asciiz "stack underflow"
@@ -6298,6 +6304,7 @@ msg_m274: .asciiz "the CONS heap is in use"
 msg_m275: .asciiz "LOADs nested too deep (all block buffers are being LOADed)"
 msg_m276: .asciiz "Lisp stack overflow"
 msg_m277: .asciiz "Lisp stack underflow"
+msg_m278: .asciiz "a Scheme block (Scheme loads it: (load u), SCM-LOAD)"
 
 ; the keyboard: USB key codes 0 .. KBD_KEYS - 1 to characters, the US layout; first
 ; without Shift, then with it (0: no character)

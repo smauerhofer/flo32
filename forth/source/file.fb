@@ -88,6 +88,7 @@ case-insensitive, up to 32 characters.
 // a part of a larger program, 2 an application, 3 a directory, 4
 // documentation. From 16 on, data. A format is a number within its
 // kind: 0 not known, 1 the mp32's own, the others the PC's formats.
+// A source block's format is its language: 0 FORTH, 1 Scheme (SCM).
 // KIND-NAME ( kind -- a n ) the name of a kind
 : KIND-NAME ( kind -- a n )
     DUP 0 = IF DROP S" source" EXIT THEN
@@ -109,7 +110,8 @@ case-insensitive, up to 32 characters.
 // FORMATS ( -- a ) the kinds and formats: 8 bytes each (FMT,), up to a
 // kind of 255. The first name of a format is the one DIR shows.
 CREATE FORMATS
-     2 0 FMT, FB     2 0 FMT, BLK
+     2 0 FMT, FB     2 0 FMT, BLK    2 1 FMT, SCM    0 1 FMT, SCM
+     1 1 FMT, SCM    4 1 FMT, SCM
     16 1 FMT, TXT   16 2 FMT, UTF8  16 3 FMT, MD    16 4 FMT, DOC
     16 5 FMT, DOCX  16 6 FMT, PDF   16 7 FMT, HTML  16 7 FMT, HTM
     16 8 FMT, CSV   16 9 FMT, RTF
@@ -473,13 +475,17 @@ FORTH-WORDLIST SET-CURRENT   // the words for the user into FORTH
 @block title="FILE: the words 2" type=part
 // ADD-SOURCE ( u -- ) a new entry in the current directory for the
 // program from source block u: its title the name (spaces and / as -),
-// its type the kind, blocks u .. S-LAST, shadow blocks counted (not a
-// source block: -259, no title: -16, the name there already: -268)
+// its type the kind, its language the format, blocks u .. S-LAST,
+// shadow blocks counted (not a source block: -259, no title: -16, the
+// name there already: -268)
+// S-FORMAT ( -- a ) ADD-SOURCE: the block's format, its language
+VARIABLE S-FORMAT
 : ADD-SOURCE ( u -- )
     DUP BLOCK DUP SOURCE-BLOCK? 0= IF -259 THROW THEN
+    DUP 57 + C@ S-FORMAT !
     DUP 56 + C@ >R  4 + >S-NAME ?NAME  R> -ROT     ( u kind a n )
     2>R >R  DUP S-LAST OVER - 1+                   ( u n )
-    DUP 4096 *  R> 0 2R> HERE-DIR (ADD)  SAVE-BUFFERS ;
+    DUP 4096 *  R> S-FORMAT @ 2R> HERE-DIR (ADD)  SAVE-BUFFERS ;
 // SET-SIZE ( w h "path" -- ) a file's two cells for its kind: a
 // picture's width and height for SHOW, a sound's samples a second, 0
 : SET-SIZE ( w h "path" -- )
@@ -490,9 +496,10 @@ FORTH-WORDLIST SET-CURRENT   // the words for the user into FORTH
     PARSE-NAME (OPEN) DUP E-KIND C@ 3 = IF -269 THROW THEN
     64 0 FILL UPDATE  SAVE-BUFFERS ;
 // RUN ( "path" -- ) LOAD a program's first block (kind 0 .. 2; else
-// -272)
+// -272); a Scheme program (format 1): SCM-LOAD (Scheme loaded first)
 : RUN ( "path" -- )
     PARSE-NAME (OPEN) DUP E-KIND C@ 3 < 0= IF -272 THROW THEN
+    DUP E-FORMAT C@ 1 = IF E-FIRST @ S" SCM-LOAD" EVALUATE EXIT THEN
     E-FIRST @ LOAD ;
 // FREE-RANGE ( n kind -- u ) the first n blocks in a row that no file
 // has, in SOURCE for kinds below 16, else in DATA (none: -271)

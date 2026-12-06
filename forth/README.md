@@ -170,7 +170,7 @@ pins are the interrupt inputs).
 | the SD card (COMPUTER) | `SD-INIT SD-INFO SD-BLOCKS SD-CSD SD-CID SD-READ SD-WRITE FONT` |
 | blocks | `BLOCKS BLOCK BUFFER UPDATE SAVE-BUFFERS EMPTY-BUFFERS FLUSH BLK SCR NEW-SOURCE LINE LOAD THRU \S ?\S \\S ?\\S LIST` |
 | conditional text | `[IF] [ELSE] [THEN] [DEFINED] [UNDEFINED]` (and their helpers `(SKIP) SAME-NAME? C-UPPER`) |
-| source blocks | `TITLE CHAIN SHADOW DOC INDEX EDIT BLOCK-TYPE BLOCK-TYPE@ MODIFIED@ TYPE-INDEX APPS SOURCE-BLOCK?` |
+| source blocks | `TITLE CHAIN SHADOW DOC INDEX EDIT BLOCK-TYPE BLOCK-TYPE@ BLOCK-FORMAT BLOCK-FORMAT@ MODIFIED@ TYPE-INDEX APPS SOURCE-BLOCK?` |
 | the volume | `NEW-VOLUME VOLUME RANGE SET-RANGE STARTUP RECEIVE RECEIVED INSTALL` |
 | directories | `DIR LS PWD CD CD.. MKDIR RMDIR RM ADD-FILE ADD-SOURCE OPEN SET-SIZE DELETE RUN FREE-RANGE RECEIVE-FILE SHOW PLAY .FORMATS` (the vocabulary FILE, from the card: `source/file.fb`; its helpers: `ALSO FILE`) |
 
@@ -272,7 +272,15 @@ The skipped text is read word by word within one source: a block (all of it), an
 **Types and the last change.** Each source block has a type (its kind, byte 56): 0 an
 ordinary block, 1 a part of a larger program, 2 a whole application, 4 documentation
 (3 is a directory block's; byte 57 is the format, 58 the flags). `2 BLOCK-TYPE` sets it for the block
-SCR (`F7` in the editor), `u BLOCK-TYPE@` gives it (-1: not a source block). Writing a
+SCR (`F7` in the editor), `u BLOCK-TYPE@` gives it (-1: not a source block).
+
+**The language.** The format (byte 57) says what the text is: 0 FORTH, 1 Scheme
+(`lisp.md`). `LOAD` refuses a Scheme block (-278); Scheme reads it with `(load u)`, and
+FORTH with `u SCM-LOAD` once the Scheme is loaded. `1 BLOCK-FORMAT` makes block SCR a
+Scheme block, `u BLOCK-FORMAT@` gives its format; on the PC, `tools/blocks.py` makes
+Scheme blocks of a `.scm` file (or `@block ... lang=scheme`).
+
+Writing a
 block puts the time into it (last modified: the clock, so set it first with `TIME!`
 and `DATE!` after a reset); `u MODIFIED@` gives it, `.STAMP` shows it. `from to n
 TYPE-INDEX` lists the source blocks of type n (number, last modified, title), `from to
@@ -448,7 +456,7 @@ finds n free blocks in a row: in SOURCE for the kinds below 16, in DATA for the 
 
 | kind | | formats |
 |---|---|---|
-| 0 1 2 4 | source, part, app, doc | 0 (`.fb`, `.blk`: an app) |
+| 0 1 2 4 | source, part, app, doc | 0 FORTH (`.fb`, `.blk`: an app), 1 Scheme (`.scm`: an app; `RUN` SCM-LOADs it) |
 | 3 | dir | 0 |
 | 16 | text | 1 TXT, 2 UTF8, 3 MD, 4 DOC, 5 DOCX, 6 PDF, 7 HTML (HTM), 8 CSV, 9 RTF |
 | 17 | image | 1 **PIX** (the mp32's own), 2 BMP, 3 PNG, 4 JPEG (JPG), 5 GIF |
