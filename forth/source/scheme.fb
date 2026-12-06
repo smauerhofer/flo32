@@ -5,7 +5,7 @@ forms, closures and tail calls, the first primitives, a REPL.
   make blocks FB=source/scheme.fb FIRST=5000 PORT=COM4
   on the board:  5000 RECEIVE   then  5000 LOAD   (loads it, starts it)
 
-5000 LOAD loads the words once (blocks 5002 .. 5028; again: only
+5000 LOAD loads the words once (blocks 5002 .. 5030; again: only
 started) and starts SCHEME, the REPL: "scheme> " asks for a datum,
 ".. " for the rest of one that goes on over more lines; (exit) goes back
 to FORTH.
@@ -24,18 +24,18 @@ SCHEME is in FORTH.
 These lines, before the first @block, are a comment: they stay on the PC.
 
 @block title="Scheme" type=app next=0
-// Scheme: 5000 LOAD loads it once (5002 .. 5028), then starts the
+// Scheme: 5000 LOAD loads it once (5002 .. 5030), then starts the
 // REPL SCHEME; (exit) goes back to FORTH.
 DECIMAL
 [UNDEFINED] SCHEME [IF] BLK @ 2 + LOAD [THEN]       // the words, once
 SCHEME
 @shadow
 Scheme: the app's block. 5000 LOAD (or BROWSE in LCARS) loads the words
-unless SCHEME is there already (blocks 5002 .. 5028, once), then starts
+unless SCHEME is there already (blocks 5002 .. 5030, once), then starts
 the REPL. This block ends the LOAD (next=0): it loads the others itself.
 
 The heap is set up once, when the words are loaded (SCHEME-INIT, block
-5028): what was read or defined stays from one SCHEME to the next. To
+5030): what was read or defined stays from one SCHEME to the next. To
 LOAD a changed Scheme again: a new boot first, else the old words stay.
 
 @block title="Scheme: primitives" type=part
@@ -539,7 +539,7 @@ CLOSURE? PRIM?  a closure (T-CLOSURE 3: params, body, env), a primitive
          the GC), the least and most arguments, the name)
 MAKE-CLOSURE ( params body env -- clo ) the three on the Lisp stack
          while it allocates
-EVAL     ( x env -- v ) through 'EVAL ((EVAL), block 5020)
+EVAL     ( x env -- v ) through 'EVAL ((EVAL), block 5022)
 
 An environment is () (global: each symbol's value) or a list of
 frames, the innermost first; a frame is a pair, its car the bindings
@@ -681,12 +681,62 @@ F-COND   (cond (test e ...) ... (else e ...)); a clause (test) gives
          the test's value
 F-AND F-OR  the last form in the tail
 
+@block title="Scheme: quasiquote" type=part
+: FORM? ( t lvar -- f )   // t is (name x), name the lvar's symbol
+    @ SWAP DUP PAIR? 0= IF 2DROP FALSE EXIT THEN
+    DUP CDR DUP PAIR? IF CDR NIL = ELSE DROP FALSE THEN
+    IF CAR = ELSE 2DROP FALSE THEN ;
+: LIST2 ( a b -- list )  SWAP >L NIL CONS  L> SWAP CONS ;   // (a b)
+: APPEND2 ( list rest -- list' )   // a copy of list, then rest
+    >L >L  0 >R                               // L: list rest
+    BEGIN L@ PAIR? WHILE L@ CAR  L> CDR SWAP >L >L  R> 1+ >R REPEAT
+    L@ NIL <> IF L@ S" unquote-splicing: not a list" ERROR-WITH THEN
+    LDROP  R@ 1+ LPICK  R> 0 ?DO L> SWAP CONS LOOP  LDROP ;
+: QQ ( t env level -- v )   // a template; level 0: , evaluates
+    >R >L >L                                  // L: t env, R: level
+    L@ PAIR? 0= IF L> LDROP R> DROP EXIT THEN
+    L@ S-UNQUOTE FORM? IF
+        R@ 0= IF L> CDR CAR L> EVAL R> DROP EXIT THEN
+        L@ CDR CAR L2@ R@ 1- RECURSE  S-UNQUOTE @ SWAP LIST2
+        LDROP LDROP R> DROP EXIT THEN
+    L@ S-SPLICE FORM? IF
+        R@ 0= IF L@ S" ,@ not in a list" ERROR-WITH THEN
+        L@ CDR CAR L2@ R@ 1- RECURSE  S-SPLICE @ SWAP LIST2
+        LDROP LDROP R> DROP EXIT THEN
+    L@ S-QUASI FORM? IF
+        L@ CDR CAR L2@ R@ 1+ RECURSE  S-QUASI @ SWAP LIST2
+        LDROP LDROP R> DROP EXIT THEN
+    L@ CAR S-SPLICE FORM? R@ 0= AND IF        // (,@x . rest)
+        L@ CAR CDR CAR L2@ EVAL >L            // L: list t env
+        L2@ CDR L3@ R@ RECURSE  L> SWAP APPEND2
+        LDROP LDROP R> DROP EXIT THEN
+    L@ CAR L2@ R@ RECURSE >L                  // L: car' t env
+    L2@ CDR L3@ R@ RECURSE  L> SWAP CONS
+    LDROP LDROP R> DROP ;
+: F-QUASI ( -- v t )  L@ CDR CAR L2@ 0 QQ TRUE ;
+@shadow
+quasiquote: `(a ,b ,@c) is (quasiquote (a (unquote b) (unquote-
+splicing c))) to the reader (block 5012); F-QUASI builds it.
+FORM?    ( t lvar -- f ) t is a list of two, its car the symbol in lvar
+LIST2    ( a b -- (a b) ) a on the Lisp stack while it allocates
+APPEND2  ( list rest -- list' ) the elements of list (a proper list,
+         else an error), then rest: for ,@ (rest is not copied)
+QQ       ( t env level -- v ) a copy of the template t: ,x at level 0
+         is the value of x (in env), ,@x at level 0 splices the list x
+         into the list it is in; a ` inside goes a level up, a , or ,@
+         inside one a level down (they stay as they are, with their
+         parts copied). Not a pair: t itself. (a . ,b) works: its cdr
+         is (unquote b). Vectors are not walked: #(1 ,x) stays as read.
+         t and env wait on the Lisp stack, the level on the return
+         stack; each part is copied by a RECURSE.
+F-QUASI  ( -- v t ) the special form: QQ at level 0
+
 @block title="Scheme: eval" type=part
 CREATE SPECIALS   // the special forms: the LVAR of the name, the word
     S-QUOTE , ' F-QUOTE ,   S-IF , ' F-IF ,   S-DEFINE , ' F-DEFINE ,
     S-SET , ' F-SET ,   S-LAMBDA , ' F-LAMBDA ,   S-BEGIN , ' F-BEGIN ,
     S-LET , ' F-LET ,   S-COND , ' F-COND ,   S-AND , ' F-AND ,
-    S-OR , ' F-OR ,   0 ,
+    S-OR , ' F-OR ,   S-QUASI , ' F-QUASI ,   0 ,
 : SPECIAL ( x -- xt | 0 )   // the word of a special form's name
     DUP SYMBOL? 0= IF DROP 0 EXIT THEN
     SPECIALS BEGIN DUP @ WHILE
@@ -855,7 +905,7 @@ P-CAR ... P-GC  car cdr cons set-car! set-cdr! list length null? pair?
          (exit) sets DONE?: the REPL ends after this datum
 DEFPRIM  ( xt min max "name" -- ) an entry of the table (PRIM-LINK, a
          list in the dictionary: link, xt, min, max, the name counted).
-         max -1: any number. INIT-PRIMS (block 5028) makes a primitive
+         max -1: any number. INIT-PRIMS (block 5030) makes a primitive
          object of each and binds it to the symbol of its name.
 
 A new primitive: a word ( args -- v ), then  ' word min max DEFPRIM

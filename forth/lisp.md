@@ -4,7 +4,7 @@ The mp32 is made for FORTH, C and LISP. For LISP the processor has tagged values
 list opcodes, an allocation pointer with a heap limit that traps to the garbage
 collector, and a stack of its own for the values the collector must find. On top of
 that runs a **Scheme**, written in FORTH as an app on the SD card (`source/scheme.fb`,
-blocks 5000 .. 5029).
+blocks 5000 .. 5031).
 
 This file is the whole picture: what the hardware gives (in short; the details are in
 `../cpu/isa.md`, LISP), how to use the Scheme, and how it is built.
@@ -31,7 +31,7 @@ The Scheme needs the bitstream with the Lisp stack (LSP, LPUSH, LPOP: `../comput
     on the board:   5000 RECEIVE      (once: the blocks stay on the card)
                     5000 LOAD
 
-`5000 LOAD` loads the words once (blocks 5002 .. 5028; a second LOAD only starts it),
+`5000 LOAD` loads the words once (blocks 5002 .. 5030; a second LOAD only starts it),
 sets up the heap and starts the REPL, `SCHEME` (a word in FORTH: later just `SCHEME`):
 
     mp32 Scheme, (exit) to leave
@@ -80,8 +80,7 @@ case (`Define` is `define`), as in R5RS, so the keyboard's capitals do no harm.
 | `(let ((v e) ...) body ...)` | a new frame (named `let`: later) |
 | `(cond (test e ...) ... (else e ...))` | a clause `(test)` gives the test's value |
 | `(and e ...)`, `(or e ...)` | the last one in the tail |
-
-`quasiquote` (`` ` ``, `,`, `,@`) is read, but not evaluated yet.
+| `` `(a ,b ,@c) ``, `(quasiquote ...)` | a copy of the template: `,x` the value of x, `,@x` the elements of the list x spliced in; nested `` ` `` keep their own `,` (a level each); vectors are not walked |
 
 **Primitives** (the global values of their names: a `define` can replace one):
 
@@ -310,17 +309,18 @@ The Scheme's words are in the vocabulary SCHEMEV (`ALSO SCHEMEV` finds them); on
 | 5002 primitives | `INLINE ( n -- )` (the newest word's INL, `dictionary.md`); `CAR CDR CONS SET-CAR! SET-CDR!`; `HP@ HP!` (L, the allocation pointer); `HLIM@ HLIM!`; `TAG UNTAG`; the immediates `NIL #F #T UNSPEC EOF-OBJ UNBOUND`; `FIXNUM? PAIR? OBJ? PTR? CHAR? >CHAR CHAR> TRUTH` |
 | 5004 objects, roots | `T-SYMBOL T-VECTOR T-STRING`; `HDR@ TYPE@ LEN@ PAYLOAD OBJ-BYTES TYPE? SYMBOL? STRING? VECTOR?`; `LVAR`; `ERROR ( a n -- ) ERROR-WITH ( x a n -- )`; the Lisp stack: `>L L> L@ LDROP LSP@ LSP! LSPL! LSPH! L-EMPTY`, `LSTACK L0` |
 | 5006 heap, GC | `SPACE-SIZE`; `GC GC-TRAP ROOM ALLOC ( len type -- obj ) HEAP-INIT HOOK-GC`; `#GC` |
-| 5008 strings, symbols | `MAKE-STRING STR S=`; `LENGTH LIST>VECTOR`; `MAKE-SYMBOL SYM-NAME SYM-VALUE INTERN ( a n -- sym ) FIND-SYMBOL`; `OBARRAY`; `S-QUOTE S-QUASI S-UNQUOTE S-SPLICE S-EXIT` |
+| 5008 strings, symbols | `MAKE-STRING STR S=`; `LENGTH LIST>VECTOR`; `MAKE-SYMBOL SYM-NAME SYM-VALUE INTERN ( a n -- sym ) FIND-SYMBOL`; `OBARRAY`; `S-QUOTE S-QUASI S-UNQUOTE S-SPLICE` |
 | 5010 reader input | `PEEKC NEXTC UNREAD SKIP FLUSH-LINE 'LREFILL`; `READ-TOKEN >NUMBER? ATOM` |
 | 5012 reader | `READ ( -- x )`, `READ-ITEM READ-LIST READ-QUOTED READ-STRING READ-CHAR READ-HASH` |
 | 5014 environments | `L2@ L3@ L4@ L1! L2! L3! LPICK`; `T-CLOSURE T-PRIM CLOSURE? PRIM? MAKE-CLOSURE CLO-PARAMS CLO-BODY CLO-ENV`; `EVAL ( x env -- v )`; `LOOKUP VAR-VALUE VAR-SET DEFINE-VAR` |
 | 5016 apply | `TAIL-SEQ EVAL-SEQ EVLIS BIND ARGC-OK? APPLY-PRIM APPLY-PROC` |
 | 5018 special forms | `F-QUOTE F-IF F-DEFINE F-SET F-LAMBDA F-BEGIN F-LET F-COND F-AND F-OR`; the names `S-IF ... S-ELSE` |
-| 5020 eval | `SPECIALS SPECIAL APPLICATION (EVAL) EVAL-SYMBOLS` |
-| 5022 primitives 1 | `ARG1 ARG2 NUM (T+) (T-) P+ P- P* FIX* P-QUOTIENT P-REMAINDER P-MODULO COMPARE P= P< P> P<= P>= EQUAL?` |
-| 5024 primitives 2 | `P-CAR ... P-GC`, `DONE?`; `DEFPRIM PRIM-LINK` and the table of the primitives |
-| 5026 printer | `WRITE ( x -- ) DISPLAY ( x -- ) PRINT` |
-| 5028 REPL | `MAKE-PRIM INIT-PRIMS ?CR REPL REPL-ONE .ERROR`; the tests `IOTA LSUM .HEAP GC-TEST`; `SCHEME-INIT`; `SCHEME` (in FORTH) |
+| 5020 quasiquote | `FORM? LIST2 APPEND2 QQ F-QUASI` |
+| 5022 eval | `SPECIALS SPECIAL APPLICATION (EVAL) EVAL-SYMBOLS` |
+| 5024 primitives 1 | `ARG1 ARG2 NUM (T+) (T-) P+ P- P* FIX* P-QUOTIENT P-REMAINDER P-MODULO COMPARE P= P< P> P<= P>= EQUAL?` |
+| 5026 primitives 2 | `P-CAR ... P-GC`, `DONE?`; `DEFPRIM PRIM-LINK` and the table of the primitives |
+| 5028 printer | `WRITE ( x -- ) DISPLAY ( x -- ) PRINT` |
+| 5030 REPL | `MAKE-PRIM INIT-PRIMS ?CR REPL REPL-ONE .ERROR`; the tests `IOTA LSUM .HEAP GC-TEST`; `SCHEME-INIT`; `SCHEME` (in FORTH) |
 
 Each source block has a shadow block (the odd one after it) that says what its words
 do: `5003 LIST`, or `5002 EDIT` and its shadow there.
@@ -360,7 +360,7 @@ the roots, and the symbol table found again after it.
 | 2 | symbols (the symbol table), the reader, a REPL that writes back what it read | done |
 | 3 | the heap: two spaces, a copying GC (Cheney), its roots; the Lisp stack in the CPU | done |
 | 4 | EVAL / APPLY: special forms (`quote if define set! lambda let begin cond and or`), closures, tail calls, primitives (`+ - * car cdr cons eq? ...`) | done |
-| 5 | errors as Scheme values, `load` from source blocks, named `let`, `quasiquote`, `let*`, `letrec`, strings and characters as primitives | next |
+| 5 | errors as Scheme values, `load` from source blocks, named `let`, `let*`, `letrec`, strings and characters as primitives (`quasiquote`: done) | next |
 | 6 | the library in Scheme (`map`, `append`, `assoc` ...), the graphics, sound and mouse words | |
 | 7 | a compiler to mp32 code: subroutine threaded as FORTH, CAR / CDR / TADD inlined, `LDR3 T, LSP, 4n` for the arguments | |
 
