@@ -16,10 +16,13 @@ This file is the whole picture: what the hardware gives (in short; the details a
 - [The heap and the garbage collector](#the-heap-and-the-garbage-collector)
 - [The Lisp stack](#the-lisp-stack)
 - [The reader and the printer](#the-reader-and-the-printer)
+- [Eval](#eval)
+- [Scheme source blocks](#scheme-source-blocks)
 - [The words (SCHEMEV)](#the-words-schemev)
 - [Errors](#errors)
 - [Testing from FORTH](#testing-from-forth)
 - [The plan](#the-plan)
+- [Scheme in several tasks (planned)](#scheme-in-several-tasks-planned)
 - [Notes](#notes)
 
 ## Getting started
@@ -414,6 +417,49 @@ the roots, and the symbol table found again after it.
 | 5 | errors as Scheme values, named `let`, `let*`, `letrec`, strings and characters as primitives (`quasiquote`, `load` from source blocks: done) | next |
 | 6 | the library in Scheme (`map`, `append`, `assoc` ...), the graphics, sound and mouse words | |
 | 7 | a compiler to mp32 code: subroutine threaded as FORTH, CAR / CDR / TADD inlined, `LDR3 T, LSP, 4n` for the arguments | |
+| - | Scheme in several tasks (below), with FORTH's task words (`TASK`, `ACTIVATE`: `tasks.md`) | planned |
+
+## Scheme in several tasks (planned)
+
+Today there is one Scheme for the machine: LSP is a CPU register that PAUSE does not
+save. For Scheme in several tasks (with FORTH's task words, `tasks.md`), the plan is:
+
+**One heap for all tasks.** L and HLIM stay global, as they are: the tasks share the
+heap and the global environment (the symbols' values), so what one task defines or
+builds the others can use. Tasks switch only at PAUSE (cooperative), and a CONS with
+its trap and the GC runs to its end within one task, so sharing L needs no lock. (Not
+a heap per task: each would need its two spaces, and the tasks could share nothing.)
+
+**A Lisp stack per task.** Its user area gets four cells: LSP as it was at the task's
+last PAUSE, its LSPL and LSPH, and `L0`, the stack's empty end (0: the task does not
+use Scheme). PAUSE saves LSP, LSPL and LSPH into the user area of the task it leaves
+and loads those of the task it goes to (6 MOVRs; nothing for a task with `L0` 0).
+Values that are a task's own today (`ERR-OBJ`, the reader's input) go there too.
+
+**The GC scans every task.** Its roots: the LVARs (global), and for each task in the
+task ring with `L0` not 0 the cells from its LSP + 4 up to its `L0`: the running task's
+LSP from the register, the others' from their user areas; and a trapped CONS's
+operands (the running task's).
+
+**No lock: safe points.** The GC never PAUSEs (it does no I/O and waits for nothing),
+so no other task runs while it copies; the only question is where the other tasks
+stopped. A task stops only at PAUSE, so the rule of the roots grows by one word: a
+Lisp value on the FORTH stack is stale after anything that may allocate **or PAUSE**.
+Every PAUSE a Scheme task can reach is a safe point, with its Lisp values on its Lisp
+stack:
+
+| where Scheme can PAUSE | safe? |
+|---|---|
+| the reader (ACCEPT, KEY: a line, a key) | yes: a list's items wait on the Lisp stack |
+| EVAL between two evaluations | yes: x, env and the values are on the Lisp stack |
+| the printer (EMIT when the output waits) | not yet: it walks a list with the pointers on the FORTH stack; it will keep them on the Lisp stack |
+| a primitive that does I/O (`display`, `load` reading blocks) | as the printer; `load` copies each line into LBUF, so it is safe |
+| a primitive that waits (a future `sleep`, a key) | a safe point by the rule: its arguments consumed first |
+
+A lock that makes a GC wait while another task is in an unsafe place (the printer) was
+weighed and left out: the waiting task would PAUSE inside a CONS's trap, with the
+CONS's operands on its FORTH stack, and a second task collecting meanwhile would leave
+them stale; and a task that allocates while it holds the lock never gets it back.
 
 ## Notes
 
@@ -422,7 +468,7 @@ the roots, and the symbol table found again after it.
   (which writes the vector again).
 - `DICT-LIMIT!` refuses to move the dictionary's end once the Scheme is loaded (-274:
   the CONS heap is in use): its spaces sit right after it.
-- One Scheme for the machine: LSP is not saved by PAUSE. For Scheme in several tasks,
-  LSP, LSPL and LSPH would go into the user area as PSP does.
+- One Scheme for the machine: LSP is not saved by PAUSE (see [Scheme in several tasks
+  (planned)](#scheme-in-several-tasks-planned)).
 - The Scheme's blocks are text for the editor: `5002 EDIT`. They are sent from the PC
   as `source/scheme.fb` (`tools/blocks.py`: `@block` / `@shadow` sections).
