@@ -149,8 +149,7 @@ USER ERR-A   USER ERR-N   USER ERR-OBJ  // the task's (GC: SCAN-TASKS)
 
 // the value stack: the CPU's Lisp stack (LSP, LSPL, LSPH; isa.md,
 // LISP): LPUSH / LPOP check its limits (THROW -276 / -277)
-8192 CONSTANT #LSTACK
-CREATE LSTACK #LSTACK CELLS ALLOT    // OPERATOR's (L-STACK, at LOAD)
+8192 CONSTANT #LSTACK               // OPERATOR's: cells (LISP-STACK)
 : >L    ( x -- )  [ $34 C, ] ;  1 INLINE                  // LPUSH
 : L>    ( -- x )  [ $35 C, ] ;  1 INLINE                  // LPOP
 : L@    ( -- x )  [ $02 C, $C4 C, $A0 C, $6D C, $04 C, ] ;  5 INLINE
@@ -161,7 +160,10 @@ CREATE LSTACK #LSTACK CELLS ALLOT    // OPERATOR's (L-STACK, at LOAD)
 : LSPH! ( a -- )  [ $4C C, $2F C, $03 C, ] ;  3 INLINE
 : L-STACK ( a n -- )   // n cells at a: the running task's stack
     CELLS OVER + DUP L0 !  4 - DUP LSP!  1 OR LSPH!  4 - 1 OR LSPL! ;
-: L-EMPTY ( -- )  L0 @ DUP 0= ABORT" no Lisp stack (L-STACK)"
+: LISP-STACK ( n -- )  // n cells of the FORTH heap: the task's stack
+    DUP CELLS ALLOCATE THROW  'LSTACK @ ?DUP IF FREE DROP THEN
+    DUP 'LSTACK !  SWAP L-STACK ;   // the old one from the heap freed
+: L-EMPTY ( -- )  L0 @ DUP 0= ABORT" no Lisp stack (LISP-STACK)"
     4 - LSP! ;
 @shadow
 An object: obj - 2 the header word, obj + 2 (PAYLOAD) its payload,
@@ -184,7 +186,10 @@ L-STACK  ( a n -- ) n cells at a become the running task's value
          free cell: the top is at LSP + 4), LSPL LSPH its limits (bit
          0: checked), L0 (a user variable) its end. PAUSE keeps the
          three registers in the user area: a stack per task.
-LSTACK   OPERATOR's: 8192 cells (L-STACK at the LOAD)
+LISP-STACK ( n -- ) n cells from the FORTH heap (ALLOCATE) become the
+         running task's stack (L-STACK); 'LSTACK keeps them, so the
+         next LISP-STACK, BUILD and KILL FREE them. #LSTACK: OPERATOR's
+         8192 cells, at the LOAD
 L-EMPTY  ( -- ) the running task's stack empty (L0 0: ABORT")
 >L L>    LPUSH, LPOP: one byte each, inlined; full or empty: the
          exceptions 12, 13, THROW -276, -277 (the REPL shows them)
@@ -1117,7 +1122,7 @@ LVAR KEEP     // the tests of the heap, from FORTH (ALSO SCHEMEV)
     S" quote" INTERN S-QUOTE @ <> ABORT" GC-TEST: a symbol is lost"
     #GC @ SWAP - . ." GCs, all kept" CR  .HEAP ;
 : SCHEME-INIT ( -- )
-    LSTACK #LSTACK L-STACK
+    #LSTACK LISP-STACK
     HEAP-INIT SYMBOLS-INIT EVAL-SYMBOLS INIT-PRIMS ;
 SCHEME-INIT
 FORTH-WORDLIST SET-CURRENT      // SCHEME into FORTH

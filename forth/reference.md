@@ -1,6 +1,6 @@
 # mp32 FORTH word reference
 
-Every word, 742 in all, by vocabulary: FORTH (333), COMPUTER (196), EDITOR (102), FILE (74), ROOT (11), SYSTEM (26).
+Every word, 743 in all, by vocabulary: FORTH (334), COMPUTER (196), EDITOR (102), FILE (74), ROOT (11), SYSTEM (26).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `editor.fs` and `source/file.fb` (the words written in
@@ -18,7 +18,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## FORTH
 
-333 words.
+334 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -29,6 +29,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `#USER` | `( -- a )` | F | Variable: the next free offset from UP in the user area (USER) |
 | `'` | `( "name" -- xt )` |  | The execution token of a word (THROW -13 if not found). |
 | `'LSP` | `( -- a )` | F | User variable: LSP, the Lisp stack's pointer, while the task does not run; PAUSE keeps it, with LSPL and LSPH |
+| `'LSTACK` | `( -- a )` | F | User variable: the Lisp stack's memory when it came from the FORTH heap (Scheme's LISP-STACK), 0 when not: KILL FREEs it with the task |
 | `(` | `( "ccc)" -- )` | I | Comment up to ')' (within a line). |
 | `(.")` | `( -- )` |  | Run-time part of .": print the string after the call. |
 | `(ABORT")` | `( f -- )` |  | Run-time part of ABORT". |
@@ -132,7 +133,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `BLOCK-TYPE@` | `( u -- n )` | F | the type of block u (-1: not a source block) |
 | `BLOCKS` | `( -- u )` |  | The number of FORTH blocks (4 KB) on the card. |
 | `BUFFER` | `( u -- addr )` |  | A buffer for block u, not read. |
-| `BUILD` | `( task -- )` | F | its user area again: asleep, the stacks empty with their limits (from S0 and R0: a parameter stack of 1 KB, a return stack of 1 KB), BASE 10, HLD, no CATCH, no Lisp stack; the search order, 'KEY and 'EMIT as OPERATOR's |
+| `BUILD` | `( task -- )` | F | its user area again: asleep, the stacks empty with their limits (from S0 and R0: a parameter stack of 1 KB, a return stack of 1 KB), BASE 10, HLD, no CATCH, no Lisp stack (one from the FORTH heap FREEd: 'LSTACK); the search order, 'KEY and 'EMIT as OPERATOR's |
 | `C!` | `( c a -- )` |  | Store a byte. |
 | `C,` | `( c -- )` |  | Store a byte at HERE and advance HERE. |
 | `C-UPPER` | `( c -- c' )` | F | a small letter as a capital, any other character as it is |
@@ -223,7 +224,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `KEY` | `( -- c )` |  | Wait for a character through the task's 'KEY vector (default (KEY)). |
 | `KEY?` | `( -- f )` |  | True if a character is waiting in the input queue. |
 | `KEYS` | `( -- a )` | F | Facility: the input (the keyboard, the serial port) |
-| `KILL` | `( task -- )` | F | the task out of the ring, its area back to the FORTH heap (FREE): it never runs again. Not OPERATOR, not the running task. KEY's and EMIT's waits and the facilities it holds are let go. Its name stays, but names no task any more: FORGET it or make it again (TASK) |
+| `KILL` | `( task -- )` | F | the task out of the ring, its area and its Lisp stack ('LSTACK) back to the FORTH heap (FREE): it never runs again. Not OPERATOR, not the running task. KEY's and EMIT's waits and the facilities it holds are let go. Its name stays, but names no task any more: FORGET it or make it again (TASK) |
 | `L0` | `( -- a )` | F | User variable: the end of the task's Lisp stack, where it is empty (0: the task has none). Scheme's L-STACK sets it, its GC scans every task's stack |
 | `LEAVE` | `( -- )` | I C | Leave the innermost DO loop at once. |
 | `LINE` | `( n -- addr )` |  | Address of line n (0..55) of block SCR. |
@@ -334,7 +335,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `UNUSED` | `( -- u )` |  | Bytes left in the dictionary. |
 | `UP@` | `( -- task )` |  | The running task: its UP, the address of its user area + $80 (tasks.md). |
 | `UPDATE` | `( -- )` |  | Mark the last BLOCK / BUFFER as changed. |
-| `USER` | `( "name" -- )` | F | a new user variable: the next free cell of every task's user area (up to 86 of them; ABORT" when it is full) |
+| `USER` | `( "name" -- )` | F | a new user variable: the next free cell of every task's user area (up to 85 of them; ABORT" when it is full) |
 | `VARIABLE` | `( "name" -- )` |  | Make a variable (one cell, inlined when used). |
 | `VOCABULARY` | `( "name" -- )` | F | a vocabulary: name puts its word list in place of the first of the search order |
 | `VOLUME` | `( -- )` |  | Print the volume: its name, the startup block, the ranges. |

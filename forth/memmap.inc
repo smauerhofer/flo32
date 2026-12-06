@@ -276,7 +276,9 @@ U_LSP       = $98 - $80         ; LSP while not running (PAUSE saves and loads i
 U_LSPL      = $9C - $80         ; the task's LSPL, LSPH (PAUSE saves and loads them:
 U_LSPH      = $A0 - $80         ;   a program sets the registers, L-STACK in Scheme)
 U_L0        = $A4 - $80         ; the Lisp stack's empty end (0: the task has none)
-U_FREE      = $A8 - $80         ; from here: USER variables (USER allots them)
+U_LSTACK    = $A8 - $80         ; the Lisp stack's memory from ALLOCATE (LISP-STACK; 0:
+                                ; none, or not from the heap): KILL FREEs it
+U_FREE      = $AC - $80         ; from here: USER variables (USER allots them)
 
 ; ---------------------------------------------------------------- the header cell
 ; at xt - 4 (dictionary.md): LEN 31..27, INL 26..23, LINK 22..4, FLAGS 3..0

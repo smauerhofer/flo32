@@ -151,7 +151,7 @@ queue): it never switches tasks itself.
 | `WAKE` | ( task -- ) | `STATUS` 1 |
 | `SLEEP` | ( task -- ) | `STATUS` 0 |
 | `HALT` | ( task -- ) | it stops for good: `ACTIVATE` with `STOP` as its code |
-| `KILL` | ( task -- ) | out of the ring, its area `FREE`d: gone (not OPERATOR, not the running task); its waits in `KEY` / `EMIT` and its facilities are let go |
+| `KILL` | ( task -- ) | out of the ring, its area and its Lisp stack (`'LSTACK`) `FREE`d: gone (not OPERATOR, not the running task); its waits in `KEY` / `EMIT` and its facilities are let go |
 | `GET` | ( facility -- ) | owns the facility: at once when it is free (or its own), else it waits with `PAUSE` |
 | `RELEASE` | ( facility -- ) | frees it, if this task owns it |
 | `HIS` | ( task user -- addr ) | that task's copy of a user variable: `TIMER BASE HIS @` |
@@ -171,7 +171,7 @@ More words for the tasks (editor.fs):
 | `OPERATOR` | ( -- task ) | the task COLD makes (UP `$0077_1080`) |
 | `UP@` | ( -- task ) | the running task (kernel) |
 | `STATUS`, `LINK`, `S0`, `R0` | ( -- a ) | user variables: awake, the next task, the empty stacks |
-| `'LSP`, `L0` | ( -- a ) | user variables: the Lisp stack's pointer while the task does not run, its empty end (0: none) |
+| `'LSP`, `L0`, `'LSTACK` | ( -- a ) | user variables: the Lisp stack's pointer while the task does not run, its empty end (0: none), its memory from the FORTH heap (Scheme's `LISP-STACK`; 0: none) |
 | `.NAME` | ( xt -- ) | a word's name |
 
 An example:

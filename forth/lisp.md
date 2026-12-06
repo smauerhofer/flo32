@@ -255,7 +255,11 @@ before anything is done.
 
 In the Scheme, `L-STACK ( a n -- )` makes n cells at a the running task's Lisp stack:
 it sets LSP, LSPL and LSPH, and `L0`, the stack's empty end, in the task's user area.
-OPERATOR's is `LSTACK`, 8192 cells in the dictionary (`SCHEME-INIT`, at the LOAD).
+`LISP-STACK ( n -- )` takes the n cells from the FORTH heap (`ALLOCATE`) and keeps
+their address in the user variable `'LSTACK`, so the stack goes back to the heap with
+the task (`KILL`, `BUILD`) or when the task takes a new one (a second `LISP-STACK`).
+OPERATOR's is 8192 cells (32 KB, `#LSTACK`) from the FORTH heap (`SCHEME-INIT`, at the
+LOAD). The stack must never be in the Lisp heap: the GC would copy over it.
 `L-EMPTY` empties the running task's stack (LSP = `L0` - 4); the REPL calls it before
 each datum (and after an error), so a datum read halfway leaves nothing behind.
 PAUSE keeps the three registers in the user area, so each task has its own stack
@@ -440,15 +444,17 @@ builds the others can use. Tasks switch only at PAUSE (cooperative), and a CONS 
 its trap and the GC runs to its end within one task, so sharing L needs no lock. (Not
 a heap per task: each would need its two spaces, and the tasks could share nothing.)
 
-**A Lisp stack per task.** The user area has four cells for it (`memory.md`): LSP as
+**A Lisp stack per task.** The user area has five cells for it (`memory.md`): LSP as
 it was at the task's last PAUSE (`'LSP`), its LSPL and LSPH, and `L0`, the stack's
-empty end (0: the task does not use Scheme). PAUSE saves LSP, LSPL and LSPH into the
+empty end (0: the task does not use Scheme), and `'LSTACK`, the stack's memory when it
+came from the FORTH heap (`LISP-STACK`). PAUSE saves LSP, LSPL and LSPH into the
 user area of the task it leaves and loads those of the task it goes to; `L-STACK`
-sets the registers and `L0`. A task that runs Scheme gives itself a stack first:
+sets the registers and `L0`. A task that runs Scheme gives itself a stack first, from
+the FORTH heap:
 
     TASK WORKER
-    CREATE WORKER-LS 1024 CELLS ALLOT
-    : WORK  WORKER ACTIVATE  WORKER-LS 1024 L-STACK  ... ;
+    : WORK  WORKER ACTIVATE  1024 LISP-STACK  ... ;
+    WORK  ...  WORKER KILL      // KILL FREEs the task's area and its Lisp stack
 
 `ERR-A`, `ERR-N`, `ERR-OBJ` (the error the REPL shows) and `WRITE?` (the printer's
 mode) are USER variables: each task has its own.

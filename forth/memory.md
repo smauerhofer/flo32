@@ -235,7 +235,8 @@ back.
 | `98` | 24 | `'LSP` | LSP, the Lisp stack's pointer, while the task does not run (PAUSE) |
 | `9C - A0` | 28 .. 32 | (limits) | the task's LSPL, LSPH (PAUSE saves and loads them) |
 | `A4` | 36 | `L0` | the end of the task's Lisp stack (0: none; Scheme's `L-STACK`, its GC) |
-| `A8 - 1FF` | 40 .. | | `USER` variables (`USER` allots them; up to `FF` in reach of one `LDR3`) |
+| `A8` | 40 | `'LSTACK` | the Lisp stack's memory when it came from the FORTH heap (Scheme's `LISP-STACK`), else 0: `KILL` and `BUILD` FREE it |
+| `AC - 1FF` | 44 .. | | `USER` variables (`USER` allots them; up to `FF` in reach of one `LDR3`) |
 
 ## The stacks
 
@@ -278,8 +279,8 @@ codes above: in OPERATOR `?` with the message, then `ok` again; a background tas
 that does not catch it is stopped.
 
 The Lisp stack (LSP, LSPL, LSPH: `../cpu/isa.md`, LISP) is not set up by the kernel:
-a program that uses it (Scheme, `lisp.md`: `L-STACK`) sets the three registers, and
-`L0` in the user area. PAUSE saves and loads the three registers with the task's
+a program that uses it (Scheme, `lisp.md`: `LISP-STACK`, from the FORTH heap) sets
+the three registers, `L0` and `'LSTACK` in the user area. PAUSE saves and loads the three registers with the task's
 other stacks (`U_LSP`, `U_LSPL`, `U_LSPH`), so each task can have its own. The
 handlers of its exceptions 12 and 13 `THROW` -276 (Lisp stack overflow) and -277
 (underflow).

@@ -942,12 +942,15 @@ $771080 CONSTANT OPERATOR
 // L0 ( -- a ) User variable: the end of the task's Lisp stack, where it is empty (0:
 // the task has none). Scheme's L-STACK sets it, its GC scans every task's stack
 36 (USER) L0
+// 'LSTACK ( -- a ) User variable: the Lisp stack's memory when it came from the
+// FORTH heap (Scheme's LISP-STACK), 0 when not: KILL FREEs it with the task
+40 (USER) 'LSTACK
 // HIS ( task user -- a ) that task's copy of a user variable: TIMER BASE HIS @
 : HIS ( task user -- a )  UP@ - + ;
 // #USER ( -- a ) Variable: the next free offset from UP in the user area (USER)
-VARIABLE #USER  40 #USER !
+VARIABLE #USER  44 #USER !
 // USER ( "name" -- ) a new user variable: the next free cell of every task's user area
-// (up to 86 of them; ABORT" when it is full)
+// (up to 85 of them; ABORT" when it is full)
 : USER ( "name" -- )
     #USER @ 380 > ABORT" the user area is full"  #USER @ (USER)  4 #USER +! ;
 // U! ( x task off -- ) x into the cell at UP + off of the task
@@ -956,7 +959,8 @@ VARIABLE #USER  40 #USER !
 : (HALTED) ( -- )  BEGIN STOP AGAIN ;
 // BUILD ( task -- ) its user area again: asleep, the stacks empty with their limits
 // (from S0 and R0: a parameter stack of 1 KB, a return stack of 1 KB), BASE 10, HLD,
-// no CATCH, no Lisp stack; the search order, 'KEY and 'EMIT as OPERATOR's
+// no CATCH, no Lisp stack (one from the FORTH heap FREEd: 'LSTACK); the search order,
+// 'KEY and 'EMIT as OPERATOR's
 : BUILD ( task -- )
     >R  0 R@ -128 U!  0 R@ -112 U!  10 R@ -84 U!  0 R@ -80 U!  0 R@ -32 U!
     R@ -92 + @  DUP R@ -120 U!  DUP 1+ R@ -104 U!  1023 - R@ -108 U!
@@ -964,7 +968,8 @@ VARIABLE #USER  40 #USER !
     R@ -44 + @ R@ -48 U!                  // HLD: at 'HOLD
     OPERATOR -28 + R@ -28 + 40 MOVE       // CURRENT, #ORDER, CONTEXT
     OPERATOR 12 + R@ 12 + 8 MOVE          // 'KEY, 'EMIT
-    R> 24 + 16 0 FILL ;                   // the Lisp stack: none
+    R@ 40 + @ ?DUP IF FREE DROP THEN      // its Lisp stack from the heap
+    R> 24 + 20 0 FILL ;                   // the Lisp stack: none
 // (TASK) ( bufs "name" -- task ) CREATE name with a task area from the FORTH heap
 // (ALLOCATE): the user area, bufs bytes of buffers, a return stack and a parameter stack
 // of 1 KB each; S0, R0, its name set, the task put into the ring after OPERATOR. name
@@ -998,8 +1003,8 @@ VARIABLE #USER  40 #USER !
 : HALT ( task -- )  ACTIVATE (HALTED) ;
 // (UNHOOK) ( task a -- task ) the cell at a, when it names the task, 0
 : (UNHOOK) ( task a -- task )  2DUP @ = IF 0 SWAP ! ELSE DROP THEN ;
-// KILL ( task -- ) the task out of the ring, its area back to the FORTH heap (FREE): it
-// never runs again. Not OPERATOR, not the running task. KEY's and EMIT's waits and the
+// KILL ( task -- ) the task out of the ring, its area and its Lisp stack ('LSTACK)
+// back to the FORTH heap (FREE): it never runs again. Not OPERATOR, not the running task. KEY's and EMIT's waits and the
 // facilities it holds are let go. Its name stays, but names no task any more: FORGET it
 // or make it again (TASK)
 : KILL ( task -- )
@@ -1009,6 +1014,7 @@ VARIABLE #USER  40 #USER !
     OVER LINK HIS @ SWAP LINK HIS !        // the task before it links past it
     $770010 (UNHOOK) $770014 (UNHOOK)      // IN-WAIT, OUT-WAIT
     $77003C (UNHOOK) $770040 (UNHOOK) $770044 (UNHOOK)   // SCREEN SERIAL KEYS
+    DUP 'LSTACK HIS @ ?DUP IF FREE DROP THEN               // its Lisp stack
     $80 - FREE ABORT" KILL: its area is not in the FORTH heap" ;
 // SCREEN ( -- a ) Facility: the screen (the task that owns it, 0: free; GET, RELEASE)
 $77003C CONSTANT SCREEN
