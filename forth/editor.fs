@@ -14,6 +14,9 @@
 //               the mouse, sprite 0 its pointer
 //   EKEY ( -- x )   a key: a character 0 .. 255, or a key without one (K-UP, K-F1, ..)
 //   EDIT ( u -- )   the block editor: source block u on the whole screen
+//   ALLOCATE FREE RESIZE .MEMORY   the FORTH heap (FORTH-HEAP .. LISP-HEAP)
+//   TASK TERMINAL ACTIVATE HALT KILL .TASKS ...   the tasks (tasks.md), their areas
+//               from the FORTH heap
 //
 // The directories (DIR, CD, MKDIR, ADD-FILE, ...) are not here: source/file.fb, the
 // vocabulary FILE, on the card (the range SYSTEM; COLD loads it).
@@ -780,6 +783,115 @@ COLLISIONS 2DROP  SPRITES-OVER? DROP    // and no old findings
 
 FORTH-WORDLIST SET-CURRENT             // the rest into FORTH again
 
+// ================================================================ the FORTH heap
+// ALLOCATE, FREE and RESIZE (FORTH 2012's memory-allocation words) in the FORTH heap,
+// FORTH-HEAP @ .. LISP-HEAP @ (memory.md; DICT-LIMIT! and LISP-LIMIT! move its ends).
+// It is a row of blocks, each on a 16-byte line: a header of 16 bytes (the block's
+// size, the header too, a multiple of 16, bit 0 set while it is in use; HEAP-MAGIC),
+// then the data. FREE joins a block with its free neighbours, so two free blocks never
+// touch and the empty heap is one free block: the kernel (heap_init, fheap_check)
+// knows it so. No lock for the tasks: these words never PAUSE.
+
+SYSTEM-WORDLIST SET-CURRENT             // the heap's own words into SYSTEM
+// HEAP-MAGIC ( -- x ) the second cell of every header of the FORTH heap
+$A110CA7E CONSTANT HEAP-MAGIC
+// HEAP-LO ( -- a ) the FORTH heap's start: its first block
+: HEAP-LO ( -- a )  FORTH-HEAP @ ;
+// HEAP-HI ( -- a ) the FORTH heap's end (LISP-HEAP)
+: HEAP-HI ( -- a )  LISP-HEAP @ ;
+// HEAP-SIZE ( b -- u ) the size of block b, its header too
+: HEAP-SIZE ( b -- u )  @ -16 AND ;
+// HEAP-USED? ( b -- f ) block b is in use
+: HEAP-USED? ( b -- f )  @ 1 AND 0<> ;
+// HEAP-NEXT ( b -- b' ) the block after b
+: HEAP-NEXT ( b -- b' )  DUP HEAP-SIZE + ;
+// HEAP-OK? ( b -- f ) block b's header is whole: the magic, a size of 16 or more
+: HEAP-OK? ( b -- f )  DUP CELL+ @ HEAP-MAGIC =  SWAP HEAP-SIZE 16 U>= AND ;
+// HEAP-BYTES ( u -- n ) a block's size for u bytes of data (0: too large)
+: HEAP-BYTES ( u -- n )  DUP $7FFFFF00 U> IF DROP 0 EXIT THEN  31 + -16 AND ;
+// HEAP-FIND ( a -- prev b true | false ) the block whose data is at a, and the block
+// before it (0: none); false when a is no block's data or the heap is damaged
+: HEAP-FIND ( a -- prev b true | false )
+    16 - >R  0 HEAP-LO
+    BEGIN DUP HEAP-HI U< WHILE
+        DUP HEAP-OK? 0= IF 2DROP R> DROP FALSE EXIT THEN
+        DUP R@ = IF R> DROP TRUE EXIT THEN
+        NIP DUP HEAP-NEXT
+    REPEAT 2DROP R> DROP FALSE ;
+// HEAP-JOIN ( b -- ) free block b and the block after it, when that is free too: one
+: HEAP-JOIN ( b -- )
+    DUP HEAP-NEXT DUP HEAP-HI U< IF
+        DUP HEAP-USED? 0= IF  @ SWAP +!  EXIT THEN
+    THEN 2DROP ;
+// HEAP-SPLIT ( b n -- ) block b (n or more bytes) keeps n bytes, free; the rest after
+// it becomes a free block (when it is 16 bytes or more)
+: HEAP-SPLIT ( b n -- )
+    OVER HEAP-SIZE OVER -  DUP 16 U< IF 2DROP DROP EXIT THEN
+    >R 2DUP SWAP !  +  R> OVER !  HEAP-MAGIC SWAP CELL+ ! ;
+// HEAP-ROOM ( b -- u ) block b's size, with the block after it when that is free
+: HEAP-ROOM ( b -- u )
+    DUP HEAP-SIZE  SWAP HEAP-NEXT  DUP HEAP-HI U< IF
+        DUP HEAP-USED? IF DROP ELSE HEAP-SIZE + THEN
+    ELSE DROP THEN ;
+// (HEAP-USED) ( -- a ) Variable: .MEMORY counts the bytes in use there
+VARIABLE (HEAP-USED)
+// (HEAP-N) ( -- a ) Variable: .MEMORY counts the blocks in use there
+VARIABLE (HEAP-N)
+// (HEAP-FREE) ( -- a ) Variable: .MEMORY counts the bytes free there
+VARIABLE (HEAP-FREE)
+// (HEAP-BIG) ( -- a ) Variable: .MEMORY finds the largest free block there
+VARIABLE (HEAP-BIG)
+FORTH-WORDLIST SET-CURRENT
+
+// ALLOCATE ( u -- a ior ) u bytes of the FORTH heap, at a (on a 16-byte line; not
+// cleared); ior 0, else -59 (no room: a is 0). The first free block that is large
+// enough is taken
+: ALLOCATE ( u -- a ior )
+    HEAP-BYTES ?DUP 0= IF 0 -59 EXIT THEN  >R  HEAP-LO
+    BEGIN DUP HEAP-HI U< WHILE
+        DUP HEAP-OK? 0= IF R> 2DROP 0 -59 EXIT THEN
+        DUP @ DUP 1 AND 0= SWAP R@ U>= AND IF
+            DUP R> HEAP-SPLIT  1 OVER +!  16 + 0 EXIT THEN
+        HEAP-NEXT
+    REPEAT DROP R> DROP 0 -59 ;
+// FREE ( a -- ior ) the block of ALLOCATE at a back to the FORTH heap, joined with its
+// free neighbours; ior 0, else -60 (a is not a block in use)
+: FREE ( a -- ior )
+    HEAP-FIND 0= IF -60 EXIT THEN
+    DUP HEAP-USED? 0= IF 2DROP -60 EXIT THEN
+    DUP @ 1- OVER !  DUP HEAP-JOIN
+    OVER IF OVER HEAP-USED? 0= IF DROP HEAP-JOIN 0 EXIT THEN THEN
+    2DROP 0 ;
+// RESIZE ( a u -- a' ior ) the block of ALLOCATE at a with room for u bytes: in place
+// when it can grow into the free block after it (or shrinks), else a new block a' with
+// the data copied and a freed. ior 0, else -61 (a stays as it was)
+: RESIZE ( a u -- a' ior )
+    DUP HEAP-BYTES ?DUP 0= IF DROP -61 EXIT THEN  >R
+    OVER HEAP-FIND 0= IF R> 2DROP -61 EXIT THEN  NIP
+    DUP HEAP-USED? 0= IF R> 2DROP DROP -61 EXIT THEN
+    DUP HEAP-ROOM R@ U>= IF
+        NIP  DUP @ 1- OVER !  DUP HEAP-JOIN  DUP R> HEAP-SPLIT  1 SWAP +!  0 EXIT THEN
+    R> DROP  HEAP-SIZE 16 - OVER MIN >R
+    ALLOCATE IF R> 2DROP -61 EXIT THEN
+    2DUP R> MOVE  SWAP FREE DROP 0 ;
+// .MEMORY ( -- ) the dictionary, the FORTH heap (its blocks in use and their bytes, the
+// bytes free, the largest free block) and the Lisp heap
+: .MEMORY ( -- )
+    BASE @ >R  0 (HEAP-USED) !  0 (HEAP-N) !  0 (HEAP-FREE) !  0 (HEAP-BIG) !
+    HEAP-LO BEGIN DUP HEAP-HI U< WHILE
+        DUP HEAP-OK? 0= IF CR ." FORTH heap damaged at " HEX U. R> BASE ! EXIT THEN
+        DUP HEAP-SIZE  OVER HEAP-USED? IF
+            16 - (HEAP-USED) +!  1 (HEAP-N) +!
+        ELSE 16 - DUP (HEAP-FREE) +!  (HEAP-BIG) @ MAX (HEAP-BIG) ! THEN
+        HEAP-NEXT
+    REPEAT DROP
+    DECIMAL CR ." dictionary  " HERE HEX U. DECIMAL UNUSED U. ." bytes free"
+    CR ." FORTH heap  " HEAP-LO HEX U. ." .. " HEAP-HI U. DECIMAL
+    (HEAP-N) @ U. ." blocks, " (HEAP-USED) @ U. ." bytes in use, "
+    (HEAP-FREE) @ U. ." free, the largest block " (HEAP-BIG) @ U.
+    CR ." Lisp heap   " HEAP-HI HEX U. ." .. " $770000 U. DECIMAL
+    $770000 HEAP-HI - U. ." bytes"  R> BASE ! ;
+
 // ================================================================ tasks
 // The task words (tasks.md): cooperative, round robin, as polyFORTH has them. A task is
 // named by its UP (its user area + $80): TASK and TERMINAL make one, ACTIVATE gives it
@@ -829,15 +941,17 @@ VARIABLE #USER  40 #USER !
     OPERATOR -28 + R@ -28 + 40 MOVE       // CURRENT, #ORDER, CONTEXT
     OPERATOR 12 + R@ 12 + 8 MOVE          // 'KEY, 'EMIT
     R> 24 + 16 0 FILL ;                   // the Lisp stack: none
-// (TASK) ( bufs "name" -- task ) CREATE name with a task area at HERE: the user area,
-// bufs bytes of buffers, a return stack and a parameter stack of 1 KB each; S0, R0, its
-// name set, the task put into the ring after OPERATOR. name gives the task's UP
-: (TASK) ( bufs "name" -- task )  CREATE
-    HERE $80 + SWAP  DUP 512 + 2048 +  HERE OVER ALLOT SWAP 0 FILL
+// (TASK) ( bufs "name" -- task ) CREATE name with a task area from the FORTH heap
+// (ALLOCATE): the user area, bufs bytes of buffers, a return stack and a parameter stack
+// of 1 KB each; S0, R0, its name set, the task put into the ring after OPERATOR. name
+// gives the task's UP
+: (TASK) ( bufs "name" -- task )
+    DUP 2560 +  DUP ALLOCATE ABORT" TASK: no room in the FORTH heap"
+    DUP ROT 0 FILL  $80 + SWAP
     OVER 384 + + 1020 +  2DUP SWAP R0 HIS !  1024 + OVER S0 HIS !
-    $770068 @ OVER 20 U!                   // NAME: the xt of name
+    >R CREATE R@ ,  $770068 @ R@ 20 U!  R> // NAME: the xt of name
     OPERATOR LINK HIS @ OVER LINK HIS !  DUP OPERATOR LINK HIS !
-    DOES> ( -- task )  $80 + ;
+    DOES> ( -- task )  @ ;
 // TASK ( "name" -- ) a background task: its user area, HOLD and PAD (128 bytes each,
 // for number output), its stacks; in the ring, asleep. name gives its UP
 : TASK ( "name" -- )
@@ -858,6 +972,20 @@ VARIABLE #USER  40 #USER !
     0 OVER -112 U!  0 OVER -32 U!  WAKE ;
 // HALT ( task -- ) the task stops for good: its code becomes (HALTED), at its next turn
 : HALT ( task -- )  ACTIVATE (HALTED) ;
+// (UNHOOK) ( task a -- task ) the cell at a, when it names the task, 0
+: (UNHOOK) ( task a -- task )  2DUP @ = IF 0 SWAP ! ELSE DROP THEN ;
+// KILL ( task -- ) the task out of the ring, its area back to the FORTH heap (FREE): it
+// never runs again. Not OPERATOR, not the running task. KEY's and EMIT's waits and the
+// facilities it holds are let go. Its name stays, but names no task any more: FORGET it
+// or make it again (TASK)
+: KILL ( task -- )
+    DUP OPERATOR = ABORT" KILL: OPERATOR"  DUP UP@ = ABORT" KILL: the running task"
+    OPERATOR BEGIN DUP LINK HIS @ 2 PICK <> WHILE
+        LINK HIS @  DUP OPERATOR = ABORT" KILL: not a task" REPEAT
+    OVER LINK HIS @ SWAP LINK HIS !        // the task before it links past it
+    $770010 (UNHOOK) $770014 (UNHOOK)      // IN-WAIT, OUT-WAIT
+    $77003C (UNHOOK) $770040 (UNHOOK) $770044 (UNHOOK)   // SCREEN SERIAL KEYS
+    $80 - FREE ABORT" KILL: its area is not in the FORTH heap" ;
 // SCREEN ( -- a ) Facility: the screen (the task that owns it, 0: free; GET, RELEASE)
 $77003C CONSTANT SCREEN
 // SERIAL ( -- a ) Facility: the serial port's output

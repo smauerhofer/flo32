@@ -180,9 +180,14 @@ Below type 16 the payload is values, which the GC follows; from 16 up it is byte
 
 ## The heap and the garbage collector
 
-Two **spaces** of 1 MiB (`SPACE-SIZE`), taken at the LOAD from the start of the free
-memory (`HEAP` in the globals, `memory.md`; the free memory then starts after them).
-One space is in use at a time.
+Two **spaces**, the two halves of the **Lisp heap** (`LISP-HEAP @` .. `$770000`,
+`memory.md`: the free memory is split into the FORTH heap and the Lisp heap), taken at
+the LOAD (`HEAP-INIT`): 1 MiB each (`SPACE-SIZE`) with the kernel's split. For more,
+the startup block moves the split before Scheme is loaded:
+
+    HEX 370000 LISP-LIMIT! DECIMAL    // a 4 MB Lisp heap: two spaces of 2 MiB
+
+One space is in use at a time. The FORTH heap (`ALLOCATE`) is not touched.
 
 Pairs (CONS) and objects (ALLOC) are allocated together at L, 8-aligned, so a space
 is one run of cells and objects: a word whose low byte is `$1F` starts an object,
@@ -484,8 +489,9 @@ print meanwhile, with values it got before. These go into USER variables next.
 - `COLD` throws away the Scheme's words, but vector 4 still jumps to where GC-TRAP
   was. Nothing else uses CONS, so that does not matter until Scheme is loaded again
   (which writes the vector again).
-- `DICT-LIMIT!` refuses to move the dictionary's end once the Scheme is loaded (-274:
-  the CONS heap is in use): its spaces sit right after it.
+- `LISP-LIMIT!` refuses to move the Lisp heap once the Scheme is loaded (-274: the Lisp
+  heap is in use). `DICT-LIMIT!` does not touch the Lisp heap: it only needs the FORTH
+  heap empty.
 - One heap and one reader for the machine; a Lisp stack per task (see [Scheme in
   several tasks](#scheme-in-several-tasks)).
 - The Scheme's blocks are text for the editor: `5002 EDIT`. They are sent from the PC

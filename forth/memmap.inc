@@ -10,8 +10,11 @@
 ; ---------------------------------------------------------------- the image
 LOAD        = $0                ; the vector table (VEC = 0), then the kernel
 DICT_END    = $200000           ; the dictionary grows from the kernel's end up to here
-HEAP0       = $200000           ; the free memory: ALLOCATE and the CONS heap
+HEAP0       = $200000           ; the FORTH heap (ALLOCATE, FREE, RESIZE): HEAP0 .. LHEAP0
+LHEAP0      = $570000           ; the Lisp heap (CONS: L, HLIM; Scheme's two spaces):
+                                ; LHEAP0 .. HEAP_END. COLD's split; LISP-LIMIT! moves it
 HEAP_END    = $770000
+HEAP_MAGIC  = $A110CA7E         ; the FORTH heap: the second cell of each block's header
 
 ; ---------------------------------------------------------------- the system area
 ; 64 KB at a fixed address right below the screen, not in the image: COLD clears and
@@ -233,6 +236,7 @@ G_I2C       = $FC - $80         ; $FFFF_0900 the real-time clock's I2C bus (for 
 ; beyond GP's reach (only FORTH uses them, by their addresses); COLD clears them too
 GUI_CODE    = GLOBALS + $100    ; GUI-CODE: the GUI that runs now, by its code (0: none)
 GUI_XT      = GLOBALS + $104    ; GUI-XT: the xt that starts the GUI loaded last (0: none)
+LISP_HEAP   = GLOBALS + $108    ; LISP-HEAP: the Lisp heap's start = the FORTH heap's end
 
 ; ---------------------------------------------------------------- the user area (r31)
 ; the scheduler's cells first: PAUSE uses them

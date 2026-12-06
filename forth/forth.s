@@ -895,6 +895,10 @@ cold:   CLRE
         STR3    T, r30, G_HEAP
         LIT     DICT_END
         STR3    T, r30, G_DICTEND
+        LIT     LHEAP0                  ; the split of the free memory: the FORTH heap
+        LDA     r0, LISP_HEAP           ; HEAP0 .. LHEAP0, the Lisp heap LHEAP0 ..
+        STR3    T, r0, 0
+        CALL    heap_init               ; the FORTH heap empty: one free block
         STR3    r20, r30, G_BOOTED
         LIT     KERNEL_LAST
         STR3    T, r30, G_FORTHWL
@@ -1023,8 +1027,8 @@ cold:   CLRE
         LDR3    r0, r31, U_RSPH
         MOV2    RSPH, r0
 
-        ; ---- LISP: the CONS heap is the free memory for now
-        LIT     HEAP0 + 1
+        ; ---- LISP: the CONS heap is the Lisp heap (LHEAP0 .. HEAP_END) for now
+        LIT     LHEAP0 + 1
         MOVR    L, T
         LIT     HEAP_END - 7
         MOVR    HLIM, T
@@ -3010,11 +3014,12 @@ cmove_down:
         USERV   w_context, 0, "CONTEXT", 7, U_CONTEXT
         USERV   w_norder, w_context, "#ORDER", 6, U_NORDER
         USERV   w_current, w_norder, "CURRENT", 7, U_CURRENT
-; DICT-LIMIT! ( a -- ): the dictionary ends at a, the free memory (G_HEAP, the CONS
-; heap: L) begins there; COLD sets both back to DICT_END / HEAP0. a must be on a
-; 16-byte line, not below HERE and not above HEAP_END (else THROW -24); the CONS heap
-; must still be empty, L = G_HEAP + 1 (else THROW -274: its cells would be lost)
+; DICT-LIMIT! ( a -- ): the dictionary ends at a, the FORTH heap (ALLOCATE: G_HEAP)
+; begins there and goes up to LISP-HEAP; COLD sets it back to DICT_END / HEAP0. a must be
+; on a 16-byte line, not below HERE and not above LISP-HEAP (else THROW -24); the FORTH
+; heap must be empty (else THROW -279: its blocks would be lost). The Lisp heap stays
         HEAD    w_dictlim, w_current, "DICT-LIMIT!", 11, 0, 0
+        CALL    fheap_check             ; THROW -279 when in use
         MOV2    r0, T                   ; r0 = a
         MOVI2   r1, 15
         AND2    r1, r0
@@ -3022,27 +3027,50 @@ cmove_down:
         LDR3    r1, r31, U_DP
         CMP2    r0, r1
         B       LO, @bad                ; below HERE
-        LDA     r1, HEAP_END
+        LDA     r1, LISP_HEAP
+        LDR3    r1, r1, 0
         CMP2    r0, r1
-        B       HI, @bad                ; above the free memory's end
-        DUP
-        MOVR    T, L                    ; the CONS heap still empty: L = G_HEAP + 1
-        MOV2    r2, T
-        DROP
-        LDR3    r1, r30, G_HEAP
-        ADDI2   r1, 1
-        CMP2    r2, r1
-        B       NE, @used
+        B       HI, @bad                ; above the FORTH heap's end
         STR3    T, r30, G_DICTEND       ; the dictionary's end (UNUSED)
-        STR3    T, r30, G_HEAP          ; the free memory's start
-        ADDI2   T, 1
-        MOVR    L, T                    ; the CONS heap's first cell (tagged: + 1)
+        STR3    T, r30, G_HEAP          ; the FORTH heap's start
         DROP
+        CALL    heap_init               ; the FORTH heap: one free block again
         RET
 @bad:   MOVI2   r0, -24
         B       A, throw_r0
-@used:  LDA     r0, -274
+; LISP-LIMIT! ( a -- ): the FORTH heap ends at a, the Lisp heap (CONS: L, HLIM; Scheme's
+; two spaces) begins there and goes up to HEAP_END; COLD sets it back to LHEAP0. For the
+; startup block, before anything is ALLOCATEd or CONSed: a must be on a 16-byte line,
+; not below the FORTH heap's start (G_HEAP) and not above HEAP_END (else THROW -24), and
+; both heaps must be empty (else THROW -279, -274)
+        HEAD    w_lisplim, w_dictlim, "LISP-LIMIT!", 11, 0, 0
+        CALL    fheap_check             ; THROW -279 when in use
+        CALL    lheap_check             ; THROW -274 when in use
+        MOV2    r0, T                   ; r0 = a
+        MOVI2   r1, 15
+        AND2    r1, r0
+        B       NE, @bad                ; not on a 16-byte line
+        LDR3    r1, r30, G_HEAP
+        CMP2    r0, r1
+        B       LO, @bad                ; below the FORTH heap's start
+        LDA     r1, HEAP_END
+        CMP2    r0, r1
+        B       HI, @bad                ; above the Lisp heap's end
+        LDA     r1, LISP_HEAP
+        STR3    T, r1, 0                ; the split
+        ADDI2   T, 1
+        MOVR    L, T                    ; the CONS heap's first cell (tagged: + 1)
+        DROP
+        CALL    heap_init               ; the FORTH heap: one free block over its new size
+        RET
+@bad:   MOVI2   r0, -24
         B       A, throw_r0
+; FORTH-HEAP ( -- a ): the FORTH heap's start (DICT-LIMIT! sets it). LISP-HEAP ( -- a ):
+; the Lisp heap's start, the FORTH heap's end (LISP-LIMIT! sets it); it ends at HEAP_END
+        GLOBV   w_fheap, w_lisplim, "FORTH-HEAP", 10, G_HEAP
+        HEAD    w_lheap, w_fheap, "LISP-HEAP", 9, 0, 0
+        PUSHL   LISP_HEAP
+        RET
 ; @chain ROOT
 ; the words found whatever the search order is: (FIND) searches ROOT after it, a
 ; chain of its own (ROOT_LAST); editor.fs adds FORTH ONLY ALSO PREVIOUS ORDER ...
@@ -4582,6 +4610,58 @@ undefined:
         DROP
         RET
 @t:     MOVR    r0, T
+; heap_init: the FORTH heap (G_HEAP .. LISP-HEAP) empty: one free block over all of
+; it. A block's header is its first 16 bytes: its size (the header too, a multiple of 16;
+; bit 0: in use) and HEAP_MAGIC; ALLOCATE, FREE and RESIZE (editor.fs) do the rest. No
+; block when the heap has no room (LISP-HEAP = G_HEAP). r0 .. r2; T kept
+heap_init:
+        LDR3    r0, r30, G_HEAP
+        LDA     r1, LISP_HEAP
+        LDR3    r1, r1, 0
+        CMP2    r1, r0
+        B       LS, @none               ; no room: no block
+        SUB2    r1, r0                  ; the size: free (bit 0 clear)
+        STR3    r1, r0, 0
+        LDA     r2, HEAP_MAGIC
+        STR3    r2, r0, 4
+@none:  RET
+; fheap_check: THROW -279 when the FORTH heap is in use: its first block is not one free
+; block over all of it (FREE joins free neighbours, so an empty heap is always one block).
+; r0, r1; T kept
+fheap_check:
+        LDR3    r0, r30, G_HEAP
+        LDA     r1, LISP_HEAP
+        LDR3    r1, r1, 0
+        CMP2    r1, r0
+        B       LS, @ok                 ; no room: nothing in it
+        SUB2    r1, r0
+        LDR3    r0, r0, 0
+        CMP2    r0, r1
+        B       NE, @used
+@ok:    RET
+@used:  LDA     r0, -279
+        B       A, throw_r0
+; lheap_check: THROW -274 when the Lisp heap is in use: L is not at its start
+; (LISP-HEAP + 1) or HLIM not at its end (HEAP_END - 7: Scheme's HEAP-INIT sets it to
+; its first space's end). r0 .. r2; T kept
+lheap_check:
+        DUP
+        MOVR    T, L
+        MOV2    r0, T
+        MOVR    T, HLIM
+        MOV2    r1, T
+        DROP
+        LDA     r2, LISP_HEAP
+        LDR3    r2, r2, 0
+        ADDI2   r2, 1
+        CMP2    r0, r2
+        B       NE, @used
+        LDA     r2, HEAP_END - 7
+        CMP2    r1, r2
+        B       NE, @used
+        RET
+@used:  LDA     r0, -274
+        B       A, throw_r0
 ; throw_r0: THROW r0 (from the exceptions too)
 throw_r0:
         MOV2    r1, ST                  ; in an interrupt (I = 1)?
@@ -6270,6 +6350,9 @@ errtab: .word   -3, msg_m3
         .word   -35, msg_m35
         .word   -49, msg_m49
         .word   -50, msg_m50
+        .word   -59, msg_m59
+        .word   -60, msg_m60
+        .word   -61, msg_m61
         .word   -256, msg_m256
         .word   -257, msg_m257
         .word   -258, msg_m258
@@ -6293,6 +6376,7 @@ errtab: .word   -3, msg_m3
         .word   -276, msg_m276
         .word   -277, msg_m277
         .word   -278, msg_m278
+        .word   -279, msg_m279
         .word   0, 0
 msg_m3:   .asciiz "stack overflow"
 msg_m4:   .asciiz "stack underflow"
@@ -6307,6 +6391,9 @@ msg_m34:  .asciiz "block write error"
 msg_m35:  .asciiz "invalid block number"
 msg_m49:  .asciiz "search-order overflow"
 msg_m50:  .asciiz "search-order underflow"
+msg_m59:  .asciiz "ALLOCATE: no room in the FORTH heap"
+msg_m60:  .asciiz "FREE: not a block in use of the FORTH heap"
+msg_m61:  .asciiz "RESIZE: no room, or not a block in use"
 msg_m256: .asciiz "undefined opcode"
 msg_m257: .asciiz "heap full"
 msg_m258: .asciiz "unexpected interrupt"
@@ -6325,11 +6412,12 @@ msg_m270: .asciiz "directory not empty"
 msg_m271: .asciiz "no room for it in the range"
 msg_m272: .asciiz "not a program (RUN loads source blocks)"
 msg_m273: .asciiz "not that kind or format"
-msg_m274: .asciiz "the CONS heap is in use"
+msg_m274: .asciiz "the Lisp heap is in use (CONS, Scheme)"
 msg_m275: .asciiz "LOADs nested too deep (all block buffers are being LOADed)"
 msg_m276: .asciiz "Lisp stack overflow"
 msg_m277: .asciiz "Lisp stack underflow"
 msg_m278: .asciiz "a Scheme block (Scheme loads it: (load u), SCM-LOAD)"
+msg_m279: .asciiz "the FORTH heap is in use (FREE its blocks first)"
 
 ; the keyboard: USB key codes 0 .. KBD_KEYS - 1 to characters, the US layout; first
 ; without Shift, then with it (0: no character)
@@ -6396,6 +6484,6 @@ fs_text:
 fs_end:
 
 KERNEL_LAST = w_install
-SYSTEM_LAST = w_dictlim                 ; the newest word of the word list SYSTEM
+SYSTEM_LAST = w_lheap                   ; the newest word of the word list SYSTEM
 COMPUTER_LAST = w_font                  ; the newest word of the word list COMPUTER
 ROOT_LAST = w_words                     ; the newest word of the word list ROOT

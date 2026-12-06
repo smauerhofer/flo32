@@ -40,12 +40,9 @@ The other registers (`forth.s`):
 |---|---|---|
 | `0000_0000 - 0000_03FF` | 1 KB | the vector table (VEC = 0), the first part of the image |
 | `0000_0400 - ...` | ~16..32 KB | the kernel: primitives and the core words, headers and code |
-| `HERE - 001F_FFFF` | ~2 MB | **the dictionary** grows up from the end of the kernel; the task areas of `TASK` / `TERMINAL` are allotted in it |
-| `0020_0000 - 0076_FFFF` | 5.4 MB | free memory: `ALLOCATE` and the CONS heap (L, HLIM), split later |
-
-The boundary between the dictionary and the free memory (`0020_0000` after COLD:
-`DICT_END`, `HEAP0` in `memmap.inc`) can be moved while FORTH runs with
-`DICT-LIMIT!` (below).
+| `HERE - 001F_FFFF` | ~2 MB | **the dictionary** grows up from the end of the kernel |
+| `0020_0000 - 0056_FFFF` | 3.5 MB | **the FORTH heap**: `ALLOCATE`, `FREE`, `RESIZE`; the task areas of `TASK` / `TERMINAL` |
+| `0057_0000 - 0076_FFFF` | 2 MB | **the Lisp heap**: the CONS heap (L, HLIM), Scheme's two spaces |
 | `0077_0000 - 0077_FFFF` | 64 KB | **the system area**: the globals, the queues, OPERATOR's task area and its stacks. Fixed addresses, not in the image; COLD clears and fills it |
 | `0078_0000 - 007F_FFFF` | 512 KB | the screen (write-through): text at `0078_0000`, pixels at `0079_0000` |
 | `F000_0000 - F000_1FFF` | 8 KB | the boot loader (block RAM), as before |
@@ -94,7 +91,7 @@ it, change `SYSTEM` in `memmap.inc`.
 | `0020` | -96 | `COLOURS` | the text cell's upper bytes: font (bit 15 `$8000`: blinking), paper, ink |
 | `0024` | -92 | `FRAMES`, `JIFFIES` | counted by the frame interrupt (vector 17), one a vertical sync |
 | `0028` | -88 | `MILLIS` | the milliseconds since COLD, counted by timer 0 (vector 19); `MS` waits on it |
-| `002C` | -84 | `HEAP` | the start of the free memory |
+| `002C` | -84 | `FORTH-HEAP` | the FORTH heap's start, the dictionary's end (`DICT-LIMIT!`) |
 | `0030` | -80 | `DICT-END` | the end of the dictionary |
 | `0034` | -76 | `BOOTED` | where the image came from (1 flash, 2 card, 3 serial) |
 | `0038` | -72 | `FORTH-WORDLIST` | its newest word |
@@ -146,10 +143,12 @@ it, change `SYSTEM` in `memmap.inc`.
 | `00FC` | 124 | `G_I2C` | `$FFFF_0900`: the real-time clock's I2C bus (for its handler) |
 | `0100` | | `GUI-CODE` | the GUI that runs now, by its code: 0 none, 1 LCARS (see below) |
 | `0104` | | `GUI-XT` | the xt that starts the GUI loaded last, 0 none |
-| `0108 - 03FF` | | | free |
+| `0108` | | `LISP-HEAP` | the Lisp heap's start, the FORTH heap's end (`LISP-LIMIT!`) |
+| `010C - 03FF` | | | free |
 
-`GUI-CODE` and `GUI-XT` are beyond GP's reach (an `LDR3` reaches -128 .. 124): the
-kernel only clears them at COLD, FORTH uses them by their addresses. A GUI (LCARS,
+`GUI-CODE`, `GUI-XT` and `LISP-HEAP` are beyond GP's reach (an `LDR3` reaches -128 ..
+124): the kernel only clears them at COLD (`LISP-HEAP`: sets it), FORTH uses them by
+their addresses. A GUI (LCARS,
 `../gui/lcars`) sets `GUI-XT` to the word that starts it when it is loaded, and
 `GUI-CODE` to its code while it runs (0 again when it ends). So
 
@@ -198,7 +197,8 @@ stacks.
 
 The words find the buffers through the user area (`'TIB`, `'WORD`, `'HOLD`, `'PAD`),
 not through constants: the same `ACCEPT`, `WORD`, `<#` work in every terminal task.
-`TASK` and `TERMINAL` allot the area at `HERE`, in the dictionary, as polyFORTH does.
+`TASK` and `TERMINAL` take the area from the FORTH heap (`ALLOCATE`); `KILL` gives it
+back.
 
 ### The user area (UP = the area + `$80`)
 
@@ -291,7 +291,7 @@ Frames (`ENTER` / `LEAVE`, FP) are on the return stack, for locals later.
 One linked list per word list, newest first, in one region: the kernel's words come
 with the image at `$400`.., the new ones follow at `HERE`, up to `DICT_END`
 (`$200000`). Headers and code are together: each word's code right after its
-header. Task areas are allotted in it, between the words.
+header.
 
 `H` is a user variable, as in polyFORTH: today only OPERATOR compiles; a second
 terminal task would get its own part of the dictionary.
@@ -300,19 +300,53 @@ New code goes through the cache like data: a word compiled now can be run at onc
 Only the 16-byte instruction buffer of fetch can hold old bytes, and a jump or a call
 to the new word reloads it.
 
-## The free memory (`0020_0000 - 0076_FFFF`)
+## The free memory (`0020_0000 - 0076_FFFF`): two heaps
 
-5.4 MB, for `ALLOCATE` / `FREE` and for the CONS heap of the LISP opcodes (L, HLIM).
-Where one ends and the other begins is not decided yet: COLD takes it from `HEAP`.
+The 5.4 MB above the dictionary are split in two:
 
-`a DICT-LIMIT!` (word list SYSTEM) moves the boundary with the dictionary to `a`
-while FORTH runs: `DICT-END` (what `UNUSED` counts to) and `HEAP` become `a`, and L
-`a + 1`. HLIM stays (`HEAP_END - 7`). It checks that `a` is on a 16-byte line, not
-below `HERE` and not above `HEAP_END` (else THROW -24), and that the CONS heap is
-still empty, L = `HEAP` + 1 (else THROW -274: moving it would lose its cells). COLD
-sets the boundary back to `DICT_END` / `HEAP0`, so a program that needs a larger
-dictionary does it first, e.g. `HEX 400000 DICT-LIMIT! DECIMAL` (4 MB dictionary,
-3.4 MB free memory).
+| from | to | what |
+|---|---|---|
+| `FORTH-HEAP @` (`HEAP0` = `0020_0000` after COLD) | `LISP-HEAP @` | **the FORTH heap**: `ALLOCATE`, `FREE`, `RESIZE` (editor.fs), and the task areas |
+| `LISP-HEAP @` (`LHEAP0` = `0057_0000` after COLD) | `HEAP_END` = `0077_0000` | **the Lisp heap**: the CONS heap of the LISP opcodes (L, HLIM); Scheme takes it in two halves, its two spaces (`lisp.md`) |
+
+So COLD gives the FORTH heap 3.5 MB and the Lisp heap 2 MB (Scheme's two spaces of 1
+MB, as before). Both boundaries can be moved, while nothing is in the heaps, so in the
+**startup block** (`STARTUP`; COLD loads it before anything uses them):
+
+| word (SYSTEM) | moves | needs |
+|---|---|---|
+| `a DICT-LIMIT!` | the dictionary's end, the FORTH heap's start (`FORTH-HEAP`, `DICT-END`: what `UNUSED` counts to) | `a` on a 16-byte line, `HERE` .. `LISP-HEAP @`, else THROW -24; the FORTH heap empty, else THROW -279 |
+| `a LISP-LIMIT!` | the FORTH heap's end, the Lisp heap's start (`LISP-HEAP`; L = `a` + 1) | `a` on a 16-byte line, `FORTH-HEAP @` .. `HEAP_END`, else THROW -24; both heaps empty, else THROW -279, -274 |
+
+    HEX 300000 DICT-LIMIT!  370000 LISP-LIMIT! DECIMAL
+                            // 3 MB dictionary, 448 KB FORTH heap, 4 MB Lisp heap
+                            // (Scheme: two spaces of 2 MB)
+    .MEMORY                 // the dictionary, the heaps: what is used, what is free
+
+COLD sets both back (`DICT_END` / `HEAP0`, `LHEAP0` in `memmap.inc`). `DICT-LIMIT!` does
+not move the Lisp heap, `LISP-LIMIT!` not the dictionary: the order does not matter, as
+long as each stays in its range.
+
+**The FORTH heap** is a row of blocks, each on a 16-byte line: a header of 16 bytes,
+then the data (what `ALLOCATE` gives: 16-aligned, not cleared).
+
+| header | what |
+|---|---|
+| +0 | the block's size with the header, a multiple of 16; bit 0: in use |
+| +4 | `HEAP_MAGIC` = `$A110CA7E` (`FREE`, `RESIZE` and `.MEMORY` check it) |
+| +8, +12 | not used |
+
+`ALLOCATE` takes the first free block that is large enough and splits off the rest;
+`FREE` joins the block with its free neighbours, so two free blocks never touch and the
+empty heap is always **one** free block over all of it: that is how the kernel knows it
+is empty (COLD, `DICT-LIMIT!` and `LISP-LIMIT!` write that block, `heap_init`). `RESIZE`
+grows a block in place into a free block after it, else moves it. The iors are the
+standard's: -59 (`ALLOCATE`), -60 (`FREE`), -61 (`RESIZE`). None of them `PAUSE`s, so
+the tasks need no lock.
+
+**The Lisp heap** is used by `CONS` from L up to HLIM; COLD sets L = `LISP-HEAP` + 1,
+HLIM = `HEAP_END` - 7. It counts as empty while L and HLIM are so: Scheme's `HEAP-INIT`
+moves HLIM to the end of its first space, and from then on `LISP-LIMIT!` refuses.
 L and HLIM are the same for all tasks; the tasks do not interrupt each other
 (`tasks.md`), so a CONS is never cut in half by another task.
 
@@ -459,4 +493,4 @@ again the next time. `SD-INFO` shows what the CSD and the CID say.
 - r30 and r31 are reserved (GP, UP): no handler and no code word may use them for
   anything else.
 - the LISP heap of the old demo OS (1 MB .. 7.5 MB) moves to the free memory above the
-  dictionary.
+  dictionary: the Lisp heap, after the FORTH heap.

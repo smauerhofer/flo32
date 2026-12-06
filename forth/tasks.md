@@ -92,10 +92,12 @@ on the order of a microsecond: a task that calls `PAUSE` in every loop costs lit
 
 ## A new task
 
-`TASK name` (or `TERMINAL name`) makes a task area at `HERE`: `CREATE name`, then the
-user area, the buffers, a return stack and a parameter stack of 1 KB each. It sets
+`TASK name` (or `TERMINAL name`) takes a task area from the FORTH heap (`ALLOCATE`,
+`memory.md`): the user area, the buffers, a return stack and a parameter stack of 1 KB
+each, cleared. `CREATE name` keeps its UP in the dictionary (`name` gives it). It sets
 `S0`, `R0` and the task's name (`U_NAME`: the xt of `name`, for `.TASKS`), puts the
-task into the ring right after OPERATOR and `BUILD`s it: asleep. `name` gives its UP.
+task into the ring right after OPERATOR and `BUILD`s it: asleep. With no room in the
+heap: `TASK: no room in the FORTH heap`.
 
 | part | `TASK` | `TERMINAL` |
 |---|---|---|
@@ -149,6 +151,7 @@ queue): it never switches tasks itself.
 | `WAKE` | ( task -- ) | `STATUS` 1 |
 | `SLEEP` | ( task -- ) | `STATUS` 0 |
 | `HALT` | ( task -- ) | it stops for good: `ACTIVATE` with `STOP` as its code |
+| `KILL` | ( task -- ) | out of the ring, its area `FREE`d: gone (not OPERATOR, not the running task); its waits in `KEY` / `EMIT` and its facilities are let go |
 | `GET` | ( facility -- ) | owns the facility: at once when it is free (or its own), else it waits with `PAUSE` |
 | `RELEASE` | ( facility -- ) | frees it, if this task owns it |
 | `HIS` | ( task user -- addr ) | that task's copy of a user variable: `TIMER BASE HIS @` |
@@ -188,17 +191,23 @@ An example:
     : DOTS  TIMER ACTIVATE  BEGIN  1000 MS  SCREEN GET  [CHAR] . EMIT
             SCREEN RELEASE  AGAIN ;
 
-A task's area stays in the dictionary, in the ring: `FORGET` or a `MARKER` before
-it would leave the ring pointing into freed memory. `HALT` the task first; `COLD`
-starts with OPERATOR alone again.
+A task that is not needed any more:
+
+    TIMER KILL                  // gone: its 2.5 KB back to the FORTH heap
+    TASK TIMER                  // a new one (the old name is hidden by the new)
+
+A task's area is in the FORTH heap, but its code and its name are in the dictionary:
+`FORGET` or a `MARKER` before them, while the task is in the ring, leaves it running
+forgotten code. `KILL` the task first (or `HALT` it, if it should stay). `COLD` starts
+with OPERATOR alone again, and an empty heap.
 
 ## What is there now
 
 `forth.s` has the ring, `PAUSE` (with the Lisp stack's registers), `STOP`, `WAKE`,
 `SLEEP`, `UP@`, and `KEY` / `EMIT` that sleep on the queues as above; an uncaught
 error stops a task but OPERATOR. `editor.fs` has `TASK`, `TERMINAL`, `BUILD`,
-`ACTIVATE`, `HALT`, `GET`, `RELEASE`, `HIS`, `.TASKS`, `USER` and the user variables
-above. A `TERMINAL` has its buffers, but no terminal of its own yet (below), and its
+`ACTIVATE`, `HALT`, `KILL`, `GET`, `RELEASE`, `HIS`, `.TASKS`, `USER` and the user
+variables above; the task areas come from the FORTH heap (`ALLOCATE`). A `TERMINAL` has its buffers, but no terminal of its own yet (below), and its
 `H` is 0: it does not compile.
 
 ## Later

@@ -1,6 +1,6 @@
 # mp32 FORTH word reference
 
-Every word, 711 in all, by vocabulary: FORTH (323), COMPUTER (196), EDITOR (102), FILE (74), ROOT (11), SYSTEM (5).
+Every word, 736 in all, by vocabulary: FORTH (329), COMPUTER (196), EDITOR (102), FILE (74), ROOT (11), SYSTEM (24).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `editor.fs` and `source/file.fb` (the words written in
@@ -18,7 +18,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## FORTH
 
-323 words.
+329 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -40,7 +40,8 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `(S")` | `( -- a n )` |  | Run-time part of S": the string compiled after the call. |
 | `(SEARCH)` | `( a n wid -- a n 0 \| xt h -1 )` |  | Find the word a n in the word list wid only (not the search order, not ROOT); h its header cell (SEARCH-WORDLIST). |
 | `(SKIP)` | `( -- )` | F | the input skipped up to the [ELSE] or [THEN] of this [IF] (the ones of [IF]s in between skipped with them), or to its end |
-| `(TASK)` | `( bufs "name" -- task )` | F | CREATE name with a task area at HERE: the user area, bufs bytes of buffers, a return stack and a parameter stack of 1 KB each; S0, R0, its name set, the task put into the ring after OPERATOR. name gives the task's UP |
+| `(TASK)` | `( bufs "name" -- task )` | F | CREATE name with a task area from the FORTH heap (ALLOCATE): the user area, bufs bytes of buffers, a return stack and a parameter stack of 1 KB each; S0, R0, its name set, the task put into the ring after OPERATOR. name gives the task's UP |
+| `(UNHOOK)` | `( task a -- task )` | F | the cell at a, when it names the task, 0 |
 | `(USER)` | `( off "name" -- )` | F | a user variable at UP + off: name gives its address in the running task's user area |
 | `(VOC)` | `( wid -- )` | F | the word list wid in place of the first of the search order |
 | `*` | `( n1 n2 -- n3 )` |  | Multiply (the low 32 bits). |
@@ -57,6 +58,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `."` | `( "ccc"" -- )` | I C | Compile a string to print. |
 | `.(` | `( "ccc)" -- )` | I | Print the text up to ')' immediately. |
 | `.FORMATS` | `( -- )` | F | the kinds and the formats: the kind, its name, the format, its name (the extension EXT>KIND takes) |
+| `.MEMORY` | `( -- )` | F | the dictionary, the FORTH heap (its blocks in use and their bytes, the bytes free, the largest free block) and the Lisp heap |
 | `.NAME` | `( xt -- )` | F | the name of a word |
 | `.R` | `( n w -- )` |  | Print a signed number right-aligned in w columns. |
 | `.S` | `( -- )` |  | Print the stack, bottom first, without changing it. |
@@ -114,6 +116,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `AGAIN` | `( -- )` | I C | Loop back to BEGIN forever. |
 | `ALIGN` | `( -- )` |  | Align HERE to a cell. |
 | `ALIGNED` | `( a -- a' )` |  | Round a up to a cell boundary. |
+| `ALLOCATE` | `( u -- a ior )` | F | u bytes of the FORTH heap, at a (on a 16-byte line; not cleared); ior 0, else -59 (no room: a is 0). The first free block that is large enough is taken |
 | `ALLOT` | `( n -- )` |  | Reserve n bytes of the dictionary (negative: give back). |
 | `AND` | `( x1 x2 -- x3 )` |  | Bitwise and. |
 | `APPS` | `( from to -- )` | F | the applications (source blocks of type 2) from .. to |
@@ -186,6 +189,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `FLUSH` | `( -- )` |  | SAVE-BUFFERS, then EMPTY-BUFFERS. |
 | `FM/MOD` | `( d n -- rem quot )` |  | Signed divide, floored (rounded toward minus infinity). |
 | `FOR` | `( n -- )` | I C | Start a FOR ... NEXT loop: the body runs n + 1 times; R@ is the count, down to 0. |
+| `FREE` | `( a -- ior )` | F | the block of ALLOCATE at a back to the FORTH heap, joined with its free neighbours; ior 0, else -60 (a is not a block in use) |
 | `FREE-RANGE` | `( n kind -- u )` | F | the first n blocks in a row that no file has, in SOURCE for kinds below 16, else in DATA (none: -271) |
 | `GET` | `( facility -- )` | F | own the facility: at once when it is free or ours, else PAUSE until it is |
 | `GET-CURRENT` | `( -- wid )` | F | the word list new definitions go into |
@@ -217,6 +221,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `KEY` | `( -- c )` |  | Wait for a character through the task's 'KEY vector (default (KEY)). |
 | `KEY?` | `( -- f )` |  | True if a character is waiting in the input queue. |
 | `KEYS` | `( -- a )` | F | Facility: the input (the keyboard, the serial port) |
+| `KILL` | `( task -- )` | F | the task out of the ring, its area back to the FORTH heap (FREE): it never runs again. Not OPERATOR, not the running task. KEY's and EMIT's waits and the facilities it holds are let go. Its name stays, but names no task any more: FORGET it or make it again (TASK) |
 | `L0` | `( -- a )` | F | User variable: the end of the task's Lisp stack, where it is empty (0: the task has none). Scheme's L-STACK sets it, its GC scans every task's stack |
 | `LEAVE` | `( -- )` | I C | Leave the innermost DO loop at once. |
 | `LINE` | `( n -- addr )` |  | Address of line n (0..55) of block SCR. |
@@ -266,6 +271,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `RECURSE` | `( -- )` | I C | Compile a call of the word being defined. |
 | `RELEASE` | `( facility -- )` | F | free the facility, if the running task owns it |
 | `REPEAT` | `( -- )` | I C | Loop back to BEGIN. |
+| `RESIZE` | `( a u -- a' ior )` | F | the block of ALLOCATE at a with room for u bytes: in place when it can grow into the free block after it (or shrinks), else a new block a' with the data copied and a freed. ior 0, else -61 (a stays as it was) |
 | `RM` | `( "path" -- )` | F | an entry away: a file's (its blocks stay as they are, free for another file) or an empty directory's (not empty: -270); none: -266 |
 | `RMDIR` | `( "path" -- )` | F | a directory away: only an empty one (-270); not a directory: -266 |
 | `ROT` | `( a b c -- b c a )` |  | Rotate the third item to the top. |
@@ -759,12 +765,31 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## SYSTEM
 
-5 words.
+24 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
 | `#ORDER` | `( -- a )` |  | User variable: how many word lists of CONTEXT are searched (1 .. 8). |
+| `(HEAP-BIG)` | `( -- a )` | F | Variable: .MEMORY finds the largest free block there |
+| `(HEAP-FREE)` | `( -- a )` | F | Variable: .MEMORY counts the bytes free there |
+| `(HEAP-N)` | `( -- a )` | F | Variable: .MEMORY counts the blocks in use there |
+| `(HEAP-USED)` | `( -- a )` | F | Variable: .MEMORY counts the bytes in use there |
 | `CONTEXT` | `( -- a )` |  | User variable: the search order, 8 cells; CONTEXT @ is searched first (GET-ORDER, SET-ORDER). |
 | `CURRENT` | `( -- a )` |  | User variable: the word list new definitions go into (GET-CURRENT, SET-CURRENT). |
-| `DICT-LIMIT!` | `( a -- )` |  | Move the end of the dictionary and the start of the free memory (and the CONS heap, L) to a: on a 16-byte line, HERE .. the end of the free memory (else THROW -24); only while the CONS heap is empty (else THROW -274). COLD sets the build's split back ($200000). |
+| `DICT-LIMIT!` | `( a -- )` |  | Move the end of the dictionary and the start of the FORTH heap (ALLOCATE) to a: on a 16-byte line, HERE .. LISP-HEAP @ (else THROW -24); only while the FORTH heap is empty (else THROW -279). The Lisp heap stays. COLD sets the build's split back ($200000). |
+| `FORTH-HEAP` | `( -- a )` |  | Variable: the FORTH heap's start (DICT-LIMIT! moves it); it ends at LISP-HEAP @. |
+| `HEAP-BYTES` | `( u -- n )` | F | a block's size for u bytes of data (0: too large) |
+| `HEAP-FIND` | `( a -- prev b true \| false )` | F | the block whose data is at a, and the block before it (0: none); false when a is no block's data or the heap is damaged |
+| `HEAP-HI` | `( -- a )` | F | the FORTH heap's end (LISP-HEAP) |
+| `HEAP-JOIN` | `( b -- )` | F | free block b and the block after it, when that is free too: one |
+| `HEAP-LO` | `( -- a )` | F | the FORTH heap's start: its first block |
+| `HEAP-MAGIC` | `( -- x )` | F | the second cell of every header of the FORTH heap |
+| `HEAP-NEXT` | `( b -- b' )` | F | the block after b |
+| `HEAP-OK?` | `( b -- f )` | F | block b's header is whole: the magic, a size of 16 or more |
+| `HEAP-ROOM` | `( b -- u )` | F | block b's size, with the block after it when that is free |
+| `HEAP-SIZE` | `( b -- u )` | F | the size of block b, its header too |
+| `HEAP-SPLIT` | `( b n -- )` | F | block b (n or more bytes) keeps n bytes, free; the rest after it becomes a free block (when it is 16 bytes or more) |
+| `HEAP-USED?` | `( b -- f )` | F | block b is in use |
+| `LISP-HEAP` | `( -- a )` |  | Variable: the Lisp heap's start, the FORTH heap's end (LISP-LIMIT! moves it); it ends at $770000. |
+| `LISP-LIMIT!` | `( a -- )` |  | Move the end of the FORTH heap and the start of the Lisp heap (CONS: L, HLIM; Scheme's two spaces, which take it in halves) to a: on a 16-byte line, FORTH-HEAP @ .. $770000 (else THROW -24); only while both heaps are empty (else THROW -279, -274): for the startup block. COLD sets the build's split back ($570000: 3.5 MB FORTH heap, 2 MB Lisp heap). |
 | `VOC-LINK` | `( -- a )` | F | the newest vocabulary's body (0: none); each body links to the one before |

@@ -13,8 +13,9 @@ to FORTH.
 The values (../cpu/isa.md, LISP): one 32-bit word, its low 2 bits the
 tag: 00 fixnum (n * 4), 01 pair (a cons cell + 1), 10 object (a header
 + 2: symbols, strings, vectors), 11 immediate (() #f #t characters ...).
-The heap: two spaces of 1 MiB in the free memory; CONS and ALLOC
-allocate at L; a full space is collected by copying (Cheney) into the
+The heap: two spaces, the halves of the Lisp heap (LISP-HEAP .. $770000:
+1 MiB each with the kernel's split, LISP-LIMIT! changes it); CONS and
+ALLOC allocate at L; a full space is collected by copying (Cheney) into the
 other one, from the CONS's exception 4 (vector 4 jumps to GC-TRAP) or
 from ALLOC. See lisp.md.
 
@@ -198,8 +199,8 @@ So such code keeps values on the value stack (>L ... L>) or in LVARs.
 
 @block title="Scheme: heap, GC" type=part
 // the heap: two spaces, CUR-LO .. CUR-HI in use; GC copies (Cheney)
-$100000 CONSTANT SPACE-SIZE   // 1 MiB each, 2 MiB in all
-$77002C CONSTANT G-HEAP       // the free memory's start (memory.md)
+VARIABLE #SPACE  : SPACE-SIZE ( -- u )  #SPACE @ ;  // half the heap
+$770108 CONSTANT G-LHEAP      // the Lisp heap's start (LISP-HEAP)
 $770000 CONSTANT HEAP-END   VARIABLE #GC   // its end (HEAP_END)
 VARIABLE SPACE-A  VARIABLE SPACE-B  VARIABLE CUR-LO  VARIABLE CUR-HI
 VARIABLE FROM-LO  VARIABLE FROM-HI  VARIABLE TO-LO   VARIABLE COPY-P
@@ -249,16 +250,17 @@ VARIABLE FROM-LO  VARIABLE FROM-HI  VARIABLE TO-LO   VARIABLE COPY-P
     R@ CELL+ SWAP 4 - 0 FILL
     8 LSHIFT SWAP 13 LSHIFT OR HDR-MARK OR R@ !  R> 2 + ;
 : HOOK-GC ( -- )  ['] GC-TRAP $14 - 8 LSHIFT $C3 OR  $10 ! ;
-: HEAP-INIT ( -- )   // the spaces at the free memory's start
-    G-HEAP @ 7 + -8 AND  DUP SPACE-A !  SPACE-SIZE + DUP SPACE-B !
-    SPACE-SIZE + DUP HEAP-END U> ABORT" Scheme: no room for the heap"
-    G-HEAP !  SPACE-A @ DUP SET-SPACE 1+ HP!  0 #GC !  HOOK-GC ;
+: HEAP-INIT ( -- )   // the Lisp heap in two halves: the spaces
+    HEAP-END G-LHEAP @ - 2/ -8 AND  DUP #SPACE !  $10000 U<
+    ABORT" Scheme: the Lisp heap is too small"  G-LHEAP @ DUP SPACE-A !
+    DUP SPACE-SIZE + SPACE-B !  DUP SET-SPACE 1+ HP!  0 #GC !  HOOK-GC ;
 @shadow
-The heap: SPACE-A and SPACE-B, SPACE-SIZE each, taken from the free
-memory at HEAP-INIT (G-HEAP moves past them; DICT-LIMIT! then refuses,
--274: the CONS heap is in use). Pairs (CONS) and objects (ALLOC) are
-allocated together at L, 8-aligned, so a space is one run of cells and
-objects that SCAN can walk.
+The heap: SPACE-A and SPACE-B, the two halves of the Lisp heap
+(LISP-HEAP .. HEAP-END; LISP-LIMIT! in the startup block sets its size),
+SPACE-SIZE each (#SPACE: 1 MiB with the kernel's split). LISP-LIMIT!
+refuses afterwards (-274: the Lisp heap is in use). Pairs (CONS) and
+objects (ALLOC) are allocated together at L, 8-aligned, so a space is
+one run of cells and objects that SCAN can walk.
 
 FORWARD  ( x -- x' ) a pointer into the old space: its cell or object
          copied to COPY-P (once: the old one's first word becomes FWD,
@@ -279,7 +281,8 @@ ROOM     ( n -- ) makes sure n bytes are free (a GC when not; then
 ALLOC    ( len type -- obj ) an object with a len-byte payload of 0s
 HOOK-GC  writes vector 4: JMPL (opcode $C3, 24-bit offset from $14)
          to GC-TRAP, in place of the kernel's THROW -257
-HEAP-INIT ( -- ) the two spaces, L and HLIM in the first, HOOK-GC
+HEAP-INIT ( -- ) the two spaces (the Lisp heap's halves; less than
+         64 KB each: ABORT"), L and HLIM in the first, HOOK-GC
 
 @block title="Scheme: strings, symbols" type=part
 // strings: raw bytes. a n must not be in the heap: ALLOC may move it
