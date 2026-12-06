@@ -1167,7 +1167,7 @@ VARIABLE ED-#HOTS
 : ED-KEYS ( -- )
     0 59 ED-AT  0 ED-#HOTS !
     S" Title" 1 ED-FKEY  S" Save" 2 ED-FKEY  S" Rest" 3 ED-FKEY  S" Next" 4 ED-FKEY
-    S" +Ln" 5 ED-FKEY  S" -Ln" 6 ED-FKEY  S" Type" 7 ED-FKEY  S" Lang" 8 ED-FKEY
+    S" +Ln" 5 ED-FKEY  S" -Ln" 6 ED-FKEY  S" Type" 7 ED-FKEY  S" Lang" 9 ED-FKEY
     S" Exit" 10 ED-FKEY  S" Shad#" 11 ED-FKEY  S" Shadow" 12 ED-FKEY
     ED-KEYNUM BL ED-EMIT  ED-X @ S" PgUp" ED-TYPE K-PRIOR ED-HOT
     ED-X @ S" /Dn" ED-TYPE K-NEXT ED-HOT  ED-EOL ;      // 80 columns (ED-EMIT cuts the rest)
@@ -1303,7 +1303,7 @@ VARIABLE ED-FRESH?
 // application, 4 documentation, 0 again (3 is a directory's)
 : ED-NEXT-TYPE ( -- )
     ED-BUF 56 + DUP C@ 1+ DUP 3 = IF 1+ THEN DUP 4 > IF DROP 0 THEN SWAP C!  ED-CHANGE ;
-// ED-NEXT-LANG ( -- ) F8: the block's language (its format), the other one: 0 FORTH,
+// ED-NEXT-LANG ( -- ) F9: the block's language (its format), the other one: 0 FORTH,
 // 1 Scheme (lisp.md)
 : ED-NEXT-LANG ( -- )  ED-BUF 57 + DUP C@ 0= 1 AND SWAP C!  ED-CHANGE ;
 // ED-EXIT ( -- ) F10: end (with changes: only when pressed twice)
@@ -1356,7 +1356,7 @@ VARIABLE ED-FRESH?
     DUP K-F1 4 + = IF DROP ED-INS-LINE EXIT THEN
     DUP K-F1 5 + = IF DROP ED-DEL-LINE EXIT THEN
     DUP K-F1 6 + = IF DROP ED-NEXT-TYPE EXIT THEN
-    DUP K-F1 7 + = IF DROP ED-NEXT-LANG EXIT THEN
+    DUP K-F1 8 + = IF DROP ED-NEXT-LANG EXIT THEN
     DUP K-PRIOR = IF DROP ED-BACK EXIT THEN
     DUP K-NEXT = IF DROP ED-ON EXIT THEN
     DUP K-INSERT = IF DROP ED-INSERT? @ 0= ED-INSERT? ! EXIT THEN

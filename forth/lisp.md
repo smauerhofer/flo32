@@ -337,8 +337,9 @@ the eight queens: (queens n) prints the solutions for an n x n board
     make blocks FB=source/queens.scm FIRST=6000 PORT=COM4     on the board: 6000 RECEIVE
 
 On the board, `1 BLOCK-FORMAT` makes block SCR a Scheme block (`u BLOCK-FORMAT@`
-gives it); in the editor (`EDIT`), **F8** switches the block between FORTH and Scheme,
-and the status line shows which it is (`app   scheme`). `LIST` ends its header line
+gives it); in the editor (`EDIT`), **F9** switches the block between FORTH and Scheme,
+and the status line shows which it is (`app   scheme`); LCARS's editor `LEDIT` has the
+same F9, and shows the language in its top bar. `LIST` ends its header line
 with `scheme` for a Scheme block. In a directory (`source/file.fb`) a Scheme program is kind 0 .. 2, format
 1, `SCM`: `ADD-SOURCE` takes the format from the block, `RUN` SCM-LOADs it.
 

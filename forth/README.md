@@ -551,7 +551,7 @@ shadow blocks).
    ...
 55 |                                                                         |
  INS   1:12  v   3  shadow    13  app   forth   modified 2026-11-28 21:30
-1Title 2Save 3Rest 4Next 5+Ln 6-Ln 7Type 8Lang 10Exit 11Shad# 12Shadow PgUp/Dn
+1Title 2Save 3Rest 4Next 5+Ln 6-Ln 7Type 9Lang 10Exit 11Shad# 12Shadow PgUp/Dn
 ```
 
 | row | what |
@@ -570,7 +570,7 @@ shadow blocks).
 | F4 | the next block: the number typed in row 58, Enter (it starts with the one there is: a digit replaces it, Backspace edits it; 0: none; Esc: no change) |
 | F5, F6 | insert a blank line at the cursor (the last line must be blank), delete the cursor's line |
 | F7 | the block's type: ordinary, part, application, ordinary again |
-| F8 | the block's language: FORTH or Scheme (the format byte: `LOAD` takes FORTH, Scheme's `(load u)` Scheme) |
+| F9 | the block's language: FORTH or Scheme (the format byte: `LOAD` takes FORTH, Scheme's `(load u)` Scheme) |
 | Page Up, Page Down | the block 2 before, 2 after (not while there are changes: F2 or F3 first) |
 | Insert | insert or overwrite |
 | F10 | exit (with changes not written: press it twice) |

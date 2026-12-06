@@ -166,7 +166,8 @@ make send-ledit PORT=COM4       build/ledit.blk, then the terminal
 ```
 
 The text is as far right as it goes (x 64 .. 639). The top bar: the block, its title,
-the next block; it turns red while there are changes not written. The bottom bar:
+the next block, the language (FORTH or SCHEME: the block's format); it turns red while
+there are changes not written. The bottom bar:
 INSERT / OVERWRITE, the line and the column, CHANGED. The menu in the left bar
 (lavender, the frame orange): a button for each key, the key on the first line, what
 it does on the second (cut to 5 characters: RESTO, SHADO); a click on one is that key.
@@ -179,7 +180,8 @@ A click on the text or the title puts the cursor there.
 | F4 | the next block (LOAD goes on with it): a pop-up asks for the number |
 | F5 F6 | insert, delete a line |
 | F7 | the block's type: block, part, app, doc |
-| F8 | the details: version, shadow block, type, when it was written (new) |
+| F8 | the details: version, shadow block, type, language, when it was written (new) |
+| F9 | the block's language: FORTH or Scheme (its format; `../../forth/lisp.md`) |
 | F10, ESC, an elbow | exit; with changes not written a confirmation first |
 | F11 F12 | the shadow block (asked in a pop-up), go to it and back |
 | Page Up / Page Down | the block 2 before / after (not with changes) |

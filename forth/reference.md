@@ -592,7 +592,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `ED-MOUSE-WAS` | `( -- a )` | F | MOUSE-FLAGS as EDIT found them (put back at the end) |
 | `ED-MSG` | `( -- a )` | F | the message in the status row: its address and length (2 cells) |
 | `ED-NEW` | `( u -- )` | F | ED-BUF a new source block u: the magic, the header 0 (an even block: its shadow block u + 1), the title and the text blank |
-| `ED-NEXT-LANG` | `( -- )` | F | F8: the block's language (its format), the other one: 0 FORTH, 1 Scheme (lisp.md) |
+| `ED-NEXT-LANG` | `( -- )` | F | F9: the block's language (its format), the other one: 0 FORTH, 1 Scheme (lisp.md) |
 | `ED-NEXT-TYPE` | `( -- )` | F | F7: the block's type, the next one: 0 ordinary, 1 a part, 2 an application, 4 documentation, 0 again (3 is a directory's) |
 | `ED-NORMAL` | `( -- )` | F | write in green on black (the text and the title) |
 | `ED-NUM` | `( -- )` | F | write in peach on black (the line numbers) |
