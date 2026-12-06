@@ -554,12 +554,16 @@ inq_put:
 ; ---------------------------------------------------------------- 20: the keyboard
 ; Each report (KEYS0, KEYS1: the modifiers and six key codes) is compared with the one
 ; before: a key code that is new is a key just pressed. It becomes a character (the
-; US layout, kbd_table), with Shift, Caps Lock and Ctrl. Caps Lock also lights its
-; LED on the keyboard. F1 .. F12, the arrows, Insert, Delete, Home, End, Page Up and
-; Page Down become the escape sequences an xterm sends (kbd_special: ESC [ A, ESC O P,
-; ESC [ 15 ~, ...), so the keyboard and a terminal on the serial port give the same
-; bytes; EKEY reads them as one key, ACCEPT leaves them out.
-; Auto-repeat: the last key pressed (not Caps Lock) is kept in D_RKEY until a report
+; US layout, kbd_table), with Shift, Caps Lock and Ctrl. Num Lock, Caps Lock and
+; Scroll Lock flip their bit in D_LOCKS and light their LED on the keyboard (LEDS).
+; F1 .. F12, the arrows, Insert, Delete, Home, End, Page Up and Page Down become the
+; escape sequences an xterm sends (kbd_special: ESC [ A, ESC O P, ESC [ 15 ~, ...), so
+; the keyboard and a terminal on the serial port give the same bytes; EKEY reads them
+; as one key, ACCEPT leaves them out. The numeric keypad: / * - + Enter always their
+; character; 0 .. 9 and . the digits with Num Lock on, else (or with Shift, the other
+; way) the keys of the middle block (Insert, End, Down, ...: kbd_kpnav). The ISO key
+; left of Z ($64): backslash and |.
+; Auto-repeat: the last key pressed (not a lock key) is kept in D_RKEY until a report
 ; no longer holds it; timer 0's handler presses it again after KEY-DELAY ms, then every
 ; KEY-RATE ms (kbd_repeat). D_RMOD follows the modifiers of every report.
 ; The handler uses r0 .. r7 and r24 .. r29: all kept on the interrupts' stack.
@@ -617,7 +621,11 @@ irq_kbd:
         CMPI2   r6, 8
         B       LO, @old
         CALL    kbd_press               ; new: pressed now (r5 kept)
-        CMPI2   r5, $39                 ; Caps Lock does not repeat
+        CMPI2   r5, $39                 ; the lock keys do not repeat: Caps Lock,
+        B       EQ, @nextk
+        CMPI2   r5, $47                 ; Scroll Lock,
+        B       EQ, @nextk
+        CMPI2   r5, $53                 ; Num Lock
         B       EQ, @nextk
         LDR3    r4, r24, D_RDELAY       ; KEY-DELAY 0: no repeat
         CMPI2   r4, 0
@@ -655,14 +663,19 @@ irq_kbd:
 ; left Shift, 4 right Ctrl, 5 right Shift). r24 DRIVERS, r25 the keyboard. Uses r4,
 ; r6, r7, r26 .. r29.
 kbd_press:
-        CMPI2   r5, $39                 ; Caps Lock
+        MOVI2   r6, 2                   ; Caps Lock: bit 1 of D_LOCKS and LEDS
+        CMPI2   r5, $39
+        B       EQ, @lock
+        MOVI2   r6, 1                   ; Num Lock: bit 0
+        CMPI2   r5, $53
+        B       EQ, @lock
+        MOVI2   r6, 4                   ; Scroll Lock: bit 2
+        CMPI2   r5, $47
         B       NE, @char
-        LDR3    r4, r24, D_CAPS
-        MOVI2   r6, 1
+@lock:  LDR3    r4, r24, D_LOCKS        ; flipped, and the LEDs as D_LOCKS
         XOR2    r4, r6
-        STR3    r4, r24, D_CAPS
-        ADD2    r4, r4                  ; its LED: bit 1 of LEDS
-        STR3    r4, r25, 20
+        STR3    r4, r24, D_LOCKS
+        STR3    r4, r25, 20             ; LEDS
         RET
 @char:  CMPI2   r5, KBD_KEYS - 1
         B       HI, @spec               ; no character: a function key?
@@ -675,8 +688,9 @@ kbd_press:
         LDRB    r7, r4
         CMPI2   r7, 0
         B       EQ, @ret
-        LDR3    r4, r24, D_CAPS         ; Caps Lock: the letters the other way
-        CMPI2   r4, 0
+        LDR3    r4, r24, D_LOCKS        ; Caps Lock: the letters the other way
+        MOVI2   r6, 2
+        AND2    r4, r6
         B       EQ, @ctrl
         CMPI2   r5, $04
         B       LO, @ctrl
@@ -691,12 +705,15 @@ kbd_press:
         AND2    r7, r6
 @put:   MOV2    r29, r7
         B       A, inq_put
-@spec:  CMPI2   r5, KSPEC_FIRST         ; F1 .. Up: ESC and its sequence
+@spec:  MOV2    r26, r5                 ; the key whose sequence goes in
+        CMPI2   r5, $54
+        B       HS, @kpad               ; the keypad, the ISO key
+@seq:   CMPI2   r26, KSPEC_FIRST        ; F1 .. Up: ESC and its sequence
         B       LO, @ret
-        CMPI2   r5, KSPEC_LAST
+        CMPI2   r26, KSPEC_LAST
         B       HI, @ret
         LDR3    r4, r30, G_KSPEC
-        MOV2    r6, r5
+        MOV2    r6, r26
         ADDI2   r6, -KSPEC_FIRST
         ADD2    r6, r6
         ADD2    r6, r6
@@ -714,6 +731,37 @@ kbd_press:
         INCR    r4
         NEXT    r6, @sq
 @ret:   RET
+@kpad:  CMPI2   r5, $64                 ; the ISO key left of Z: backslash, with Shift |
+        B       NE, @kp
+        MOVI2   r7, 92                  ; backslash
+        MOVI2   r6, $22
+        AND2    r6, r1
+        B       EQ, @ctrl
+        MOVI2   r7, 124                 ; |
+        B       A, @ctrl
+@kp:    B       HI, @ret                ; above $64: no character
+        CMPI2   r5, $58                 ; / * - + Enter: always their character
+        B       LS, @kpch
+        LDR3    r4, r24, D_LOCKS        ; 1 .. 9, 0, .: Num Lock (bit 0), and Shift
+        MOVI2   r6, 1                   ; turns it the other way
+        AND2    r4, r6
+        MOVI2   r6, $22
+        AND2    r6, r1
+        B       EQ, @kpnl
+        MOVI2   r6, 1
+        XOR2    r4, r6
+@kpnl:  CMPI2   r4, 0
+        B       NE, @kpch               ; the digits
+        LDR3    r4, r30, G_KSPEC        ; else the key of the middle block (0: none)
+        ADDI2   r4, kbd_kpnav - kbd_special - $59
+        ADD2    r4, r5
+        LDRB    r26, r4
+        B       A, @seq
+@kpch:  LDR3    r4, r30, G_KSPEC        ; the keypad's character
+        ADDI2   r4, kbd_keypad - kbd_special - $54
+        ADD2    r4, r5
+        LDRB    r29, r4
+        B       A, inq_put
 
 ; ================================================================ the exceptions
 ; The program is given up where it was: THROW (to QUIT's CATCH, which says what it
@@ -868,7 +916,7 @@ cold:   CLRE
         MOVI2   r1, 0
         STR3    r1, r0, D_PREV
         STR3    r1, r0, D_PREV + 4
-        STR3    r1, r0, D_CAPS
+        STR3    r1, r0, D_LOCKS
         STR3    r1, r0, D_MOUSE         ; the mouse not followed (MOUSE-ON)
         STR3    r1, r0, D_RKEY          ; no key repeating
         STR3    r1, r0, D_RCNT
@@ -992,6 +1040,10 @@ cold:   CLRE
         LDR3    r0, r30, G_KBD
         MOVI2   r1, 5
         STR3    r1, r0, 24              ; CTRL: KIE, TXEN
+        LDR3    r2, r30, G_DRV          ; Num Lock on, as a PC starts, and its LED
+        MOVI2   r1, 1
+        STR3    r1, r2, D_LOCKS
+        STR3    r1, r0, 20              ; LEDS
         LDR3    r5, r30, G_TIMER        ; timer 0: every millisecond (MILLIS)
         MOVI2   r0, 0
         STR3    r0, r5, 0               ; T0CTRL: stopped
@@ -6293,7 +6345,20 @@ kbd_special:
         .byte   '[', 'B', 0, 0          ; $51 Down
         .byte   '[', 'A', 0, 0          ; $52 Up
 
+; the keypad, right after kbd_special (kbd_press reaches them from G_KSPEC): the
+; characters of the keys $54 .. $63 (/ * - + Enter 1 .. 9 0 .), then, for $59 .. $63
+; with Num Lock off, the key code of the same key in the middle block (0: none, 5)
+kbd_keypad:
+        .byte   '/', '*', '-', '+', 13
+        .ascii  "1234567890."
+kbd_kpnav:
+        .byte   $4D, $51, $4E           ; 1 End, 2 Down, 3 Page Down
+        .byte   $50, 0, $4F             ; 4 Left, 5, 6 Right
+        .byte   $4A, $52, $4B           ; 7 Home, 8 Up, 9 Page Up
+        .byte   $49, $4C                ; 0 Insert, . Delete
+
 ; the FORTH source COLD compiles (EVALUATE): the words written in FORTH
+        .align  4
 fs_text:
         .incbin "editor.fs"
 fs_end:

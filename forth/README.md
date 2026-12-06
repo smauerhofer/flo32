@@ -79,7 +79,10 @@ pins are the interrupt inputs).
   even in the middle of a word. OPERATOR has 4096 cells of each.
 - **Input**: one queue of 1 KB that the serial port's interrupt (vector 24) and the
   keyboard's (vector 26: USB key codes to characters, the **US layout**, Shift, Caps
-  Lock, Ctrl) fill. A key held down repeats (timer 0: after `KEY-DELAY` ms, 500,
+  Lock, Ctrl; Num Lock, Caps Lock and Scroll Lock light their LEDs, Num Lock on after
+  COLD; the numeric keypad gives its digits with Num Lock on, else, or with Shift, the
+  keys of the middle block: Insert, End, the arrows, ...; the ISO key left of Z gives
+  `\` and `|`) fill. A key held down repeats (timer 0: after `KEY-DELAY` ms, 500,
   then every `KEY-RATE` ms, 33; only while the queue is empty, so nothing piles up
   behind a slow program). The keys without a character (F1 .. F12, the arrows, Insert,
   Delete, Home, End, Page Up, Page Down) go in as the escape sequences an xterm sends

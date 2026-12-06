@@ -42,7 +42,8 @@ I_S0        = SYSTEM + $7FFC    ; iPSP when empty
 
 ; the drivers' state (DRIVERS, G_DRV): only the keyboard's handler uses it
 D_PREV      = 0                 ; the last report's six key codes (8 bytes)
-D_CAPS      = 8                 ; Caps Lock: 0 off, 1 on
+D_LOCKS     = 8                 ; the lock keys, as LEDS: bit 0 Num Lock, 1 Caps Lock,
+                                ; 2 Scroll Lock (COLD: Num Lock on)
 
 D_NEW       = 48                ; the report just read (8 bytes)
 ; the mouse: followed by the frame interrupt while D_MOUSE is not 0 (editor.fs: MOUSE-ON)
