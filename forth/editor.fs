@@ -1121,6 +1121,9 @@ VARIABLE ED-TITLE-COL
     DUP 1 = IF DROP S" part " EXIT THEN
     DUP 2 = IF DROP S" app  " EXIT THEN
     4 = IF S" doc  " ELSE S" ?    " THEN ;
+// ED-LANG-NAME ( n -- a n ) the name of a block's language (its format), 6 characters
+: ED-LANG-NAME ( n -- a n )
+    DUP 0= IF DROP S" forth " EXIT THEN  1 = IF S" scheme" ELSE S" ?     " THEN ;
 // ED-STATUS ( -- ) draw row 58
 : ED-STATUS ( -- )
     0 58 ED-AT ED-STAT
@@ -1129,6 +1132,7 @@ VARIABLE ED-TITLE-COL
     S"   v" ED-TYPE ED-BUF 44 + @ 4 ED-.R
     ED-SHADOW? IF S"   source " ELSE S"   shadow " THEN ED-TYPE ED-PARTNER 5 ED-.R
     2 ED-SPACES ED-BUF 56 + C@ ED-TYPE-NAME ED-TYPE
+    BL ED-EMIT ED-BUF 57 + C@ ED-LANG-NAME ED-TYPE
     2 ED-SPACES
     ED-MSG CELL+ @ IF
         ED-BRIGHT ED-MSG 2@ SWAP ED-TYPE
@@ -1162,8 +1166,8 @@ VARIABLE ED-#HOTS
 // ED-KEYS ( -- ) draw row 59
 : ED-KEYS ( -- )
     0 59 ED-AT  0 ED-#HOTS !
-    S" Title" 1 ED-FKEY  S" Save" 2 ED-FKEY  S" Restore" 3 ED-FKEY  S" Next" 4 ED-FKEY
-    S" +Line" 5 ED-FKEY  S" -Line" 6 ED-FKEY  S" Type" 7 ED-FKEY
+    S" Title" 1 ED-FKEY  S" Save" 2 ED-FKEY  S" Rest" 3 ED-FKEY  S" Next" 4 ED-FKEY
+    S" +Ln" 5 ED-FKEY  S" -Ln" 6 ED-FKEY  S" Type" 7 ED-FKEY  S" Lang" 8 ED-FKEY
     S" Exit" 10 ED-FKEY  S" Shad#" 11 ED-FKEY  S" Shadow" 12 ED-FKEY
     ED-KEYNUM BL ED-EMIT  ED-X @ S" PgUp" ED-TYPE K-PRIOR ED-HOT
     ED-X @ S" /Dn" ED-TYPE K-NEXT ED-HOT  ED-EOL ;      // 80 columns (ED-EMIT cuts the rest)
@@ -1299,6 +1303,9 @@ VARIABLE ED-FRESH?
 // application, 4 documentation, 0 again (3 is a directory's)
 : ED-NEXT-TYPE ( -- )
     ED-BUF 56 + DUP C@ 1+ DUP 3 = IF 1+ THEN DUP 4 > IF DROP 0 THEN SWAP C!  ED-CHANGE ;
+// ED-NEXT-LANG ( -- ) F8: the block's language (its format), the other one: 0 FORTH,
+// 1 Scheme (lisp.md)
+: ED-NEXT-LANG ( -- )  ED-BUF 57 + DUP C@ 0= 1 AND SWAP C!  ED-CHANGE ;
 // ED-EXIT ( -- ) F10: end (with changes: only when pressed twice)
 : ED-EXIT ( -- )
     ED-CHANGED? @ ED-ARMED? @ 0= AND IF
@@ -1349,6 +1356,7 @@ VARIABLE ED-FRESH?
     DUP K-F1 4 + = IF DROP ED-INS-LINE EXIT THEN
     DUP K-F1 5 + = IF DROP ED-DEL-LINE EXIT THEN
     DUP K-F1 6 + = IF DROP ED-NEXT-TYPE EXIT THEN
+    DUP K-F1 7 + = IF DROP ED-NEXT-LANG EXIT THEN
     DUP K-PRIOR = IF DROP ED-BACK EXIT THEN
     DUP K-NEXT = IF DROP ED-ON EXIT THEN
     DUP K-INSERT = IF DROP ED-INSERT? @ 0= ED-INSERT? ! EXIT THEN

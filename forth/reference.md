@@ -1,6 +1,6 @@
 # mp32 FORTH word reference
 
-Every word, 681 in all, by vocabulary: FORTH (295), COMPUTER (196), EDITOR (100), FILE (74), ROOT (11), SYSTEM (5).
+Every word, 683 in all, by vocabulary: FORTH (295), COMPUTER (196), EDITOR (102), FILE (74), ROOT (11), SYSTEM (5).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `editor.fs` and `source/file.fb` (the words written in
@@ -523,7 +523,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## EDITOR
 
-100 words.
+102 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -581,6 +581,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `ED-KEYNAME` | `( -- )` | F | write in black on lavender (a function key's name) |
 | `ED-KEYNUM` | `( -- )` | F | write in pink on black (a function key's number) |
 | `ED-KEYS` | `( -- )` | F | draw row 59 |
+| `ED-LANG-NAME` | `( n -- a n )` | F | the name of a block's language (its format), 6 characters |
 | `ED-LAST` | `( a n -- u )` | F | the index after the last character (not a space) of a n |
 | `ED-LINE` | `( l -- a )` | F | line l of ED-BUF |
 | `ED-LOAD` | `( u -- )` | F | block u into ED-BUF (not a source block: a new one), the cursor at its start; SCR = u |
@@ -591,6 +592,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `ED-MOUSE-WAS` | `( -- a )` | F | MOUSE-FLAGS as EDIT found them (put back at the end) |
 | `ED-MSG` | `( -- a )` | F | the message in the status row: its address and length (2 cells) |
 | `ED-NEW` | `( u -- )` | F | ED-BUF a new source block u: the magic, the header 0 (an even block: its shadow block u + 1), the title and the text blank |
+| `ED-NEXT-LANG` | `( -- )` | F | F8: the block's language (its format), the other one: 0 FORTH, 1 Scheme (lisp.md) |
 | `ED-NEXT-TYPE` | `( -- )` | F | F7: the block's type, the next one: 0 ordinary, 1 a part, 2 an application, 4 documentation, 0 again (3 is a directory's) |
 | `ED-NORMAL` | `( -- )` | F | write in green on black (the text and the title) |
 | `ED-NUM` | `( -- )` | F | write in peach on black (the line numbers) |

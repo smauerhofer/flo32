@@ -251,7 +251,7 @@ the address of line n (0 .. 55) of the block SCR. The errors: `block read error 
 On the words for the header (all on the block SCR): `TITLE` ( addr n -- ), `CHAIN`
 ( u -- ), `SHADOW` ( u -- ); `DOC` ( u -- ) lists block u's shadow block, `INDEX`
 ( from to -- ) the source blocks from .. to, each with its title. `LIST` shows the
-header in its first line: `[1024] hello  version 1`. A block whose CRC does not match
+header in its first line: `[1024] hello  version 1` (and ` scheme` for a Scheme block). A block whose CRC does not match
 the text is **damaged**: `LIST` and `LOAD` refuse it (`source block damaged (its
 CRC)`).
 
@@ -550,8 +550,8 @@ shadow blocks).
  1 |: BOX ( x y w h c -- ) ...                                               |
    ...
 55 |                                                                         |
- INS   1:12  v   3  shadow    13  app    modified 2026-11-28 21:30
-1Title 2Save 3Restore 4Next 5+Line 6-Line 7Type 10Exit 11Shad# 12Shadow PgUp/Dn
+ INS   1:12  v   3  shadow    13  app   forth   modified 2026-11-28 21:30
+1Title 2Save 3Rest 4Next 5+Ln 6-Ln 7Type 8Lang 10Exit 11Shad# 12Shadow PgUp/Dn
 ```
 
 | row | what |
@@ -559,7 +559,7 @@ shadow blocks).
 | 0 | the block, its title (32 characters, edited in place), the block `LOAD` goes on with (`CHAIN`), CHANGED while there are changes not written |
 | 1 | a ruler over the 72 columns; the cursor's column marked |
 | 2 .. 57 | the 56 lines, their numbers on the left (the cursor's marked), between two bars |
-| 58 | insert or overwrite, the cursor's line:column, the block's version, its shadow block (a shadow block: `source` and its source block), its type (`block`, `part`, `app`); on the right a message (until the next key), or when the block was last written |
+| 58 | insert or overwrite, the cursor's line:column, the block's version, its shadow block (a shadow block: `source` and its source block), its type (`block`, `part`, `app`), its language (`forth`, `scheme`: the format, `lisp.md`); on the right a message (until the next key), or when the block was last written |
 | 59 | the function keys |
 
 | key | what |
@@ -570,6 +570,7 @@ shadow blocks).
 | F4 | the next block: the number typed in row 58, Enter (it starts with the one there is: a digit replaces it, Backspace edits it; 0: none; Esc: no change) |
 | F5, F6 | insert a blank line at the cursor (the last line must be blank), delete the cursor's line |
 | F7 | the block's type: ordinary, part, application, ordinary again |
+| F8 | the block's language: FORTH or Scheme (the format byte: `LOAD` takes FORTH, Scheme's `(load u)` Scheme) |
 | Page Up, Page Down | the block 2 before, 2 after (not while there are changes: F2 or F3 first) |
 | Insert | insert or overwrite |
 | F10 | exit (with changes not written: press it twice) |

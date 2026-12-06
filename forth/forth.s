@@ -5451,7 +5451,11 @@ block_common:
         DUP
         LDR3    T, T, SRC_VERSION
         CALL    udot0
-        ADDI2   T, SRC_HEAD
+        LDRB3   r0, T, SRC_FORMAT       ; Scheme text: said so
+        CMPI2   r0, SRC_SCHEME
+        B       NE, @fo
+        ZDOTQ   " scheme"
+@fo:    ADDI2   T, SRC_HEAD
         PUSHL   0                       ; ( text line )
 @line:  CALL    w_cr
         DUP
