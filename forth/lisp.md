@@ -22,7 +22,7 @@ This file is the whole picture: what the hardware gives (in short; the details a
 - [Errors](#errors)
 - [Testing from FORTH](#testing-from-forth)
 - [The plan](#the-plan)
-- [Scheme in several tasks (planned)](#scheme-in-several-tasks-planned)
+- [Scheme in several tasks](#scheme-in-several-tasks)
 - [Notes](#notes)
 
 ## Getting started
@@ -218,7 +218,8 @@ The GC moves what it keeps, so it must know every place a Lisp value is kept:
 The FORTH stacks are **not** roots: they hold return addresses, loop indices and plain
 numbers too, and the GC cannot tell them from values. So the rule for the code: **a
 Lisp value on the FORTH stack is stale after anything that may allocate** (CONS,
-ALLOC, INTERN, READ, ...), except the two operands of that CONS. Such code keeps its
+ALLOC, INTERN, READ, ...) **or PAUSE** (EMIT, KEY, ...: another task may GC
+meanwhile), except the two operands of that CONS. Such code keeps its
 values on the Lisp stack (`>L ... L>`) or in LVARs. The reader, for instance, keeps a
 list's items on the Lisp stack until the `)`, then builds the list with CONSes only.
 
@@ -247,9 +248,13 @@ LPUSH and LPOP are two steps each (as ROT): nothing comes between them, and both
 steps' stack ops are checked in the first, so a failing check stops the instruction
 before anything is done.
 
-In the Scheme the stack is `LSTACK`, 8192 cells in the dictionary, empty at `L0`.
-`L-EMPTY` sets LSP, LSPL and LSPH; the REPL calls it before each datum (and after an
-error), so a datum read halfway leaves nothing behind.
+In the Scheme, `L-STACK ( a n -- )` makes n cells at a the running task's Lisp stack:
+it sets LSP, LSPL and LSPH, and `L0`, the stack's empty end, in the task's user area.
+OPERATOR's is `LSTACK`, 8192 cells in the dictionary (`SCHEME-INIT`, at the LOAD).
+`L-EMPTY` empties the running task's stack (LSP = `L0` - 4); the REPL calls it before
+each datum (and after an error), so a datum read halfway leaves nothing behind.
+PAUSE keeps the three registers in the user area, so each task has its own stack
+([Scheme in several tasks](#scheme-in-several-tasks)).
 
 ## The reader and the printer
 
@@ -359,7 +364,7 @@ The Scheme's words are in the vocabulary SCHEMEV (`ALSO SCHEMEV` finds them); on
 | block | words |
 |---|---|
 | 5002 primitives | `INLINE ( n -- )` (the newest word's INL, `dictionary.md`); `CAR CDR CONS SET-CAR! SET-CDR!`; `HP@ HP!` (L, the allocation pointer); `HLIM@ HLIM!`; `TAG UNTAG`; the immediates `NIL #F #T UNSPEC EOF-OBJ UNBOUND`; `FIXNUM? PAIR? OBJ? PTR? CHAR? >CHAR CHAR> TRUTH` |
-| 5004 objects, roots | `T-SYMBOL T-VECTOR T-STRING`; `HDR@ TYPE@ LEN@ PAYLOAD OBJ-BYTES TYPE? SYMBOL? STRING? VECTOR?`; `LVAR`; `ERROR ( a n -- ) ERROR-WITH ( x a n -- )`; the Lisp stack: `>L L> L@ LDROP LSP@ LSP! LSPL! LSPH! L-EMPTY`, `LSTACK L0` |
+| 5004 objects, roots | `T-SYMBOL T-VECTOR T-STRING`; `HDR@ TYPE@ LEN@ PAYLOAD OBJ-BYTES TYPE? SYMBOL? STRING? VECTOR?`; `LVAR`; `ERROR ( a n -- ) ERROR-WITH ( x a n -- )`; the Lisp stack: `>L L> L@ LDROP LSP@ LSP! LSPL! LSPH! L-STACK L-EMPTY`, `LSTACK`; `ERR-A ERR-N ERR-OBJ` (USER) |
 | 5006 heap, GC | `SPACE-SIZE`; `GC GC-TRAP ROOM ALLOC ( len type -- obj ) HEAP-INIT HOOK-GC`; `#GC` |
 | 5008 strings, symbols | `MAKE-STRING STR S=`; `LENGTH LIST>VECTOR`; `MAKE-SYMBOL SYM-NAME SYM-VALUE INTERN ( a n -- sym ) FIND-SYMBOL`; `OBARRAY`; `S-QUOTE S-QUASI S-UNQUOTE S-SPLICE` |
 | 5010 reader input | `PEEKC NEXTC UNREAD SKIP FLUSH-LINE 'LREFILL`; `READ-TOKEN >NUMBER? ATOM` |
@@ -417,12 +422,12 @@ the roots, and the symbol table found again after it.
 | 5 | errors as Scheme values, named `let`, `let*`, `letrec`, strings and characters as primitives (`quasiquote`, `load` from source blocks: done) | next |
 | 6 | the library in Scheme (`map`, `append`, `assoc` ...), the graphics, sound and mouse words | |
 | 7 | a compiler to mp32 code: subroutine threaded as FORTH, CAR / CDR / TADD inlined, `LDR3 T, LSP, 4n` for the arguments | |
-| - | Scheme in several tasks (below), with FORTH's task words (`TASK`, `ACTIVATE`: `tasks.md`) | planned |
+| - | Scheme in several tasks (below), with FORTH's task words (`TASK`, `ACTIVATE`: `tasks.md`) | the stacks, the GC, the printer: done; the reader per task: next |
 
-## Scheme in several tasks (planned)
+## Scheme in several tasks
 
-Today there is one Scheme for the machine: LSP is a CPU register that PAUSE does not
-save. For Scheme in several tasks (with FORTH's task words, `tasks.md`), the plan is:
+There is one Scheme for the machine, and several tasks can use it (FORTH's task
+words, `tasks.md`):
 
 **One heap for all tasks.** L and HLIM stay global, as they are: the tasks share the
 heap and the global environment (the symbols' values), so what one task defines or
@@ -430,16 +435,23 @@ builds the others can use. Tasks switch only at PAUSE (cooperative), and a CONS 
 its trap and the GC runs to its end within one task, so sharing L needs no lock. (Not
 a heap per task: each would need its two spaces, and the tasks could share nothing.)
 
-**A Lisp stack per task.** Its user area gets four cells: LSP as it was at the task's
-last PAUSE, its LSPL and LSPH, and `L0`, the stack's empty end (0: the task does not
-use Scheme). PAUSE saves LSP, LSPL and LSPH into the user area of the task it leaves
-and loads those of the task it goes to (6 MOVRs; nothing for a task with `L0` 0).
-Values that are a task's own today (`ERR-OBJ`, the reader's input) go there too.
+**A Lisp stack per task.** The user area has four cells for it (`memory.md`): LSP as
+it was at the task's last PAUSE (`'LSP`), its LSPL and LSPH, and `L0`, the stack's
+empty end (0: the task does not use Scheme). PAUSE saves LSP, LSPL and LSPH into the
+user area of the task it leaves and loads those of the task it goes to; `L-STACK`
+sets the registers and `L0`. A task that runs Scheme gives itself a stack first:
 
-**The GC scans every task.** Its roots: the LVARs (global), and for each task in the
-task ring with `L0` not 0 the cells from its LSP + 4 up to its `L0`: the running task's
-LSP from the register, the others' from their user areas; and a trapped CONS's
-operands (the running task's).
+    TASK WORKER
+    CREATE WORKER-LS 1024 CELLS ALLOT
+    : WORK  WORKER ACTIVATE  WORKER-LS 1024 L-STACK  ... ;
+
+`ERR-A`, `ERR-N`, `ERR-OBJ` (the error the REPL shows) and `WRITE?` (the printer's
+mode) are USER variables: each task has its own.
+
+**The GC scans every task** (`SCAN-TASKS`). Its roots: the LVARs (global), and for
+each task in the ring with `L0` not 0 the cells from its LSP + 4 up to its `L0` (the
+running task's LSP from the register, the others' from `'LSP`), each task's
+`ERR-OBJ`, and a trapped CONS's operands (the running task's, on its Lisp stack).
 
 **No lock: safe points.** The GC never PAUSEs (it does no I/O and waits for nothing),
 so no other task runs while it copies; the only question is where the other tasks
@@ -452,14 +464,20 @@ stack:
 |---|---|
 | the reader (ACCEPT, KEY: a line, a key) | yes: a list's items wait on the Lisp stack |
 | EVAL between two evaluations | yes: x, env and the values are on the Lisp stack |
-| the printer (EMIT when the output waits) | not yet: it walks a list with the pointers on the FORTH stack; it will keep them on the Lisp stack |
+| the printer (EMIT when the output waits) | yes: `.PAIR` keeps the rest of the list on the Lisp stack, `.VECTOR` the vector, `.RAW` / `.QUOTED` the string (one character at a time from the heap) |
+| the REPL between EVAL and WRITE (`?CR`) | yes: the value waits on the Lisp stack |
 | a primitive that does I/O (`display`, `load` reading blocks) | as the printer; `load` copies each line into LBUF, so it is safe |
 | a primitive that waits (a future `sleep`, a key) | a safe point by the rule: its arguments consumed first |
 
-A lock that makes a GC wait while another task is in an unsafe place (the printer) was
-weighed and left out: the waiting task would PAUSE inside a CONS's trap, with the
-CONS's operands on its FORTH stack, and a second task collecting meanwhile would leave
-them stale; and a task that allocates while it holds the lock never gets it back.
+A lock that makes a GC wait while another task is in an unsafe place was weighed and
+left out: the waiting task would PAUSE inside a CONS's trap, with the CONS's operands
+on its FORTH stack, and a second task collecting meanwhile would leave them stale;
+and a task that allocates while it holds the lock never gets it back.
+
+**Not yet: the reader per task.** The reader's input (`LBUF`, `'LREFILL`, `EOF?`,
+`CONT?`, the load's contexts `CTXS`) and `DONE?` are still global: one task at a time
+may read Scheme text (the REPL, `load`, `SCM-LOAD`). Another task can evaluate and
+print meanwhile, with values it got before. These go into USER variables next.
 
 ## Notes
 
@@ -468,7 +486,7 @@ them stale; and a task that allocates while it holds the lock never gets it back
   (which writes the vector again).
 - `DICT-LIMIT!` refuses to move the dictionary's end once the Scheme is loaded (-274:
   the CONS heap is in use): its spaces sit right after it.
-- One Scheme for the machine: LSP is not saved by PAUSE (see [Scheme in several tasks
-  (planned)](#scheme-in-several-tasks-planned)).
+- One heap and one reader for the machine; a Lisp stack per task (see [Scheme in
+  several tasks](#scheme-in-several-tasks)).
 - The Scheme's blocks are text for the editor: `5002 EDIT`. They are sent from the PC
   as `source/scheme.fb` (`tools/blocks.py`: `@block` / `@shadow` sections).

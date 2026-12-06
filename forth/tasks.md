@@ -34,11 +34,13 @@ stack registers. A task between two words (at a call to `PAUSE`) owns:
 | R (PAUSE's return address) | pushed onto its return stack (`PUSH`) |
 | PSP, RSP, FP | `U_SPSAVE`, `U_RPSAVE`, `U_FPSAVE` |
 | PSPL .. RSPH | already in its user area: only loaded, never saved |
+| LSP, LSPL, LSPH (the Lisp stack) | `U_LSP`, `U_LSPL`, `U_LSPH`: saved and loaded, because a program sets the registers itself (Scheme's `L-STACK`); a task without a Lisp stack has 0s there (no checks) |
 | r0 .. r29 | nothing: they are scratch across a call, by convention |
 | ST (the flags) | nothing: no flags live across a call |
 | L, HLIM | nothing: the same for all tasks |
 
-A sketch (not yet assembled; the loop's tests in words):
+In short (`forth.s` has the real thing, with `CLRE` / `SETE`; LSP, LSPL and LSPH go
+as FP does):
 
     PAUSE:  DUP                     ; S into memory, T into S
             DUP                     ; T into memory: T and S are saved
@@ -90,10 +92,40 @@ on the order of a microsecond: a task that calls `PAUSE` in every loop costs lit
 
 ## A new task
 
-`ACTIVATE` makes a task's stacks look as if it had called `PAUSE` itself: on its
-return stack the address of the code after `ACTIVATE`, on its parameter stack two
-cells for T and S; `U_SPSAVE`, `U_RPSAVE` set, `STATUS` 1. The next round of `PAUSE`
-starts it.
+`TASK name` (or `TERMINAL name`) makes a task area at `HERE`: `CREATE name`, then the
+user area, the buffers, a return stack and a parameter stack of 1 KB each. It sets
+`S0`, `R0` and the task's name (`U_NAME`: the xt of `name`, for `.TASKS`), puts the
+task into the ring right after OPERATOR and `BUILD`s it: asleep. `name` gives its UP.
+
+| part | `TASK` | `TERMINAL` |
+|---|---|---|
+| user area | 512 B | 512 B |
+| TIB, WORD's buffer | - | 256 B each |
+| HOLD (`HLD` grows down), PAD | 128 B each (so `.` works) | 256 B each |
+| return stack, parameter stack | 1 KB each | 1 KB each |
+
+`ACTIVATE` makes a task's stacks look as if it had called `PAUSE` itself:
+
+    return stack:      R0      0           (nothing: the empty stack)
+                       R0 - 4  (HALTED)    where the code's RET goes: asleep for good
+                       R0 - 8  the code    PAUSE's RET goes there
+    U_RPSAVE = R0 - 12
+    parameter stack:   S0, S0 - 4: 0, 0    PAUSE's two DROPs: T, S
+    U_SPSAVE = S0 - 8
+
+The code is what follows `ACTIVATE` in the definition (`R>`), so `ACTIVATE` returns
+to the caller of that definition: the rest runs in the task. `ACTIVATE` also clears
+the task's `HANDLER` and wakes it; the next round of `PAUSE` starts it. A task whose
+code ends sleeps for good in `(HALTED)` (`BEGIN STOP AGAIN`); `HALT` gives a task
+that code at once. `ACTIVATE` must not be the last word of its definition: `;` would
+make the call to it a jump (a tail call), and the code would be the caller's.
+
+## Errors in a task
+
+A `THROW` that no `CATCH` catches: in OPERATOR the message and `QUIT`, as always; in
+any other task its stacks are emptied and it `STOP`s, for good (`forth.s`,
+`throw_prog`). `ACTIVATE` starts it again. So does a stack overflow or underflow
+(the exceptions 8 .. 11, `THROW` -3 .. -6) and the Lisp stack's (12, 13).
 
 ## Waking tasks from interrupts
 
@@ -117,32 +149,57 @@ queue): it never switches tasks itself.
 | `WAKE` | ( task -- ) | `STATUS` 1 |
 | `SLEEP` | ( task -- ) | `STATUS` 0 |
 | `HALT` | ( task -- ) | it stops for good: `ACTIVATE` with `STOP` as its code |
-| `GET` | ( facility -- ) | waits (with `PAUSE`) until the facility is free, then owns it |
-| `GRAB` | ( facility -- ) | as `GET`, without the first `PAUSE` |
+| `GET` | ( facility -- ) | owns the facility: at once when it is free (or its own), else it waits with `PAUSE` |
 | `RELEASE` | ( facility -- ) | frees it, if this task owns it |
 | `HIS` | ( task user -- addr ) | that task's copy of a user variable: `TIMER BASE HIS @` |
 | `.TASKS` | ( -- ) | the ring: each task's name and whether it is awake |
-| `USER` | ( "name" -- ) | a new user variable: the next free cell of every user area |
+| `USER` | ( "name" -- ) | a new user variable: the next free cell of every user area (from `U_FREE`, up to 86) |
 
-The facilities are `SCREEN`, `SERIAL` and `KEYS` (globals): a background task that
-prints does `SCREEN GET ... SCREEN RELEASE`, so its lines do not run into
-OPERATOR's.
+The facilities are `SCREEN`, `SERIAL` and `KEYS` (globals at SYSTEM + `3C`, `40`,
+`44`): a background task that prints does `SCREEN GET ... SCREEN RELEASE`, so its
+lines do not run into OPERATOR's. `GET` takes the facility at once when it is free
+(or the task's already), so there is no `GRAB` (the name is the sprites' word in
+COMPUTER). Nothing forces a task to `GET`: OPERATOR, for one, prints without it.
 
-An example, once it is there:
+More words for the tasks (editor.fs):
+
+| word | stack | what |
+|---|---|---|
+| `OPERATOR` | ( -- task ) | the task COLD makes (UP `$0077_1080`) |
+| `UP@` | ( -- task ) | the running task (kernel) |
+| `STATUS`, `LINK`, `S0`, `R0` | ( -- a ) | user variables: awake, the next task, the empty stacks |
+| `'LSP`, `L0` | ( -- a ) | user variables: the Lisp stack's pointer while the task does not run, its empty end (0: none) |
+| `.NAME` | ( xt -- ) | a word's name |
+
+An example:
 
     TASK TIMER
-                                \ FRAMES is in COMPUTER (searched after FORTH)
-    : TICKER  TIMER ACTIVATE  BEGIN  FRAMES @ 60 MOD 0= IF  [CHAR] . EMIT  THEN
-              PAUSE  AGAIN ;
-    PREVIOUS
-    TICKER                      \ a dot every second, while OPERATOR goes on
+    VARIABLE TICKS
+    : TICKER  TIMER ACTIVATE  BEGIN  1000 MS  1 TICKS +!  AGAIN ;
+    TICKER                      // a tick every second, while OPERATOR goes on
+    TICKS ?                     // 3 (a few seconds later)
+    .TASKS                      //   TIMER           awake
+                                // * OPERATOR        awake
+    TIMER BASE HIS @ .          // 10: TIMER's BASE
     TIMER HALT
+
+`MS` PAUSEs, so OPERATOR goes on typing while TIMER waits. A task that prints:
+
+    : DOTS  TIMER ACTIVATE  BEGIN  1000 MS  SCREEN GET  [CHAR] . EMIT
+            SCREEN RELEASE  AGAIN ;
+
+A task's area stays in the dictionary, in the ring: `FORGET` or a `MARKER` before
+it would leave the ring pointing into freed memory. `HALT` the task first; `COLD`
+starts with OPERATOR alone again.
 
 ## What is there now
 
-`forth.s` has the ring with OPERATOR alone, `PAUSE`, `STOP`, `WAKE`, `SLEEP`, and `KEY`
-/ `EMIT` that sleep on the queues as above. `TASK`, `TERMINAL`, `BUILD`, `ACTIVATE`,
-`HALT`, `GET`, `GRAB`, `RELEASE`, `HIS`, `.TASKS` and `USER` are the next step.
+`forth.s` has the ring, `PAUSE` (with the Lisp stack's registers), `STOP`, `WAKE`,
+`SLEEP`, `UP@`, and `KEY` / `EMIT` that sleep on the queues as above; an uncaught
+error stops a task but OPERATOR. `editor.fs` has `TASK`, `TERMINAL`, `BUILD`,
+`ACTIVATE`, `HALT`, `GET`, `RELEASE`, `HIS`, `.TASKS`, `USER` and the user variables
+above. A `TERMINAL` has its buffers, but no terminal of its own yet (below), and its
+`H` is 0: it does not compile.
 
 ## Later
 

@@ -1,6 +1,6 @@
 # mp32 FORTH word reference
 
-Every word, 683 in all, by vocabulary: FORTH (295), COMPUTER (196), EDITOR (102), FILE (74), ROOT (11), SYSTEM (5).
+Every word, 711 in all, by vocabulary: FORTH (323), COMPUTER (196), EDITOR (102), FILE (74), ROOT (11), SYSTEM (5).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `editor.fs` and `source/file.fb` (the words written in
@@ -18,7 +18,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## FORTH
 
-295 words.
+323 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -26,17 +26,22 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `#` | `( ud -- ud' )` |  | Convert one digit (in BASE). |
 | `#>` | `( ud -- a n )` |  | End the conversion: the text. |
 | `#S` | `( ud -- 0 0 )` |  | Convert all remaining digits (at least one). |
+| `#USER` | `( -- a )` | F | Variable: the next free offset from UP in the user area (USER) |
 | `'` | `( "name" -- xt )` |  | The execution token of a word (THROW -13 if not found). |
+| `'LSP` | `( -- a )` | F | User variable: LSP, the Lisp stack's pointer, while the task does not run; PAUSE keeps it, with LSPL and LSPH |
 | `(` | `( "ccc)" -- )` | I | Comment up to ')' (within a line). |
 | `(.")` | `( -- )` |  | Run-time part of .": print the string after the call. |
 | `(ABORT")` | `( f -- )` |  | Run-time part of ABORT". |
 | `(DOES>)` | `( -- )` |  | Run-time part of DOES>: point the newest CREATEd word at the code that follows. |
 | `(EMIT)` | `( c -- )` |  | The default EMIT: into the serial port's output queue (sleeps while it is full) and onto the screen at the cursor. CR, LF and BS move the cursor; the text window scrolls at its bottom. |
 | `(FIND)` | `( a n -- a n 0 \| xt h -1 )` |  | Look a name up in the search order, then in ROOT (case-insensitive); h is its header cell. |
+| `(HALTED)` | `( -- )` | F | a task's code when there is none: asleep for good |
 | `(KEY)` | `( -- c )` |  | The default KEY: the next character from the input queue (serial port and keyboard alike); sleeps, showing the cursor, while it is empty. |
 | `(S")` | `( -- a n )` |  | Run-time part of S": the string compiled after the call. |
 | `(SEARCH)` | `( a n wid -- a n 0 \| xt h -1 )` |  | Find the word a n in the word list wid only (not the search order, not ROOT); h its header cell (SEARCH-WORDLIST). |
 | `(SKIP)` | `( -- )` | F | the input skipped up to the [ELSE] or [THEN] of this [IF] (the ones of [IF]s in between skipped with them), or to its end |
+| `(TASK)` | `( bufs "name" -- task )` | F | CREATE name with a task area at HERE: the user area, bufs bytes of buffers, a return stack and a parameter stack of 1 KB each; S0, R0, its name set, the task put into the ring after OPERATOR. name gives the task's UP |
+| `(USER)` | `( off "name" -- )` | F | a user variable at UP + off: name gives its address in the running task's user area |
 | `(VOC)` | `( wid -- )` | F | the word list wid in place of the first of the search order |
 | `*` | `( n1 n2 -- n3 )` |  | Multiply (the low 32 bits). |
 | `*/` | `( n1 n2 n3 -- quot )` |  | n1 * n2 / n3, the product kept in 64 bits. |
@@ -52,8 +57,11 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `."` | `( "ccc"" -- )` | I C | Compile a string to print. |
 | `.(` | `( "ccc)" -- )` | I | Print the text up to ')' immediately. |
 | `.FORMATS` | `( -- )` | F | the kinds and the formats: the kind, its name, the format, its name (the extension EXT>KIND takes) |
+| `.NAME` | `( xt -- )` | F | the name of a word |
 | `.R` | `( n w -- )` |  | Print a signed number right-aligned in w columns. |
 | `.S` | `( -- )` |  | Print the stack, bottom first, without changing it. |
+| `.TASK` | `( task -- )` | F | one line: the task's name, awake or asleep, its Lisp stack |
+| `.TASKS` | `( -- )` | F | the ring, from OPERATOR: each task's name, awake or asleep; * the running one |
 | `.VOC` | `( wid -- )` | F | a word list's name (a vocabulary's, FORTH), else its address |
 | `/` | `( n1 n2 -- quot )` |  | Divide (symmetric). |
 | `/*` | `( -- )` | I | C-style comment up to */, may span lines; at the terminal more lines are read until */ comes. |
@@ -100,6 +108,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `ABORT"` | `( f "ccc"" -- )` | I C | If f is true: THROW -2 with the message. |
 | `ABS` | `( n -- u )` |  | Absolute value. |
 | `ACCEPT` | `( a n1 -- n2 )` |  | Read a line of at most n1 characters into a, with echo and backspace editing; n2 is its length. |
+| `ACTIVATE` | `( task -- )` | F | the rest of the definition becomes the task's code, on its empty stacks; it starts at its next turn (awake). When the code ends, the task sleeps for good. Not for the running task |
 | `ADD-FILE` | `( u n len kind format "path" -- )` | F | a new entry: blocks u .. u + n - 1 that are on the card already, len bytes; kind -1: kind and format by the name's extension, .MP3: sound, MP3 |
 | `ADD-SOURCE` | `( u -- )` | F | a new entry in the current directory for the program from source block u: its title the name (spaces and / as -), its type the kind, its language the format, blocks u .. S-LAST, shadow blocks counted (not a source block: -259, no title: -16, the name there already: -268) |
 | `AGAIN` | `( -- )` | I C | Loop back to BEGIN forever. |
@@ -120,6 +129,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `BLOCK-TYPE@` | `( u -- n )` | F | the type of block u (-1: not a source block) |
 | `BLOCKS` | `( -- u )` |  | The number of FORTH blocks (4 KB) on the card. |
 | `BUFFER` | `( u -- addr )` |  | A buffer for block u, not read. |
+| `BUILD` | `( task -- )` | F | its user area again: asleep, the stacks empty with their limits (from S0 and R0: a parameter stack of 1 KB, a return stack of 1 KB), BASE 10, HLD, no CATCH, no Lisp stack; the search order, 'KEY and 'EMIT as OPERATOR's |
 | `C!` | `( c a -- )` |  | Store a byte. |
 | `C,` | `( c -- )` |  | Store a byte at HERE and advance HERE. |
 | `C-UPPER` | `( c -- c' )` | F | a small letter as a capital, any other character as it is |
@@ -155,7 +165,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `DROP` | `( x -- )` |  | Remove the top of the stack. |
 | `DUMP` | `( a n -- )` |  | Print n bytes from a in hex. |
 | `DUP` | `( x -- x x )` |  | Copy the top of the stack. |
-| `EDIT` | `( u -- )` | F | edit source block u on the whole screen. F1 title / text, F2 write the block, F3 restore it from the card, F4 the next block (LOAD goes on with it), F5 F6 insert / delete a line, F7 the block's type, Page Up / Page Down the block 2 before / after, Insert insert / overwrite, F10 exit, F11 set the shadow block, F12 go to it (from a shadow block: back to its source block). A click of the mouse's left button puts the cursor on the character under the pointer (the text or the title); a click on a function key in the bottom row (or PgUp, Dn) is that key. The screen and the mouse come back as they were. A directory block (FILE): -265, it is not changed. |
+| `EDIT` | `( u -- )` | F | edit source block u on the whole screen. F1 title / text, F2 write the block, F3 restore it from the card, F4 the next block (LOAD goes on with it), F5 F6 insert / delete a line, F7 the block's type, F9 its language, Page Up / Page Down the block 2 before / after, Insert insert / overwrite, F10 go to the shadow block (from a shadow block: back to its source block), F11 set the shadow block, F12 exit. A click of the mouse's left button puts the cursor on the character under the pointer (the text or the title); a click on a function key in the bottom row (or PgUp, Dn) is that key. The screen and the mouse come back as they were. A directory block (FILE): -265, it is not changed. |
 | `EDITOR` | `( -- )` | F | the vocabulary of the editor's words (ED-...) |
 | `EKEY` | `( -- x )` | F | the next key: a character (0 .. 255), or a key without one: K-UP, K-F1, ... (0: a sequence it does not know). ESC alone (nothing after it within 50 ms) is 27. |
 | `ELSE` | `( -- )` | I C | The other branch of an IF. |
@@ -177,10 +187,13 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `FM/MOD` | `( d n -- rem quot )` |  | Signed divide, floored (rounded toward minus infinity). |
 | `FOR` | `( n -- )` | I C | Start a FOR ... NEXT loop: the body runs n + 1 times; R@ is the count, down to 0. |
 | `FREE-RANGE` | `( n kind -- u )` | F | the first n blocks in a row that no file has, in SOURCE for kinds below 16, else in DATA (none: -271) |
+| `GET` | `( facility -- )` | F | own the facility: at once when it is free or ours, else PAUSE until it is |
 | `GET-CURRENT` | `( -- wid )` | F | the word list new definitions go into |
+| `HALT` | `( task -- )` | F | the task stops for good: its code becomes (HALTED), at its next turn |
 | `HEADER` | `( a n -- )` |  | Make a header named a n in CURRENT; HERE is its xt. |
 | `HERE` | `( -- a )` |  | The next free address of the dictionary. |
 | `HEX` | `( -- )` |  | Set BASE to 16. |
+| `HIS` | `( task user -- a )` | F | that task's copy of a user variable: TIMER BASE HIS @ |
 | `HOLD` | `( c -- )` |  | Add a character in front of the number being converted (<# ... #>). |
 | `I` | `( -- n )` | C | The index of the innermost loop. |
 | `IF` | `( f -- )` | I C | Run the following code only if f is true (... ELSE ... THEN). |
@@ -203,8 +216,11 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `K-UP` | `( -- x )` | F | the key Up, as EKEY gives it |
 | `KEY` | `( -- c )` |  | Wait for a character through the task's 'KEY vector (default (KEY)). |
 | `KEY?` | `( -- f )` |  | True if a character is waiting in the input queue. |
+| `KEYS` | `( -- a )` | F | Facility: the input (the keyboard, the serial port) |
+| `L0` | `( -- a )` | F | User variable: the end of the task's Lisp stack, where it is empty (0: the task has none). Scheme's L-STACK sets it, its GC scans every task's stack |
 | `LEAVE` | `( -- )` | I C | Leave the innermost DO loop at once. |
 | `LINE` | `( n -- addr )` |  | Address of line n (0..55) of block SCR. |
+| `LINK` | `( -- a )` | F | User variable: the next task's UP; the tasks are a ring through it |
 | `LIST` | `( u -- )` |  | Show source block u: 56 lines of 72 characters; sets SCR. |
 | `LITERAL` | `( x -- )` | I C | Compile x as a literal. |
 | `LOAD` | `( u -- )` |  | Interpret source block u (and the blocks it CHAINs to). Its buffer is kept for it while its text is read, so a LOAD in it (and BLOCK) does not take it: LOADs nest (3 deep: 4 buffers; deeper THROW -275). |
@@ -225,6 +241,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `NIP` | `( a b -- b )` |  | Remove the second item. |
 | `NUMBER?` | `( a n -- x -1 \| 0 )` |  | Convert a string to a number: in BASE, with - in front, $ # % prefixes for hex, decimal, binary, or 'c' for a character. |
 | `OPEN` | `( "path" -- u n len kind format )` | F | a file's entry: its first block, how many blocks, its length in bytes, kind, format (none: -266) |
+| `OPERATOR` | `( -- task )` | F | the task COLD makes: the interpreter on the screen and the serial port; its user area is in the system area, at SYSTEM + $1000 |
 | `OR` | `( x1 x2 -- x3 )` |  | Bitwise or. |
 | `OVER` | `( a b -- a b a )` |  | Copy the second item to the top. |
 | `PAD` | `( -- a )` |  | A scratch buffer of the task (512 bytes for OPERATOR). |
@@ -237,6 +254,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `POSTPONE` | `( "name" -- )` | I C | Compile the compilation behaviour of name. |
 | `PWD` | `( -- )` | F | the current directory's path |
 | `QUIT` | `( -- )` |  | The interpreter loop: empty the return stack, prompt '> ', read a line, interpret it under CATCH, ' ok'. |
+| `R0` | `( -- a )` | F | User variable: RSP when the return stack is empty |
 | `R>` | `( -- x  R: x -- )` | C | Move x from the return stack. |
 | `R@` | `( -- x  R: x -- x )` | C | Copy the top of the return stack. |
 | `RANGE` | `( "name" -- u n )` |  | First block and size of a range of the volume. |
@@ -246,6 +264,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `RECEIVE-FILE` | `( u "path" -- )` | F | a file from the PC (an image of it, as RECEIVE) into blocks u, u + 1, ... (u 0: in DATA, after the last file there), and a new entry for it; kind and format by extension |
 | `RECEIVED` | `( -- a )` |  | Variable: the length in bytes of the last RECEIVE's payload (a multiple of 4: the image pads it). |
 | `RECURSE` | `( -- )` | I C | Compile a call of the word being defined. |
+| `RELEASE` | `( facility -- )` | F | free the facility, if the running task owns it |
 | `REPEAT` | `( -- )` | I C | Loop back to BEGIN. |
 | `RM` | `( "path" -- )` | F | an entry away: a file's (its blocks stay as they are, free for another file) or an empty directory's (not empty: -270); none: -266 |
 | `RMDIR` | `( "path" -- )` | F | a directory away: only an empty one (-270); not a directory: -266 |
@@ -254,11 +273,14 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `RUN` | `( "path" -- )` | F | LOAD a program's first block (kind 0 .. 2; else -272); a Scheme program (format 1): SCM-LOAD (Scheme loaded first) |
 | `S"` | `( "ccc"" -- a n )` | I | A string; compiled into a definition, or into a buffer while interpreting. |
 | `S-FORMAT` | `( -- a )` | F | ADD-SOURCE: the block's format, its language |
+| `S0` | `( -- a )` | F | User variable: PSP when the parameter stack is empty |
 | `S>D` | `( n -- d )` |  | Sign-extend a single to a double. |
 | `SAME-NAME?` | `( a1 n1 a2 n2 -- f )` | F | the two words are the same, small and capital letters alike |
 | `SAVE-BUFFERS` | `( -- )` |  | Write the changed buffers to the card. |
 | `SCR` | `( -- a )` |  | Variable: the block LIST showed last (or NEW-SOURCE made). |
+| `SCREEN` | `( -- a )` | F | Facility: the screen (the task that owns it, 0: free; GET, RELEASE) |
 | `SEARCH-WORDLIST` | `( a n wid -- 0 \| xt 1 \| xt -1 )` | F | the word a n in word list wid only: 1 immediate, -1 not |
+| `SERIAL` | `( -- a )` | F | Facility: the serial port's output |
 | `SET-CURRENT` | `( wid -- )` | F | new definitions go into the word list wid |
 | `SET-RANGE` | `( u n "name" -- )` |  | Add or change a range of the volume. |
 | `SET-SIZE` | `( w h "path" -- )` | F | a file's two cells for its kind: a picture's width and height for SHOW, a sound's samples a second, 0 |
@@ -273,10 +295,13 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `SPACES` | `( n -- )` |  | Output n spaces. |
 | `STARTUP` | `( u -- )` |  | COLD loads block u at start (0: none). |
 | `STATE` | `( -- a )` |  | User variable: 0 interpreting, -1 compiling. |
+| `STATUS` | `( -- a )` | F | User variable: 1 the task is awake, 0 asleep (WAKE, SLEEP, STOP) |
 | `STOP` | `( -- )` |  | Put the running task to sleep and PAUSE; it runs again after WAKE. |
 | `SWAP` | `( a b -- b a )` |  | Exchange the top two items. |
 | `SYSTEM` | `( -- )` | F | the word list SYSTEM (the system's variables) in place of the first of the search order |
 | `SYSTEM-WORDLIST` | `( -- wid )` |  | The word list SYSTEM: the system's variables (CONTEXT, #ORDER, CURRENT, VOC-LINK). |
+| `TASK` | `( "name" -- )` | F | a background task: its user area, HOLD and PAD (128 bytes each, for number output), its stacks; in the ring, asleep. name gives its UP |
+| `TERMINAL` | `( "name" -- )` | F | a task that can run the interpreter: as TASK, with a TIB, WORD's buffer, HOLD and PAD of 256 bytes each |
 | `THEN` | `( -- )` | I C | End an IF. |
 | `THROW` | `( n -- )` |  | 0: nothing; else return to the innermost CATCH with n (no CATCH: the message and QUIT). |
 | `THRU` | `( u1 u2 -- )` |  | LOAD blocks u1 to u2. |
@@ -285,6 +310,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `TUCK` | `( a b -- b a b )` |  | Copy the top item below the second. |
 | `TYPE` | `( a n -- )` |  | Output a string. |
 | `TYPE-INDEX` | `( from to n -- )` | F | a line for each source block from .. to of type n: its number, when it was last written, its title |
+| `U!` | `( x task off -- )` | F | x into the cell at UP + off of the task |
 | `U.` | `( u -- )` |  | Print an unsigned number and a space. |
 | `U.R` | `( u w -- )` |  | Print an unsigned number right-aligned in w columns. |
 | `U<` | `( u1 u2 -- f )` |  | True if u1 < u2 (unsigned). |
@@ -296,7 +322,9 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `UNLOOP` | `( -- )` | C | Drop the loop parameters (before EXIT inside a DO loop). |
 | `UNTIL` | `( f -- )` | I C | Loop back to BEGIN until f is true. |
 | `UNUSED` | `( -- u )` |  | Bytes left in the dictionary. |
+| `UP@` | `( -- task )` |  | The running task: its UP, the address of its user area + $80 (tasks.md). |
 | `UPDATE` | `( -- )` |  | Mark the last BLOCK / BUFFER as changed. |
+| `USER` | `( "name" -- )` | F | a new user variable: the next free cell of every task's user area (up to 86 of them; ABORT" when it is full) |
 | `VARIABLE` | `( "name" -- )` |  | Make a variable (one cell, inlined when used). |
 | `VOCABULARY` | `( "name" -- )` | F | a vocabulary: name puts its word list in place of the first of the search order |
 | `VOLUME` | `( -- )` |  | Print the volume: its name, the startup block, the ranges. |
@@ -533,7 +561,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `ED-.R` | `( u w -- )` | F | u in decimal, right-aligned in w columns |
 | `ED-ALERT` | `( -- )` | F | write in black on pink (CHANGED in the header) |
 | `ED-ALL?` | `( -- a )` | F | true: draw all 56 lines next time (else the cursor's lines only) |
-| `ED-ARMED?` | `( -- a )` | F | true: F10 was pressed with changes: once more ends without them |
+| `ED-ARMED?` | `( -- a )` | F | true: F12 was pressed with changes: once more ends without them |
 | `ED-ASK` | `( a n u0 -- u true \| false )` | F | a number typed in the status row after the prompt a n, u0 to start with (a digit first replaces it, Backspace edits it): Enter takes it, Esc gives up |
 | `ED-AT` | `( col row -- )` | F | write there next |
 | `ED-ATTR` | `( -- a )` | F | the colours the editor writes in: ink << 24 + paper << 16 (font 0) |
@@ -558,10 +586,10 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `ED-DRAW-LINE` | `( l -- )` | F | draw line l (screen row l + 2) |
 | `ED-EMIT` | `( c -- )` | F | the character c at ED-X ED-Y (a control code as a space; past column 79 nothing); then the next column |
 | `ED-EOL` | `( -- )` | F | spaces to the end of the row |
-| `ED-EXIT` | `( -- )` | F | F10: end (with changes: only when pressed twice) |
+| `ED-EXIT` | `( -- )` | F | F12: end (with changes: only when pressed twice) |
 | `ED-FKEY` | `( a n u -- )` | F | the function key u in the bottom row: its number, its name (a click on them presses it) |
 | `ED-FLASH` | `( f -- )` | F | the cursor's cell flashing (true) or not (FLASH: bit 14) |
-| `ED-FLIP` | `( -- )` | F | F12: the shadow block, from a shadow block back to its source block; the cursor stays on its line and column (a shadow line documents the same line) |
+| `ED-FLIP` | `( -- )` | F | F10: the shadow block, from a shadow block back to its source block; the cursor stays on its line and column (a shadow line documents the same line) |
 | `ED-FRAME` | `( -- )` | F | write in periwinkle on black (the bars around the text) |
 | `ED-FRESH?` | `( -- a )` | F | true: ED-ASK shows its first number, the first digit replaces it |
 | `ED-GAP` | `( -- )` | F | write on black (the gaps between the function keys) |
@@ -585,7 +613,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `ED-LAST` | `( a n -- u )` | F | the index after the last character (not a space) of a n |
 | `ED-LINE` | `( l -- a )` | F | line l of ED-BUF |
 | `ED-LOAD` | `( u -- )` | F | block u into ED-BUF (not a source block: a new one), the cursor at its start; SCR = u |
-| `ED-LOOP` | `( -- )` | F | draw, wait for a key or a click, do it; until F10 |
+| `ED-LOOP` | `( -- )` | F | draw, wait for a key or a click, do it; until F12 |
 | `ED-MARK` | `( -- )` | F | write in black on pale yellow (the cursor's column and line marked) |
 | `ED-MOUSE-OFF` | `( -- )` | F | EDIT ends: the mouse as EDIT found it |
 | `ED-MOUSE-ON` | `( -- )` | F | EDIT starts: the mouse followed and its pointer shown (where it was, when it was already followed), no click from before |
@@ -598,7 +626,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `ED-NUM` | `( -- )` | F | write in peach on black (the line numbers) |
 | `ED-OLDROW` | `( -- a )` | F | the cursor's line when it was drawn last |
 | `ED-ON` | `( -- )` | F | Page Down: the block 2 after |
-| `ED-PARTNER` | `( -- u )` | F | where F12 goes: the shadow block, or with none the other block of the pair (even u: u + 1, odd u: u - 1) |
+| `ED-PARTNER` | `( -- u )` | F | where F10 goes: the shadow block, or with none the other block of the pair (even u: u + 1, odd u: u - 1) |
 | `ED-PRINTABLE?` | `( x -- f )` | F | a character that goes into the text (32 .. 126, 160 .. 255) |
 | `ED-PUT` | `( c -- )` | F | a character at the cursor (inserted or over it), the cursor on |
 | `ED-RESTORE` | `( -- )` | F | F3: the block again as it is on the card (the changes lost) |

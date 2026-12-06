@@ -152,7 +152,7 @@ pins are the interrupt inputs).
 | the GUI (COMPUTER) | `GUI-CODE GUI-XT` (the GUI running now, 0 none; the xt that starts the GUI loaded last: `memory.md`, the globals) |
 | the device addresses (COMPUTER) | `TEXT-RAM PIXEL-RAM UART-IO SD-IO BOARD-IO SOUND-IO IRQC-IO FLASH-IO KBD-IO TIMER-IO FONT-RAM VIDEO-IO PALETTE MODE-RAM SAMPLE-RAM` |
 | dictionary | `HERE ALLOT ALIGN ALIGNED , C, UNUSED >BODY EXECUTE` |
-| tasks | `PAUSE STOP WAKE SLEEP` |
+| tasks | `PAUSE STOP WAKE SLEEP UP@` (kernel); `TASK TERMINAL BUILD ACTIVATE HALT GET RELEASE HIS USER .TASKS .NAME OPERATOR STATUS LINK S0 R0 'LSP L0` and the facilities `SCREEN SERIAL KEYS` (`tasks.md`) |
 | terminal | `EMIT KEY KEY? EKEY TYPE CR SPACE SPACES PAGE AT-XY ACCEPT` (and `(EMIT) (KEY)`, the vectors' defaults) |
 | keys (`EKEY`) | `K-UP K-DOWN K-RIGHT K-LEFT K-HOME K-END K-INSERT K-DELETE K-PRIOR K-NEXT K-F1` (Fn is `K-F1 n + 1-`) |
 | text and graphics (COMPUTER) | `TEXT-WINDOW TEXT-WINDOW@ CLS CLG T-ROW G-ROW T-COL G-COL T-XY G-XY TEXT GRAPHIC T-WINDOW T! COLOURS BLINK -BLINK BLINK-RATE P! P@ P-HLINE P-VLINE P-LINE P-RECT G-RECT SCREEN-SAVE SCREEN-RESTORE` |
@@ -537,9 +537,9 @@ what was in it is lost).
 
 **Shadow blocks.** Source blocks are even, shadow blocks odd: block u's shadow block
 is mostly u + 1. A new even block starts with u + 1 as its shadow block; F11 sets
-another one. A block with none (0) still has one for F12: an even block u + 1, an odd
+another one. A block with none (0) still has one for F10: an even block u + 1, an odd
 block u - 1, the source block it documents (row 58 then shows `source` instead of
-`shadow`). F12 goes to the shadow block and back, the cursor on the same line and
+`shadow`). F10 goes to the shadow block and back, the cursor on the same line and
 column; Page Up and Page Down step by 2, so they stay with the source blocks (or the
 shadow blocks).
 
@@ -551,7 +551,7 @@ shadow blocks).
    ...
 55 |                                                                         |
  INS   1:12  v   3  shadow    13  app   forth   modified 2026-11-28 21:30
-1Title 2Save 3Rest 4Next 5+Ln 6-Ln 7Type 9Lang 10Exit 11Shad# 12Shadow PgUp/Dn
+1Title 2Save 3Rest 4Next 5+Ln 6-Ln 7Type 9Lang 10Shadow 11Shad# 12Exit PgUp/Dn
 ```
 
 | row | what |
@@ -573,9 +573,9 @@ shadow blocks).
 | F9 | the block's language: FORTH or Scheme (the format byte: `LOAD` takes FORTH, Scheme's `(load u)` Scheme) |
 | Page Up, Page Down | the block 2 before, 2 after (not while there are changes: F2 or F3 first) |
 | Insert | insert or overwrite |
-| F10 | exit (with changes not written: press it twice) |
+| F10 | go to the shadow block, from a shadow block back to its source block; the cursor stays on its line and column (not while there are changes) |
 | F11 | set the shadow block (as F4; it starts with the one there is, with none an even block's u + 1) |
-| F12 | go to the shadow block, from a shadow block back to its source block; the cursor stays on its line and column (not while there are changes) |
+| F12 | exit (with changes not written: press it twice) |
 | arrows, Home, End | move: End after the line's last character |
 | Backspace, Delete | the character left of the cursor, at it |
 | Enter, Tab | the next line's start, the next multiple of 8 |
@@ -615,8 +615,8 @@ spot; `MOUSE-HIDE`, `MOUSE-SHOW`, `MOUSE-OFF`.
 
 ## Not yet
 
-- the multitasking words: `TASK`, `TERMINAL`, `ACTIVATE`, `GET`, `RELEASE`, ...
-  (`tasks.md`); `MS` on the timers
+- a second terminal (a `TERMINAL` with its own `'KEY` / `'EMIT`, its own dictionary);
+  `MS` sleeping on the timers (`tasks.md`)
 - `ALLOCATE`
 - the card's waits (a write can take up to a second) do not `PAUSE` yet
 - doubles beyond `UM*`, `UM/MOD`, `M*`, `S>D`; `VALUE`, `CASE`, `:NONAME`

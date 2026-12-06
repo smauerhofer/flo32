@@ -268,7 +268,11 @@ U_CONTEXT   = $6C - $80         ; the search order, 8 cells ($6C .. $8B)
 U_KEY       = $8C - $80         ; 'KEY:  the task's KEY  (vectored, for more terminals later)
 U_EMIT      = $90 - $80         ; 'EMIT: the task's EMIT
 U_NAME      = $94 - $80         ; the task's name (its header), for .TASKS
-U_FREE      = $98 - $80         ; from here: USER variables (USER allots them)
+U_LSP       = $98 - $80         ; LSP while not running (PAUSE saves and loads it)
+U_LSPL      = $9C - $80         ; the task's LSPL, LSPH (PAUSE saves and loads them:
+U_LSPH      = $A0 - $80         ;   a program sets the registers, L-STACK in Scheme)
+U_L0        = $A4 - $80         ; the Lisp stack's empty end (0: the task has none)
+U_FREE      = $A8 - $80         ; from here: USER variables (USER allots them)
 
 ; ---------------------------------------------------------------- the header cell
 ; at xt - 4 (dictionary.md): LEN 31..27, INL 26..23, LINK 22..4, FLAGS 3..0

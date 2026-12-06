@@ -181,15 +181,16 @@ a new GUI takes the next free one.
 
 Every task, OPERATOR too, has the same **user area** (512 bytes, UP = its start +
 `$80`). A terminal task (one that runs the interpreter) has buffers as well; a
-background task has only the user area and its stacks.
+background task has the user area, a small HOLD and PAD (for number output) and its
+stacks.
 
 | part | OPERATOR | `TERMINAL` | `TASK` (background) |
 |---|---|---|---|
 | user area | +`1000 - 11FF` | 512 B | 512 B |
 | TIB | +`1200 - 15FF` (1 KB) | 256 B | - |
 | WORD's buffer | +`1600 - 16FF` | 256 B | - |
-| HOLD (`HLD` grows down) | +`1700 - 17FF` | 256 B | - |
-| PAD | +`1800 - 19FF` | 256 B | - |
+| HOLD (`HLD` grows down) | +`1700 - 17FF` | 256 B | 128 B |
+| PAD | +`1800 - 19FF` | 256 B | 128 B |
 | return stack | +`8000 - BFFF` (16 KB) | 1 KB (default) | 1 KB (default) |
 | parameter stack | +`C000 - FFFF` (16 KB) | 1 KB | 1 KB |
 
@@ -230,8 +231,11 @@ not through constants: the same `ACCEPT`, `WORD`, `<#` work in every terminal ta
 | `6C - 88` | -20 .. 11 | `CONTEXT` | the search order, 8 cells |
 | `8C` | 12 | `'KEY` | the task's `KEY` (vectored: other terminals later) |
 | `90` | 16 | `'EMIT` | the task's `EMIT` |
-| `94` | 20 | `NAME` | the task's header, for `.TASKS` |
-| `98 - 1FF` | 24 .. | | `USER` variables (`USER` allots them; up to `FF` in reach of one `LDR3`) |
+| `94` | 20 | `NAME` | the task's name: the xt of `TASK name`, for `.TASKS` (0: OPERATOR) |
+| `98` | 24 | `'LSP` | LSP, the Lisp stack's pointer, while the task does not run (PAUSE) |
+| `9C - A0` | 28 .. 32 | (limits) | the task's LSPL, LSPH (PAUSE saves and loads them) |
+| `A4` | 36 | `L0` | the end of the task's Lisp stack (0: none; Scheme's `L-STACK`, its GC) |
+| `A8 - 1FF` | 40 .. | | `USER` variables (`USER` allots them; up to `FF` in reach of one `LDR3`) |
 
 ## The stacks
 
@@ -274,8 +278,11 @@ codes above: in OPERATOR `?` with the message, then `ok` again; a background tas
 that does not catch it is stopped.
 
 The Lisp stack (LSP, LSPL, LSPH: `../cpu/isa.md`, LISP) is not set up by the kernel:
-a program that uses it (Scheme, `lisp.md`) sets the three registers. The handlers of
-its exceptions 12 and 13 `THROW` -276 (Lisp stack overflow) and -277 (underflow).
+a program that uses it (Scheme, `lisp.md`: `L-STACK`) sets the three registers, and
+`L0` in the user area. PAUSE saves and loads the three registers with the task's
+other stacks (`U_LSP`, `U_LSPL`, `U_LSPH`), so each task can have its own. The
+handlers of its exceptions 12 and 13 `THROW` -276 (Lisp stack overflow) and -277
+(underflow).
 
 Frames (`ENTER` / `LEAVE`, FP) are on the return stack, for locals later.
 

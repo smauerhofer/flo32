@@ -780,6 +780,110 @@ COLLISIONS 2DROP  SPRITES-OVER? DROP    // and no old findings
 
 FORTH-WORDLIST SET-CURRENT             // the rest into FORTH again
 
+// ================================================================ tasks
+// The task words (tasks.md): cooperative, round robin, as polyFORTH has them. A task is
+// named by its UP (its user area + $80): TASK and TERMINAL make one, ACTIVATE gives it
+// its code, PAUSE (kernel) goes round the ring. The user area's offsets: memmap.inc
+// (U_...); HIS reaches another task's copy of a user variable.
+
+// OPERATOR ( -- task ) the task COLD makes: the interpreter on the screen and the
+// serial port; its user area is in the system area, at SYSTEM + $1000
+$771080 CONSTANT OPERATOR
+// (USER) ( off "name" -- ) a user variable at UP + off: name gives its address in the
+// running task's user area
+: (USER) ( off "name" -- )  CREATE , DOES> @ UP@ + ;
+// STATUS ( -- a ) User variable: 1 the task is awake, 0 asleep (WAKE, SLEEP, STOP)
+-128 (USER) STATUS
+// LINK ( -- a ) User variable: the next task's UP; the tasks are a ring through it
+-124 (USER) LINK
+// S0 ( -- a ) User variable: PSP when the parameter stack is empty
+-92 (USER) S0
+// R0 ( -- a ) User variable: RSP when the return stack is empty
+-88 (USER) R0
+// 'LSP ( -- a ) User variable: LSP, the Lisp stack's pointer, while the task does
+// not run; PAUSE keeps it, with LSPL and LSPH
+24 (USER) 'LSP
+// L0 ( -- a ) User variable: the end of the task's Lisp stack, where it is empty (0:
+// the task has none). Scheme's L-STACK sets it, its GC scans every task's stack
+36 (USER) L0
+// HIS ( task user -- a ) that task's copy of a user variable: TIMER BASE HIS @
+: HIS ( task user -- a )  UP@ - + ;
+// #USER ( -- a ) Variable: the next free offset from UP in the user area (USER)
+VARIABLE #USER  40 #USER !
+// USER ( "name" -- ) a new user variable: the next free cell of every task's user area
+// (up to 86 of them; ABORT" when it is full)
+: USER ( "name" -- )
+    #USER @ 380 > ABORT" the user area is full"  #USER @ (USER)  4 #USER +! ;
+// U! ( x task off -- ) x into the cell at UP + off of the task
+: U! ( x task off -- )  + ! ;
+// (HALTED) ( -- ) a task's code when there is none: asleep for good
+: (HALTED) ( -- )  BEGIN STOP AGAIN ;
+// BUILD ( task -- ) its user area again: asleep, the stacks empty with their limits
+// (from S0 and R0: a parameter stack of 1 KB, a return stack of 1 KB), BASE 10, HLD,
+// no CATCH, no Lisp stack; the search order, 'KEY and 'EMIT as OPERATOR's
+: BUILD ( task -- )
+    >R  0 R@ -128 U!  0 R@ -112 U!  10 R@ -84 U!  0 R@ -80 U!  0 R@ -32 U!
+    R@ -92 + @  DUP R@ -120 U!  DUP 1+ R@ -104 U!  1023 - R@ -108 U!
+    R@ -88 + @  DUP R@ -116 U!  DUP 1+ R@ -96 U!  767 - R@ -100 U!
+    R@ -44 + @ R@ -48 U!                  // HLD: at 'HOLD
+    OPERATOR -28 + R@ -28 + 40 MOVE       // CURRENT, #ORDER, CONTEXT
+    OPERATOR 12 + R@ 12 + 8 MOVE          // 'KEY, 'EMIT
+    R> 24 + 16 0 FILL ;                   // the Lisp stack: none
+// (TASK) ( bufs "name" -- task ) CREATE name with a task area at HERE: the user area,
+// bufs bytes of buffers, a return stack and a parameter stack of 1 KB each; S0, R0, its
+// name set, the task put into the ring after OPERATOR. name gives the task's UP
+: (TASK) ( bufs "name" -- task )  CREATE
+    HERE $80 + SWAP  DUP 512 + 2048 +  HERE OVER ALLOT SWAP 0 FILL
+    OVER 384 + + 1020 +  2DUP SWAP R0 HIS !  1024 + OVER S0 HIS !
+    $770068 @ OVER 20 U!                   // NAME: the xt of name
+    OPERATOR LINK HIS @ OVER LINK HIS !  DUP OPERATOR LINK HIS !
+    DOES> ( -- task )  $80 + ;
+// TASK ( "name" -- ) a background task: its user area, HOLD and PAD (128 bytes each,
+// for number output), its stacks; in the ring, asleep. name gives its UP
+: TASK ( "name" -- )
+    256 (TASK)  DUP 512 +  2DUP SWAP -44 U!  OVER -36 U!  BUILD ;
+// TERMINAL ( "name" -- ) a task that can run the interpreter: as TASK, with a TIB,
+// WORD's buffer, HOLD and PAD of 256 bytes each
+: TERMINAL ( "name" -- )
+    1024 (TASK)  DUP 384 + OVER -64 U!  DUP 640 + OVER -40 U!
+    DUP 1152 + OVER -44 U!  DUP 1152 + OVER -36 U!  BUILD ;
+// ACTIVATE ( task -- ) the rest of the definition becomes the task's code, on its empty
+// stacks; it starts at its next turn (awake). When the code ends, the task sleeps for
+// good. Not for the running task
+: ACTIVATE ( task -- )
+    R> SWAP  DUP UP@ = ABORT" ACTIVATE: the running task"
+    DUP -88 + @  0 OVER !  ['] (HALTED) OVER 4 - !  ROT OVER 8 - !
+    12 - OVER -116 U!                      // R: the code, then (HALTED)
+    DUP -92 + @  0 OVER !  0 OVER 4 - !  8 - OVER -120 U!   // T, S
+    0 OVER -112 U!  0 OVER -32 U!  WAKE ;
+// HALT ( task -- ) the task stops for good: its code becomes (HALTED), at its next turn
+: HALT ( task -- )  ACTIVATE (HALTED) ;
+// SCREEN ( -- a ) Facility: the screen (the task that owns it, 0: free; GET, RELEASE)
+$77003C CONSTANT SCREEN
+// SERIAL ( -- a ) Facility: the serial port's output
+$770040 CONSTANT SERIAL
+// KEYS ( -- a ) Facility: the input (the keyboard, the serial port)
+$770044 CONSTANT KEYS
+// GET ( facility -- ) own the facility: at once when it is free or ours, else PAUSE
+// until it is
+: GET ( facility -- )
+    BEGIN DUP @ DUP 0<> SWAP UP@ <> AND WHILE PAUSE REPEAT  UP@ SWAP ! ;
+// RELEASE ( facility -- ) free the facility, if the running task owns it
+: RELEASE ( facility -- )  DUP @ UP@ = IF 0 SWAP ! ELSE DROP THEN ;
+// .NAME ( xt -- ) the name of a word
+: .NAME ( xt -- )  DUP 4 - @ 27 RSHIFT TUCK - 4 - SWAP TYPE ;
+// .TASK ( task -- ) one line: the task's name, awake or asleep, its Lisp stack
+: .TASK ( task -- )
+    DUP UP@ = IF ." * " ELSE 2 SPACES THEN
+    DUP 20 + @ ?DUP IF DUP .NAME 4 - @ 27 RSHIFT ELSE ." OPERATOR" 8 THEN
+    16 SWAP - 0 MAX SPACES
+    DUP -128 + @ IF ." awake " ELSE ." asleep" THEN
+    36 + @ IF ."  Lisp stack" THEN ;
+// .TASKS ( -- ) the ring, from OPERATOR: each task's name, awake or asleep; * the
+// running one
+: .TASKS ( -- )
+    OPERATOR BEGIN CR DUP .TASK  LINK HIS @  DUP OPERATOR = UNTIL DROP ;
+
 // ================================================================ source blocks
 // The header of a source block (64 bytes): +0 the magic $900DF00D, +4 the title (32
 // characters), +36 the block LOAD goes on with, +40 the shadow block, +44 the version,
@@ -971,8 +1075,8 @@ VARIABLE ED-Y
 //
 // Source blocks are even, shadow blocks odd: block u's shadow block is mostly u + 1.
 // A new even block gets u + 1 as its shadow block; a block with none (0) still has
-// one for F12: an even block u + 1, an odd block u - 1, the source block it documents.
-// F11 sets another one, F12 goes there (and back), Page Up / Page Down step by 2, so
+// one for F10: an even block u + 1, an odd block u - 1, the source block it documents.
+// F11 sets another one, F10 goes there (and back), Page Up / Page Down step by 2, so
 // they stay with the source blocks (or with the shadow blocks).
 
 // ED-BUF ( -- a ) the copy of the block being edited, 4 KB
@@ -999,7 +1103,7 @@ VARIABLE ED-ALL?
 VARIABLE ED-OLDROW
 // ED-DONE? ( -- a ) true: EDIT ends
 VARIABLE ED-DONE?
-// ED-ARMED? ( -- a ) true: F10 was pressed with changes: once more ends without them
+// ED-ARMED? ( -- a ) true: F12 was pressed with changes: once more ends without them
 VARIABLE ED-ARMED?
 // ED-MSG ( -- a ) the message in the status row: its address and length (2 cells)
 CREATE ED-MSG 0 , 0 ,
@@ -1014,7 +1118,7 @@ CREATE ED-MSG 0 , 0 ,
 : ED-TITLE ( -- a )  ED-BUF 4 + ;
 // ED-SHADOW@ ( -- u ) the shadow block in ED-BUF's header (0: none)
 : ED-SHADOW@ ( -- u )  ED-BUF 40 + @ ;
-// ED-PARTNER ( -- u ) where F12 goes: the shadow block, or with none the other block of
+// ED-PARTNER ( -- u ) where F10 goes: the shadow block, or with none the other block of
 // the pair (even u: u + 1, odd u: u - 1)
 : ED-PARTNER ( -- u )  ED-SHADOW@ ?DUP 0= IF ED-BLK @ 1 XOR THEN ;
 // ED-SHADOW? ( -- f ) the block is a shadow block: odd and no shadow block of its own
@@ -1065,7 +1169,7 @@ CREATE ED-MSG 0 , 0 ,
     ED-BLK @ 2 - DUP 0< IF DROP S" no block before" ED-SAY ELSE ED-GO THEN ;
 // ED-ON ( -- ) Page Down: the block 2 after
 : ED-ON ( -- )  ED-BLK @ 2 + ED-GO ;
-// ED-FLIP ( -- ) F12: the shadow block, from a shadow block back to its source block;
+// ED-FLIP ( -- ) F10: the shadow block, from a shadow block back to its source block;
 // the cursor stays on its line and column (a shadow line documents the same line)
 : ED-FLIP ( -- )
     ED-ROW @ ED-COL @  ED-PARTNER ED-GO? IF ED-COL ! ED-ROW ! ELSE 2DROP THEN ;
@@ -1168,7 +1272,7 @@ VARIABLE ED-#HOTS
     0 59 ED-AT  0 ED-#HOTS !
     S" Title" 1 ED-FKEY  S" Save" 2 ED-FKEY  S" Rest" 3 ED-FKEY  S" Next" 4 ED-FKEY
     S" +Ln" 5 ED-FKEY  S" -Ln" 6 ED-FKEY  S" Type" 7 ED-FKEY  S" Lang" 9 ED-FKEY
-    S" Exit" 10 ED-FKEY  S" Shad#" 11 ED-FKEY  S" Shadow" 12 ED-FKEY
+    S" Shadow" 10 ED-FKEY  S" Shad#" 11 ED-FKEY  S" Exit" 12 ED-FKEY
     ED-KEYNUM BL ED-EMIT  ED-X @ S" PgUp" ED-TYPE K-PRIOR ED-HOT
     ED-X @ S" /Dn" ED-TYPE K-NEXT ED-HOT  ED-EOL ;      // 80 columns (ED-EMIT cuts the rest)
 // ED-DRAW ( -- ) draw what changed: the rows around the text always, the lines all or
@@ -1306,10 +1410,10 @@ VARIABLE ED-FRESH?
 // ED-NEXT-LANG ( -- ) F9: the block's language (its format), the other one: 0 FORTH,
 // 1 Scheme (lisp.md)
 : ED-NEXT-LANG ( -- )  ED-BUF 57 + DUP C@ 0= 1 AND SWAP C!  ED-CHANGE ;
-// ED-EXIT ( -- ) F10: end (with changes: only when pressed twice)
+// ED-EXIT ( -- ) F12: end (with changes: only when pressed twice)
 : ED-EXIT ( -- )
     ED-CHANGED? @ ED-ARMED? @ 0= AND IF
-        TRUE ED-ARMED? !  S" not written: F10 again to exit" ED-SAY
+        TRUE ED-ARMED? !  S" not written: F12 again to exit" ED-SAY
     ELSE
         TRUE ED-DONE? !
     THEN ;
@@ -1348,7 +1452,7 @@ VARIABLE ED-FRESH?
     DUP ED-K-CLICK = IF                 // a click: the key it pressed, or done
         DROP ED-CLICK ?DUP 0= IF FALSE ED-ARMED? ! EXIT THEN
     THEN
-    DUP K-F1 9 + <> IF FALSE ED-ARMED? ! THEN
+    DUP K-F1 11 + <> IF FALSE ED-ARMED? ! THEN
     DUP K-F1 = IF DROP ED-TITLE? @ 0= ED-TITLE? ! EXIT THEN
     DUP K-F1 1 + = IF DROP ED-SAVE EXIT THEN
     DUP K-F1 2 + = IF DROP ED-RESTORE EXIT THEN
@@ -1360,11 +1464,11 @@ VARIABLE ED-FRESH?
     DUP K-PRIOR = IF DROP ED-BACK EXIT THEN
     DUP K-NEXT = IF DROP ED-ON EXIT THEN
     DUP K-INSERT = IF DROP ED-INSERT? @ 0= ED-INSERT? ! EXIT THEN
-    DUP K-F1 9 + = IF DROP ED-EXIT EXIT THEN
+    DUP K-F1 9 + = IF DROP ED-FLIP EXIT THEN
     DUP K-F1 10 + = IF DROP S" shadow block (0: none): " ED-SHADOW-U0 40 ED-SET EXIT THEN
-    DUP K-F1 11 + = IF DROP ED-FLIP EXIT THEN
+    DUP K-F1 11 + = IF DROP ED-EXIT EXIT THEN
     ED-TITLE? @ IF ED-TITLE-KEY ELSE ED-TEXT-KEY THEN ;
-// ED-LOOP ( -- ) draw, wait for a key or a click, do it; until F10
+// ED-LOOP ( -- ) draw, wait for a key or a click, do it; until F12
 : ED-LOOP ( -- )
     FALSE ED-DONE? !  FALSE ED-ARMED? !
     BEGIN ED-DRAW ED-CURSOR ED-WAIT ED-KEY ED-DONE? @ UNTIL ;
@@ -1372,10 +1476,10 @@ FORTH-WORDLIST SET-CURRENT            // EDIT into FORTH, EDITOR still searched
 
 // EDIT ( u -- ) edit source block u on the whole screen. F1 title / text, F2 write the
 // block, F3 restore it from the card, F4 the next block (LOAD goes on with it), F5 F6
-// insert / delete a line, F7 the block's type, Page Up / Page Down the block 2
-// before / after, Insert
-// insert / overwrite, F10 exit, F11 set the shadow block, F12 go to it (from a shadow block:
-// back to its source block). A click of the mouse's left button puts the cursor on
+// insert / delete a line, F7 the block's type, F9 its language, Page Up / Page Down
+// the block 2 before / after, Insert insert / overwrite, F10 go to the shadow block
+// (from a shadow block: back to its source block), F11 set the shadow block, F12
+// exit. A click of the mouse's left button puts the cursor on
 // the character under the pointer (the text or the title); a click on a function key
 // in the bottom row (or PgUp, Dn) is that key. The screen and the mouse
 // come back as they were. A directory block

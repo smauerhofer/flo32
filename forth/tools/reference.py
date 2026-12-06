@@ -145,6 +145,7 @@ KERNEL = {
 "STOP":("--","Put the running task to sleep and PAUSE; it runs again after WAKE."),
 "WAKE":("task --","Wake a task (it runs at its next turn)."),
 "SLEEP":("task --","Put a task to sleep."),
+"UP@":("-- task","The running task: its UP, the address of its user area + $80 (tasks.md)."),
 "EMIT":("c --","Output a character through the task's 'EMIT vector (default (EMIT))."),
 "KEY":("-- c","Wait for a character through the task's 'KEY vector (default (KEY))."),
 "KEY?":("-- f","True if a character is waiting in the input queue."),
@@ -302,7 +303,7 @@ KERNEL = {
 
 HEAD_RE = re.compile(r'\s*(HEAD|USERV|GLOBV)\s+\w+,\s*\w+,\s*"((?:[^"\\]|\\.)*)",\s*\d+,\s*([^,;]+)')
 DOC_RE = re.compile(r'^//\s+(\S+)\s+\(\s*(.*?)\s*\)\s*(.*)$')
-DEF_RE = re.compile(r'^\s*(?::\s+(\S+)|CREATE\s+(\S+)|VARIABLE\s+(\S+)|\S+\s+CONSTANT\s+(\S+)|VOCABULARY\s+(\S+))')
+DEF_RE = re.compile(r'^\s*(?::\s+(\S+)|CREATE\s+(\S+)|VARIABLE\s+(\S+)|\S+\s+CONSTANT\s+(\S+)|\S+\s+\(USER\)\s+(\S+)|VOCABULARY\s+(\S+))')
 # a line that sets where the definitions go: ... EDITOR DEFINITIONS, or ... SET-CURRENT
 VOC_RE = re.compile(r'(\S+)\s+(?:DEFINITIONS|SET-CURRENT)\b')
 FLAGS = {"0": "", "F_IMMEDIATE": "I", "F_COMPILE": "C", "F_IC": "I C"}

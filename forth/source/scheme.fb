@@ -141,7 +141,7 @@ CREATE ROOTS 64 CELLS ALLOT   VARIABLE #ROOTS   0 #ROOTS !
 
 // errors: THROW SCHEME-ERROR; the REPL shows ERR-A ERR-N (ERR-OBJ)
 -300 CONSTANT SCHEME-ERROR
-VARIABLE ERR-A   VARIABLE ERR-N   LVAR ERR-OBJ
+USER ERR-A   USER ERR-N   USER ERR-OBJ  // the task's (GC: SCAN-TASKS)
 : ERROR-WITH ( x a n -- )  ERR-N ! ERR-A ! ERR-OBJ !
     SCHEME-ERROR THROW ;
 : ERROR ( a n -- )  UNSPEC -ROT ERROR-WITH ;
@@ -149,7 +149,7 @@ VARIABLE ERR-A   VARIABLE ERR-N   LVAR ERR-OBJ
 // the value stack: the CPU's Lisp stack (LSP, LSPL, LSPH; isa.md,
 // LISP): LPUSH / LPOP check its limits (THROW -276 / -277)
 8192 CONSTANT #LSTACK
-CREATE LSTACK #LSTACK CELLS ALLOT   HERE CONSTANT L0
+CREATE LSTACK #LSTACK CELLS ALLOT    // OPERATOR's (L-STACK, at LOAD)
 : >L    ( x -- )  [ $34 C, ] ;  1 INLINE                  // LPUSH
 : L>    ( -- x )  [ $35 C, ] ;  1 INLINE                  // LPOP
 : L@    ( -- x )  [ $02 C, $C4 C, $A0 C, $6D C, $04 C, ] ;  5 INLINE
@@ -158,8 +158,10 @@ CREATE LSTACK #LSTACK CELLS ALLOT   HERE CONSTANT L0
 : LSP!  ( a -- )  [ $4C C, $2D C, $03 C, ] ;  3 INLINE    // MOVR
 : LSPL! ( a -- )  [ $4C C, $2E C, $03 C, ] ;  3 INLINE
 : LSPH! ( a -- )  [ $4C C, $2F C, $03 C, ] ;  3 INLINE
-: L-EMPTY ( -- )   // the value stack empty, its limits checked
-    L0 4 - DUP LSP!  1 OR LSPH!  LSTACK 4 - 1 OR LSPL! ;
+: L-STACK ( a n -- )   // n cells at a: the running task's stack
+    CELLS OVER + DUP L0 !  4 - DUP LSP!  1 OR LSPH!  4 - 1 OR LSPL! ;
+: L-EMPTY ( -- )  L0 @ DUP 0= ABORT" no Lisp stack (L-STACK)"
+    4 - LSP! ;
 @shadow
 An object: obj - 2 the header word, obj + 2 (PAYLOAD) its payload,
 then 0s up to the next 8 (OBJ-BYTES: the bytes it takes, header
@@ -174,30 +176,33 @@ LVAR     ( "name" -- ) a variable for a Lisp value (NIL at first),
          inlined as a VARIABLE is, and a root of the GC
 ERROR    ( a n -- ) a Scheme error: THROW -300 (SCHEME-ERROR) with the
          message a n; ERROR-WITH ( x a n -- ) with a value x shown
-         after it (ERR-OBJ). The REPL catches it.
-LSTACK   the value stack: 8192 cells below L0, the CPU's Lisp stack:
-         LSP its pointer (the next free cell: the top is at LSP + 4),
-         LSPL LSPH its limits (bit 0: checked). L-EMPTY sets all three.
+         after it (ERR-OBJ). The REPL catches it. ERR-A ERR-N ERR-OBJ
+         are USER variables: each task has its own.
+L-STACK  ( a n -- ) n cells at a become the running task's value
+         stack, the CPU's Lisp stack, empty: LSP its pointer (the next
+         free cell: the top is at LSP + 4), LSPL LSPH its limits (bit
+         0: checked), L0 (a user variable) its end. PAUSE keeps the
+         three registers in the user area: a stack per task.
+LSTACK   OPERATOR's: 8192 cells (L-STACK at the LOAD)
+L-EMPTY  ( -- ) the running task's stack empty (L0 0: ABORT")
 >L L>    LPUSH, LPOP: one byte each, inlined; full or empty: the
          exceptions 12, 13, THROW -276, -277 (the REPL shows them)
 L@ LDROP the top (LDR3 T, LSP, 4), drop it (ADDI2 LSP, 4)
 LSP@ LSP! LSPL! LSPH!  the registers (MOVR). The REPL empties the stack
-         before each datum. Everything from LSP + 4 to L0 is a root.
+         before each datum. LSP + 4 .. L0 of every task are roots.
 
 The rule (the GC moves what it keeps): a value on the FORTH stack is
-stale after anything that may allocate, except the two operands of a
-CONS (S and T are roots while it traps). So such code keeps values on
-the value stack (>L ... L>) or in LVARs.
+stale after anything that may allocate or PAUSE (EMIT, KEY ...: another
+task may GC), except a CONS's operands (S, T: roots while it traps).
+So such code keeps values on the value stack (>L ... L>) or in LVARs.
 
 @block title="Scheme: heap, GC" type=part
-// the heap: two spaces; in use CUR-LO .. CUR-HI (L, HLIM in it).
-// GC copies what is alive to the other one (Cheney).
+// the heap: two spaces, CUR-LO .. CUR-HI in use; GC copies (Cheney)
 $100000 CONSTANT SPACE-SIZE   // 1 MiB each, 2 MiB in all
 $77002C CONSTANT G-HEAP       // the free memory's start (memory.md)
-$770000 CONSTANT HEAP-END     // its end (memmap.inc HEAP_END)
+$770000 CONSTANT HEAP-END   VARIABLE #GC   // its end (HEAP_END)
 VARIABLE SPACE-A  VARIABLE SPACE-B  VARIABLE CUR-LO  VARIABLE CUR-HI
 VARIABLE FROM-LO  VARIABLE FROM-HI  VARIABLE TO-LO   VARIABLE COPY-P
-VARIABLE #GC
 : SET-SPACE ( lo -- )  DUP CUR-LO !  SPACE-SIZE + DUP CUR-HI !
     7 - HLIM! ;
 : OTHER ( -- lo )
@@ -213,6 +218,11 @@ VARIABLE #GC
     FWD 2 PICK !  TUCK SWAP CELL+ ! ;
 : SCAN-CELL ( a -- )  DUP @ FORWARD SWAP ! ;
 : SCAN-RANGE ( from to -- )  SWAP ?DO I SCAN-CELL 4 +LOOP ;
+: SCAN-TASKS ( -- )   // each task's value stack and ERR-OBJ
+    ERR-OBJ SCAN-CELL  L0 @ ?DUP IF LSP@ 4 + SWAP SCAN-RANGE THEN
+    LINK @ BEGIN DUP UP@ <> WHILE  DUP ERR-OBJ HIS SCAN-CELL
+        DUP L0 HIS @ ?DUP IF OVER 'LSP HIS @ 4 + SWAP SCAN-RANGE THEN
+        LINK HIS @ REPEAT DROP ;
 : SCAN ( -- )   // the copies' values forwarded in turn
     TO-LO @ BEGIN DUP COPY-P @ U< WHILE
         DUP @ HDR? IF
@@ -222,11 +232,9 @@ VARIABLE #GC
         ELSE DUP SCAN-CELL DUP CELL+ SCAN-CELL 8 + THEN
     REPEAT DROP ;
 : GC ( -- )
-    CUR-LO @ FROM-LO !  CUR-HI @ FROM-HI !
-    OTHER DUP TO-LO !  DUP COPY-P !                       ( lo )
+    CUR-LO @ FROM-LO ! CUR-HI @ FROM-HI ! OTHER DUP TO-LO ! DUP COPY-P !
     ROOTS #ROOTS @ CELLS OVER + SWAP ?DO I @ SCAN-CELL 4 +LOOP
-    LSP@ 4 + L0 SCAN-RANGE  SCAN
-    SET-SPACE  COPY-P @ 1+ HP!  1 #GC +! ;
+    SCAN-TASKS  SCAN  SET-SPACE  COPY-P @ 1+ HP!  1 #GC +! ;
 : GC-TRAP ( car cdr -- car cdr )   // CONS's exception 4: a GC,
     >L >L GC  HP@ HLIM@ U>          // then the CONS runs again
     IF S" out of memory" ERROR THEN  L> L> ;
@@ -240,8 +248,7 @@ VARIABLE #GC
     HP@ 1- DUP >R  OVER + 1+ HP!            // R: the object's start
     R@ CELL+ SWAP 4 - 0 FILL
     8 LSHIFT SWAP 13 LSHIFT OR HDR-MARK OR R@ !  R> 2 + ;
-: HOOK-GC ( -- )   // vector 4 (at $10): JMPL GC-TRAP
-    ['] GC-TRAP $14 - 8 LSHIFT $C3 OR  $10 ! ;
+: HOOK-GC ( -- )  ['] GC-TRAP $14 - 8 LSHIFT $C3 OR  $10 ! ;
 : HEAP-INIT ( -- )   // the spaces at the free memory's start
     G-HEAP @ 7 + -8 AND  DUP SPACE-A !  SPACE-SIZE + DUP SPACE-B !
     SPACE-SIZE + DUP HEAP-END U> ABORT" Scheme: no room for the heap"
@@ -258,7 +265,10 @@ FORWARD  ( x -- x' ) a pointer into the old space: its cell or object
          its second where it went); other values stay as they are
 SCAN     walks the copies from TO-LO to COPY-P and forwards their
          values (a cell's car and cdr; an object's payload, type < 16)
-GC       ( -- ) forwards the roots (LVARs, the value stack), SCANs,
+SCAN-TASKS ( -- ) every task's roots: its value stack (LSP + 4 .. L0;
+         the running one's LSP the register, the others' 'LSP, where
+         PAUSE keeps it) and its ERR-OBJ; tasks with L0 0 have none
+GC       ( -- ) forwards the roots (LVARs, SCAN-TASKS), SCANs,
          then the other space is in use: L after the copies, HLIM
          its end - 7; #GC counts the GCs
 GC-TRAP  vector 4: a CONS with L > HLIM jumps here (EXC 4: R = the
@@ -917,7 +927,8 @@ A new primitive: a word ( args -- v ), then  ' word min max DEFPRIM
 name  here, before SCHEME-INIT runs (it is not in the heap yet).
 
 @block title="Scheme: printer" type=part
-VARIABLE WRITE?   // TRUE: as WRITE (strings quoted), FALSE: DISPLAY
+// EMIT may PAUSE (and another task GC): values wait on the L stack
+USER WRITE?   // TRUE: as WRITE (strings quoted), FALSE: DISPLAY
 VARIABLE 'PRINT
 : PRINT ( x -- )  'PRINT @ EXECUTE ;
 : .FIX ( x -- )  UNTAG  BASE @ >R DECIMAL
@@ -926,8 +937,11 @@ VARIABLE 'PRINT
     DUP [CHAR] " = OVER [CHAR] \ = OR IF [CHAR] \ EMIT EMIT EXIT THEN
     DUP 10 = IF DROP ." \n" EXIT THEN
     DUP 9 = IF DROP ." \t" EXIT THEN  EMIT ;
-: .STRING ( str -- )  STR WRITE? @ 0= IF TYPE EXIT THEN
-    [CHAR] " EMIT  OVER + SWAP ?DO I C@ .SCHAR LOOP  [CHAR] " EMIT ;
+: .RAW ( str -- )   // its characters as they are
+    >L  L@ STR NIP 0 ?DO  L@ STR DROP I + C@ EMIT  LOOP  LDROP ;
+: .QUOTED ( str -- )  >L  [CHAR] " EMIT  L@ STR NIP 0 ?DO
+    L@ STR DROP I + C@ .SCHAR  LOOP  [CHAR] " EMIT  LDROP ;
+: .STRING ( str -- )  WRITE? @ IF .QUOTED ELSE .RAW THEN ;
 : .CHAR ( x -- )  CHAR>  WRITE? @ 0= IF EMIT EXIT THEN  ." #\"
     DUP BL = IF DROP ." space" EXIT THEN
     DUP 10 = IF DROP ." newline" EXIT THEN
@@ -941,28 +955,28 @@ VARIABLE 'PRINT
     DUP EOF-OBJ = IF DROP ." #<eof>" EXIT THEN
     DUP UNBOUND = IF DROP ." #<unbound>" EXIT THEN
     ." #<immediate " U. ." >" ;
-: .VECTOR ( vec -- )  ." #("  DUP PAYLOAD SWAP LEN@ 2 RSHIFT
-    0 ?DO I IF SPACE THEN  DUP I CELLS + @ PRINT LOOP DROP
-    [CHAR] ) EMIT ;
+: .VECTOR ( vec -- )  >L ." #("  L@ LEN@ 2 RSHIFT
+    0 ?DO I IF SPACE THEN  L@ PAYLOAD I CELLS + @ PRINT LOOP
+    LDROP [CHAR] ) EMIT ;
 : .OBJ ( obj -- )
-    DUP SYMBOL? IF SYM-NAME STR TYPE EXIT THEN
+    DUP SYMBOL? IF SYM-NAME .RAW EXIT THEN
     DUP STRING? IF .STRING EXIT THEN
     DUP VECTOR? IF .VECTOR EXIT THEN
     DUP CLOSURE? IF DROP ." #<procedure>" EXIT THEN
-    DUP PRIM? IF ." #<primitive " PAYLOAD 12 + @ SYM-NAME STR TYPE
+    DUP PRIM? IF >L ." #<primitive " L> PAYLOAD 12 + @ SYM-NAME .RAW
         ." >" EXIT THEN
-    ." #<object " TYPE@ U. ." >" ;
+    TYPE@ ." #<object " U. ." >" ;
 : ABBREV ( sym -- a n -1 | 0 )   // 'x `x ,x ,@x
     DUP S-QUOTE @ = IF DROP S" '" TRUE EXIT THEN
     DUP S-QUASI @ = IF DROP S" `" TRUE EXIT THEN
     DUP S-UNQUOTE @ = IF DROP S" ," TRUE EXIT THEN
     S-SPLICE @ = IF S" ,@" TRUE EXIT THEN  FALSE ;
-: .PAIR ( pair -- )
+: .PAIR ( pair -- )   // the list (its rest) on the value stack
     DUP CDR DUP PAIR? IF CDR NIL = ELSE DROP FALSE THEN
-    IF DUP CAR ABBREV IF TYPE CDR CAR PRINT EXIT THEN THEN
-    [CHAR] ( EMIT  DUP CAR PRINT  CDR
-    BEGIN DUP PAIR? WHILE SPACE DUP CAR PRINT CDR REPEAT
-    DUP NIL = IF DROP ELSE ."  . " PRINT THEN  [CHAR] ) EMIT ;
+    IF DUP CAR ABBREV IF ROT >L TYPE L> CDR CAR PRINT EXIT THEN THEN
+    >L [CHAR] ( EMIT  L@ CAR PRINT
+    BEGIN L> CDR DUP >L PAIR? WHILE SPACE L@ CAR PRINT REPEAT
+    L@ NIL <> IF ."  . " L@ PRINT THEN  LDROP [CHAR] ) EMIT ;
 : (PRINT) ( x -- )
     DUP FIXNUM? IF .FIX EXIT THEN  DUP PAIR? IF .PAIR EXIT THEN
     DUP OBJ? IF .OBJ EXIT THEN  .IMM ;
@@ -972,11 +986,18 @@ VARIABLE 'PRINT
 @shadow
 PRINT    ( x -- ) x as text, through 'PRINT ((PRINT): it calls itself
          for the items of lists and vectors). It allocates nothing.
+         A safe point: EMIT may PAUSE (and another task GC), so the
+         list, vector or string being printed waits on the value
+         stack (.PAIR keeps the rest of the list there, .VECTOR the
+         vector, .RAW .QUOTED the string, taking one character at a
+         time): nothing on the FORTH stack goes stale.
 WRITE    ( x -- ) as the reader reads it back: "a\"b" #\a #\space
 DISPLAY  ( x -- ) strings and characters as they are
+WRITE?   a USER variable: each task prints in its own mode
 .FIX     a fixnum in decimal (BASE kept)
 .PAIR    (a b c), (a . b); (quote x) as 'x, and ` , ,@ likewise
 .VECTOR  #(a b c)
+.RAW     ( str -- ) a string's characters; .QUOTED as "a\"b"
 .OBJ     symbols by their name, strings, vectors, #<procedure> (a
          closure), #<primitive car>; another object as #<object type>
 .IMM     () #t #f characters, #<unspecified> #<eof> #<unbound>
@@ -1065,7 +1086,7 @@ VARIABLE CONT?
     LBUF 255 ACCEPT LLEN ! ;
 : REPL-ONE ( -- )   // read, eval, write
     FALSE CONT? !  SKIP  TRUE CONT? !  READ NIL EVAL
-    ?CR DUP UNSPEC = IF DROP ELSE WRITE CR THEN ;
+    >L ?CR L> DUP UNSPEC = IF DROP ELSE WRITE CR THEN ;
 : .ERROR ( n -- )  ?CR
     DUP SCHEME-ERROR = IF DROP ." error: " ERR-A @ ERR-N @ TYPE
         ERR-OBJ @ UNSPEC <> IF ." : " ERR-OBJ @ WRITE THEN
@@ -1093,7 +1114,8 @@ LVAR KEEP     // the tests of the heap, from FORTH (ALSO SCHEMEV)
     S" quote" INTERN S-QUOTE @ <> ABORT" GC-TEST: a symbol is lost"
     #GC @ SWAP - . ." GCs, all kept" CR  .HEAP ;
 : SCHEME-INIT ( -- )
-    L-EMPTY HEAP-INIT SYMBOLS-INIT EVAL-SYMBOLS INIT-PRIMS ;
+    LSTACK #LSTACK L-STACK
+    HEAP-INIT SYMBOLS-INIT EVAL-SYMBOLS INIT-PRIMS ;
 SCHEME-INIT
 FORTH-WORDLIST SET-CURRENT      // SCHEME into FORTH
 : SCHEME ( -- )   // the Scheme REPL; (exit) goes back to FORTH
@@ -1124,6 +1146,7 @@ IOTA     ( n -- list ) (n-1 .. 1 0), LSUM ( list -- n ) its sum
 GC-TEST  ( n -- ) n rounds of 1000 cells of garbage, with a list in
          KEEP and the symbols checked after each GC:  500 GC-TEST
 
-SCHEME-INIT ( -- ) the heap, the symbols, the primitives: once, at the
-         LOAD. SCHEME ( -- ) in FORTH: the REPL. SCM-LOAD ( u -- ) in
-         FORTH: (load u), its error shown (FILE's RUN of a .scm app)
+SCHEME-INIT ( -- ) OPERATOR's value stack (L-STACK), the heap, the
+         symbols, the primitives: once, at the LOAD. SCHEME ( -- ) in
+         FORTH: the REPL. SCM-LOAD ( u -- ) in FORTH: (load u), its
+         error shown (FILE's RUN of a .scm app)

@@ -23,8 +23,8 @@
 ;     keyboard (vector 26) fill; EMIT writes to the screen and into the serial port's
 ;     output queue, which the serial port's TX interrupt empties. KEY with nothing to
 ;     read puts the task to sleep (PAUSE): with no task awake the processor WAITs.
-;   - one task now, OPERATOR, in the ring of tasks that PAUSE goes round (tasks.md);
-;     TASK, ACTIVATE and the rest come next.
+;   - tasks: OPERATOR (COLD), and more with TASK / TERMINAL (editor.fs), in the ring
+;     that PAUSE goes round (tasks.md); PAUSE keeps the Lisp stack's registers too.
 ;   - the screen goes on below what the boot loader wrote (the loader's row, r14),
 ;     and scrolls at the bottom.
 ;   - the SD card for FORTH: SD-READ, SD-WRITE (the card's 512-byte blocks), the
@@ -3135,6 +3135,12 @@ cmove_down:
         STR3    r0, r31, U_RPSAVE
         MOV2    r0, FP
         STR3    r0, r31, U_FPSAVE
+        MOV2    r0, LSP                 ; the Lisp stack (Scheme: a stack per task)
+        STR3    r0, r31, U_LSP
+        MOV2    r0, LSPL
+        STR3    r0, r31, U_LSPL
+        MOV2    r0, LSPH
+        STR3    r0, r31, U_LSPH
         MOV2    r1, r31                 ; where the round starts
 @again: CLRE
 @scan:  LDR3    r31, r31, U_LINK        ; the next task ...
@@ -3155,6 +3161,12 @@ cmove_down:
         MOV2    RSPL, r0
         LDR3    r0, r31, U_RSPH
         MOV2    RSPH, r0
+        LDR3    r0, r31, U_LSPL
+        MOV2    LSPL, r0
+        LDR3    r0, r31, U_LSPH
+        MOV2    LSPH, r0
+        LDR3    r0, r31, U_LSP
+        MOV2    LSP, r0
         LDR3    r0, r31, U_FPSAVE
         MOV2    FP, r0
         LDR3    r0, r31, U_RPSAVE
@@ -3180,9 +3192,13 @@ cmove_down:
         STR3    r0, T, U_STATUS
         DROP
         RET
+        HEAD    w_upfetch, w_sleep, "UP@", 3, 0, 4
+        DUP                             ; ( -- task ): the running task's UP
+        MOV2    T, r31
+        RET
 
 ; ---------------------------------------------------------------- the terminal
-        HEAD    w_emit, w_sleep, "EMIT", 4, 0, 0
+        HEAD    w_emit, w_upfetch, "EMIT", 4, 0, 0
         DUP                             ; the task's 'EMIT
         LDR3    T, r31, U_EMIT
         PUSH
@@ -4610,7 +4626,12 @@ throw_prog:
         LDR3    r1, r31, U_S0
         MOV2    PSP, r1
         SETE
-        DUP
+        LDA     r1, OP_UP               ; a task but OPERATOR: it stops (STOP, for
+        CMP2    r31, r1                 ; good; ACTIVATE starts it again)
+        B       EQ, @say
+@halt:  CALL    w_stop
+        B       A, @halt
+@say:   DUP
         MOVR    T, r0
         CALL    error_msg
         B       A, w_quit
