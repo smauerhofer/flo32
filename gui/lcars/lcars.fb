@@ -938,16 +938,33 @@ CREATE T-BUF 64 ALLOT  VARIABLE T#     // CAPTURE$'s text
     0 T# !  ['] T-EMIT (CAPTURE) DROP  T-BUF T# @ ;
 : HEAD ( a n -- )  P-PAGE PEACH P-INK! P-TYPE P-CR P-CR MINT P-INK! ;
 : .NOW ( -- )  .DATE SPACE .TIME ;
+: P-KB ( u -- )  1024 / P-. S"  KB" P-TYPE ;
+: P-TAB ( -- )  P-CR S"            " P-TYPE ;    // under the values
+: P-HEAPS ( -- )   // the dictionary, the FORTH heap, the Lisp heap
+    P-CR S" DICTIONARY " P-TYPE UNUSED P-KB S"  FREE" P-TYPE
+    P-CR S" FORTH HEAP " P-TYPE $770108 @ $77002C @ - P-KB
+    HEAP-STATS >R >R  P-TAB SWAP P-. S"  BLOCKS, " P-TYPE P-KB
+    S"  USED" P-TYPE  P-TAB R> P-KB S"  FREE, LARGEST " P-TYPE R> P-KB
+    P-CR S" LISP HEAP  " P-TYPE $770000 $770108 @ - P-KB
+    LISP-USED 2 = IF P-TAB S" SCHEME, 2 SPACES" P-TYPE THEN
+    P-TAB SWAP P-KB S"  USED OF " P-TYPE P-KB ;
+: P-TASK ( task -- )   // a line: * the running one, its name, its state
+    P-CR  DUP UP@ = IF S"  * " ELSE S"    " THEN P-TYPE
+    DUP TASK-NAME 12 MIN DUP >R P-TYPE  13 R> - 0 ?DO BL P-EMIT LOOP
+    DUP STATUS HIS @ IF S" AWAKE" ELSE S" ASLEEP" THEN P-TYPE
+    L0 HIS @ IF S"  LISP" P-TYPE THEN ;
+: P-TASKS ( -- )  P-CR P-CR S" TASKS" P-TYPE
+    OPERATOR BEGIN DUP P-TASK  LINK HIS @  DUP OPERATOR = UNTIL DROP ;
 : DO-SYSTEM ( -- )
     0 PANE P-TEXT  S" SYSTEM" HEAD
     S" PROCESSOR  MP32, " P-TYPE CPU-HZ 1000000 / P-. S"  MHZ" P-TYPE
-    P-CR S" MEMORY     8 MB, " P-TYPE UNUSED P-. S"  BYTES FREE" P-TYPE
+    P-CR S" MEMORY     8 MB" P-TYPE  P-HEAPS
     P-CR S" SCREEN     640 X 480, 256 COLOURS" P-TYPE
     P-CR S" NOW        " P-TYPE ['] .NOW CAPTURE DROP
     P-CR S" UP         " P-TYPE MILLIS @ 1000 / P-. S"  S" P-TYPE
     P-CR S" CARD       " P-TYPE ['] SD-BLOCKS CATCH IF S" NONE" ELSE
         ?DUP IF 2048 / P-. S"  MB" ELSE S" NONE" THEN THEN P-TYPE
-    P-CR  S" SYSTEM READY" MESSAGE ;
+    P-TASKS  S" SYSTEM READY" MESSAGE ;
 : DO-FILES ( -- )
     0 PANE P-TEXT  S" FILES" HEAD
     ['] DIR CAPTURE ?DUP IF ERR$ MESSAGE THEN ;
@@ -968,8 +985,16 @@ VARIABLE S-X  VARIABLE S-Y  VARIABLE S-R  VARIABLE S-D  VARIABLE S-C
 @shadow
 CAPTURE$ ( xt -- a n ) what xt prints, as a string (63 at most)
 HEAD     ( a n -- ) the pane blank, a heading in PEACH, then MINT
-DO-SYSTEM  the processor, the memory, the screen, the date and time,
-         how long it runs, the card: into pane 0
+P-KB     ( u -- ) u bytes in KB      P-TAB  a new line, to the values
+P-HEAPS  the dictionary (free), the FORTH heap (HEAP-STATS: its size,
+         the blocks in use and their bytes, what is free, the largest
+         free block), the Lisp heap (LISP-USED: its size, Scheme's
+         two spaces, what CONS took of the space in use)
+P-TASK   ( task -- ) its line: * the running one, its name (TASK-NAME),
+         AWAKE or ASLEEP, LISP when it has a Lisp stack (L0)
+P-TASKS  every task of the ring, from OPERATOR
+DO-SYSTEM  the processor, the memory and the heaps, the screen, the
+         date and time, how long it runs, the card, the tasks: pane 0
 DO-FILES   DIR: the current directory, as FILE shows it
 
 The scan draws into a graphics pane: circles (the midpoint

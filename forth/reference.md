@@ -1,6 +1,6 @@
 # mp32 FORTH word reference
 
-Every word, 736 in all, by vocabulary: FORTH (329), COMPUTER (196), EDITOR (102), FILE (74), ROOT (11), SYSTEM (24).
+Every word, 742 in all, by vocabulary: FORTH (333), COMPUTER (196), EDITOR (102), FILE (74), ROOT (11), SYSTEM (26).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `editor.fs` and `source/file.fb` (the words written in
@@ -18,7 +18,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## FORTH
 
-329 words.
+333 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -58,7 +58,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `."` | `( "ccc"" -- )` | I C | Compile a string to print. |
 | `.(` | `( "ccc)" -- )` | I | Print the text up to ')' immediately. |
 | `.FORMATS` | `( -- )` | F | the kinds and the formats: the kind, its name, the format, its name (the extension EXT>KIND takes) |
-| `.MEMORY` | `( -- )` | F | the dictionary, the FORTH heap (its blocks in use and their bytes, the bytes free, the largest free block) and the Lisp heap |
+| `.MEMORY` | `( -- )` | F | the dictionary, the FORTH heap (its blocks in use and their bytes, the bytes free, the largest free block) and the Lisp heap (what CONS took) |
 | `.NAME` | `( xt -- )` | F | the name of a word |
 | `.R` | `( n w -- )` |  | Print a signed number right-aligned in w columns. |
 | `.S` | `( -- )` |  | Print the stack, bottom first, without changing it. |
@@ -195,6 +195,8 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `GET-CURRENT` | `( -- wid )` | F | the word list new definitions go into |
 | `HALT` | `( task -- )` | F | the task stops for good: its code becomes (HALTED), at its next turn |
 | `HEADER` | `( a n -- )` |  | Make a header named a n in CURRENT; HERE is its xt. |
+| `HEAP-CHECK` | `( -- b \| 0 )` | F | the first block of the FORTH heap whose header is not whole (0: none, the heap is sound) |
+| `HEAP-STATS` | `( -- used n free big )` | F | the FORTH heap: the bytes of data in its n blocks in use, the bytes free and the largest free block's (up to a damaged block: HEAP-CHECK) |
 | `HERE` | `( -- a )` |  | The next free address of the dictionary. |
 | `HEX` | `( -- )` |  | Set BASE to 16. |
 | `HIS` | `( task user -- a )` | F | that task's copy of a user variable: TIMER BASE HIS @ |
@@ -226,6 +228,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `LEAVE` | `( -- )` | I C | Leave the innermost DO loop at once. |
 | `LINE` | `( n -- addr )` |  | Address of line n (0..55) of block SCR. |
 | `LINK` | `( -- a )` | F | User variable: the next task's UP; the tasks are a ring through it |
+| `LISP-USED` | `( -- u size n )` | F | the Lisp heap: the bytes CONS (and Scheme's ALLOC) took of size; n 1: the whole heap is one space (HLIM at its end), n 2: Scheme's, the space in use, half of it (HEAP-INIT) |
 | `LIST` | `( u -- )` |  | Show source block u: 56 lines of 72 characters; sets SCR. |
 | `LITERAL` | `( x -- )` | I C | Compile x as a literal. |
 | `LOAD` | `( u -- )` |  | Interpret source block u (and the blocks it CHAINs to). Its buffer is kept for it while its text is read, so a LOAD in it (and BLOCK) does not take it: LOADs nest (3 deep: 4 buffers; deeper THROW -275). |
@@ -307,6 +310,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `SYSTEM` | `( -- )` | F | the word list SYSTEM (the system's variables) in place of the first of the search order |
 | `SYSTEM-WORDLIST` | `( -- wid )` |  | The word list SYSTEM: the system's variables (CONTEXT, #ORDER, CURRENT, VOC-LINK). |
 | `TASK` | `( "name" -- )` | F | a background task: its user area, HOLD and PAD (128 bytes each, for number output), its stacks; in the ring, asleep. name gives its UP |
+| `TASK-NAME` | `( task -- a n )` | F | the task's name: of TASK name (NAME), OPERATOR's |
 | `TERMINAL` | `( "name" -- )` | F | a task that can run the interpreter: as TASK, with a TIB, WORD's buffer, HOLD and PAD of 256 bytes each |
 | `THEN` | `( -- )` | I C | End an IF. |
 | `THROW` | `( n -- )` |  | 0: nothing; else return to the innermost CATCH with n (no CATCH: the message and QUIT). |
@@ -765,15 +769,17 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## SYSTEM
 
-24 words.
+26 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
 | `#ORDER` | `( -- a )` |  | User variable: how many word lists of CONTEXT are searched (1 .. 8). |
-| `(HEAP-BIG)` | `( -- a )` | F | Variable: .MEMORY finds the largest free block there |
-| `(HEAP-FREE)` | `( -- a )` | F | Variable: .MEMORY counts the bytes free there |
-| `(HEAP-N)` | `( -- a )` | F | Variable: .MEMORY counts the blocks in use there |
-| `(HEAP-USED)` | `( -- a )` | F | Variable: .MEMORY counts the bytes in use there |
+| `(CONS-HLIM)` | `( -- x )` | F | the CONS heap's limit HLIM: the last L at which CONS allocates |
+| `(CONS-L)` | `( -- x )` | F | the CONS heap's pointer L: the next cell + 1 (tagged) |
+| `(HEAP-BIG)` | `( -- a )` | F | Variable: HEAP-STATS finds the largest free block there |
+| `(HEAP-FREE)` | `( -- a )` | F | Variable: HEAP-STATS counts the bytes free there |
+| `(HEAP-N)` | `( -- a )` | F | Variable: HEAP-STATS counts the blocks in use there |
+| `(HEAP-USED)` | `( -- a )` | F | Variable: HEAP-STATS counts the bytes in use there |
 | `CONTEXT` | `( -- a )` |  | User variable: the search order, 8 cells; CONTEXT @ is searched first (GET-ORDER, SET-ORDER). |
 | `CURRENT` | `( -- a )` |  | User variable: the word list new definitions go into (GET-CURRENT, SET-CURRENT). |
 | `DICT-LIMIT!` | `( a -- )` |  | Move the end of the dictionary and the start of the FORTH heap (ALLOCATE) to a: on a 16-byte line, HERE .. LISP-HEAP @ (else THROW -24); only while the FORTH heap is empty (else THROW -279). The Lisp heap stays. COLD sets the build's split back ($200000). |

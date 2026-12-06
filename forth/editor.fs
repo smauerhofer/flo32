@@ -833,13 +833,17 @@ $A110CA7E CONSTANT HEAP-MAGIC
     DUP HEAP-SIZE  SWAP HEAP-NEXT  DUP HEAP-HI U< IF
         DUP HEAP-USED? IF DROP ELSE HEAP-SIZE + THEN
     ELSE DROP THEN ;
-// (HEAP-USED) ( -- a ) Variable: .MEMORY counts the bytes in use there
+// (CONS-L) ( -- x ) the CONS heap's pointer L: the next cell + 1 (tagged)
+: (CONS-L) ( -- x )  [ $02 C, $4C C, $63 C, ] ;
+// (CONS-HLIM) ( -- x ) the CONS heap's limit HLIM: the last L at which CONS allocates
+: (CONS-HLIM) ( -- x )  [ $02 C, $4C C, $6B C, ] ;
+// (HEAP-USED) ( -- a ) Variable: HEAP-STATS counts the bytes in use there
 VARIABLE (HEAP-USED)
-// (HEAP-N) ( -- a ) Variable: .MEMORY counts the blocks in use there
+// (HEAP-N) ( -- a ) Variable: HEAP-STATS counts the blocks in use there
 VARIABLE (HEAP-N)
-// (HEAP-FREE) ( -- a ) Variable: .MEMORY counts the bytes free there
+// (HEAP-FREE) ( -- a ) Variable: HEAP-STATS counts the bytes free there
 VARIABLE (HEAP-FREE)
-// (HEAP-BIG) ( -- a ) Variable: .MEMORY finds the largest free block there
+// (HEAP-BIG) ( -- a ) Variable: HEAP-STATS finds the largest free block there
 VARIABLE (HEAP-BIG)
 FORTH-WORDLIST SET-CURRENT
 
@@ -874,23 +878,43 @@ FORTH-WORDLIST SET-CURRENT
     R> DROP  HEAP-SIZE 16 - OVER MIN >R
     ALLOCATE IF R> 2DROP -61 EXIT THEN
     2DUP R> MOVE  SWAP FREE DROP 0 ;
-// .MEMORY ( -- ) the dictionary, the FORTH heap (its blocks in use and their bytes, the
-// bytes free, the largest free block) and the Lisp heap
-: .MEMORY ( -- )
-    BASE @ >R  0 (HEAP-USED) !  0 (HEAP-N) !  0 (HEAP-FREE) !  0 (HEAP-BIG) !
+// HEAP-CHECK ( -- b | 0 ) the first block of the FORTH heap whose header is not whole
+// (0: none, the heap is sound)
+: HEAP-CHECK ( -- b | 0 )
     HEAP-LO BEGIN DUP HEAP-HI U< WHILE
-        DUP HEAP-OK? 0= IF CR ." FORTH heap damaged at " HEX U. R> BASE ! EXIT THEN
-        DUP HEAP-SIZE  OVER HEAP-USED? IF
-            16 - (HEAP-USED) +!  1 (HEAP-N) +!
-        ELSE 16 - DUP (HEAP-FREE) +!  (HEAP-BIG) @ MAX (HEAP-BIG) ! THEN
-        HEAP-NEXT
+        DUP HEAP-OK? 0= IF EXIT THEN  HEAP-NEXT
+    REPEAT DROP 0 ;
+// HEAP-STATS ( -- used n free big ) the FORTH heap: the bytes of data in its n blocks in
+// use, the bytes free and the largest free block's (up to a damaged block: HEAP-CHECK)
+: HEAP-STATS ( -- used n free big )
+    0 (HEAP-USED) !  0 (HEAP-N) !  0 (HEAP-FREE) !  0 (HEAP-BIG) !
+    HEAP-LO BEGIN DUP HEAP-HI U< WHILE
+        DUP HEAP-OK? 0= IF DROP HEAP-HI ELSE
+            DUP HEAP-SIZE 16 -  OVER HEAP-USED? IF
+                (HEAP-USED) +!  1 (HEAP-N) +!
+            ELSE DUP (HEAP-FREE) +!  (HEAP-BIG) @ MAX (HEAP-BIG) ! THEN
+            HEAP-NEXT THEN
     REPEAT DROP
-    DECIMAL CR ." dictionary  " HERE HEX U. DECIMAL UNUSED U. ." bytes free"
+    (HEAP-USED) @ (HEAP-N) @ (HEAP-FREE) @ (HEAP-BIG) @ ;
+// LISP-USED ( -- u size n ) the Lisp heap: the bytes CONS (and Scheme's ALLOC) took of
+// size; n 1: the whole heap is one space (HLIM at its end), n 2: Scheme's, the space in
+// use, half of it (HEAP-INIT)
+: LISP-USED ( -- u size n )
+    (CONS-L) 1-  $770000 HEAP-HI -
+    (CONS-HLIM) $770000 7 - = IF  SWAP HEAP-HI - SWAP 1 EXIT THEN
+    2/ -8 AND >R  HEAP-HI  OVER HEAP-HI R@ + U>= IF R@ + THEN  -  R> 2 ;
+// .MEMORY ( -- ) the dictionary, the FORTH heap (its blocks in use and their bytes, the
+// bytes free, the largest free block) and the Lisp heap (what CONS took)
+: .MEMORY ( -- )
+    BASE @ >R  DECIMAL
+    CR ." dictionary  " HERE HEX U. DECIMAL UNUSED U. ." bytes free"
     CR ." FORTH heap  " HEAP-LO HEX U. ." .. " HEAP-HI U. DECIMAL
-    (HEAP-N) @ U. ." blocks, " (HEAP-USED) @ U. ." bytes in use, "
-    (HEAP-FREE) @ U. ." free, the largest block " (HEAP-BIG) @ U.
+    HEAP-STATS 2SWAP U. ." blocks, " U. ." bytes in use, "
+    SWAP U. ." free, the largest block " U.
+    HEAP-CHECK ?DUP IF CR ." FORTH heap damaged at " HEX U. DECIMAL THEN
     CR ." Lisp heap   " HEAP-HI HEX U. ." .. " $770000 U. DECIMAL
-    $770000 HEAP-HI - U. ." bytes"  R> BASE ! ;
+    $770000 HEAP-HI - U. ." bytes, "  LISP-USED 2 = IF ." Scheme's space: " THEN
+    SWAP U. ." in use of " U.  R> BASE ! ;
 
 // ================================================================ tasks
 // The task words (tasks.md): cooperative, round robin, as polyFORTH has them. A task is
@@ -1000,11 +1024,13 @@ $770044 CONSTANT KEYS
 : RELEASE ( facility -- )  DUP @ UP@ = IF 0 SWAP ! ELSE DROP THEN ;
 // .NAME ( xt -- ) the name of a word
 : .NAME ( xt -- )  DUP 4 - @ 27 RSHIFT TUCK - 4 - SWAP TYPE ;
+// TASK-NAME ( task -- a n ) the task's name: of TASK name (NAME), OPERATOR's
+: TASK-NAME ( task -- a n )
+    20 + @ ?DUP IF DUP 4 - @ 27 RSHIFT TUCK - 4 - SWAP ELSE S" OPERATOR" THEN ;
 // .TASK ( task -- ) one line: the task's name, awake or asleep, its Lisp stack
 : .TASK ( task -- )
     DUP UP@ = IF ." * " ELSE 2 SPACES THEN
-    DUP 20 + @ ?DUP IF DUP .NAME 4 - @ 27 RSHIFT ELSE ." OPERATOR" 8 THEN
-    16 SWAP - 0 MAX SPACES
+    DUP TASK-NAME DUP >R TYPE  16 R> - 0 MAX SPACES
     DUP -128 + @ IF ." awake " ELSE ." asleep" THEN
     36 + @ IF ."  Lisp stack" THEN ;
 // .TASKS ( -- ) the ring, from OPERATOR: each task's name, awake or asleep; * the

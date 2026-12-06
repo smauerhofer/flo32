@@ -37,7 +37,8 @@ mode RAM and the palette it leaves.)
 | a confirmation | Left, Right, Tab and Enter; Y, N; ESC cancels | a click on a button |
 | a pop-up menu | Up, Down, Enter, a letter; ESC: none | a click on a label; elsewhere: none |
 
-The main menu: **SYSTEM** (the processor, the memory, the date, the card),
+The main menu: **SYSTEM** (the processor, the memory: the dictionary, the FORTH heap
+and the Lisp heap, the date, the card, the tasks),
 **BROWSE** (the directories), **FILES** (`DIR`), **FORTH** (the console), **LAYOUT**
 (a pop-up menu of the seven), **SCAN** (graphics in a pane), **EXIT** (a
 confirmation). The layouts with two menus have a second one: TIME (a status
