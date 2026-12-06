@@ -146,7 +146,7 @@ ALSO GUI S-MINE GUI-RUN PREVIOUS
 | `SHADE` `FULL` | ( c level -- n ), ( c -- n ) | a colour's palette number: level 0 .. 8, full |
 | `ORANGE LAVENDER PINK MINT PEACH BLUE RED YELLOW` | ( -- c ) | the colours, 0 .. 7 |
 
-The shadow blocks (10001, 10003, ...) say what each word does: `10000 DOC`, or F12 in
+The shadow blocks (10001, 10003, ...) say what each word does: `10000 DOC`, or F10 in
 the editor.
 
 ## LEDIT: the block editor
@@ -165,10 +165,10 @@ make send-ledit PORT=COM4       build/ledit.blk, then the terminal
 > 1030 LEDIT                    edits block 1030
 ```
 
-The text is as far right as it goes (x 64 .. 639). The top bar: the block, its title,
-the next block, the language (FORTH or SCHEME: the block's format); it turns red while
-there are changes not written. The bottom bar:
-INSERT / OVERWRITE, the line and the column, CHANGED. The menu in the left bar
+The text is as far right as it goes (x 64 .. 639). The top bar: the block and its
+title; it turns red while there are changes not written. The bottom bar: INSERT /
+OVERWRITE, the line and the column, NEXT and the block `LOAD` goes on with, the type
+(BLOCK, PART, APP, DOC), the language (FORTH or SCHEME: the block's format), CHANGED. The menu in the left bar
 (lavender, the frame orange): a button for each key, the key on the first line, what
 it does on the second (cut to 5 characters: RESTO, SHADO); a click on one is that key.
 A click on the text or the title puts the cursor there.
@@ -182,8 +182,9 @@ A click on the text or the title puts the cursor there.
 | F7 | the block's type: block, part, app, doc |
 | F8 | the details: version, shadow block, type, language, when it was written (new) |
 | F9 | the block's language: FORTH or Scheme (its format; `../../forth/lisp.md`) |
-| F10, ESC, an elbow | exit; with changes not written a confirmation first |
-| F11 F12 | the shadow block (asked in a pop-up), go to it and back |
+| F10 | go to the shadow block and back |
+| F11 | the shadow block (asked in a pop-up) |
+| F12, ESC, an elbow | exit; with changes not written a confirmation first |
 | Page Up / Page Down | the block 2 before / after (not with changes) |
 | Insert | insert / overwrite |
 

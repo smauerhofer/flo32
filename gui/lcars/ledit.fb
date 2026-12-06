@@ -34,11 +34,10 @@ LEDIT is EDIT in LCARS: block u on the whole screen, in a frame of
 bars and elbows. The keys are EDIT's: F1 title / text, F2 write, F3
 restore, F4 the next block, F5 F6 insert / delete a line, F7 the type,
 F8 the block's details (new), F9 the language (FORTH, Scheme), F10
-exit, F11 the shadow block, F12 go
-to it, Page Up / Page Down the block 2 before / after, Insert insert /
-overwrite. ESC or a click on an elbow is F10. A click on the text or
-the title puts the cursor there, a click on a key in the menu on the
-left is that key.
+go to the shadow block, F11 set it, F12 exit, Page Up / Page Down the
+block 2 before / after, Insert insert / overwrite. ESC or a click on
+an elbow is F12. A click on the text or the title puts the cursor
+there, a click on a key in the menu on the left is that key.
 
 (NEED-LCARS) ( -- ) the vocabulary GUI is there (FORTH has it), or
          10000 LOAD loads LCARS: GUI-CODE is -1 meanwhile, so its last
@@ -58,6 +57,11 @@ VARIABLE LE-BLK   VARIABLE LE-OLD
 44 CONSTANT LE-W                // the left bar: 5 characters
 : HDR@ ( off -- x )  ED-BUF + @ ;    // a cell of the block's header
 : HDR! ( x off -- )  ED-BUF + ! ;
+: LE-TYPE ( -- a n )   // the block's type (byte 56), 5 characters
+    ED-BUF 56 + C@ DUP 4 > IF DROP 3 THEN 5 *
+    S" BLOCKPART APP  ?    DOC  " DROP + 5 ;
+: LE-LANG ( -- a n )   // its language (the format, byte 57), 6
+    ED-BUF 57 + C@ 2 MIN 6 *  S" FORTH SCHEME?     " DROP + 6 ;
 : L-EDIT ( -- )   // LEDIT's layout (FIXED)
     LE-W V-W !
     8 2 0 ORANGE ELBOW+   8 454 2 ORANGE ELBOW+   8 26 428 ORANGE VBAR
@@ -75,31 +79,25 @@ VARIABLE SX  VARIABLE LE-Y  VARIABLE LE-C
 : SEP ( -- )   // a black line 4 after the text
     SX @ 4 + LE-Y @ 2 H-H SEG  10 SX +! ;
 
-// the top bar: block, title, next block; drawn when one changed
+// the top bar: block, title; drawn when one changed
 CREATE LT-TITLE 32 ALLOT     // the title as it was drawn, and the
-VARIABLE LT-BLK  VARIABLE LT-NEXT  VARIABLE LT-CHG  VARIABLE LT-T
-VARIABLE LT-LANG
-: LE-LANG ( -- a n )   // the block's language (format, byte 57)
-    ED-BUF 57 + C@ DUP 0= IF DROP S" FORTH" EXIT THEN
-    1 = IF S" SCHEME" ELSE S" ?" THEN ;
+VARIABLE LT-BLK  VARIABLE LT-CHG  VARIABLE LT-T
 : SAME? ( a1 a2 n -- f )   // n bytes the same
     0 ?DO OVER I + C@ OVER I + C@ <> IF 2DROP FALSE UNLOOP EXIT THEN
     LOOP 2DROP TRUE ;
 : LT-NOW ( -- t )   // where the title's cursor is (-1: in the text)
     ED-TITLE? @ IF ED-TCOL @ ELSE -1 THEN ;
 : LE-TOP? ( -- f )   // the top bar shows something else now
-    ED-BLK @ LT-BLK @ <>  36 HDR@ LT-NEXT @ <> OR
+    ED-BLK @ LT-BLK @ <>
     ED-CHANGED? @ LT-CHG @ <> OR  LT-NOW LT-T @ <> OR
-    ED-BUF 57 + C@ LT-LANG @ <> OR
     ED-TITLE LT-TITLE 32 SAME? 0= OR ;
 : LE-TOP ( -- )
     LE-TOP? 0= IF EXIT THEN
-    ED-BLK @ LT-BLK !  36 HDR@ LT-NEXT !  ED-CHANGED? @ LT-CHG !
-    LT-NOW LT-T !  ED-TITLE LT-TITLE 32 MOVE  ED-BUF 57 + C@ LT-LANG !
+    ED-BLK @ LT-BLK !  ED-CHANGED? @ LT-CHG !
+    LT-NOW LT-T !  ED-TITLE LT-TITLE 32 MOVE
     2 ED-CHANGED? @ IF RED ELSE ORANGE THEN BAR-AT
     ED-BLK @ 5 PART#R SEP
     ED-TITLE 32 PART SEP
-    S" NEXT " PART 36 HDR@ PART# SEP  LE-LANG PART SEP
     ED-TITLE? @ IF                      // the title's cursor
         LE-C @ FULL 0 G-COLOURS
         ED-TITLE ED-TCOL @ + C@  LE-TX ED-TCOL @ 8 * +  4 GLYPH
@@ -111,6 +109,9 @@ LE-OLD   the cursor's line when it was drawn last
 LE-TX    the title's x in the top bar (after the block number, 5
          digits; a longer one moves the title, its clicks are off)
 LE-W     the left bar's width: 44, labels of 5 characters
+LE-TYPE  ( -- a n ) the block's type: BLOCK PART APP DOC (5 characters)
+LE-LANG  ( -- a n ) its language: FORTH SCHEME (the format, byte 57; F9,
+         EDITOR's ED-NEXT-LANG, switches it), 6 characters
 HDR@ HDR! ( off -- x ) ( x off -- ) a cell of the header in ED-BUF:
          +36 the next block, +40 the shadow block, +44 the version,
          +52 last modified (memory.md: a source block)
@@ -127,14 +128,11 @@ PART     ( a n -- ) text at SX      PART# ( u -- ) a number
 PART#R   ( u w -- ) a number on the right of w characters
 SEP      ( -- ) the black line, 4 pixels after the text
 LE-TOP   ( -- ) the top bar: the block, the title (its cursor, in
-         the colours swapped, when F1 put the keys there), NEXT and
-         the next block, the language (LE-LANG: FORTH or SCHEME, the
-         format); the bar is RED while there are changes not
+         the colours swapped, when F1 put the keys there); the bar is
+         RED while there are changes not
          written. Only when something of it changed: LT-... keep what
          it shows (LE-TOP? compares); LT-BLK 0 draws it again
 SAME?    ( a1 a2 n -- f ) n bytes the same at a1 and a2
-LE-LANG  ( -- a n ) the block's language: FORTH, SCHEME (the format,
-         byte 57; EDITOR's ED-NEXT-LANG, F9, switches it)
 LT-NOW   ( -- t ) the title's cursor, -1 when the keys go to the text
          (LT-BLK -1 draws the bar again: LE-INIT)
 
@@ -142,8 +140,8 @@ LT-NOW   ( -- t ) the title's cursor, -1 when the keys go to the text
 // the bottom bar: the keys, each hot (codes 100 ..)
 CREATE LE-LABELS
 16 ," TITLE"  16 ," SAVE"  16 ," RESTORE"  16 ," NEXT"  16 ," +LINE"
-16 ," -LINE"  16 ," TYPE"  16 ," INFO"  16 ," LANG"  16 ," EXIT"
-16 ," SHAD#"  16 ," SHADOW"
+16 ," -LINE"  16 ," TYPE"  16 ," INFO"  16 ," LANG"  16 ," SHADOW"
+16 ," SHAD#"  16 ," EXIT"
 CREATE LE-CODES
 K-F1 , K-F1 1 + , K-F1 2 + , K-F1 3 + , K-F1 4 + , K-F1 5 + ,
 K-F1 6 + , K-F1 7 + , K-F1 8 + , K-F1 9 + , K-F1 10 + , K-F1 11 + ,
@@ -165,29 +163,39 @@ K-F1 6 + , K-F1 7 + , K-F1 8 + , K-F1 9 + , K-F1 10 + , K-F1 11 + ,
 
 // the bottom bar: its labels once, then the fields that changed
 VARIABLE LB-MODE  VARIABLE LB-ROW  VARIABLE LB-COL  VARIABLE LB-CHG
+VARIABLE LB-NEXT  VARIABLE LB-TYPE  VARIABLE LB-LANG
+// NEW? ( x a -- x f ) x is not what variable a holds: a takes it
+: NEW? ( x a -- x f )  2DUP @ = IF DROP 0 EXIT THEN OVER SWAP ! -1 ;
 : FIELD ( a n x -- )  468 ORANGE BAR-TEXT ;   // text in it at x
 : LINE| ( x -- )  466 2 H-H SEG ;              // a black line at x
-: FIELD# ( u x -- )   // u in 2 columns, on the right
-    >R  S"   " R@ FIELD  0 <# #S #>  2 OVER - 8 * R> + FIELD ;
+: FIELD#W ( u x w -- )   // u in w columns (7 at most), on the right
+    2DUP S"        " DROP -ROT SWAP FIELD
+    ROT 0 <# #S #>  ROT OVER - 8 *  >R ROT R> + FIELD ;
+: FIELD# ( u x -- )  2 FIELD#W ;
 : LE-BOTTOM-ALL ( -- )   // the bar, the labels; the fields after it
     466 ORANGE BAR-AT  146 LINE|  S" LINE" 152 FIELD  212 LINE|
-    S" COLUMN" 218 FIELD  294 LINE|
-    1 LB-MODE !  -1 LB-ROW !  -1 LB-COL !  1 LB-CHG ! ;
+    S" COLUMN" 218 FIELD  294 LINE|  S" NEXT" 300 FIELD  400 LINE|
+    450 LINE|  508 LINE|
+    1 LB-MODE !  -1 LB-ROW !  -1 LB-COL !  1 LB-CHG !
+    -1 LB-NEXT !  -1 LB-TYPE !  -1 LB-LANG ! ;
 : LE-BOTTOM ( -- )   // only the fields that changed
     ED-INSERT? @ DUP LB-MODE @ <> IF DUP LB-MODE !
         IF S" INSERT   " ELSE S" OVERWRITE" THEN 70 FIELD
     ELSE DROP THEN
     ED-ROW @ DUP LB-ROW @ <> IF DUP LB-ROW ! 192 FIELD# ELSE DROP THEN
     ED-COL @ DUP LB-COL @ <> IF DUP LB-COL ! 274 FIELD# ELSE DROP THEN
+    36 HDR@ LB-NEXT NEW? IF 340 7 FIELD#W ELSE DROP THEN
+    ED-BUF 56 + C@ LB-TYPE NEW? NIP IF LE-TYPE 406 FIELD THEN
+    ED-BUF 57 + C@ LB-LANG NEW? NIP IF LE-LANG 456 FIELD THEN
     ED-CHANGED? @ DUP LB-CHG @ <> IF DUP LB-CHG !
-        IF S" CHANGED" 300 FIELD 360 LINE|
-        ELSE 300 466 62 H-H ORANGE RECT THEN
+        IF S" CHANGED" 514 FIELD 574 LINE|
+        ELSE 514 466 62 H-H ORANGE RECT THEN
     ELSE DROP THEN ;
 
 @shadow
 LE-LABELS  the keys' labels (counted strings of 16 bytes), LE-CODES
-         the keys they are: F1 .. F8, F10, F11, F12
-LE-FKEY  ( i -- a n ) key i's name: F1 .. F8, F10, F11, F12
+         the keys they are: F1 .. F12
+LE-FKEY  ( i -- a n ) key i's name: F1 .. F12
 LE-RIGHT ( a n y -- ) a button's line at y: black on LAVENDER, on the
          right (2 pixels from the bar's edge), cut to 5 characters
 LE-KEYS  ( -- ) the keys' menu in the left bar, LAVENDER (the frame is
@@ -195,17 +203,22 @@ LE-KEYS  ( -- ) the keys' menu in the left bar, LAVENDER (the frame is
          its key on the first line, what it does on the second (cut:
          RESTO, SHADO); each hot (codes 100 .. 110: LE-KEY takes them
          as the keys)
-The bottom bar: INSERT / OVERWRITE, LINE nn, COLUMN nn, CHANGED, each
-field in a place of its own; only a field that changed is drawn.
+The bottom bar: INSERT / OVERWRITE, LINE nn, COLUMN nn, NEXT n (the
+block LOAD goes on with), the type, the language, CHANGED, each field
+in a place of its own; only a field that changed is drawn.
+NEW?     ( x a -- x f ) x differs from what variable a holds (a takes
+         it): the field shows something else now
 FIELD    ( a n x -- ) text in the bottom bar at x (black on ORANGE:
          spaces wipe what was there)
 LINE|    ( x -- ) a black line in it at x
-FIELD#   ( u x -- ) a number in 2 columns there, on the right
-LE-BOTTOM-ALL ( -- ) the bar, LINE and COLUMN, the lines; LB-... as
-         nothing shown (LE-INIT)
+FIELD#W  ( u x w -- ) a number in w columns (7 at most) there, on
+         the right; FIELD# ( u x -- ) in 2
+LE-BOTTOM-ALL ( -- ) the bar, LINE, COLUMN and NEXT, the lines;
+         LB-... as nothing shown (LE-INIT)
 LE-BOTTOM ( -- ) the fields whose value changed (LB-... keep what is
-         shown): the mode, the line, the column, CHANGED (its place
-         wiped when there are no changes)
+         shown): the mode, the line, the column, the next block, the
+         type, the language, CHANGED (its place wiped when there are
+         no changes)
 
 @block title="LEDIT: text" type=part
 // the text: green as EDIT's, the cursor's character flashing
@@ -268,7 +281,7 @@ VARIABLE AK-FRESH
     >R ASK# IF R@ HDR@ OVER <> IF R@ HDR! ED-CHANGE ELSE DROP THEN
     THEN R> DROP ;
 
-: LE-EXIT ( -- )   // F10, ESC, an elbow: with changes, ask first
+: LE-EXIT ( -- )   // F12, ESC, an elbow: with changes, ask first
     ED-CHANGED? @ IF
         S" NOT WRITTEN: LEAVE ANYWAY?" CONFIRM? 0= IF EXIT THEN
     THEN BACK ;
@@ -293,8 +306,8 @@ AK-FIELD ( -- ) the number in its field (MINT)
 AK-KEY   ( x -- r ) what a key does: 0 Enter, -1 ESC, -2 go on
 LE-SET   ( a n u0 off -- ) F4, F11: a block number asked (a n the
          question), into the header at off when it is another one
-LE-EXIT  ( -- ) F10, ESC, a click on an elbow: leave; with changes
-         not written a confirmation first (EDIT: F10 twice)
+LE-EXIT  ( -- ) F12, ESC, a click on an elbow: leave; with changes
+         not written a confirmation first (EDIT: F12 twice)
 (INFO)   ( -- ) the version, the shadow block (a shadow block: its
          source block), the type, the language, when it was written
          (.STAMP)
@@ -320,10 +333,10 @@ LE-TITLE-CLICK ( -- ) the title's cursor where the pointer is
     DUP K-F1 6 + = IF DROP ED-NEXT-TYPE EXIT THEN
     DUP K-F1 7 + = IF DROP LE-INFO EXIT THEN
     DUP K-F1 8 + = IF DROP ED-NEXT-LANG EXIT THEN
-    DUP K-F1 9 + = IF DROP LE-EXIT EXIT THEN
+    DUP K-F1 9 + = IF DROP ED-FLIP EXIT THEN
     DUP K-F1 10 + = IF DROP
         S" SHADOW BLOCK (0: NONE)" ED-SHADOW-U0 40 LE-SET EXIT THEN
-    DUP K-F1 11 + = IF DROP ED-FLIP EXIT THEN
+    DUP K-F1 11 + = IF DROP LE-EXIT EXIT THEN
     DUP K-PRIOR = IF DROP ED-BACK EXIT THEN
     DUP K-NEXT = IF DROP ED-ON EXIT THEN
     DUP K-INSERT = IF DROP ED-INSERT? @ 0= ED-INSERT? ! EXIT THEN
@@ -356,7 +369,7 @@ LE-DO    ( x -- ) a key or a click: on the text or the title the
          (EDITOR's words do the work: ED-SAVE ED-RESTORE ED-INS-LINE
          ED-DEL-LINE ED-NEXT-TYPE ED-FLIP ED-BACK ED-ON ED-TITLE-KEY
          ED-TEXT-KEY); F4 and F11 ask with ASK#, F8 is LE-INFO, F9
-         ED-NEXT-LANG (the language: FORTH or Scheme), F10 LE-EXIT
+         ED-NEXT-LANG (the language: FORTH or Scheme), F12 LE-EXIT
 LE-KEY   ( x -- ) S-EDIT's handler: LE-DO, then LE-DRAW
 LE-INIT  ( -- ) S-EDIT's init: the block into ED-BUF (ED-LOAD), insert
          mode, ESC and the elbows LE-EXIT (G-BACK), the text and the
