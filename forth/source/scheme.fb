@@ -1,11 +1,11 @@
-scheme.fb: Scheme on the mp32, written in FORTH (steps 1-3: values, the
-heap and its garbage collector, the reader, the printer, a REPL that
-reads a datum and writes it back; eval comes next).
+scheme.fb: Scheme on the mp32, written in FORTH: values, the heap and
+its garbage collector, the reader, the printer, eval with the special
+forms, closures and tail calls, the first primitives, a REPL.
 
   make blocks FB=source/scheme.fb FIRST=5000 PORT=COM4
   on the board:  5000 RECEIVE   then  5000 LOAD   (loads it, starts it)
 
-5000 LOAD loads the words once (blocks 5002 .. 5016; again: only
+5000 LOAD loads the words once (blocks 5002 .. 5028; again: only
 started) and starts SCHEME, the REPL: "scheme> " asks for a datum,
 ".. " for the rest of one that goes on over more lines; (exit) goes back
 to FORTH.
@@ -24,18 +24,18 @@ SCHEME is in FORTH.
 These lines, before the first @block, are a comment: they stay on the PC.
 
 @block title="Scheme" type=app next=0
-// Scheme: 5000 LOAD loads it once (5002 .. 5016), then starts the
+// Scheme: 5000 LOAD loads it once (5002 .. 5028), then starts the
 // REPL SCHEME; (exit) goes back to FORTH.
 DECIMAL
 [UNDEFINED] SCHEME [IF] BLK @ 2 + LOAD [THEN]       // the words, once
 SCHEME
 @shadow
 Scheme: the app's block. 5000 LOAD (or BROWSE in LCARS) loads the words
-unless SCHEME is there already (blocks 5002 .. 5016, once), then starts
+unless SCHEME is there already (blocks 5002 .. 5028, once), then starts
 the REPL. This block ends the LOAD (next=0): it loads the others itself.
 
 The heap is set up once, when the words are loaded (SCHEME-INIT, block
-5016): what was read or defined stays from one SCHEME to the next. To
+5028): what was read or defined stays from one SCHEME to the next. To
 LOAD a changed Scheme again: a new boot first, else the old words stay.
 
 @block title="Scheme: primitives" type=part
@@ -318,12 +318,11 @@ LVAR OBARRAY
     PAYLOAD #BUCKETS 0 DO NIL OVER I CELLS + ! LOOP DROP ;
 
 // the symbols the reader and the printer need
-LVAR S-QUOTE  LVAR S-QUASI  LVAR S-UNQUOTE  LVAR S-SPLICE  LVAR S-EXIT
+LVAR S-QUOTE  LVAR S-QUASI  LVAR S-UNQUOTE  LVAR S-SPLICE
 : SYMBOLS-INIT ( -- )  MAKE-OBARRAY
     S" quote" INTERN S-QUOTE !  S" quasiquote" INTERN S-QUASI !
     S" unquote" INTERN S-UNQUOTE !
-    S" unquote-splicing" INTERN S-SPLICE !
-    S" exit" INTERN S-EXIT ! ;
+    S" unquote-splicing" INTERN S-SPLICE ! ;
 @shadow
 MAKE-STRING ( a n -- str ) a string object with a copy of a n
 STR      ( str -- a n ) its bytes (in the heap: stale after a GC)
@@ -332,7 +331,7 @@ LENGTH   ( list -- n ) its items; LIST>VECTOR ( list -- vec ) a vector
          of them (the list on the value stack while it allocates)
 
 A symbol: SYM-NAME its name, SYM-VALUE the address of its global
-value (UNBOUND until it is defined; step 4 keeps the top level there).
+value (UNBOUND until it is defined: the top level's variables).
 MAKE-SYMBOL keeps the name on the value stack while it allocates.
 
 OBARRAY  the symbol table (an LVAR): a vector of #BUCKETS lists;
@@ -344,7 +343,7 @@ INTERN   ( a n -- sym ) that symbol, made when it is not there yet:
          after it). The reader gives names in lower case.
 S-QUOTE S-QUASI S-UNQUOTE S-SPLICE  quote quasiquote unquote
          unquote-splicing: the reader makes 'x `x ,x ,@x of them, the
-         printer shows them so again. S-EXIT: exit (the REPL's (exit))
+         printer shows them so again
 
 @block title="Scheme: reader input" type=part
 // the reader's input: a line in LBUF; at its end PEEKC gives a
@@ -485,6 +484,383 @@ READ-HASH  #( #\ #t #true #f #false
 Nothing is allocated between READ-LIST's last READ-ITEM and the CONSes
 but the CONSes themselves; READ-QUOTED's datum is a CONS operand.
 
+@block title="Scheme: environments" type=part
+// the Lisp stack's slots: Ln@ the n-th value from the top, Ln! sets
+: L2@ ( -- x )  [ $02 C, $C4 C, $A0 C, $6D C, $08 C, ] ;  5 INLINE
+: L3@ ( -- x )  [ $02 C, $C4 C, $A0 C, $6D C, $0C C, ] ;  5 INLINE
+: L4@ ( -- x )  [ $02 C, $C4 C, $A0 C, $6D C, $10 C, ] ;  5 INLINE
+: L1! ( x -- )  [ $C5 C, $A0 C, $6D C, $04 C, $03 C, ] ;  5 INLINE
+: L2! ( x -- )  [ $C5 C, $A0 C, $6D C, $08 C, $03 C, ] ;  5 INLINE
+: L3! ( x -- )  [ $C5 C, $A0 C, $6D C, $0C C, $03 C, ] ;  5 INLINE
+: LPICK ( i -- x )  CELLS LSP@ + @ ;              // 1: the top
+
+// procedures: a closure (params, body, env), a primitive (xt, the
+// least and most arguments (-1: any), its name)
+3 CONSTANT T-CLOSURE   4 CONSTANT T-PRIM
+: CLOSURE? ( x -- f )  T-CLOSURE TYPE? ;
+: PRIM?    ( x -- f )  T-PRIM TYPE? ;
+: CLO-PARAMS ( clo -- x )  PAYLOAD @ ;
+: CLO-BODY   ( clo -- x )  PAYLOAD CELL+ @ ;
+: CLO-ENV    ( clo -- x )  PAYLOAD 8 + @ ;
+: MAKE-CLOSURE ( params body env -- clo )
+    >L >L >L  12 T-CLOSURE ALLOC
+    L> OVER PAYLOAD !  L> OVER PAYLOAD CELL+ !  L> OVER PAYLOAD 8 + ! ;
+
+VARIABLE 'EVAL
+: EVAL ( x env -- v )  'EVAL @ EXECUTE ;
+
+// an environment: () the global one (the symbols' values), else a
+// list of frames; a frame is a pair whose car is its bindings, a list
+// of (symbol . value)
+: LOOKUP ( sym env -- binding | sym )   // sym: the global value
+    BEGIN DUP PAIR? WHILE
+        DUP CAR CAR
+        BEGIN DUP PAIR? WHILE
+            DUP CAR CAR 3 PICK = IF NIP NIP CAR EXIT THEN  CDR
+        REPEAT DROP CDR
+    REPEAT DROP ;
+: VAR-VALUE ( sym env -- v )
+    OVER >R LOOKUP DUP PAIR? IF CDR ELSE SYM-VALUE @ THEN
+    DUP UNBOUND = IF DROP R> S" unbound variable" ERROR-WITH THEN
+    R> DROP ;
+: VAR-SET ( v sym env -- )
+    OVER >R LOOKUP DUP PAIR? IF SET-CDR! R> DROP EXIT THEN
+    DUP SYM-VALUE @ UNBOUND = IF 2DROP R> S" set!: unbound" ERROR-WITH
+    THEN SYM-VALUE ! R> DROP ;
+: DEFINE-VAR ( v sym env -- )   // a binding in its first frame
+    DUP PAIR? 0= IF DROP SYM-VALUE ! EXIT THEN
+    >L  SWAP CONS  L@ CAR CAR CONS  L> CAR SET-CAR! ;
+@shadow
+L2@ L3@ L4@ ( -- x ) the 2nd .. 4th value of the Lisp stack (L@ the
+         top): LDR3 T, LSP, 4n. L1! L2! L3! ( x -- ) set one: STR3.
+LPICK    ( i -- x ) the i-th (1: the top), for a slot found at run time
+CLOSURE? PRIM?  a closure (T-CLOSURE 3: params, body, env), a primitive
+         (T-PRIM 4: the word's xt (16-aligned: looks like a fixnum to
+         the GC), the least and most arguments, the name)
+MAKE-CLOSURE ( params body env -- clo ) the three on the Lisp stack
+         while it allocates
+EVAL     ( x env -- v ) through 'EVAL ((EVAL), block 5020)
+
+An environment is () (global: each symbol's value) or a list of
+frames, the innermost first; a frame is a pair, its car the bindings
+(symbol . value). A closure call makes one frame (BIND), so does let.
+LOOKUP   ( sym env -- b | sym ) the binding, or sym for the global
+VAR-VALUE ( sym env -- v ) its value; UNBOUND: "unbound variable"
+VAR-SET  ( v sym env -- ) set!; a global must be defined first
+DEFINE-VAR ( v sym env -- ) define: the global value, or a new
+         binding at the front of the first frame (a define inside a
+         body)
+
+@block title="Scheme: apply" type=part
+: TAIL-SEQ ( body -- )   // L: x env: all but the last form evaluated,
+    DUP PAIR? 0= IF S" empty body" ERROR THEN   // x = the last
+    BEGIN DUP CDR PAIR? WHILE
+        >L  L@ CAR  L3@ EVAL DROP  L> CDR
+    REPEAT CAR L1! ;
+: EVAL-SEQ ( body env -- v )   // each form, the last one's value
+    >L >L  UNSPEC
+    BEGIN L@ PAIR? WHILE DROP  L@ CAR L2@ EVAL  L@ CDR L1! REPEAT
+    LDROP LDROP ;
+: EVLIS ( exprs env -- vals )   // the values of the expressions
+    >L >L  0 >R                       // L: exprs env, then values
+    BEGIN L@ PAIR? WHILE
+        L@ CAR  R@ 2 + LPICK EVAL
+        L> SWAP >L  CDR >L  R> 1+ >R
+    REPEAT
+    LDROP  NIL R> 0 ?DO L> SWAP CONS LOOP  LDROP ;
+: BIND ( args clo -- env )   // a frame: its parameters = args
+    >L >L  NIL >L  L3@ CLO-PARAMS >L      // L: params bnds args clo
+    BEGIN L@ PAIR? WHILE
+        L3@ PAIR? 0= IF L4@ S" too few arguments" ERROR-WITH THEN
+        L@ CAR  L3@ CAR  CONS  L2@ CONS L2!
+        L@ CDR L1!  L3@ CDR L3!
+    REPEAT
+    L@ SYMBOL? IF L@ L3@ CONS L2@ CONS L2!           // (a . rest)
+    ELSE L3@ PAIR? IF L4@ S" too many arguments" ERROR-WITH THEN
+    THEN
+    L2@ NIL CONS  L4@ CLO-ENV CONS  LDROP LDROP LDROP LDROP ;
+: ARGC-OK? ( n prim -- f )
+    PAYLOAD 2DUP CELL+ @ UNTAG < IF 2DROP FALSE EXIT THEN
+    8 + @ UNTAG DUP 0< IF 2DROP TRUE EXIT THEN  <= ;
+: APPLY-PRIM ( args prim -- v )
+    2DUP SWAP LENGTH SWAP ARGC-OK?
+    0= IF NIP S" wrong number of arguments" ERROR-WITH THEN
+    PAYLOAD @ EXECUTE ;
+: APPLY-PROC ( args f -- v )   // f applied (not a tail call)
+    DUP PRIM? IF APPLY-PRIM EXIT THEN
+    DUP CLOSURE? 0= IF NIP S" not a procedure" ERROR-WITH THEN
+    DUP >L BIND  L> CLO-BODY SWAP EVAL-SEQ ;
+@shadow
+The Lisp stack holds every value that must live across an evaluation
+(EVAL allocates): EVAL's own x and env, the values being collected.
+TAIL-SEQ ( body -- ) for EVAL (L: x env): the body's forms but the
+         last evaluated, then x = the last: EVAL goes on with it in a
+         loop (a tail call: no return stack used)
+EVAL-SEQ ( body env -- v ) all of them, the last one's value (apply)
+EVLIS    ( exprs env -- vals ) a list of the values; they wait on the
+         Lisp stack (env under them: LPICK), their count on the return
+         stack, then CONSed from the end
+BIND     ( args clo -- env ) the closure's environment with a new
+         frame: (a b) one argument each ("too few", "too many
+         arguments"), a symbol all of them as a list, (a . rest) the
+         rest
+ARGC-OK? ( n prim -- f ) n arguments are what the primitive takes
+APPLY-PRIM ( args prim -- v ) its word: ( args -- v )
+APPLY-PROC ( args f -- v ) a primitive or a closure, not in a tail
+         position (the primitive apply)
+
+@block title="Scheme: special forms" type=part
+LVAR S-IF  LVAR S-DEFINE  LVAR S-SET  LVAR S-LAMBDA  LVAR S-BEGIN
+LVAR S-LET  LVAR S-COND  LVAR S-AND  LVAR S-OR  LVAR S-ELSE
+// each ( -- v TRUE ) a value, or ( -- FALSE ): L1 (x), L2 (env) are
+// set to what EVAL goes on with (a tail call). L: x env
+: F-QUOTE  ( -- v t )  L@ CDR CAR TRUE ;
+: F-IF ( -- v t | f )
+    L@ CDR CAR L2@ EVAL  #F = IF
+        L@ CDR CDR CDR DUP PAIR? 0= IF DROP UNSPEC TRUE EXIT THEN
+    ELSE L@ CDR CDR THEN  CAR L1! FALSE ;
+: F-DEFINE ( -- sym t )   // (define x e), (define (f . params) ..)
+    L@ CDR CAR PAIR? IF
+        L@ CDR CAR CDR  L@ CDR CDR  L2@ MAKE-CLOSURE  L@ CDR CAR CAR
+    ELSE L@ CDR CDR CAR L2@ EVAL  L@ CDR CAR THEN
+    DUP SYMBOL? 0= IF S" bad define" ERROR-WITH THEN
+    L2@ DEFINE-VAR  L@ CDR CAR DUP PAIR? IF CAR THEN TRUE ;
+: F-SET ( -- v t )
+    L@ CDR CDR CAR L2@ EVAL  L@ CDR CAR L2@ VAR-SET  UNSPEC TRUE ;
+: F-LAMBDA ( -- clo t )
+    L@ CDR CAR  L@ CDR CDR  L2@ MAKE-CLOSURE TRUE ;
+: F-BEGIN ( -- v t | f )
+    L@ CDR DUP PAIR? 0= IF DROP UNSPEC TRUE EXIT THEN
+    TAIL-SEQ FALSE ;
+: F-LET ( -- f )   // (let ((v e) ..) body ..): a new frame
+    L@ CDR CAR SYMBOL? IF L@ S" named let: not yet" ERROR-WITH THEN
+    NIL >L  L2@ CDR CAR >L                // L: rest bnds x env
+    BEGIN L@ PAIR? WHILE
+        L@ CAR CDR CAR  L4@ EVAL
+        L@ CAR CAR SWAP CONS  L2@ CONS L2!
+        L@ CDR L1!
+    REPEAT LDROP
+    L@ NIL CONS  L3@ CONS  LDROP  L2!
+    L@ CDR CDR TAIL-SEQ FALSE ;
+: F-COND ( -- v t | f )
+    L@ CDR >L                             // L: clauses x env
+    BEGIN L@ PAIR? WHILE
+        L@ CAR CAR S-ELSE @ = IF L> CAR CDR TAIL-SEQ FALSE EXIT THEN
+        L@ CAR CAR L3@ EVAL  DUP #F <> IF
+            L@ CAR CDR PAIR? 0= IF LDROP TRUE EXIT THEN    // (test)
+            DROP L> CAR CDR TAIL-SEQ FALSE EXIT THEN
+        DROP L@ CDR L1!
+    REPEAT LDROP UNSPEC TRUE ;
+: F-AND ( -- v t | f )
+    L@ CDR DUP PAIR? 0= IF DROP #T TRUE EXIT THEN  >L
+    BEGIN L@ CDR PAIR? WHILE
+        L@ CAR L3@ EVAL #F = IF LDROP #F TRUE EXIT THEN
+        L@ CDR L1!
+    REPEAT L> CAR L1! FALSE ;
+: F-OR ( -- v t | f )
+    L@ CDR DUP PAIR? 0= IF DROP #F TRUE EXIT THEN  >L
+    BEGIN L@ CDR PAIR? WHILE
+        L@ CAR L3@ EVAL DUP #F <> IF LDROP TRUE EXIT THEN DROP
+        L@ CDR L1!
+    REPEAT L> CAR L1! FALSE ;
+@shadow
+The special forms, each a word ( -- v TRUE | FALSE ), with EVAL's x
+and env on the Lisp stack (L@, L2@). TRUE: v is the form's value.
+FALSE: a tail call; the word has set x (and env), EVAL goes on there.
+F-QUOTE  (quote d)
+F-IF     (if c a), (if c a b): a or b in the tail
+F-DEFINE (define x e), (define (f a ...) body ...): its value is the
+         symbol (the REPL shows it)
+F-SET    (set! x e)
+F-LAMBDA (lambda (a b) body ...), (lambda args ...), (lambda (a . r)
+         ...): a closure of the environment it is evaluated in
+F-BEGIN  (begin e ...)
+F-LET    (let ((v e) ...) body ...): the e evaluated, then a new frame
+         (named let: later)
+F-COND   (cond (test e ...) ... (else e ...)); a clause (test) gives
+         the test's value
+F-AND F-OR  the last form in the tail
+
+@block title="Scheme: eval" type=part
+CREATE SPECIALS   // the special forms: the LVAR of the name, the word
+    S-QUOTE , ' F-QUOTE ,   S-IF , ' F-IF ,   S-DEFINE , ' F-DEFINE ,
+    S-SET , ' F-SET ,   S-LAMBDA , ' F-LAMBDA ,   S-BEGIN , ' F-BEGIN ,
+    S-LET , ' F-LET ,   S-COND , ' F-COND ,   S-AND , ' F-AND ,
+    S-OR , ' F-OR ,   0 ,
+: SPECIAL ( x -- xt | 0 )   // the word of a special form's name
+    DUP SYMBOL? 0= IF DROP 0 EXIT THEN
+    SPECIALS BEGIN DUP @ WHILE
+        2DUP @ @ = IF NIP CELL+ @ EXIT THEN  2 CELLS +
+    REPEAT 2DROP 0 ;
+: APPLICATION ( -- v t | f )   // (f a ...): L: x env
+    L@ CAR L2@ EVAL >L                    // L: f x env
+    L2@ CDR L3@ EVLIS                     ( args )
+    L@ PRIM? IF L> APPLY-PRIM TRUE EXIT THEN
+    L@ CLOSURE? 0= IF L@ S" not a procedure" ERROR-WITH THEN
+    L@ BIND  L3!  L> CLO-BODY TAIL-SEQ FALSE ;    // a tail call
+: (EVAL) ( x env -- v )
+    >L >L                                 // L: x env
+    BEGIN
+        L@ SYMBOL? IF L@ L2@ VAR-VALUE TRUE
+        ELSE L@ PAIR? 0= IF
+            L@ DUP NIL = IF S" () is not a form" ERROR-WITH THEN TRUE
+        ELSE L@ CAR SPECIAL ?DUP IF EXECUTE ELSE APPLICATION THEN
+        THEN THEN
+    UNTIL LDROP LDROP ;
+' (EVAL) 'EVAL !
+: EVAL-SYMBOLS ( -- )   // the special forms' names
+    S" if" INTERN S-IF !  S" define" INTERN S-DEFINE !
+    S" set!" INTERN S-SET !  S" lambda" INTERN S-LAMBDA !
+    S" begin" INTERN S-BEGIN !  S" let" INTERN S-LET !
+    S" cond" INTERN S-COND !  S" and" INTERN S-AND !
+    S" or" INTERN S-OR !  S" else" INTERN S-ELSE ! ;
+@shadow
+SPECIALS the special forms: pairs of the address of the LVAR that
+         holds the name's symbol, and the word (F-QUOTE ...); 0 ends
+SPECIAL  ( x -- xt | 0 ) a form whose car is one of the names (a local
+         variable of the same name does not hide it)
+APPLICATION ( -- v t | f ) the operator and the arguments evaluated
+         (EVLIS); a primitive is called, a closure gets its frame (BIND)
+         and its body goes on in EVAL's loop: a tail call
+(EVAL)   ( x env -- v ) x and env on the Lisp stack (L: x env); in a
+         loop: a symbol is looked up, a pair is a special form or an
+         application, anything else is its own value. A special form
+         or a closure's body that ends in a tail call sets x and env
+         and goes round the loop again: (define (loop n) (if (= n 0)
+         'done (loop (- n 1)))) runs for any n in constant space.
+         The non-tail calls (the arguments, the tests) use the FORTH
+         return stack: nesting some hundred deep is fine.
+EVAL-SYMBOLS ( -- ) the names: once, at SCHEME-INIT
+
+@block title="Scheme: primitives 1" type=part
+// a primitive: ( args -- v ), args a fresh list (it may keep it)
+: ARG1 ( args -- x )  CAR ;
+: ARG2 ( args -- x )  CDR CAR ;
+: NUM ( x -- x )  DUP FIXNUM? 0= IF S" not a number" ERROR-WITH THEN ;
+: OVERFLOW ( -- )  S" integer overflow" ERROR ;
+: (T+) ( a b -- c f )  [ $32 C, $02 C, $4B C, $60 C, ] ;  4 INLINE
+: (T-) ( a b -- c f )  [ $33 C, $02 C, $4B C, $60 C, ] ;  4 INLINE
+: P+ ( args -- n )  0 SWAP BEGIN DUP PAIR? WHILE
+        DUP CAR NUM ROT (T+) IF OVERFLOW THEN SWAP CDR REPEAT DROP ;
+: P- ( args -- n )
+    DUP CDR PAIR? 0= IF CAR NUM 0 SWAP (T-) IF OVERFLOW THEN EXIT THEN
+    DUP CAR NUM SWAP CDR BEGIN DUP PAIR? WHILE
+        DUP CAR NUM ROT SWAP (T-) IF OVERFLOW THEN SWAP CDR REPEAT
+    DROP ;
+: FIX* ( a b -- c )  UNTAG SWAP UNTAG M*      ( lo hi )
+    OVER 0< <> IF OVERFLOW THEN
+    DUP $20000000 + $40000000 U< 0= IF OVERFLOW THEN  TAG ;
+: P* ( args -- n )  4 SWAP BEGIN DUP PAIR? WHILE
+        DUP CAR NUM ROT FIX* SWAP CDR REPEAT DROP ;
+: DIV-ARGS ( args -- n d )  DUP ARG1 NUM UNTAG SWAP ARG2 NUM UNTAG
+    DUP 0= IF S" division by zero" ERROR THEN ;
+: P-QUOTIENT  ( args -- q )  DIV-ARGS >R S>D R> SM/REM NIP TAG ;
+: P-REMAINDER ( args -- r )  DIV-ARGS >R S>D R> SM/REM DROP TAG ;
+: P-MODULO    ( args -- r )  DIV-ARGS >R S>D R> FM/MOD DROP TAG ;
+: COMPARE ( args xt -- x )   // xt ( a b -- f ) on each neighbour
+    >R DUP CAR NUM SWAP CDR BEGIN DUP PAIR? WHILE
+        DUP CAR NUM ROT OVER R@ EXECUTE
+        0= IF 2DROP R> DROP #F EXIT THEN  SWAP CDR
+    REPEAT 2DROP R> DROP #T ;
+: P=  ( args -- x )  ['] =  COMPARE ;
+: P<  ( args -- x )  ['] <  COMPARE ;
+: P>  ( args -- x )  ['] >  COMPARE ;
+: P<= ( args -- x )  ['] <= COMPARE ;
+: P>= ( args -- x )  ['] >= COMPARE ;
+: EQUAL? ( a b -- f )
+    2DUP = IF 2DROP TRUE EXIT THEN
+    OVER PAIR? OVER PAIR? AND IF
+        OVER CAR OVER CAR RECURSE 0= IF 2DROP FALSE EXIT THEN
+        CDR SWAP CDR RECURSE EXIT THEN
+    OVER STRING? OVER STRING? AND IF STR ROT STR S= EXIT THEN
+    2DROP FALSE ;
+@shadow
+A primitive's word takes the arguments as a list, ( args -- v ); APPLY-
+PRIM has checked their number. When it allocates, args is on the FORTH
+stack: it takes what it needs out of it first (CONS: its operands).
+NUM      ( x -- x ) "not a number" unless x is a fixnum
+(T+) (T-) ( a b -- c f ) TADD / TSUB, then SET VS: f true on overflow
+         (or a tag that is not 00)
+P+ P- P*  + - * of any number of fixnums; "integer overflow" beyond
+         -2^29 .. 2^29 - 1 (FIX*: M*, then the range checked)
+P-QUOTIENT P-REMAINDER P-MODULO  quotient remainder modulo (SM/REM:
+         truncated, FM/MOD: floored); "division by zero"
+COMPARE  ( args xt -- x ) #t when xt holds for each pair of
+         neighbours: = < > <= >= of one or more numbers (fixnums
+         compare as they are)
+EQUAL?   ( a b -- f ) the same value, or pairs with equal cars and
+         cdrs, or strings with the same characters
+
+@block title="Scheme: primitives 2" type=part
+: CHECK-PAIR ( x -- x )
+    DUP PAIR? 0= IF S" not a pair" ERROR-WITH THEN ;
+: P-CAR  ( args -- x )  ARG1 CHECK-PAIR CAR ;
+: P-CDR  ( args -- x )  ARG1 CHECK-PAIR CDR ;
+: P-CONS ( args -- p )  DUP ARG1 SWAP ARG2 CONS ;
+: P-SET-CAR! ( args -- u )
+    DUP ARG2 SWAP ARG1 CHECK-PAIR SET-CAR! UNSPEC ;
+: P-SET-CDR! ( args -- u )
+    DUP ARG2 SWAP ARG1 CHECK-PAIR SET-CDR! UNSPEC ;
+: P-LIST ( args -- l ) ;
+: P-LENGTH ( args -- n )  ARG1 LENGTH TAG ;
+: P-NULL?   ( args -- x )  ARG1 NIL = TRUTH ;
+: P-PAIR?   ( args -- x )  ARG1 PAIR? TRUTH ;
+: P-NOT     ( args -- x )  ARG1 #F = TRUTH ;
+: P-NUMBER? ( args -- x )  ARG1 FIXNUM? TRUTH ;
+: P-SYMBOL? ( args -- x )  ARG1 SYMBOL? TRUTH ;
+: P-STRING? ( args -- x )  ARG1 STRING? TRUTH ;
+: P-BOOLEAN? ( args -- x )  ARG1 DUP #T = SWAP #F = OR TRUTH ;
+: P-PROCEDURE? ( args -- x )  ARG1 DUP PRIM? SWAP CLOSURE? OR TRUTH ;
+: P-EQ?    ( args -- x )  DUP ARG1 SWAP ARG2 = TRUTH ;
+: P-EQUAL? ( args -- x )  DUP ARG1 SWAP ARG2 EQUAL? TRUTH ;
+: P-VECTOR-LENGTH ( args -- n )  ARG1 DUP VECTOR? 0= IF
+        S" not a vector" ERROR-WITH THEN  LEN@ 2 RSHIFT TAG ;
+: P-VECTOR-REF ( args -- x )  DUP ARG1 SWAP ARG2 NUM UNTAG  ( v i )
+    OVER VECTOR? 0= IF DROP S" not a vector" ERROR-WITH THEN
+    2DUP SWAP LEN@ 2 RSHIFT U< 0= IF S" index out of range" ERROR
+    THEN  CELLS SWAP PAYLOAD + @ ;
+VARIABLE DONE?   // (exit): the REPL ends
+: P-EXIT    ( args -- u )  DROP TRUE DONE? ! UNSPEC ;
+: P-APPLY   ( args -- v )  DUP ARG2 SWAP ARG1 APPLY-PROC ;
+: P-GC ( args -- n )  DROP GC  CUR-HI @ HP@ 1- - TAG ;  // bytes free
+// the table: the word, the least and the most arguments, the name
+VARIABLE PRIM-LINK  0 PRIM-LINK !
+: DEFPRIM ( xt min max "name" -- )
+    ALIGN HERE PRIM-LINK @ , PRIM-LINK !  ROT , SWAP , ,
+    PARSE-NAME DUP C, HERE OVER ALLOT SWAP MOVE ALIGN ;
+' P+ 0 -1 DEFPRIM +    ' P- 1 -1 DEFPRIM -    ' P* 0 -1 DEFPRIM *
+' P-QUOTIENT 2 2 DEFPRIM quotient   ' P-REMAINDER 2 2 DEFPRIM remainder
+' P-MODULO 2 2 DEFPRIM modulo   ' P= 1 -1 DEFPRIM =
+' P< 1 -1 DEFPRIM <   ' P> 1 -1 DEFPRIM >   ' P<= 1 -1 DEFPRIM <=
+' P>= 1 -1 DEFPRIM >=   ' P-CAR 1 1 DEFPRIM car
+' P-CDR 1 1 DEFPRIM cdr
+' P-CONS 2 2 DEFPRIM cons   ' P-SET-CAR! 2 2 DEFPRIM set-car!
+' P-SET-CDR! 2 2 DEFPRIM set-cdr!   ' P-LIST 0 -1 DEFPRIM list
+' P-LENGTH 1 1 DEFPRIM length   ' P-NULL? 1 1 DEFPRIM null?
+' P-PAIR? 1 1 DEFPRIM pair?   ' P-NOT 1 1 DEFPRIM not
+' P-NUMBER? 1 1 DEFPRIM number?   ' P-SYMBOL? 1 1 DEFPRIM symbol?
+' P-STRING? 1 1 DEFPRIM string?   ' P-BOOLEAN? 1 1 DEFPRIM boolean?
+' P-PROCEDURE? 1 1 DEFPRIM procedure?   ' P-EQ? 2 2 DEFPRIM eq?
+' P-EQ? 2 2 DEFPRIM eqv?   ' P-EQUAL? 2 2 DEFPRIM equal?
+' P-VECTOR-LENGTH 1 1 DEFPRIM vector-length
+' P-VECTOR-REF 2 2 DEFPRIM vector-ref
+' P-EXIT 0 0 DEFPRIM exit   ' P-APPLY 2 2 DEFPRIM apply
+' P-GC 0 0 DEFPRIM gc
+@shadow
+P-CAR ... P-GC  car cdr cons set-car! set-cdr! list length null? pair?
+         not number? symbol? string? boolean? procedure? eq? eqv?
+         equal? vector-length vector-ref exit apply gc
+         eqv? is eq? (fixnums and characters are immediate values);
+         (apply f list); (gc) collects and gives the bytes free;
+         (exit) sets DONE?: the REPL ends after this datum
+DEFPRIM  ( xt min max "name" -- ) an entry of the table (PRIM-LINK, a
+         list in the dictionary: link, xt, min, max, the name counted).
+         max -1: any number. INIT-PRIMS (block 5028) makes a primitive
+         object of each and binds it to the symbol of its name.
+
+A new primitive: a word ( args -- v ), then  ' word min max DEFPRIM
+name  here, before SCHEME-INIT runs (it is not in the heap yet).
+
 @block title="Scheme: printer" type=part
 VARIABLE WRITE?   // TRUE: as WRITE (strings quoted), FALSE: DISPLAY
 VARIABLE 'PRINT
@@ -517,6 +893,9 @@ VARIABLE 'PRINT
     DUP SYMBOL? IF SYM-NAME STR TYPE EXIT THEN
     DUP STRING? IF .STRING EXIT THEN
     DUP VECTOR? IF .VECTOR EXIT THEN
+    DUP CLOSURE? IF DROP ." #<procedure>" EXIT THEN
+    DUP PRIM? IF ." #<primitive " PAYLOAD 12 + @ SYM-NAME STR TYPE
+        ." >" EXIT THEN
     ." #<object " TYPE@ U. ." >" ;
 : ABBREV ( sym -- a n -1 | 0 )   // 'x `x ,x ,@x
     DUP S-QUOTE @ = IF DROP S" '" TRUE EXIT THEN
@@ -543,30 +922,39 @@ DISPLAY  ( x -- ) strings and characters as they are
 .FIX     a fixnum in decimal (BASE kept)
 .PAIR    (a b c), (a . b); (quote x) as 'x, and ` , ,@ likewise
 .VECTOR  #(a b c)
-.OBJ     symbols by their name, strings, vectors; another object
-         (closures later) as #<object type>
+.OBJ     symbols by their name, strings, vectors, #<procedure> (a
+         closure), #<primitive car>; another object as #<object type>
 .IMM     () #t #f characters, #<unspecified> #<eof> #<unbound>
 
 A list nested deeper than the return stack allows (some thousands)
 ends with a FORTH error (-5), which the REPL shows.
 
 @block title="Scheme: REPL" type=part
-VARIABLE CONT?   VARIABLE DONE?
+: MAKE-PRIM ( e -- prim )   // a DEFPRIM entry's primitive object
+    16 T-PRIM ALLOC >R  DUP CELL+ @ R@ PAYLOAD !
+    DUP 8 + @ TAG R@ PAYLOAD CELL+ !  12 + @ TAG R@ PAYLOAD 8 + !  R> ;
+: INIT-PRIMS ( -- )   // each one the value of its name's symbol
+    PRIM-LINK @ BEGIN ?DUP WHILE
+        DUP MAKE-PRIM >L  DUP 16 + COUNT INTERN      ( e sym )
+        L> 2DUP SWAP SYM-VALUE !  PAYLOAD 12 + !  @
+    REPEAT ;
+$770018 CONSTANT G-COL   // the cursor's column (memory.md: COL)
+: ?CR ( -- )  G-COL @ IF CR THEN ;
+VARIABLE CONT?
 : REPL-REFILL ( -- )   // the reader's next line: a prompt, ACCEPT
     CONT? @ IF ." .. " ELSE ." scheme> " THEN
     LBUF 255 ACCEPT LLEN ! ;
-: EXIT-FORM? ( x -- f )   // (exit) (a primitive from step 4 on)
-    DUP PAIR? IF CAR S-EXIT @ = ELSE DROP FALSE THEN ;
-: REPL-ONE ( -- )   // a datum read and written back (step 4: eval)
-    FALSE CONT? !  SKIP  TRUE CONT? !  READ
-    DUP EXIT-FORM? IF DROP TRUE DONE? ! EXIT THEN  WRITE CR ;
-: .ERROR ( n -- )
+: REPL-ONE ( -- )   // read, eval, write
+    FALSE CONT? !  SKIP  TRUE CONT? !  READ NIL EVAL
+    ?CR DUP UNSPEC = IF DROP ELSE WRITE CR THEN ;
+: .ERROR ( n -- )  ?CR
     DUP SCHEME-ERROR = IF DROP ." error: " ERR-A @ ERR-N @ TYPE
         ERR-OBJ @ UNSPEC <> IF ." : " ERR-OBJ @ WRITE THEN
         UNSPEC ERR-OBJ !  CR EXIT THEN
     DUP -276 = IF DROP ." error: value stack full" CR EXIT THEN
     DUP -277 = IF DROP ." error: value stack empty" CR EXIT THEN
-    ." FORTH error " . CR ;
+    DUP -5 = IF DROP ." error: too deep (the return stack)" CR EXIT
+    THEN ." FORTH error " . CR ;
 : REPL ( -- )
     ['] REPL-REFILL 'LREFILL !  FLUSH-LINE  FALSE DONE? !
     BEGIN  L-EMPTY  ['] REPL-ONE CATCH ?DUP IF .ERROR FLUSH-LINE THEN
@@ -584,30 +972,36 @@ LVAR KEEP     // the tests of the heap, from FORTH (ALSO SCHEMEV)
         ABORT" GC-TEST: the kept list is damaged" LOOP
     S" quote" INTERN S-QUOTE @ <> ABORT" GC-TEST: a symbol is lost"
     #GC @ SWAP - . ." GCs, all kept" CR  .HEAP ;
-: SCHEME-INIT ( -- )  L-EMPTY HEAP-INIT SYMBOLS-INIT ;
+: SCHEME-INIT ( -- )
+    L-EMPTY HEAP-INIT SYMBOLS-INIT EVAL-SYMBOLS INIT-PRIMS ;
 SCHEME-INIT
 FORTH-WORDLIST SET-CURRENT      // SCHEME into FORTH
 : SCHEME ( -- )   // the Scheme REPL; (exit) goes back to FORTH
-    CR ." mp32 Scheme: read and write for now, (exit) to leave" CR
+    CR ." mp32 Scheme, (exit) to leave" CR
     REPL  ." back in FORTH" CR ;
 ONLY FORTH DEFINITIONS
 @shadow
+MAKE-PRIM ( e -- prim ) a primitive object of a DEFPRIM entry: its xt,
+         least and most arguments (fixnums), and (INIT-PRIMS) its name
+INIT-PRIMS ( -- ) every primitive bound to its name: (car x) finds it
+         as the global value of car (a define can replace it)
+?CR      ( -- ) a new line, unless the cursor is at the line's start
 REPL-REFILL the reader's lines: "scheme> " before a datum, ".. " while
          one goes on over more lines (CONT?), then ACCEPT
-REPL-ONE ( -- ) reads one datum and writes it back; (exit) ends the
-         REPL (DONE?). Step 4 puts EVAL between READ and WRITE.
+REPL-ONE ( -- ) reads a datum, EVALs it in the global environment and
+         writes its value (nothing for an unspecified one)
 .ERROR   ( n -- ) a Scheme error: "error: " the message (and the value);
-         the value stack full / empty (-276, -277); else the number
-REPL     ( -- ) REPL-ONE under CATCH until (exit): the value stack
-         emptied (L-EMPTY) before each datum, the rest of the line
-         dropped after an error
+         the value stack full / empty (-276, -277), too deep (-5);
+         else the FORTH error's number
+REPL     ( -- ) REPL-ONE under CATCH until (exit) sets DONE?: the value
+         stack emptied (L-EMPTY) before each datum, the rest of the
+         line dropped after an error
 
 Tests (in FORTH: ALSO SCHEMEV):
 IOTA     ( n -- list ) (n-1 .. 1 0), LSUM ( list -- n ) its sum
 .HEAP    ( -- ) the bytes used in the space, the GCs so far
 GC-TEST  ( n -- ) n rounds of 1000 cells of garbage, with a list in
          KEEP and the symbols checked after each GC:  500 GC-TEST
-         (8 KB a round: some GCs with 1 MiB spaces)
 
-SCHEME-INIT ( -- ) the heap and the symbols: once, at the LOAD
-SCHEME   ( -- ) in FORTH: the REPL
+SCHEME-INIT ( -- ) the heap, the symbols, the primitives: once, at the
+         LOAD. SCHEME ( -- ) in FORTH: the REPL

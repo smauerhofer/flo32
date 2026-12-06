@@ -4,7 +4,7 @@ The mp32 is made for FORTH, C and LISP. For LISP the processor has tagged values
 list opcodes, an allocation pointer with a heap limit that traps to the garbage
 collector, and a stack of its own for the values the collector must find. On top of
 that runs a **Scheme**, written in FORTH as an app on the SD card (`source/scheme.fb`,
-blocks 5000 .. 5017).
+blocks 5000 .. 5029).
 
 This file is the whole picture: what the hardware gives (in short; the details are in
 `../cpu/isa.md`, LISP), how to use the Scheme, and how it is built.
@@ -31,17 +31,23 @@ The Scheme needs the bitstream with the Lisp stack (LSP, LPUSH, LPOP: `../comput
     on the board:   5000 RECEIVE      (once: the blocks stay on the card)
                     5000 LOAD
 
-`5000 LOAD` loads the words once (blocks 5002 .. 5016; a second LOAD only starts it),
+`5000 LOAD` loads the words once (blocks 5002 .. 5028; a second LOAD only starts it),
 sets up the heap and starts the REPL, `SCHEME` (a word in FORTH: later just `SCHEME`):
 
-    mp32 Scheme: read and write for now, (exit) to leave
-    scheme> (a b . c)
-    (a b . c)
-    scheme> '(1 "two" #\3 #(4 5))
-    '(1 "two" #\3 #(4 5))
-    scheme> (define (sq x)
-    .. (* x x))
-    (define (sq x) (* x x))
+    mp32 Scheme, (exit) to leave
+    scheme> (+ 1 2)
+    3
+    scheme> (define (fact n)
+    .. (if (= n 0) 1 (* n (fact (- n 1)))))
+    fact
+    scheme> (fact 12)
+    479001600
+    scheme> (define (count n) (if (= n 0) 'done (count (- n 1))))
+    count
+    scheme> (count 100000)
+    done
+    scheme> (let ((x 3) (y 4)) (list x y (* x y)))
+    (3 4 12)
     scheme> (exit)
     back in FORTH
 
@@ -51,14 +57,42 @@ Scheme: a reset first (the old words would stay, and the app block loads only on
 
 ## The Scheme so far
 
-Steps 1 .. 3 of [the plan](#the-plan) are done: the values, the heap with its
-collector, the symbol table, the reader and the printer. The REPL **reads a datum and
-writes it back**: there is no `eval` yet (step 4), so `(+ 1 2)` comes back as
-`(+ 1 2)`. `(exit)` is recognized by the REPL itself until it is a primitive.
+Steps 1 .. 4 of [the plan](#the-plan) are done: the values, the heap with its
+collector, the symbol table, the reader, the printer, and the evaluator: the REPL
+reads a datum, evaluates it in the global environment and writes its value (nothing
+for an unspecified one, as after `(display "hi")`).
 
 The dialect is Scheme: one namespace, `#t` / `#f` (only `#f` is false, `()` is
-true), lexical closures and proper tail calls (step 4). Symbols are case-folded to
-lower case (`Define` is `define`), as in R5RS, so the keyboard's capitals do no harm.
+true), lexical closures and **proper tail calls**: a loop written as a recursion in a
+tail position runs in constant space, however long. Symbols are case-folded to lower
+case (`Define` is `define`), as in R5RS, so the keyboard's capitals do no harm.
+
+**Special forms:**
+
+| form | |
+|---|---|
+| `(quote d)`, `'d` | d itself |
+| `(if c a)`, `(if c a b)` | a or b in the tail |
+| `(define x e)`, `(define (f a ...) body ...)` | the global variable, or a local one inside a body; its value is the name |
+| `(set! x e)` | a defined variable (a global must be defined first) |
+| `(lambda (a b) body ...)`, `(lambda args ...)`, `(lambda (a . rest) ...)` | a closure |
+| `(begin e ...)` | the last one's value |
+| `(let ((v e) ...) body ...)` | a new frame (named `let`: later) |
+| `(cond (test e ...) ... (else e ...))` | a clause `(test)` gives the test's value |
+| `(and e ...)`, `(or e ...)` | the last one in the tail |
+
+`quasiquote` (`` ` ``, `,`, `,@`) is read, but not evaluated yet.
+
+**Primitives** (the global values of their names: a `define` can replace one):
+
+| | |
+|---|---|
+| numbers | `+ - * quotient remainder modulo = < > <= >=` (fixnums; "integer overflow" beyond -2^29 .. 2^29 - 1) |
+| pairs, lists | `car cdr cons set-car! set-cdr! list length` |
+| predicates | `null? pair? not number? symbol? string? boolean? procedure? eq? eqv? equal?` |
+| vectors | `vector-length vector-ref` |
+| output | `display write newline` |
+| the rest | `apply` (`(apply f list)`), `exit`, `gc` (collects; the bytes free) |
 
 ## The hardware
 
@@ -135,7 +169,8 @@ least 8 in all):
 |---|---|---|
 | 1 | symbol | its name (a string), its global value |
 | 2 | vector | values |
-| 3, 4, ... | (step 4: closures, primitives, ...) | |
+| 3 | closure | its parameters, its body, its environment |
+| 4 | primitive | the word's xt (16-aligned: it looks like a fixnum to the GC), the least and most arguments (-1: any), its name |
 | 16 | string | bytes |
 
 Below type 16 the payload is values, which the GC follows; from 16 up it is bytes.
@@ -233,8 +268,36 @@ the lines of source blocks). It reads:
 The printer has two ways, as Scheme's `write` and `display`: `WRITE` shows strings and
 characters as the reader reads them back (`"a\"b"`, `#\space`), `DISPLAY` as they are.
 `(quote x)` comes out as `'x` (and `` ` `` `,` `,@` likewise), vectors as `#(...)`,
-other objects as `#<object type>`, the immediates as `()`, `#t`, `#f`,
+closures as `#<procedure>`, primitives as `#<primitive car>`, the immediates as `()`, `#t`, `#f`,
 `#<unspecified>`, `#<eof>`, `#<unbound>`.
+
+## Eval
+
+`EVAL ( x env -- v )`: x and env go on the Lisp stack (the slots `L@ L2@`), then a
+loop: a symbol is looked up, a pair whose car names a special form runs that form's
+word, any other pair is an application, anything else is its own value.
+
+An **environment** is `()` (the global one: each symbol's value cell) or a list of
+**frames**, the innermost first; a frame is a pair whose car is a list of bindings
+`(symbol . value)`. A closure's call makes one frame (`BIND`), so does `let`; a
+`define` inside a body adds a binding to the first frame.
+
+**Tail calls.** A special form's word gives either a value or "go on": then it has
+set the loop's x (and env) to the form in the tail position, and EVAL goes round the
+loop again instead of calling itself. An application of a closure does the same with
+the closure's body (`BIND`, then `TAIL-SEQ`: the body's forms but the last evaluated,
+the last one in the loop). So only the calls that are not in a tail position (the
+arguments, the tests of `if`, the forms of a body but the last) use the FORTH return
+stack; nesting them some hundred deep is fine, deeper is "too deep".
+
+**Applications.** The operator and the arguments are evaluated (`EVLIS`: the values
+wait on the Lisp stack, then become a list); a primitive's word is called with the
+list, `( args -- v )`, after its number has been checked; a closure gets its frame
+and its body goes on in the loop.
+
+**A new primitive:** a word `( args -- v )` in SCHEMEV, then `' word min max DEFPRIM
+name` (max -1: any number of arguments) before `SCHEME-INIT`. If the word allocates,
+it takes what it needs out of args first (CONS's operands are safe).
 
 ## The words (SCHEMEV)
 
@@ -250,8 +313,14 @@ The Scheme's words are in the vocabulary SCHEMEV (`ALSO SCHEMEV` finds them); on
 | 5008 strings, symbols | `MAKE-STRING STR S=`; `LENGTH LIST>VECTOR`; `MAKE-SYMBOL SYM-NAME SYM-VALUE INTERN ( a n -- sym ) FIND-SYMBOL`; `OBARRAY`; `S-QUOTE S-QUASI S-UNQUOTE S-SPLICE S-EXIT` |
 | 5010 reader input | `PEEKC NEXTC UNREAD SKIP FLUSH-LINE 'LREFILL`; `READ-TOKEN >NUMBER? ATOM` |
 | 5012 reader | `READ ( -- x )`, `READ-ITEM READ-LIST READ-QUOTED READ-STRING READ-CHAR READ-HASH` |
-| 5014 printer | `WRITE ( x -- ) DISPLAY ( x -- ) PRINT` |
-| 5016 REPL | `REPL REPL-ONE .ERROR`; the tests `IOTA LSUM .HEAP GC-TEST`; `SCHEME-INIT`; `SCHEME` (in FORTH) |
+| 5014 environments | `L2@ L3@ L4@ L1! L2! L3! LPICK`; `T-CLOSURE T-PRIM CLOSURE? PRIM? MAKE-CLOSURE CLO-PARAMS CLO-BODY CLO-ENV`; `EVAL ( x env -- v )`; `LOOKUP VAR-VALUE VAR-SET DEFINE-VAR` |
+| 5016 apply | `TAIL-SEQ EVAL-SEQ EVLIS BIND ARGC-OK? APPLY-PRIM APPLY-PROC` |
+| 5018 special forms | `F-QUOTE F-IF F-DEFINE F-SET F-LAMBDA F-BEGIN F-LET F-COND F-AND F-OR`; the names `S-IF ... S-ELSE` |
+| 5020 eval | `SPECIALS SPECIAL APPLICATION (EVAL) EVAL-SYMBOLS` |
+| 5022 primitives 1 | `ARG1 ARG2 NUM (T+) (T-) P+ P- P* FIX* P-QUOTIENT P-REMAINDER P-MODULO COMPARE P= P< P> P<= P>= EQUAL?` |
+| 5024 primitives 2 | `P-CAR ... P-GC`, `DONE?`; `DEFPRIM PRIM-LINK` and the table of the primitives |
+| 5026 printer | `WRITE ( x -- ) DISPLAY ( x -- ) PRINT` |
+| 5028 REPL | `MAKE-PRIM INIT-PRIMS ?CR REPL REPL-ONE .ERROR`; the tests `IOTA LSUM .HEAP GC-TEST`; `SCHEME-INIT`; `SCHEME` (in FORTH) |
 
 Each source block has a shadow block (the odd one after it) that says what its words
 do: `5003 LIST`, or `5002 EDIT` and its shadow there.
@@ -264,9 +333,10 @@ next line:
 
 | what the REPL shows | from |
 |---|---|
-| `error: <message>` / `error: <message>: <value>` | a Scheme error: "unexpected )", "number too big", "out of memory", "bad # syntax", ... |
+| `error: <message>` / `error: <message>: <value>` | a Scheme error: "unbound variable: foo", "not a procedure: 3", "wrong number of arguments", "not a number", "not a pair", "integer overflow", "division by zero", "unexpected )", "out of memory", ... |
 | `error: value stack full` / `empty` | exception 12 / 13 (`THROW -276` / `-277`): the Lisp stack |
-| `FORTH error <n>` | any other THROW, e.g. -5 when a list is nested deeper than the return stack allows |
+| `error: too deep (the return stack)` | `THROW -5`: calls nested too deep, not in tail positions (or a list nested too deep for the printer) |
+| `FORTH error <n>` | any other THROW |
 
 ## Testing from FORTH
 
@@ -289,8 +359,8 @@ the roots, and the symbol table found again after it.
 | 1 | values and tags, the opcodes as words, the printer | done |
 | 2 | symbols (the symbol table), the reader, a REPL that writes back what it read | done |
 | 3 | the heap: two spaces, a copying GC (Cheney), its roots; the Lisp stack in the CPU | done |
-| 4 | EVAL / APPLY: special forms (`quote if define set! lambda let begin cond and or`), closures, tail calls, primitives (`+ - * car cdr cons eq? ...`) | next |
-| 5 | errors as Scheme values, `load` from source blocks | |
+| 4 | EVAL / APPLY: special forms (`quote if define set! lambda let begin cond and or`), closures, tail calls, primitives (`+ - * car cdr cons eq? ...`) | done |
+| 5 | errors as Scheme values, `load` from source blocks, named `let`, `quasiquote`, `let*`, `letrec`, strings and characters as primitives | next |
 | 6 | the library in Scheme (`map`, `append`, `assoc` ...), the graphics, sound and mouse words | |
 | 7 | a compiler to mp32 code: subroutine threaded as FORTH, CAR / CDR / TADD inlined, `LDR3 T, LSP, 4n` for the arguments | |
 
