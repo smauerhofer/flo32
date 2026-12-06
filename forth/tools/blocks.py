@@ -172,7 +172,7 @@ def build(path, first):
             stitle, stext = s["opts"].get("title", title), text_bytes(path, s, False)
         else:
             stitle, stext = title, b" " * (COLS * ROWS)
-        # a shadow block: shadow 0 (the editor's F12 goes back to u), type 4 (doc), no next
+        # a shadow block: shadow 0 (the editor's F10 goes back to u), type 4 (doc), no next
         out.append(block(title_bytes(path, s or b, stitle), 0, 0, 4, stext))
     return blocks, b"".join(out)
 
