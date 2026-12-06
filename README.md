@@ -22,6 +22,13 @@ mp32 FORTH, 2080656 bytes free
 >
 ```
 
+LISP has its own support in the processor: tagged values, CAR / CDR / CONS as opcodes, a heap limit that traps to the garbage collector, and a Lisp stack (LSP, LPUSH, LPOP) for the values the collector must find. A Scheme runs on it, written in FORTH: `5000 LOAD` on the board (`forth/lisp.md`).
+
+```
+scheme> '(1 "two" #\3 #(4 5))
+'(1 "two" #\3 #(4 5))
+```
+
 ## What is where
 
 | Folder | What |
@@ -39,7 +46,7 @@ mp32 FORTH, 2080656 bytes free
 | `extint` | Four interrupt inputs on the pins of LED0 .. LED3 (edge or level, debounce), lines 7, 9, 11, 13 |
 | `leds` | The board's LEDs, a first test on its own (the computer no longer uses them: their pins are inputs) |
 | `computer` | The whole computer: the top of the design, the address map, the boot loader (`boot.s`) |
-| `forth` | The FORTH kernel: subroutine threaded with inlining, tasks, 4 KB blocks on the SD card |
+| `forth` | The FORTH kernel: subroutine threaded with inlining, tasks, 4 KB blocks on the SD card; apps on the card, among them a Scheme (`forth/lisp.md`) |
 | `toolchain` | Assembler, librarian, linker and boot image maker in C# (.NET 10, Visual Studio 2026) |
 
 Each folder has its own test benches and Makefile; the bigger ones have their own README.

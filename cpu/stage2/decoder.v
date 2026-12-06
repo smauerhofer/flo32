@@ -45,7 +45,7 @@ module decoder (
     output reg         d_signed,
     output reg         d_wdata,
     output reg         d_addr,
-    output reg  [1:0]  d_sp_sel,
+    output reg  [2:0]  d_sp_sel,
     output reg  [2:0]  d_sp_op,
     output reg         d_tmp_we,
     output reg         d_tmp_src,
@@ -68,8 +68,9 @@ module decoder (
     output reg         d_ralt,        // the register of stage 3 read is an i-name (the other bank)
     output reg         d_walt,        // the one written (or the stackregs op's) is an i-name
     output reg         d_vec_we,      // VEC = r
-    output reg  [3:0]  d_lim_we,      // PSPL, PSPH, RSPL, RSPH = r (bit 0 .. 3)
-    output reg  [1:0]  d_chk,         // the stack check: bit 0 the stack op's, bit 1 a pop of PSP (CONS)
+    output reg  [5:0]  d_lim_we,      // PSPL, PSPH, RSPL, RSPH, LSPL, LSPH = r (bit 0 .. 5)
+    output reg  [2:0]  d_chk,         // the stack check: bit 0 the stack op's, bit 1 a later pop
+                                      // of PSP (CONS, LPUSH), bit 2 a later pop of LSP (LPOP)
     output reg         d_wait,        // WAIT: execute holds it until a device asks
     output wire        d_undef        // the opcode (byte 0) is not defined: exception 1
 );
@@ -82,7 +83,7 @@ module decoder (
                      A_CLZ = 32, A_PCNT = 33, A_ABS = 34,
                      A_MIN = 35, A_MAX = 36, A_MINU = 37, A_MAXU = 38;
     localparam [2:0] SP_BASE = 0, SP_PUSH = 1, SP_POP = 2, SP_SET = 3, SP_ENTER = 5, SP_LEAVE = 6;
-    localparam [1:0] PSP = 0, RSP = 1, FP = 2;
+    localparam [2:0] PSP = 0, RSP = 1, FP = 2, SP_NONE = 3, LSP = 4;
     localparam [5:0] T_ = 6'b100000, S_ = 6'b100001, R_ = 6'b100010, L_ = 6'b100011;
     localparam [1:0] X2_T = 0, X2_S = 1, X2_L = 3;
     // d_res
@@ -105,19 +106,23 @@ module decoder (
     wire [5:0] reg6 = b1[5:0];
     wire       in_file = !reg6[5] | (reg6[4:2] == 3'b000);   // r0 .. r31, T, S, R, L
     // the registers of stage 3 and PC: 0 PSP, 1 RSP, 2 FP, 3 PC, 4 TMPL, 5 TMPH, 6 ST,
-    // 7 HLIM, 8 VEC, 9 PSPL, 10 PSPH, 11 RSPL, 12 RSPH (the stack limits), 15 none.
+    // 7 HLIM, 8 VEC, 9 PSPL, 10 PSPH, 11 RSPL, 12 RSPH (the stack limits), 13 LSP,
+    // 14 LSPL, 15 LSPH (the Lisp stack: 101101 .. 101111), 31 none.
     // The stack registers are 1 1xxxx: PSP 110000, RSP 110010, PSPL .. RSPH 110100 ..
     // 110111, and their i-names (bit 3 set: alt_of) iPSP 111000, iRSP 111010, iPSPL ..
-    // iRSPH 111100 .. 111111. The selectors between them, and 100100, 100101, 101101 ..
-    // 101111, are no register.
-    localparam [3:0] NONE = 4'd15;
-    function [3:0] s3w_of(input [5:0] g);
+    // iRSPH 111100 .. 111111. The selectors between them, and 100100, 100101, are no
+    // register.
+    localparam [4:0] NONE = 5'd31;
+    function [4:0] s3w_of(input [5:0] g);
         case (g)
             6'b100110: s3w_of = 2;                                // FP
             6'b100111: s3w_of = 3;   6'b101000: s3w_of = 4;   6'b101001: s3w_of = 5;
             6'b101010: s3w_of = 6;                                // ST
             6'b101011: s3w_of = 7;                                // HLIM
             6'b101100: s3w_of = 8;                                // VEC
+            6'b101101: s3w_of = 13;                               // LSP
+            6'b101110: s3w_of = 14;                               // LSPL
+            6'b101111: s3w_of = 15;                               // LSPH
             6'b110000, 6'b111000: s3w_of = 0;                     // PSP, iPSP
             6'b110010, 6'b111010: s3w_of = 1;                     // RSP, iRSP
             6'b110100, 6'b111100: s3w_of = 9;                     // PSPL
@@ -133,7 +138,7 @@ module decoder (
     function file_of(input [5:0] g);                // r0 .. r31, T, S, R, L
         file_of = !g[5] | (g[4:2] == 3'b000);
     endfunction
-    wire [3:0] s3w = s3w_of(reg6);
+    wire [4:0] s3w = s3w_of(reg6);
 
     // ADD2 .. CMP2 (0x90 .. 0x97): byte 1 = opx (7..6) and the destination, also source 1 (5..0);
     // byte 2 = source 2 (5..0). Each is a register file register, PC, or a register of
@@ -142,7 +147,7 @@ module decoder (
     wire [5:0] dst2 = b1[5:0];
     wire [5:0] src2 = b2[5:0];
     wire       df = file_of(dst2),  sf = file_of(src2);
-    wire [3:0] dw = s3w_of(dst2),   sw = s3w_of(src2);
+    wire [4:0] dw = s3w_of(dst2),   sw = s3w_of(src2);
     wire       dpc = !df & (dw == 3), spc = !sf & (sw == 3);
     wire       ds3 = !df & (dw != 3) & (dw != NONE), ss3 = !sf & (sw != 3) & (sw != NONE);
     wire       add2_ok = (b1[7:6] == 2'b00) & (df | dw != NONE) & (sf | sw != NONE) & !(ds3 & ss3);
@@ -151,7 +156,7 @@ module decoder (
     // source 1, byte 3 = source 2 (5..0). As ADD2: at most one source in stage 3.
     wire [5:0] d3 = b1[5:0], s13 = b2[5:0], s23 = b3[5:0];
     wire       d3f = file_of(d3), s13f = file_of(s13), s23f = file_of(s23);
-    wire [3:0] d3w = s3w_of(d3),  s13w = s3w_of(s13),  s23w = s3w_of(s23);
+    wire [4:0] d3w = s3w_of(d3),  s13w = s3w_of(s13),  s23w = s3w_of(s23);
     wire       d3pc = !d3f & (d3w == 3);
     wire       s13s3 = !s13f & (s13w != 3) & (s13w != NONE), s23s3 = !s23f & (s23w != 3) & (s23w != NONE);
     wire       add3_ok = (b1[7:6] == 2'b00) & (d3f | d3w != NONE) & (s13f | s13w != NONE) & (s23f | s23w != NONE)
@@ -197,7 +202,7 @@ module decoder (
     wire       movi = b1[7];
     wire [5:0] dm = b1[5:0], sm = b2[5:0];
     wire       dmf = file_of(dm), smf = file_of(sm);
-    wire [3:0] dmw = s3w_of(dm),  smw = s3w_of(sm);
+    wire [4:0] dmw = s3w_of(dm),  smw = s3w_of(sm);
     wire       mov_ok = !b1[6] & (dmf | dmw != NONE) & (movi | smf | smw != NONE);
 
     // LDR / STR (0x84 / 0x85): byte 1 = the size (7..6: 00 byte, 01 halfword, 10 word;
@@ -209,7 +214,7 @@ module decoder (
     // with offset 0. TMPL, TMPH, ST cannot be the address.
     wire [5:0] ml = b1[5:0], al = b2[5:0];
     wire       alf = file_of(al);
-    wire [3:0] alw = s3w_of(al);
+    wire [4:0] alw = s3w_of(al);
     wire       al_ok = alf | (alw == 3) | (alw < 3);
     wire       ldr_ok = (b1[7:6] != 2'b11) & !b2[6] & file_of(ml) & al_ok;
     wire       str_ok = (b1[7:6] != 2'b11) & (b2[7:6] == 2'b00) & file_of(ml) & al_ok;
@@ -226,7 +231,7 @@ module decoder (
     wire       ofsi = b2[6];                                    // 1: imm8 offset
     wire [31:0] imm8 = {{24{b3[7]}}, b3};
     wire       bsf = file_of(bs), osf = file_of(os);
-    wire [3:0] bsw = s3w_of(bs),  osw = s3w_of(os);
+    wire [4:0] bsw = s3w_of(bs),  osw = s3w_of(os);
     wire       bspc = !bsf & (bsw == 3);
     wire       bss3 = !bsf & (bsw != 3) & (bsw != NONE), oss3 = !ofsi & !osf & (osw != 3) & (osw != NONE);
     wire       os_ok = ofsi | osf | oss3;                         // not PC
@@ -288,7 +293,6 @@ module decoder (
             8'h40, 8'h41, 8'h42, 8'h43, 8'h44, 8'h45, 8'h46, 8'h47, 8'h48, 8'h49, 8'h4A, 8'h4B,
             8'h4C, 8'h7F,
             8'hC0, 8'hC1, 8'hC2, 8'hC3, 8'hC4, 8'hC5, 8'hC6, 8'hC8:  defined_op = 1'b1;
-            8'h34, 8'h35:                    defined_op = 1'b0;     // (were CLI, SEI: now EXT)
             default: defined_op = (o <= 8'h3B)                      // NOP .. RDROP
                                | (o >= 8'h50 && o <= 8'h57)        // ADDR .. CMPR
                                | (o >= 8'h80 && o <= 8'h8C)        // LIT16 .. MOV2
@@ -306,10 +310,10 @@ module decoder (
 
     // a push or pop is checked against the stack's limits (d_chk[0]), unless the
     // instruction says otherwise (INTR, EXC; the second step of ROT, DROT)
-    task pop_(input [1:0] st);
+    task pop_(input [2:0] st);
         begin d_sp_sel = st; d_sp_op = SP_POP;  d_load = 1; d_chk[0] = 1; end
     endtask
-    task push_(input [1:0] st, input src);         // src: 0 operand A, 1 operand B
+    task push_(input [2:0] st, input src);         // src: 0 operand A, 1 operand B
         begin d_sp_sel = st; d_sp_op = SP_PUSH; d_store = 1; d_wdata = src; d_chk[0] = 1; end
     endtask
     task rd_(input [5:0] sel, input [3:0] res);
@@ -336,26 +340,29 @@ module decoder (
         end
     endtask
     // read / write a register of stage 3 (s3w 0 PSP 1 RSP 2 FP 4 TMPL 5 TMPH 6 ST 7 HLIM 8 VEC
-    // 9 PSPL 10 PSPH 11 RSPL 12 RSPH)
-    task s3_read(input [3:0] w, input alt);
+    // 9 PSPL 10 PSPH 11 RSPL 12 RSPH 13 LSP 14 LSPL 15 LSPH)
+    task s3_read(input [4:0] w, input alt);
         begin
             d_ralt = alt;
             // PSP, RSP, FP from their own outputs (d_s3 4 .. 6), not through
             // `stackregs`' sel: sel stays free for a write of another one
             if (w < 3) d_s3 = 4'd4 + {2'b00, w[1:0]};
-            else       d_s3 = (w == 4) ? 4'd1 : (w == 5) ? 4'd2 : (w == 6) ? 4'd3 : w;   // 7 HLIM .. 12 RSPH
+            else       d_s3 = (w == 4) ? 4'd1 : (w == 5) ? 4'd2 : (w == 6) ? 4'd3 : w[3:0];   // 7 HLIM .. 15 LSPH
         end
     endtask
-    task s3_write(input [3:0] w, input alt);       // the value: the result r
+    task s3_write(input [4:0] w, input alt);       // the value: the result r
         begin
             d_walt = alt;
-            if (w < 3)       begin d_sp_sel = w[1:0]; d_sp_op = SP_SET; end
+            if (w < 3)       begin d_sp_sel = {1'b0, w[1:0]}; d_sp_op = SP_SET; end
+            else if (w == 13) begin d_sp_sel = LSP; d_sp_op = SP_SET; end
             else if (w == 4) d_tl_we = 1;
             else if (w == 5) d_th_we = 1;
             else if (w == 6) d_st_we = 1;
             else if (w == 7) d_hl_we = 1;
             else if (w == 8) d_vec_we = 1;
-            else             d_lim_we = 4'b0001 << (w - 4'd9);
+            else if (w == 14) d_lim_we = 6'b010000;                  // LSPL
+            else if (w == 15) d_lim_we = 6'b100000;                  // LSPH
+            else             d_lim_we = 6'b000001 << (w - 5'd9);     // PSPL .. RSPH
         end
     endtask
 
@@ -369,7 +376,7 @@ module decoder (
         d_sp_sel = PSP; d_sp_op = SP_BASE; d_tmp_we = 0; d_tmp_src = 0;
         d_tl_we = 0; d_th_we = 0; d_th_y2 = 0; d_tl_shl = 0; d_tl_shr = 0; d_st_we = 0;
         d_jump = 0; d_cond = 0; d_tgt = 0; call = 0; d_trap = 0; d_hl_we = 0; d_loop = 0;
-        d_vec = 0; d_hw = 0; d_ie = 2'b00; d_vec_we = 0; d_lim_we = 4'b0000; d_chk = 2'b00;
+        d_vec = 0; d_hw = 0; d_ie = 2'b00; d_vec_we = 0; d_lim_we = 6'b000000; d_chk = 3'b000;
         d_rti = 0; d_ralt = 0; d_walt = 0;
         d_wait = 0;
 
@@ -391,12 +398,12 @@ module decoder (
         8'h0E: if (!d_step) begin                                                  // ROT
                    rb(T_); d_tmp_we = 1; d_tmp_src = 1; pop_(PSP); rd_(T_, RES_Y);
                end else begin                                                      // (the pop of step 0
-                   ra(S_); push_(PSP, 0); rd_(S_, RES_TMP); d_chk = 2'b00;         //  was checked)
+                   ra(S_); push_(PSP, 0); rd_(S_, RES_TMP); d_chk = 3'b000;         //  was checked)
                end
         8'h0F: if (!d_step) begin                                                  // DROT
                    ra(S_); d_tmp_we = 1; d_tmp_src = 0; pop_(PSP); rd_(S_, RES_Y);
                end else begin
-                   rb(T_); push_(PSP, 1); rd_(T_, RES_TMP); d_chk = 2'b00;
+                   rb(T_); push_(PSP, 1); rd_(T_, RES_TMP); d_chk = 3'b000;
                end
         // ---------------------------------------------------- arithmetic and logic
         8'h10: binop(A_ADD, CIN_0);                                                // ADD
@@ -446,7 +453,7 @@ module decoder (
                    // CONS (d_imm), which injects EXC 4 there. Nothing else happens.
                    d_trap = 1; d_imm = f_pc;
                    // and step 3's pop of PSP is checked here, before anything is done
-                   d_chk = 2'b10;
+                   d_chk = 3'b010;
                end
                2'd1: begin                                                         // the word at L - 1 = S (the car)
                    ra(L_); d_b_imm = 1; d_imm = 32'hFFFF_FFFF;
@@ -460,11 +467,24 @@ module decoder (
                end
                default: begin                                                      // S = pop, L = L + 8
                    ra(L_); d_b_imm = 1; d_imm = 32'd8; d_alu_op = A_ADD; d_cin = CIN_0;
-                   pop_(PSP); rd_(S_, RES_Y); x2_(X2_L, X2_Y); d_chk = 2'b00;    // (checked in step 0)
+                   pop_(PSP); rd_(S_, RES_Y); x2_(X2_L, X2_Y); d_chk = 3'b000;    // (checked in step 0)
                end
                endcase
         8'h32: binop(A_TADD, CIN_0);                                               // TADD
         8'h33: binop(A_TSUB, CIN_1);                                               // TSUB
+        // the Lisp stack (LSP, a stack in memory like PSP: push = store, LSP - 4). Two
+        // steps each (sequencer.v), as ROT: the second step's stack op is checked in
+        // the first, so a failing check stops the instruction before anything is done.
+        8'h34: if (!d_step) begin                                                  // LPUSH: push T onto LSP,
+                   rb(T_); push_(LSP, 1); d_chk[1] = 1;                            // (and step 1's pop of PSP)
+               end else begin                                                      // then T = S, S = pop (DROP)
+                   ra(S_); pop_(PSP); rd_(S_, RES_Y); x2_(X2_T, X2_A); d_chk = 3'b000;
+               end
+        8'h35: if (!d_step) begin                                                  // LPOP: DUP,
+                   ra(S_); rb(T_); push_(PSP, 0); rd_(S_, RES_B); d_chk[2] = 1;    // (and step 1's pop of LSP)
+               end else begin                                                      // then T = pop LSP
+                   pop_(LSP); rd_(T_, RES_Y); d_chk = 3'b000;
+               end
         // ---------------------------------------------------- interrupts, exceptions
         8'h36: begin ra(R_); jump_(ALWAYS, 0); pop_(RSP); rd_(R_, RES_Y);          // RTI: RET to R[30:0],
                      d_ie = 2'b10; d_rti = 1; end                                  // E = 1, I = R[31]
@@ -476,7 +496,7 @@ module decoder (
         8'h49, 8'h4A: begin
                    a_const = {22'h0, b1, 2'b00}; d_vec = 1;
                    d_hw = f_inject & !op[1];
-                   rb(R_); push_(RSP, 1); d_chk = 2'b00;                            // never checked
+                   rb(R_); push_(RSP, 1); d_chk = 3'b000;                            // never checked
                    d_imm = (op[1] | f_inject) ? f_pc : next; rd_(R_, RES_IMM);
                end
         // ---------------------------------------------------- SHI, TTAG
@@ -698,9 +718,9 @@ module decoder (
                if (op[0] ? str_ok : ldr_ok) begin
                    d_size = b1[7:6];
                    d_addr = 0; d_sp_op = SP_BASE;                                  // stackregs addr
-                   if (!alf && alw < 3) begin d_sp_sel = alw[1:0]; d_walt = alt_of(al); b_const = 0; end  // PSP, RSP, FP
+                   if (!alf && alw < 3) begin d_sp_sel = {1'b0, alw[1:0]}; d_walt = alt_of(al); b_const = 0; end  // PSP, RSP, FP
                    else begin
-                       d_sp_sel = 2'b11;                                           // none: 0 + offset
+                       d_sp_sel = SP_NONE;                                         // none: 0 + offset
                        if (alf) rb(al); else b_const = next;                       // register, PC
                    end
                    if (!op[0]) begin d_load = 1; d_signed = b2[7]; rd_(ml, RES_Y); end   // LDR

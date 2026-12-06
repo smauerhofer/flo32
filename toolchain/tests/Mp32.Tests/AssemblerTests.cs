@@ -550,6 +550,8 @@ public class AssemblerTests
     [InlineData("CONS", "31")]
     [InlineData("TADD", "32")]
     [InlineData("TSUB", "33")]
+    [InlineData("LPUSH", "34")]
+    [InlineData("LPOP", "35")]
     public void ListOps(string line, string bytes) =>
         Assert.Equal(bytes, Asm.Hex(Asm.Code($"  {line}\n")[..1]));
 
@@ -598,6 +600,23 @@ public class AssemblerTests
     [Fact]
     public void HeapLimitIsAStage3Register() =>
         Assert.Contains(Asm.Errors("  ADD2 FP, HLIM\n"), e => e.Contains("at most one"));
+
+    [Theory]
+    [InlineData("MOVR LSP, T", "4C 2D")]
+    [InlineData("MOVR T, LSP", "4C 6D")]
+    [InlineData("MOVR LSPL, T", "4C 2E")]
+    [InlineData("MOVR T, LSPH", "4C 6F")]
+    [InlineData("ADDI2 LSP, 8", "8A 2D 08")]
+    [InlineData("LDR3 T, LSP, 4", "C4 A0 6D 04")]
+    public void LispStackRegisters(string line, string bytes)
+    {
+        var code = Asm.Code($"  {line}\n");
+        Assert.Equal(bytes, Asm.Hex(code[..((bytes.Length + 1) / 3)]));
+    }
+
+    [Fact]
+    public void LispStackPointerIsAStage3Register() =>
+        Assert.Contains(Asm.Errors("  ADD2 PSP, LSP\n"), e => e.Contains("at most one"));
 
     [Theory]
     [InlineData("INTR 0", "49 00")]

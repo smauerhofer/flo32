@@ -1,0 +1,307 @@
+# LISP on the mp32
+
+The mp32 is made for FORTH, C and LISP. For LISP the processor has tagged values,
+list opcodes, an allocation pointer with a heap limit that traps to the garbage
+collector, and a stack of its own for the values the collector must find. On top of
+that runs a **Scheme**, written in FORTH as an app on the SD card (`source/scheme.fb`,
+blocks 5000 .. 5017).
+
+This file is the whole picture: what the hardware gives (in short; the details are in
+`../cpu/isa.md`, LISP), how to use the Scheme, and how it is built.
+
+- [Getting started](#getting-started)
+- [The Scheme so far](#the-scheme-so-far)
+- [The hardware](#the-hardware)
+- [Values](#values)
+- [The heap and the garbage collector](#the-heap-and-the-garbage-collector)
+- [The Lisp stack](#the-lisp-stack)
+- [The reader and the printer](#the-reader-and-the-printer)
+- [The words (SCHEMEV)](#the-words-schemev)
+- [Errors](#errors)
+- [Testing from FORTH](#testing-from-forth)
+- [The plan](#the-plan)
+- [Notes](#notes)
+
+## Getting started
+
+The Scheme needs the bitstream with the Lisp stack (LSP, LPUSH, LPOP: `../computer`,
+`make board`) and the kernel that knows its exceptions (`forth.s`: exceptions 12, 13).
+
+    make blocks FB=source/scheme.fb FIRST=5000 PORT=COM4
+    on the board:   5000 RECEIVE      (once: the blocks stay on the card)
+                    5000 LOAD
+
+`5000 LOAD` loads the words once (blocks 5002 .. 5016; a second LOAD only starts it),
+sets up the heap and starts the REPL, `SCHEME` (a word in FORTH: later just `SCHEME`):
+
+    mp32 Scheme: read and write for now, (exit) to leave
+    scheme> (a b . c)
+    (a b . c)
+    scheme> '(1 "two" #\3 #(4 5))
+    '(1 "two" #\3 #(4 5))
+    scheme> (define (sq x)
+    .. (* x x))
+    (define (sq x) (* x x))
+    scheme> (exit)
+    back in FORTH
+
+`scheme> ` asks for a datum, `.. ` for the rest of one that goes on over more lines.
+What was read stays in the heap from one `SCHEME` to the next. To load a changed
+Scheme: a reset first (the old words would stay, and the app block loads only once).
+
+## The Scheme so far
+
+Steps 1 .. 3 of [the plan](#the-plan) are done: the values, the heap with its
+collector, the symbol table, the reader and the printer. The REPL **reads a datum and
+writes it back**: there is no `eval` yet (step 4), so `(+ 1 2)` comes back as
+`(+ 1 2)`. `(exit)` is recognized by the REPL itself until it is a primitive.
+
+The dialect is Scheme: one namespace, `#t` / `#f` (only `#f` is false, `()` is
+true), lexical closures and proper tail calls (step 4). Symbols are case-folded to
+lower case (`Define` is `define`), as in R5RS, so the keyboard's capitals do no harm.
+
+## The hardware
+
+What the CPU gives LISP (`../cpu/isa.md`, LISP; `../cpu/cpu.md`):
+
+| what | opcodes, registers |
+|---|---|
+| lists | `CAR` 0x2C, `CDR` 0x2D (no tag check), `RPLACA` 0x2E, `RPLACD` 0x2F |
+| allocation | `CONS` 0x31: a cell at **L**, L + 8; when L > **HLIM**, exception 4 at the CONS, which runs again after the handler's RET |
+| fixnum arithmetic | `TADD` 0x32, `TSUB` 0x33: ADD / SUB, V also when a tag is not 00 |
+| tag tests | `TTAG mask, value` 0x87: Z = ((T & mask) == value) |
+| tagging | `LSLI 2` / `ASRI 2` (0x47) |
+| the Lisp stack | **LSP**, **LSPL**, **LSPH**; `LPUSH` 0x34, `LPOP` 0x35; exceptions 12, 13 |
+
+The registers (MOVR selectors, `MOVR T, <reg>` = `4C 40+sel`, `MOVR <reg>, T` =
+`4C sel`):
+
+| register | selector | what |
+|---|---|---|
+| L | 0x23 | the allocation pointer: the next cell's address + 1 (tagged as a pair) |
+| HLIM | 0x2B | the heap limit: the largest L at which CONS allocates (reset: 0, so CONS traps) |
+| LSP | 0x2D | the Lisp stack pointer (in `stackregs`, next to PSP, RSP, FP) |
+| LSPL | 0x2E | the lowest LSP may take, bit 0 = the check on (reset: off) |
+| LSPH | 0x2F | the highest LSP may take, bit 0 = the check on (reset: off) |
+
+LSP and its limits are there once: the interrupts do not use the Lisp stack, so they
+are not swapped with the I flag as PSP and RSP are.
+
+The exceptions (vectors at VEC + 4n; the FORTH kernel's handlers):
+
+| n | what | the kernel |
+|---|---|---|
+| 4 | CONS: the heap is full (L > HLIM) | `THROW -257`; the Scheme writes vector 4 as a `JMPL GC-TRAP` |
+| 12 | LPUSH below LSPL: the Lisp stack is full | `THROW -276` "Lisp stack overflow" |
+| 13 | LPOP above LSPH: the Lisp stack is empty | `THROW -277` "Lisp stack underflow" |
+
+Every exception comes back to the instruction that raised it, with nothing done: R =
+its address, so a RET from the handler runs it again (that is how the GC works).
+
+## Values
+
+One 32-bit word, the low 2 bits its tag:
+
+| tag | what | the word |
+|---|---|---|
+| 00 | fixnum | n * 4, n from -2^29 to 2^29 - 1 |
+| 01 | pair | the address of an 8-byte cell + 1: the car at -1, the cdr at +3 |
+| 10 | object | the address of its header word + 2 |
+| 11 | immediate | the low byte says which |
+
+The immediates:
+
+| value | what |
+|---|---|
+| `$03` | `()`, the empty list (NIL) |
+| `$07` | `#f` |
+| `$0F` | `#t` |
+| `$13` | unspecified (the value of a form that has none) |
+| `$17` | the end of file |
+| `$1B` | unbound (a symbol's value before `define`) |
+| c * 256 + `$0B` | the character c |
+| `$1F` | (never a value) the low byte of an object's header word |
+| `$23` | (never a value) FWD: a cell or object the GC has copied |
+| `$27`, `$2B` | (never a value) the reader's markers for `)` and a lone `.` |
+
+An **object** is a header word, then its payload, padded to the next 8 bytes (at
+least 8 in all):
+
+    bits 31..13   the payload's length in bytes (up to 512 KB)
+    bits 12..8    the type
+    bits  7..0    $1F
+
+| type | what | payload |
+|---|---|---|
+| 1 | symbol | its name (a string), its global value |
+| 2 | vector | values |
+| 3, 4, ... | (step 4: closures, primitives, ...) | |
+| 16 | string | bytes |
+
+Below type 16 the payload is values, which the GC follows; from 16 up it is bytes.
+
+## The heap and the garbage collector
+
+Two **spaces** of 1 MiB (`SPACE-SIZE`), taken at the LOAD from the start of the free
+memory (`HEAP` in the globals, `memory.md`; the free memory then starts after them).
+One space is in use at a time.
+
+Pairs (CONS) and objects (ALLOC) are allocated together at L, 8-aligned, so a space
+is one run of cells and objects: a word whose low byte is `$1F` starts an object,
+anything else a cell.
+
+- **CONS** allocates in hardware: the cell at L - 1, L + 8, in four pipeline steps.
+  HLIM is the space's end - 7.
+- **ALLOC** ( len type -- obj ) is FORTH: `ROOM` makes sure the bytes are there (a GC
+  when not), then the header and 0s are written at L and L moves on.
+
+When the space is full, **GC** copies what is alive into the other space (Cheney):
+first the roots, then the copies are scanned from the start, and every pointer into
+the old space is copied once (the old cell or object becomes FWD + where it went).
+It needs no stack and no mark bits, it compacts, and its time grows with what is
+alive, not with the garbage. Afterwards the other space is in use; when what is
+alive leaves no room for what was asked: "out of memory".
+
+**The trap.** At the LOAD, vector 4 (address `$10`) becomes `JMPL GC-TRAP`. A CONS
+with a full space raises exception 4: R = the CONS's address, its car and cdr still
+in S and T. GC-TRAP puts the two on the Lisp stack, collects, takes them back (moved)
+and returns: the CONS runs again, with room.
+
+### The roots
+
+The GC moves what it keeps, so it must know every place a Lisp value is kept:
+
+- the **LVARs**: variables made with `LVAR` (the symbol table, the symbols the reader
+  needs, the error's value, ...), 64 at most
+- the **Lisp stack** (`>L`, `L>`; 8192 cells): Scheme's stack for values that must
+  live across an allocation
+- a trapped CONS's **two operands**
+
+The FORTH stacks are **not** roots: they hold return addresses, loop indices and plain
+numbers too, and the GC cannot tell them from values. So the rule for the code: **a
+Lisp value on the FORTH stack is stale after anything that may allocate** (CONS,
+ALLOC, INTERN, READ, ...), except the two operands of that CONS. Such code keeps its
+values on the Lisp stack (`>L ... L>`) or in LVARs. The reader, for instance, keeps a
+list's items on the Lisp stack until the `)`, then builds the list with CONSes only.
+
+## The Lisp stack
+
+The CPU's third stack, in memory like the other two, for the values the GC must
+find: it holds nothing but Lisp values, so the GC can scan it, from LSP + 4 up to its
+empty end.
+
+It works as PSP: it grows down, a push stores at LSP and then takes 4 off it, a pop
+adds 4 and then loads, so the top is at LSP + 4. For a stack in the words from A up
+to B - 4:
+
+    LSP  = B - 4            ; empty
+    LSPH = (B - 4) | 1      ; an LPOP on the empty stack: exception 13
+    LSPL = (A - 4) | 1      ; an LPUSH on the full stack: exception 12
+
+| opcode | stack effect | what |
+|---|---|---|
+| `LPUSH` 0x34 | ( x -- )  L: ( -- x ) | the word at LSP = T, LSP - 4, then DROP |
+| `LPOP` 0x35 | ( -- x )  L: ( x -- ) | DUP, then LSP + 4, T = the word at LSP |
+| `LDR3 T, LSP, 4n` | | the n-th value from the top, without a pop |
+| `ADDI2 LSP, 4n` | | drop n values (not checked) |
+
+LPUSH and LPOP are two steps each (as ROT): nothing comes between them, and both
+steps' stack ops are checked in the first, so a failing check stops the instruction
+before anything is done.
+
+In the Scheme the stack is `LSTACK`, 8192 cells in the dictionary, empty at `L0`.
+`L-EMPTY` sets LSP, LSPL and LSPH; the REPL calls it before each datum (and after an
+error), so a datum read halfway leaves nothing behind.
+
+## The reader and the printer
+
+The reader takes its lines from `'LREFILL` (the REPL: a prompt, then ACCEPT; later
+the lines of source blocks). It reads:
+
+| syntax | what |
+|---|---|
+| `(a b c)`, `(a . b)` | lists, dotted pairs |
+| `'x` `` `x `` `,x` `,@x` | `(quote x)`, `(quasiquote x)`, `(unquote x)`, `(unquote-splicing x)` |
+| `123`, `-45`, `+6` | fixnums (decimal; beyond 2^29: "number too big") |
+| `"text"` | strings, with `\" \\ \n \t`; a string may go on over several lines (up to 1024 bytes) |
+| `#\a #\A #\( #\space #\newline #\tab` | characters (the case is kept) |
+| `#t #true #f #false` | the booleans |
+| `#(a b c)` | vectors |
+| `; ...` | a comment to the end of the line |
+| anything else | a symbol, in lower case |
+
+The printer has two ways, as Scheme's `write` and `display`: `WRITE` shows strings and
+characters as the reader reads them back (`"a\"b"`, `#\space`), `DISPLAY` as they are.
+`(quote x)` comes out as `'x` (and `` ` `` `,` `,@` likewise), vectors as `#(...)`,
+other objects as `#<object type>`, the immediates as `()`, `#t`, `#f`,
+`#<unspecified>`, `#<eof>`, `#<unbound>`.
+
+## The words (SCHEMEV)
+
+The Scheme's words are in the vocabulary SCHEMEV (`ALSO SCHEMEV` finds them); only
+`SCHEME` is in FORTH. The opcodes are words of their own laid down with `C,` and then
+`INLINE`d: one or a few bytes in every word that uses them, no call.
+
+| block | words |
+|---|---|
+| 5002 primitives | `INLINE ( n -- )` (the newest word's INL, `dictionary.md`); `CAR CDR CONS SET-CAR! SET-CDR!`; `HP@ HP!` (L, the allocation pointer); `HLIM@ HLIM!`; `TAG UNTAG`; the immediates `NIL #F #T UNSPEC EOF-OBJ UNBOUND`; `FIXNUM? PAIR? OBJ? PTR? CHAR? >CHAR CHAR> TRUTH` |
+| 5004 objects, roots | `T-SYMBOL T-VECTOR T-STRING`; `HDR@ TYPE@ LEN@ PAYLOAD OBJ-BYTES TYPE? SYMBOL? STRING? VECTOR?`; `LVAR`; `ERROR ( a n -- ) ERROR-WITH ( x a n -- )`; the Lisp stack: `>L L> L@ LDROP LSP@ LSP! LSPL! LSPH! L-EMPTY`, `LSTACK L0` |
+| 5006 heap, GC | `SPACE-SIZE`; `GC GC-TRAP ROOM ALLOC ( len type -- obj ) HEAP-INIT HOOK-GC`; `#GC` |
+| 5008 strings, symbols | `MAKE-STRING STR S=`; `LENGTH LIST>VECTOR`; `MAKE-SYMBOL SYM-NAME SYM-VALUE INTERN ( a n -- sym ) FIND-SYMBOL`; `OBARRAY`; `S-QUOTE S-QUASI S-UNQUOTE S-SPLICE S-EXIT` |
+| 5010 reader input | `PEEKC NEXTC UNREAD SKIP FLUSH-LINE 'LREFILL`; `READ-TOKEN >NUMBER? ATOM` |
+| 5012 reader | `READ ( -- x )`, `READ-ITEM READ-LIST READ-QUOTED READ-STRING READ-CHAR READ-HASH` |
+| 5014 printer | `WRITE ( x -- ) DISPLAY ( x -- ) PRINT` |
+| 5016 REPL | `REPL REPL-ONE .ERROR`; the tests `IOTA LSUM .HEAP GC-TEST`; `SCHEME-INIT`; `SCHEME` (in FORTH) |
+
+Each source block has a shadow block (the odd one after it) that says what its words
+do: `5003 LIST`, or `5002 EDIT` and its shadow there.
+
+## Errors
+
+A Scheme error is `THROW -300` (`SCHEME-ERROR`) with a message (`ERROR`) and maybe a
+value (`ERROR-WITH`); the REPL catches every THROW, shows it and goes on with the
+next line:
+
+| what the REPL shows | from |
+|---|---|
+| `error: <message>` / `error: <message>: <value>` | a Scheme error: "unexpected )", "number too big", "out of memory", "bad # syntax", ... |
+| `error: value stack full` / `empty` | exception 12 / 13 (`THROW -276` / `-277`): the Lisp stack |
+| `FORTH error <n>` | any other THROW, e.g. -5 when a list is nested deeper than the return stack allows |
+
+## Testing from FORTH
+
+    (exit)              ; back in FORTH
+    ALSO SCHEMEV
+    500 GC-TEST         ; 500 rounds of 1000 cells of garbage, a list kept in KEEP:
+                        ; the GCs, "all kept", then the heap
+    .HEAP               ; the bytes used in the space, the GCs so far
+    10 IOTA WRITE       ; (9 8 7 6 5 4 3 2 1 0)
+    S" hello" INTERN WRITE
+    PREVIOUS
+
+`GC-TEST` runs the whole path: CONS traps, GC-TRAP with LPUSH / LPOP, the copy of
+the roots, and the symbol table found again after it.
+
+## The plan
+
+| step | what | state |
+|---|---|---|
+| 1 | values and tags, the opcodes as words, the printer | done |
+| 2 | symbols (the symbol table), the reader, a REPL that writes back what it read | done |
+| 3 | the heap: two spaces, a copying GC (Cheney), its roots; the Lisp stack in the CPU | done |
+| 4 | EVAL / APPLY: special forms (`quote if define set! lambda let begin cond and or`), closures, tail calls, primitives (`+ - * car cdr cons eq? ...`) | next |
+| 5 | errors as Scheme values, `load` from source blocks | |
+| 6 | the library in Scheme (`map`, `append`, `assoc` ...), the graphics, sound and mouse words | |
+| 7 | a compiler to mp32 code: subroutine threaded as FORTH, CAR / CDR / TADD inlined, `LDR3 T, LSP, 4n` for the arguments | |
+
+## Notes
+
+- `COLD` throws away the Scheme's words, but vector 4 still jumps to where GC-TRAP
+  was. Nothing else uses CONS, so that does not matter until Scheme is loaded again
+  (which writes the vector again).
+- `DICT-LIMIT!` refuses to move the dictionary's end once the Scheme is loaded (-274:
+  the CONS heap is in use): its spaces sit right after it.
+- One Scheme for the machine: LSP is not saved by PAUSE. For Scheme in several tasks,
+  LSP, LSPL and LSPH would go into the user area as PSP does.
+- The Scheme's blocks are text for the editor: `5002 EDIT`. They are sent from the PC
+  as `source/scheme.fb` (`tools/blocks.py`: `@block` / `@shadow` sections).

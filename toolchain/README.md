@@ -114,6 +114,8 @@ All the opcodes of `cpu/isa.md`, with the syntax given there:
     CONS                    ( car cdr -- cell ): a cell at L, L += 8; traps to the
                             GC vector when L > HLIM
     TADD TSUB               ADD / SUB for fixnums: V also if a tag is not 00
+    LPUSH LPOP              the Lisp stack (LSP): push T, then DROP / DUP, then pop
+                            into T; exceptions 12, 13 at LSPL, LSPH
     LSLI LSRI ASRI ROLI RORI n      T shifted / rotated by a constant n, 0..31
     TTAG mask, value        Z = ((T & mask) == value), constants 0..$FF
     WAIT                    wait until a device asks for an interrupt
@@ -132,14 +134,15 @@ All the opcodes of `cpu/isa.md`, with the syntax given there:
                             MAXU: r0..r31 T S R L only)
 
 Conditions: `EQ NE CS/HS CC/LO MI PL VS VC HI LS GE LT GT LE A TZ`.
-Registers for MOVR, ADDR .. CMPR, ADD2 .. CMP2 and ADD3 .. CMP3: `r0`..`r31`, `T S R L PSP RSP FP PC TMPL TMPH ST HLIM VEC PSPL PSPH RSPL RSPH iPSP iRSP iPSPL iPSPH iRSPL iRSPH` (ST: the flags, bits 3..0 = V N Z C, bit 4
+Registers for MOVR, ADDR .. CMPR, ADD2 .. CMP2 and ADD3 .. CMP3: `r0`..`r31`, `T S R L PSP RSP FP PC TMPL TMPH ST HLIM VEC LSP LSPL LSPH PSPL PSPH RSPL RSPH iPSP iRSP iPSPL iPSPH iRSPL iRSPH` (ST: the flags, bits 3..0 = V N Z C, bit 4
 E, the interrupts enabled, bit 5 I, in an interrupt; HLIM: the heap limit of CONS;
-VEC: the vector table, 1 KB aligned; PSPL .. RSPH: the limits of the stacks, bit 0 =
+VEC: the vector table, 1 KB aligned; LSP: the Lisp stack pointer, LSPL LSPH its limits;
+PSPL .. RSPH: the limits of the stacks, bit 0 =
 the check on; the i-names: the interrupts' stacks and limits, swapped with the
-program's while I = 1). The selectors: FP 0x26, PSP 0x30, RSP 0x32, PSPL .. RSPH 0x34
+program's while I = 1). The selectors: FP 0x26, LSP LSPL LSPH 0x2D .. 0x2F, PSP 0x30, RSP 0x32, PSPL .. RSPH 0x34
 .. 0x37, iPSP 0x38, iRSP 0x3A, iPSPL .. iRSPH 0x3C .. 0x3F (`../cpu/isa.md`, MOVR).
 The rule "at most one of" counts all registers of stage 3 (PSP RSP FP TMPL TMPH ST
-HLIM VEC PSPL PSPH RSPL RSPH and the i-names). EXEC was called EXC before; EXC is now the exception.
+HLIM VEC LSP LSPL LSPH PSPL PSPH RSPL RSPH and the i-names). EXEC was called EXC before; EXC is now the exception.
 
 For a branch or call, a label is turned into the offset from the next
 instruction (for CJMPL and UNEXT: the label's offset in the line); a plain number is put

@@ -19,9 +19,10 @@ The block RAM's base and size are parameters of `stage4/membus.v`.
 - 32 general registers, 32 bits each (r0 .. r31). r0 is a normal register.
 - 4 special 32-bit registers: T, S, R and L, reached only by special opcodes.
   In an instruction (MOVR), the special registers are numbered: T, S, R, L 00000 ..
-  00011 (register file); PSP, RSP, FP 00100 .. 00110, PC 00111, TMPL, TMPH 01000,
-  01001, ST 01010, HLIM 01011, VEC 01100, PSPL, PSPH, RSPL, RSPH 01101 .. 10000
-  (stage 3 and fetch). All 5 bits count: two selectors name the same register
+  00011 (register file); FP 00110, PC 00111, TMPL, TMPH 01000, 01001, ST 01010,
+  HLIM 01011, VEC 01100, LSP, LSPL, LSPH 01101 .. 01111, PSP 10000, RSP 10010,
+  PSPL .. RSPH 10100 .. 10111, the i-names 11000 .. 11111 (stage 3 and fetch; see
+  MOVR in `isa.md`). All 5 bits count: two selectors name the same register
   exactly when they are equal. A special selector with bits 4..2 not 000 is not a
   register of the register file (it never writes one, and reads as 0): stage 3
   reads or writes the register itself, and decode sends no value for it
@@ -30,12 +31,14 @@ The block RAM's base and size are parameters of `stage4/membus.v`.
   rest of the parameter stack is in memory at PSP. R is the top of the return stack.
   **L is the allocation pointer of LISP**: the tagged address of the next free cons
   cell, which CONS gives out and steps by 8 (see LISP in `isa.md`).
-- 3 stack and frame registers of 32 bits, in stage 3 (execute, `stage3/stackregs.v`).
-  Instructions read them from the module's own outputs (`d_s3` = 4 .. 6), not through
+- 4 stack and frame registers of 32 bits, in stage 3 (execute, `stage3/stackregs.v`).
+  Instructions read them from the module's own outputs (`d_s3` = 4 .. 6, 13), not through
   its `sel`, so one of them can be read while another is written (`MOV2 FP, PSP`):
   - **PSP**, the parameter stack pointer (selector 0x30)
   - **RSP**, the return stack pointer (0x32)
   - **FP**, the frame pointer (0x26)
+  - **LSP**, the Lisp stack pointer (0x2D): LPUSH, LPOP (see LISP, The Lisp stack,
+    in `isa.md`); once, not swapped with I
 
   PSP and RSP are there twice: the program's and the interrupts' (**iPSP** 0x38,
   **iRSP** 0x3A), as are their limits (below). The I flag says which bank is in use;
@@ -78,6 +81,10 @@ The block RAM's base and size are parameters of `stage4/membus.v`.
   would take its pointer past an enabled limit does nothing and raises exception 8
   (PSP overflow), 9 (PSP underflow), 10 (RSP overflow) or 11 (RSP underflow). Reset
   clears them (no checks). Read through `d_s3` = 9 .. 12, written with `d_lim_we`.
+- **LSPL, LSPH**, the limits of the Lisp stack (selectors 0x2E, 0x2F), 32 bits each,
+  in stage 3 (`stage3/execute.v`), as PSPL, PSPH but once: an LPUSH below LSPL raises
+  exception 12, an LPOP above LSPH 13. Reset clears them. Read through `d_s3` = 14,
+  15, written with `d_lim_we` bits 4, 5.
   See isa.md, The stack limits.
 - TMPL and TMPH, 32 bits each (temp lo / temp hi), in stage 3 next to the ALU
   (`stage3/tmplh.v`): the 64-bit value {TMPH, TMPL} for the ALU's 64-bit shifts.
@@ -268,7 +275,8 @@ control word of execute (see execute.v).
 - **EXT (0x7F):** byte 1 the extended op. CLRC .. SETV (0x00 .. 0x07): an ADD of two
   constants whose flags are the value wanted, `d_fmask` = only that flag, nothing
   written. CLRE, SETE (0x08, 0x09): `d_ie`. Any other byte 1: a NOP. 0x34, 0x35 (were
-  CLRE, SETE) are undefined.
+  CLRE, SETE) are now LPUSH, LPOP: two steps each, a push of LSP (`d_sp_sel` = 100)
+  and a DROP, a DUP and a pop of LSP.
 - WAIT (0x37): a jump (always) to the next instruction with `d_wait`: execute holds
   it until a device asks. PUSHF (0x38): as PUSHS, R = ST (`d_s3` = 3, `d_res` = 3).
   POPF (0x39): as POPS into ST: `d_st_we`, `d_ie` = 11 (E = the result's bit 4).
@@ -285,8 +293,9 @@ control word of execute (see execute.v).
   destination.
 - The stack check: `d_chk` bit 0 with every push and pop (the tasks `push_`, `pop_`)
   and with ENTER (4n on `d_imm`) and LEAVE; not with INTR and EXC, nor the second step
-  of ROT / DROT. CONS has bit 1 at step 0 (the pop of PSP of its step 3), and none at
-  step 3. `d_pc` = `f_pc`: execute sends a failed check back to it.
+  of ROT / DROT / LPUSH / LPOP. CONS has bit 1 at step 0 (the pop of PSP of its step
+  3), and none at step 3; LPUSH bit 1 at step 0 (its DROP's pop of PSP), LPOP bit 2 at
+  step 0 (its pop of LSP). `d_pc` = `f_pc`: execute sends a failed check back to it.
 - Size: about 1,170 LUTs, 130 flip-flops and 16 RAM16SDP4 (r0 .. r31 with two read
   ports) (`make size` in `stage2`). The opcodes of 2026-11 (WAIT, PUSHF, POPF, SET,
   ADDI2, ABS .. PCNT, the register shifts, MIN .. MAXU, the stack check) added about
@@ -303,7 +312,8 @@ order.
 
 ### Stage 2: the sequencer (`stage2/sequencer.v`)
 
-- ROT (0x0E) and DROT (0x0F) are issued as two steps, CONS (0x31) as four, each one
+- ROT (0x0E), DROT (0x0F), LPUSH (0x34) and LPOP (0x35) are issued as two steps,
+  CONS (0x31) as four, each one
   pass through the pipeline; every other instruction as one. `d_step` (0 .. 3) tells
   decode which step it issues, `d_last` whether it is the instruction's last.
 - The instruction stays in fetch's `f_*` for all its steps: the sequencer holds fetch
@@ -324,8 +334,8 @@ whose step 0 traps leaves the next instruction at step 0.
 
 ### Stage 3: execute (`stage3/stackregs.v`)
 
-- PSP, RSP and FP. One instruction per tick picks one of them with `sel`
-  (00 = PSP, 01 = RSP, 10 = FP, 11 = none) and an operation with `op`:
+- PSP, RSP, FP and LSP. One instruction per tick picks one of them with `sel`
+  (000 = PSP, 001 = RSP, 010 = FP, 100 = LSP, 011 = none) and an operation with `op`:
 
   | op  | name | `addr` to memory access | register at the edge |
   |-----|------|-------------------------|----------------------|
@@ -339,7 +349,7 @@ whose step 0 traps leaves the next instruction at step 0.
 
 - `offset` comes sign-extended from decode. `value` is the selected register now
   (to move it into a register). The register changes only when `en` is 1.
-- `psp`, `rsp`, `fp` are always on outputs.
+- `psp`, `rsp`, `fp`, `lsp` are always on outputs.
 
 Test: `stage3/stackregs_tb.v`, run with `make test` in `stage3`.
 
@@ -419,7 +429,7 @@ With each instruction decode gives the two operands (`d_a_*`, `d_b_*`) and a
 | `d_cin` | carry in: 0, 1, the C flag, TMPL[0] (MULS) |
 | `d_fmask` | the flags it updates {V, N, Z, C} |
 | `d_a_tmpl` | ALU input a = TMPL (else operand A) |
-| `d_b_s3`, `d_s3` | ALU input b = the stage 3 value (else operand B); s3 (4 bits) = `d_imm`, TMPL, TMPH, ST, PSP, RSP, FP, HLIM, VEC, PSPL, PSPH, RSPL or RSPH |
+| `d_b_s3`, `d_s3` | ALU input b = the stage 3 value (else operand B); s3 (4 bits) = `d_imm`, TMPL, TMPH, ST, PSP, RSP, FP, HLIM, VEC, PSPL, PSPH, RSPL, RSPH, LSP, LSPL or LSPH |
 | `d_res` | the result r (4 bits): ALU y, operand A, operand B, s3, TMP, ALU y with TMPL[31] in bit 0 (DIVS), the ALU's flags (CMP3), `d_imm` (a return address: INTR, EXC), or operand A if the condition `d_cond` holds, else 0 (SET) |
 | `d_wen`, `d_rd` | the main register write: `d_rd` = r (or the loaded word) |
 | `d_x2_wen`, `d_x2_sel`, `d_x2` | the second write: special register `d_x2_sel` = ALU y, y2, operand A or B |
@@ -439,8 +449,8 @@ With each instruction decode gives the two operands (`d_a_*`, `d_b_*`) and a
 | `d_ie` | E = 0 (CLRE), 1 (SETE, RTI) or r[4] (POPF) |
 | `d_rti` | RTI: the jump to operand A (R) with bit 31 cleared, I = A[31] |
 | `d_ralt`, `d_walt` | the register of stage 3 read / written (or the `stackregs` op's) is an i-name: the other bank (I xor it) |
-| `d_lim_we` | PSPL, PSPH, RSPL, RSPH = r (one bit each) |
-| `d_chk` | the stack check: bit 0 of the instruction's own push / pop / ENTER / LEAVE, bit 1 of a pop of PSP (CONS step 0). When it fails, nothing takes effect (`act` = 0) and a redirect goes back to `d_pc` with `redirect_exc_n` = 8 .. 11 |
+| `d_lim_we` | PSPL, PSPH, RSPL, RSPH, LSPL, LSPH = r (one bit each) |
+| `d_chk` | the stack check: bit 0 of the instruction's own push / pop / ENTER / LEAVE, bit 1 of a later pop of PSP (CONS, LPUSH step 0), bit 2 of a later pop of LSP (LPOP step 0). When it fails, nothing takes effect (`act` = 0) and a redirect goes back to `d_pc` with `redirect_exc_n` = 8 .. 13 |
 | `d_wait` | WAIT: stage 3 holds (as a load-use wait, `forward`'s `hold`) until `irq` (a tick late) is 1 |
 | `d_pc` | the instruction's address (for the stack check) |
 
@@ -450,7 +460,7 @@ part that plays decode); the real decode will make the same.
 - **VEC_RESET** (a parameter, 0xF000_0000 by default: the boot RAM): VEC after
   reset.
 - `redirect_exc`, `redirect_exc_n`: an exception found in execute (CONS's, 4; a stack
-  limit, 8 .. 11, which goes first).
+  limit, 8 .. 13, which goes first).
   It goes with the redirect back to the failing instruction, through decode to
   fetch, which injects `EXC n` there (decode adds its own, exception 1).
 - Outputs for cpu.v: `ie` (I) and `ie_off` (a device's INTR or CLRE is in execute: I

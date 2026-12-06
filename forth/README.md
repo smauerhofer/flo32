@@ -54,11 +54,12 @@ pins are the interrupt inputs).
 | `memory.md` | the memory: the system area, the globals, a task's area, the stacks |
 | `dictionary.md` | the headers, compiling, inlining, the line rule, the control structures |
 | `tasks.md` | the tasks and PAUSE |
+| `lisp.md` | LISP: the CPU's support, the Scheme (`source/scheme.fb`), its heap, GC and Lisp stack |
 | `forth_tb.v` | the test bench: the whole computer boots the kernel from the flash's model |
 | `reference.md` | every word, alphabetically: its stack effect and what it does |
 | `tools/reference.py` | makes `reference.md` from `forth.s`, `editor.fs` and `source/file.fb` |
 | `tools/blocks.py` | makes source blocks of a text file (`.fb`) for `RECEIVE` (`make blocks`) |
-| `source/` | FORTH source for the card, as `.fb` files: `file.fb`, the vocabulary FILE, the directories (blocks 512 .., the range SYSTEM: COLD loads it; `make system`); `demo.fb`, the mp32 demo (blocks 1024 .., `1024 LOAD` runs it) |
+| `source/` | FORTH source for the card, as `.fb` files: `file.fb`, the vocabulary FILE, the directories (blocks 512 .., the range SYSTEM: COLD loads it; `make system`); `demo.fb`, the mp32 demo (blocks 1024 .., `1024 LOAD` runs it); `scheme.fb`, the Scheme (blocks 5000 .., `5000 LOAD` starts it: `lisp.md`) |
 | `tools/heads.py` | fills in and checks the headers' links and lengths in `forth.s` |
 
 ## The kernel

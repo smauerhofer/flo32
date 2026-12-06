@@ -113,12 +113,12 @@ module cpu #(
     wire        d_b_imm;  wire [31:0] d_imm;
     wire        d_wen, d_x2_wen;  wire [1:0] d_x2_sel, d_x2;
     wire        d_load, d_store, d_signed, d_wdata, d_addr;  wire [1:0] d_size;
-    wire [1:0]  d_sp_sel;  wire [2:0] d_sp_op;
+    wire [2:0]  d_sp_sel;  wire [2:0] d_sp_op;
     wire        d_tmp_we, d_tmp_src, d_tl_we, d_th_we, d_th_y2, d_tl_shl, d_tl_shr, d_st_we;
     wire        d_jump, d_tgt;  wire [3:0] d_cond;
     wire        d_trap, d_hl_we, d_loop;
     wire        d_vec, d_hw, d_vec_we;  wire [1:0] d_ie;  wire d_rti, d_ralt, d_walt;
-    wire [3:0]  d_lim_we;  wire [1:0] d_chk;  wire d_wait;  wire [31:0] d_pc;
+    wire [5:0]  d_lim_we;  wire [2:0] d_chk;  wire d_wait;  wire [31:0] d_pc;
 
     decode dec (
         .clk(clk), .reset(reset),

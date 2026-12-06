@@ -4,12 +4,13 @@
 //   alu.v        the ALU (with mul.v, the on-chip multiplier)
 //   flags.v      C Z N V (also ST, the status register: the flags in bits 3..0)
 //   cond.v       the branch conditions
-//   stackregs.v  PSP, RSP, FP (two PSP and RSP: the program's and the interrupts')
+//   stackregs.v  PSP, RSP, FP, LSP (two PSP and RSP: the program's and the interrupts')
 //   scratch.v    TMP (for the two steps of ROT, DROT)
 //   tmplh.v      TMPL, TMPH
 //   (here)       HLIM, the heap limit of CONS; VEC, the vector table; E, interrupts
 //                enabled; I, in an interrupt; PSPL, PSPH, RSPL, RSPH, the limits of
-//                the stacks (two sets of them, as PSP and RSP)
+//                the stacks (two sets of them, as PSP and RSP); LSPL, LSPH, the
+//                limits of the Lisp stack (one set, as LSP)
 //
 // ---------------------------------------------------------------- the two banks
 // PSP, RSP, PSPL, PSPH, RSPL, RSPH are there twice: bank 0 for the program, bank 1 for
@@ -49,7 +50,8 @@
 //               3: ST = {26'h0, I, E, the flags V N Z C}, 4: PSP, 5: RSP, 6: FP (read
 //               from `stackregs`' own outputs, not through sel: so an instruction can
 //               read one of them and write another, e.g. MOV2 FP, PSP), 7: HLIM,
-//               8: VEC, 9: PSPL, 10: PSPH, 11: RSPL, 12: RSPH
+//               8: VEC, 9: PSPL, 10: PSPH, 11: RSPL, 12: RSPH, 13: LSP (from
+//               `stackregs`' own output, as PSP), 14: LSPL, 15: LSPH
 //   d_res       r = 0: ALU y, 1: operand A, 2: operand B, 3: s3, 4: TMP,
 //               5: ALU y with TMPL[31] in bit 0 (DIVS),
 //               6: the ALU's flags {V, N, Z, C} in bits 3..0, 0 above (CMP3),
@@ -77,7 +79,8 @@
 //                       over the flags the ALU sets (d_fmask) in the same instruction
 //   d_hl_we             HLIM = r (the heap limit; reset clears it)
 //   d_vec_we            VEC = r, bits 9..0 dropped (the vector table: 1 KB aligned)
-//   d_lim_we            PSPL, PSPH, RSPL, RSPH = r (bits 0 .. 3; reset clears them)
+//   d_lim_we            PSPL, PSPH, RSPL, RSPH, LSPL, LSPH = r (bits 0 .. 5; reset
+//                       clears them)
 //   d_ie                E = 0 (01: CLRE), 1 (10: SETE, RTI) or r[4] (11: POPF); reset
 //                       clears it
 //   d_rti               RTI: the jump to operand A (R) with bit 31 cleared, I = A[31]
@@ -104,7 +107,8 @@
 //                       write and the `stackregs` op (push R, R = d_imm).
 //   d_chk               the stack check (below): bit 0 checks the instruction's own
 //                       push or pop (d_sp_sel, d_sp_op: PUSH, POP, ENTER, LEAVE), bit 1
-//                       a pop of PSP that comes in a later step (CONS)
+//                       a pop of PSP that comes in a later step (CONS, LPUSH), bit 2 a
+//                       pop of LSP that comes in a later step (LPOP)
 //   d_wait              WAIT: held here (bubbles into stage 4) until a device asks for
 //                       an interrupt (irq, a tick late: irq_q), whatever I is; then a
 //                       jump to operand A (the next instruction), so fetch injects
@@ -117,13 +121,14 @@
 //                       the instruction it came before): fetch goes on there.
 //
 // ---------------------------------------------------------------- the stack check
-// PSPL, PSPH, RSPL, RSPH are the lowest and highest values PSP and RSP may take. Bit 0
+// PSPL, PSPH, RSPL, RSPH (LSPL, LSPH) are the lowest and highest values PSP and RSP
+// (LSP) may take. Bit 0
 // of each turns its check on (bits 1..0 are not part of the limit: the pointers are
 // word aligned). A push (or ENTER) that would take the pointer below its low limit is
 // an overflow, a pop (or LEAVE) that would take it above its high limit an underflow:
 //
-//   push   ptr - 4 < LO       ptr[31:2] <= LO[31:2]     PSP: exception 8, RSP: 10
-//   pop    ptr + 4 > HI       ptr[31:2] >= HI[31:2]     PSP: exception 9, RSP: 11
+//   push   ptr - 4 < LO       ptr[31:2] <= LO[31:2]     PSP: exception 8, RSP: 10, LSP: 12
+//   pop    ptr + 4 > HI       ptr[31:2] >= HI[31:2]     PSP: exception 9, RSP: 11, LSP: 13
 //   ENTER  RSP - 4 - 4n < LO  (RSP - 4n)[31:2] <= LO[31:2], or a borrow  10
 //   LEAVE  FP + 4 > HI        FP[31:2] >= HI[31:2]                     11
 //
@@ -136,7 +141,7 @@
 // EXC themselves are never checked, so a handler can always be entered.
 //
 // ---------------------------------------------------------------- the short result
-// The registers of stage 3 (PSP, RSP, FP, TMPL, TMPH, ST, HLIM), the jumps through the
+// The registers of stage 3 (PSP, RSP, FP, LSP, TMPL, TMPH, ST, HLIM), the jumps through the
 // ALU and the ALU addresses only ever take operand A, the adder's or a logic op's y,
 // or the adder's flags (CMP3): rs, from the ALU's ya and flags_a. The shifter, divider
 // and multipliers are behind y only, which goes on to x_result. So no path goes from
@@ -198,7 +203,7 @@ module execute #(
     input  wire        d_signed,
     input  wire        d_wdata,
     input  wire        d_addr,
-    input  wire [1:0]  d_sp_sel,
+    input  wire [2:0]  d_sp_sel,
     input  wire [2:0]  d_sp_op,
     input  wire        d_tmp_we,
     input  wire        d_tmp_src,
@@ -221,8 +226,8 @@ module execute #(
     input  wire        d_ralt,
     input  wire        d_walt,
     input  wire        d_vec_we,
-    input  wire [3:0]  d_lim_we,
-    input  wire [1:0]  d_chk,
+    input  wire [5:0]  d_lim_we,
+    input  wire [2:0]  d_chk,
     input  wire        d_wait,
     input  wire [31:0] d_pc,
 
@@ -277,6 +282,9 @@ module execute #(
     output wire [31:0] psph,
     output wire [31:0] rspl,
     output wire [31:0] rsph,
+    output wire [31:0] lsp,            // the Lisp stack and its limits
+    output wire [31:0] lspl,
+    output wire [31:0] lsph,
     output wire        ie,             // the E flag: interrupts enabled
     output wire        ii,             // the I flag: in an interrupt (bank 1 in use)
     output wire        ie_off,         // an INTR from a device or CLRE is here: E may go to 0
@@ -286,20 +294,20 @@ module execute #(
     // ================================================================ the control word, held
     reg [5:0]  e_alu_op;   reg [1:0] e_cin;    reg [3:0] e_fmask;
     reg        e_a_tmpl, e_b_s3, e_b_imm;      reg [3:0] e_s3;     reg [3:0] e_res;
-    reg [3:0]  e_lim_we;   reg [1:0] e_chk;    reg e_wait;         reg [31:0] e_pc;
+    reg [5:0]  e_lim_we;   reg [2:0] e_chk;    reg e_wait;         reg [31:0] e_pc;
     reg [31:0] e_imm;
     reg        e_vec, e_hw, e_vec_we;  reg [1:0] e_ie;
     reg        e_rti, e_ralt, e_walt;
     reg        e_wen;      reg [5:0] e_rd;
     reg        e_x2_wen;   reg [1:0] e_x2_sel; reg [1:0] e_x2;
     reg        e_load, e_store, e_signed, e_wdata, e_addr;         reg [1:0] e_size;
-    reg [1:0]  e_sp_sel;   reg [2:0] e_sp_op;
+    reg [2:0]  e_sp_sel;   reg [2:0] e_sp_op;
     reg        e_tmp_we, e_tmp_src, e_tl_we, e_th_we, e_th_y2, e_tl_shl, e_tl_shr, e_st_we;
     reg        e_jump, e_tgt;                  reg [3:0] e_cond;
     reg        e_trap, e_hl_we, e_loop;
     reg        e_bsel;                 // ALU input b = s3 (a register of stage 3, or d_imm)
     reg        e_short;                // an adder or logic op: its results from ya, flags_s
-    reg [12:0] e_s3h;                  // d_s3 one-hot: bit k = s3 is source k (timing)
+    reg [15:0] e_s3h;                  // d_s3 one-hot: bit k = s3 is source k (timing)
 
     // ================================================================ the operands
     wire        e_valid, load_use;
@@ -341,7 +349,7 @@ module execute #(
             e_rti <= d_rti;        e_ralt <= d_ralt;      e_walt <= d_walt;
             e_lim_we <= d_lim_we;  e_chk <= d_chk;        e_wait <= d_wait; e_pc <= d_pc;
             e_bsel <= d_b_s3 | d_b_imm;
-            e_s3h  <= 13'b1 << d_s3;
+            e_s3h  <= 16'b1 << d_s3;
             e_short <= (d_alu_op <= 6'd6) | (d_alu_op == 6'd26) | (d_alu_op == 6'd27);
         end
 
@@ -388,7 +396,7 @@ module execute #(
     stackregs stack (
         .clk(clk), .en(go & act & !ltake), .sel(e_sp_sel), .op(e_sp_op),
         .bank(sp_bank), .cur(in_r), .offset(e_b), .w_data(rs),
-        .value(sp_value), .addr(sp_addr), .psp(psp), .rsp(rsp), .fp(fp),
+        .value(sp_value), .addr(sp_addr), .psp(psp), .rsp(rsp), .fp(fp), .lsp(lsp),
         .psp_o(psp_o), .rsp_o(rsp_o)
     );
 
@@ -453,6 +461,18 @@ module execute #(
     assign rspl = lim_r[2];
     assign rsph = lim_r[3];
 
+    // LSPL, LSPH: the limits of the Lisp stack, bit 0 = the check on; one set (the
+    // interrupts do not use LSP)
+    reg [31:0] lspl_r, lsph_r;
+    always @(posedge clk)
+        if (reset)                        begin lspl_r <= 32'h0; lsph_r <= 32'h0; end
+        else if (go & act) begin
+            if (e_lim_we[4]) lspl_r <= rs;
+            if (e_lim_we[5]) lsph_r <= rs;
+        end
+    assign lspl = lspl_r;
+    assign lsph = lsph_r;
+
     // the check, on the pointers before the instruction
     wire [32:0] enter_d = {1'b0, rsp} - {1'b0, e_imm};                  // RSP - 4n (d_imm = 4n): its new RSP + 4
     wire ovf_p = lim_r[0][0] & (psp[31:2] <= lim_r[0][31:2]);
@@ -461,14 +481,19 @@ module execute #(
     wire unf_r = lim_r[3][0] & (rsp[31:2] >= lim_r[3][31:2]);
     wire ovf_e = lim_r[2][0] & (enter_d[32] | (enter_d[31:2] <= lim_r[2][31:2]));    // as a push of n + 1 words
     wire unf_l = lim_r[3][0] & (fp[31:2] >= lim_r[3][31:2]);
+    wire ovf_ls = lspl_r[0] & (lsp[31:2] <= lspl_r[31:2]);
+    wire unf_ls = lsph_r[0] & (lsp[31:2] >= lsph_r[31:2]);
     localparam [2:0] SP_PUSH = 3'd1, SP_POP = 3'd2, SP_ENTER = 3'd5, SP_LEAVE = 3'd6;
     reg [7:0] sn;                        // the exception, 0: none
     always @*
-        if (e_chk[1] & unf_p)                                   sn = 8'd9;   // CONS: its pop of PSP
+        if (e_chk[1] & unf_p)                                   sn = 8'd9;   // CONS, LPUSH: a later pop of PSP
+        else if (e_chk[2] & unf_ls)                             sn = 8'd13;  // LPOP: its later pop of LSP
         else if (!e_chk[0] | ltake)                             sn = 8'd0;   // (a loop that goes on pops nothing)
         else case (e_sp_op)
-            SP_PUSH:  sn = (e_sp_sel == 2'd0) ? (ovf_p ? 8'd8 : 8'd0) : (ovf_r ? 8'd10 : 8'd0);
-            SP_POP:   sn = (e_sp_sel == 2'd0) ? (unf_p ? 8'd9 : 8'd0) : (unf_r ? 8'd11 : 8'd0);
+            SP_PUSH:  sn = (e_sp_sel == 3'd0) ? (ovf_p  ? 8'd8  : 8'd0) :
+                           (e_sp_sel == 3'd4) ? (ovf_ls ? 8'd12 : 8'd0) : (ovf_r ? 8'd10 : 8'd0);
+            SP_POP:   sn = (e_sp_sel == 3'd0) ? (unf_p  ? 8'd9  : 8'd0) :
+                           (e_sp_sel == 3'd4) ? (unf_ls ? 8'd13 : 8'd0) : (unf_r ? 8'd11 : 8'd0);
             SP_ENTER: sn = ovf_e ? 8'd10 : 8'd0;
             SP_LEAVE: sn = unf_l ? 8'd11 : 8'd0;
             default:  sn = 8'd0;
@@ -517,7 +542,10 @@ module execute #(
                    | ({32{e_s3h[9]}}  & lim_s[0])
                    | ({32{e_s3h[10]}} & lim_s[1])
                    | ({32{e_s3h[11]}} & lim_s[2])
-                   | ({32{e_s3h[12]}} & lim_s[3]);
+                   | ({32{e_s3h[12]}} & lim_s[3])
+                   | ({32{e_s3h[13]}} & lsp)
+                   | ({32{e_s3h[14]}} & lspl_r)
+                   | ({32{e_s3h[15]}} & lsph_r);
 
     reg cin;
     always @*
@@ -573,7 +601,7 @@ module execute #(
 
     assign trap        = e_trap & !flags_a[0];
     assign redirect    = go & (e_jump & take | trap | ltake | e_vec | strap);
-    // exceptions found here: a stack limit (8 .. 11), CONS's (4)
+    // exceptions found here: a stack limit (8 .. 13), CONS's (4)
     assign redirect_exc   = strap | e_trap;
     assign redirect_exc_n = strap ? strap_n : 8'd4;
     assign redirect_pc = strap  ? e_pc :                               // back to the instruction: EXC n

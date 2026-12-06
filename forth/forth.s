@@ -60,6 +60,7 @@
 ;   1       an undefined opcode: THROW -256
 ;   4       CONS: the heap is full: THROW -257 (no garbage collector yet)
 ;   8 .. 11 a stack's limit: THROW -3 (PSP overflow), -4, -5 (RSP), -6
+;   12, 13  the Lisp stack's limit (LSP: LPUSH, LPOP): THROW -276 (overflow), -277
 ;   17      the display's frame: counts FRAMES, the clock (only its jiffies when
 ;           CLOCK-RTC is set: vector 31 then counts the seconds); follows the mouse
 ;   19      timer 0: MILLIS, the keyboard's auto-repeat
@@ -162,8 +163,12 @@ reset:  B       A, cold                 ; 0  reset
         .align  4
         B       A, exc_runf             ; 11 RSP underflow
         .align  4
-        .rept   4
-        B       A, exc_other            ; 12 .. 15
+        B       A, exc_lovf             ; 12 LSP overflow (LPUSH)
+        .align  4
+        B       A, exc_lunf             ; 13 LSP underflow (LPOP)
+        .align  4
+        .rept   2
+        B       A, exc_other            ; 14, 15
         .align  4
         .endr
         B       A, irq_other            ; 16 the display's line interrupt (off)
@@ -739,6 +744,20 @@ exc_rovf:
         B       A, throw_r0
 exc_runf:
         MOVI2   r0, -6
+        B       A, throw_r0
+exc_lovf:                               ; the Lisp stack (LSP): -276, -277
+        MOV2    r0, R
+        STR3    r0, r30, G_EXCPC
+        MOVI2   r0, -128
+        ADD2    r0, r0
+        ADDI2   r0, -20                 ; -276
+        B       A, throw_r0
+exc_lunf:
+        MOV2    r0, R
+        STR3    r0, r30, G_EXCPC
+        MOVI2   r0, -128
+        ADD2    r0, r0
+        ADDI2   r0, -21                 ; -277
         B       A, throw_r0
 irq_other:                              ; (throw_r0: EOI, out of the interrupt)
 exc_other:
@@ -6189,6 +6208,8 @@ errtab: .word   -3, msg_m3
         .word   -273, msg_m273
         .word   -274, msg_m274
         .word   -275, msg_m275
+        .word   -276, msg_m276
+        .word   -277, msg_m277
         .word   0, 0
 msg_m3:   .asciiz "stack overflow"
 msg_m4:   .asciiz "stack underflow"
@@ -6223,6 +6244,8 @@ msg_m272: .asciiz "not a program (RUN loads source blocks)"
 msg_m273: .asciiz "not that kind or format"
 msg_m274: .asciiz "the CONS heap is in use"
 msg_m275: .asciiz "LOADs nested too deep (all block buffers are being LOADed)"
+msg_m276: .asciiz "Lisp stack overflow"
+msg_m277: .asciiz "Lisp stack underflow"
 
 ; the keyboard: USB key codes 0 .. KBD_KEYS - 1 to characters, the US layout; first
 ; without Shift, then with it (0: no character)

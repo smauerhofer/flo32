@@ -4,6 +4,7 @@
 //   PSP   parameter stack pointer      (two of them: bank 0, the program's, and
 //   RSP   return stack pointer         bank 1, the interrupts': iPSP, iRSP)
 //   FP    frame pointer                (one)
+//   LSP   Lisp stack pointer           (one: the interrupts never use it)
 //
 // bank says which PSP and RSP an instruction works on (execute: the I flag, an
 // interrupt being entered, and the i-names, see execute.v). psp, rsp are bank I's (the
@@ -21,8 +22,9 @@
 //   pop    ptr = ptr + 4,    then load from ptr      (pre-increment)
 //
 // ---------------------------------------------------------------- the operations
-// sel picks the register: 00 = PSP, 01 = RSP, 10 = FP (11 = none: no change,
-// value and addr read as 0 + offset). op says what to do with it:
+// sel picks the register: 000 = PSP, 001 = RSP, 010 = FP, 100 = LSP (011 and the
+// others = none: no change, value and addr read as 0 + offset). op says what to do
+// with it:
 //
 //   op    name   addr (to memory access)   the register at the edge
 //   000   BASE   ptr + offset              unchanged      load/store with an offset
@@ -62,7 +64,7 @@ module stackregs (
     input  wire        clk,
     input  wire        en,             // 1: the instruction in execute takes effect
 
-    input  wire [1:0]  sel,            // 00 = PSP, 01 = RSP, 10 = FP
+    input  wire [2:0]  sel,            // 000 = PSP, 001 = RSP, 010 = FP, 100 = LSP
     input  wire        bank,           // the PSP and RSP of this instruction: 0 or 1
     input  wire        cur,            // the bank in use (I): psp, rsp
     input  wire [2:0]  op,             // BASE, PUSH, POP, SET, ADD
@@ -76,33 +78,36 @@ module stackregs (
     output wire [31:0] psp,            // bank cur
     output wire [31:0] rsp,
     output wire [31:0] fp,
+    output wire [31:0] lsp,
     output wire [31:0] psp_o,          // the other bank
     output wire [31:0] rsp_o
 );
     localparam [2:0] BASE = 3'd0, PUSH = 3'd1, POP = 3'd2, SET = 3'd3, ADD = 3'd4,
                      ENTER = 3'd5, LEAVE = 3'd6;
 
-    // the five registers: 0 = PSP, 1 = RSP, 2 = FP, 3 = iPSP, 4 = iRSP (one register
-    // each, so each has its own enable)
-    reg [31:0] p0, p1, p2, p3, p4;
-    initial begin p0 = 32'h0; p1 = 32'h0; p2 = 32'h0; p3 = 32'h0; p4 = 32'h0; end
+    // the six registers: 0 = PSP, 1 = RSP, 2 = FP, 3 = iPSP, 4 = iRSP, 5 = LSP (one
+    // register each, so each has its own enable); 7: none
+    reg [31:0] p0, p1, p2, p3, p4, p5;
+    initial begin p0 = 32'h0; p1 = 32'h0; p2 = 32'h0; p3 = 32'h0; p4 = 32'h0; p5 = 32'h0; end
 
 
     wire [2:0] i_p = bank ? 3'd3 : 3'd0;        // PSP of the bank
     wire [2:0] i_r = bank ? 3'd4 : 3'd1;        // RSP of the bank
-    wire [2:0] i_s = (sel == 2'b00) ? i_p : (sel == 2'b01) ? i_r : 3'd2;
+    wire [2:0] i_s = (sel == 3'b000) ? i_p : (sel == 3'b001) ? i_r :
+                     (sel == 3'b010) ? 3'd2 : (sel == 3'b100) ? 3'd5 : 3'd7;
 
     assign psp   = cur ? p3 : p0;
     assign rsp   = cur ? p4 : p1;
     assign psp_o = cur ? p0 : p3;
     assign rsp_o = cur ? p1 : p4;
     assign fp    = p2;
+    assign lsp   = p5;
     // the register an index names (a plain multiplexer, no function: a function that
     // reads p0 .. p4 is not re-evaluated by iverilog when they change)
     wire [31:0] s_val = (i_s == 3'd0) ? p0 : (i_s == 3'd1) ? p1 : (i_s == 3'd2) ? p2 :
-                        (i_s == 3'd3) ? p3 : p4;
+                        (i_s == 3'd3) ? p3 : (i_s == 3'd4) ? p4 : p5;
     wire [31:0] r_val = bank ? p4 : p1;                     // RSP of the bank
-    assign value = (sel == 2'b11) ? 32'h0 : s_val;
+    assign value = (i_s == 3'd7) ? 32'h0 : s_val;
 
     // ================================================================ the sums
     // each its own adder, from registers only (see timing)
@@ -141,13 +146,14 @@ module stackregs (
     wire [31:0] f_next = (op == ENTER) ? r_dec : w_data;   // FP  = RSP - 4    / the old R
 
     // which registers the instruction writes: from op, sel and bank only
-    wire       w_any = !frame & (sel != 2'b11);
-    wire [4:0] we;
+    wire       w_any = !frame & (i_s != 3'd7);
+    wire [5:0] we;
     assign we[0] = w_any & (i_s == 3'd0);
     assign we[1] = (frame & (i_r == 3'd1)) | (w_any & (i_s == 3'd1));
     assign we[2] =  frame                  | (w_any & (i_s == 3'd2));
     assign we[3] = w_any & (i_s == 3'd3);
     assign we[4] = (frame & (i_r == 3'd4)) | (w_any & (i_s == 3'd4));
+    assign we[5] = w_any & (i_s == 3'd5);
 
     // en only enables: the value is already there
     always @(posedge clk) begin
@@ -156,5 +162,6 @@ module stackregs (
         if (en & we[2]) p2 <= frame ? f_next : next;
         if (en & we[3]) p3 <= next;
         if (en & we[4]) p4 <= frame ? r_next : next;
+        if (en & we[5]) p5 <= next;
     end
 endmodule

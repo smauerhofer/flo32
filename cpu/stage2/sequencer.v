@@ -1,8 +1,8 @@
 // sequencer.v: the sequencer of decode (stage 2) in the mp32 pipeline.
 //
 //   Most instructions are one pass through the pipeline. A few are issued by decode
-//   as several steps, one after the other, each one pass: ROT (0x0E) and DROT (0x0F)
-//   as two, CONS (0x31) as four. The sequencer counts the steps: d_step = 0 for the
+//   as several steps, one after the other, each one pass: ROT (0x0E), DROT (0x0F),
+//   LPUSH (0x34) and LPOP (0x35) as two, CONS (0x31) as four. The sequencer counts the steps: d_step = 0 for the
 //   first, 1 for the second, and so on.
 //
 // ---------------------------------------------------------------- how
@@ -46,10 +46,11 @@ module sequencer (
     output wire        d_last,         // this is the last step of the instruction
     output wire        stall           // to fetch: keep f_*
 );
-    localparam [7:0] ROT = 8'h0E, DROT = 8'h0F, CONS = 8'h31;
+    localparam [7:0] ROT = 8'h0E, DROT = 8'h0F, CONS = 8'h31, LPUSH = 8'h34, LPOP = 8'h35;
 
     // the number of the last step of the instruction in f_*
-    wire [1:0] last = (f_opcode == ROT) | (f_opcode == DROT) ? 2'd1 :
+    wire [1:0] last = (f_opcode == ROT) | (f_opcode == DROT) |
+                      (f_opcode == LPUSH) | (f_opcode == LPOP)  ? 2'd1 :
                       (f_opcode == CONS)                     ? 2'd3 : 2'd0;
 
     assign d_last = (d_step == last);

@@ -2,7 +2,7 @@
 //
 //   It takes the instruction from fetch (f_*), reads its registers from the register
 //   file (regfile.v), and gives execute (stage 3) the two operands and the control
-//   word (see stage3/execute.v). ROT and DROT go out as two steps, CONS as four
+//   word (see stage3/execute.v). ROT, DROT, LPUSH and LPOP go out as two steps, CONS as four
 //   (sequencer.v).
 //
 // ---------------------------------------------------------------- the operands
@@ -123,7 +123,7 @@ module decode (
     output wire        d_signed,
     output wire        d_wdata,
     output wire        d_addr,
-    output wire [1:0]  d_sp_sel,
+    output wire [2:0]  d_sp_sel,
     output wire [2:0]  d_sp_op,
     output wire        d_tmp_we,
     output wire        d_tmp_src,
@@ -146,8 +146,9 @@ module decode (
     output wire        d_ralt,         // the register of stage 3 read / written: an i-name
     output wire        d_walt,
     output wire        d_vec_we,       // VEC = r
-    output wire [3:0]  d_lim_we,       // PSPL, PSPH, RSPL, RSPH = r
-    output wire [1:0]  d_chk,          // check the stack op against the limits (bit 1: a pop of PSP, CONS)
+    output wire [5:0]  d_lim_we,       // PSPL, PSPH, RSPL, RSPH, LSPL, LSPH = r
+    output wire [2:0]  d_chk,          // check the stack op against the limits (bit 1: a later pop
+                                       // of PSP, CONS, LPUSH; bit 2: a later pop of LSP, LPOP)
     output wire        d_wait,         // WAIT
     output wire [31:0] d_pc,           // the instruction's address (a stack exception goes back to it)
 

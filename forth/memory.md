@@ -273,6 +273,10 @@ The handlers of the exceptions 8 .. 11 put the task's stacks back and `THROW` th
 codes above: in OPERATOR `?` with the message, then `ok` again; a background task
 that does not catch it is stopped.
 
+The Lisp stack (LSP, LSPL, LSPH: `../cpu/isa.md`, LISP) is not set up by the kernel:
+a program that uses it (Scheme, `lisp.md`) sets the three registers. The handlers of
+its exceptions 12 and 13 `THROW` -276 (Lisp stack overflow) and -277 (underflow).
+
 Frames (`ENTER` / `LEAVE`, FP) are on the return stack, for locals later.
 
 ## The dictionary

@@ -133,6 +133,8 @@ public static class Isa
         new("CONS",  0x31, OperandForm.None, "( a d -- cell ): cell at L, L += 8; traps to the GC if L > HLIM"),
         new("TADD",  0x32, OperandForm.None, "( a b -- a+b ), V also if a tag is not 00 (fixnums)"),
         new("TSUB",  0x33, OperandForm.None, "( a b -- a-b ), V also if a tag is not 00 (fixnums)"),
+        new("LPUSH", 0x34, OperandForm.None, "( x -- ) L: ( -- x ): push T onto the Lisp stack (at LSP, LSP -= 4), then DROP"),
+        new("LPOP",  0x35, OperandForm.None, "( -- x ) L: ( x -- ): DUP, then pop the Lisp stack into T (LSP += 4)"),
         new("RTI",   0x36, OperandForm.None, "return from an interrupt: RET, and I = 1"),
         new("WAIT",  0x37, OperandForm.None, "wait until a device asks for an interrupt (whatever I is)"),
         new("PUSHF", 0x38, OperandForm.None, "push R, R = ST (the flags, E and I)"),
@@ -288,6 +290,7 @@ public static class Isa
             ["T"] = 0x00, ["S"] = 0x01, ["R"] = 0x02, ["L"] = 0x03,
             ["FP"] = 0x06, ["PC"] = 0x07,
             ["TMPL"] = 0x08, ["TMPH"] = 0x09, ["ST"] = 0x0A, ["HLIM"] = 0x0B, ["VEC"] = 0x0C,
+            ["LSP"] = 0x0D, ["LSPL"] = 0x0E, ["LSPH"] = 0x0F,
             ["PSP"] = 0x10, ["RSP"] = 0x12,
             ["PSPL"] = 0x14, ["PSPH"] = 0x15, ["RSPL"] = 0x16, ["RSPH"] = 0x17,
             ["iPSP"] = 0x18, ["iRSP"] = 0x1A,
@@ -316,12 +319,12 @@ public static class Isa
     }
 
     /// <summary>
-    /// True for the registers of stage 3 (FP, TMPL, TMPH, ST, HLIM, VEC, PSP, RSP, PSPL, PSPH, RSPL,
-    /// RSPH and the i-names): they reach the ALU only on one input, so ADD2 .. CMP2 can name at
-    /// most one of them.
+    /// True for the registers of stage 3 (FP, TMPL, TMPH, ST, HLIM, VEC, LSP, LSPL, LSPH, PSP, RSP,
+    /// PSPL, PSPH, RSPL, RSPH and the i-names): they reach the ALU only on one input, so ADD2 ..
+    /// CMP2 can name at most one of them.
     /// </summary>
     public static bool IsStage3(int selector) =>
-        (selector & 0x20) != 0 && (selector & 0x1F) is 0x06 or (>= 0x08 and <= 0x0C)
+        (selector & 0x20) != 0 && (selector & 0x1F) is 0x06 or (>= 0x08 and <= 0x0F)
             or 0x10 or 0x12 or (>= 0x14 and <= 0x17) or 0x18 or 0x1A or (>= 0x1C and <= 0x1F);
 
     public static string RegisterName(int selector)

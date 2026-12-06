@@ -81,7 +81,7 @@ instruction.
 
 ST is a register of stage 3, so the limits of the others hold for it: in ADD2 ..
 CMP3 at most one operand (source) of PSP, RSP, FP, TMPL, TMPH, ST, HLIM, VEC, PSPL,
-PSPH, RSPL, RSPH and the i-names (iPSP .. iRSPH).
+PSPH, RSPL, RSPH, LSP, LSPL, LSPH and the i-names (iPSP .. iRSPH).
 
 ## Opcodes
 
@@ -139,6 +139,8 @@ PSPH, RSPL, RSPH and the i-names (iPSP .. iRSPH).
 | 0x31   | 1      | CONS     | ( car cdr -- cell ): a cell at L, L = L + 8, four steps; if L > HLIM: exception 4 (EXC 4 at the CONS: its handler returns to the CONS) |
 | 0x32   | 1      | TADD     | as ADD; V also when S or T is not a fixnum (low bits not 00); flags C Z N V |
 | 0x33   | 1      | TSUB     | as SUB; V also when S or T is not a fixnum; flags C Z N V |
+| 0x34   | 1      | LPUSH    | push T onto the Lisp stack (the word at LSP = T, LSP = LSP - 4), then DROP; two steps |
+| 0x35   | 1      | LPOP     | DUP, then pop the Lisp stack into T (LSP = LSP + 4, T = the word at LSP); two steps |
 | 0x36   | 1      | RTI      | the end of an interrupt handler: PC = R with bit 31 cleared, I = R[31], E = 1, pop the return stack into R |
 | 0x37   | 1      | WAIT     | wait until a device asks for an interrupt (whatever E is), then go on; with E = 1 the interrupt is taken right after |
 | 0x38   | 1      | PUSHF    | push R onto the return stack, R = ST (the flags, E and I) |
@@ -1678,7 +1680,9 @@ bits are the select signal of the module that holds it:
 | 01010     | ST       | stage 3, the flags (`flags.v`) | the status register: bits 3..0 = V N Z C |
 | 01011     | HLIM     | stage 3, `execute.v`          | the heap limit of CONS (see LISP) |
 | 01100     | VEC      | stage 3, `execute.v`          | the vector table (see Interrupts and exceptions); bits 9..0 are 0 |
-| 01101 .. 01111 | (free) |                            | |
+| 01101     | LSP      | stage 3, `stackregs`          | `sel` = 100 (one LSP: not swapped; see LISP, The Lisp stack) |
+| 01110     | LSPL     | stage 3, `execute.v`          | the lowest LSP may take; bit 0 = its check on |
+| 01111     | LSPH     | stage 3, `execute.v`          | the highest LSP may take; bit 0 = its check on |
 | 10000     | PSP      | stage 3, `stackregs`          | `sel` = 00 |
 | 10010     | RSP      | stage 3, `stackregs`          | `sel` = 01 |
 | 10100     | PSPL     | stage 3, `execute.v`          | the lowest PSP may take; bit 0 = its check on (see The stack limits) |
@@ -2354,7 +2358,9 @@ The numbers:
 | 9       | exception: PSP underflow (a pop above PSPH) |
 | 10      | exception: RSP overflow (a push or ENTER below RSPL) |
 | 11      | exception: RSP underflow (a pop or LEAVE above RSPH) |
-| 12 .. 15| free for exceptions |
+| 12      | exception: LSP overflow (an LPUSH below LSPL) |
+| 13      | exception: LSP underflow (an LPOP above LSPH) |
+| 14, 15  | free for exceptions |
 | 16 .. 31| interrupts from devices: 16 + the line of the interrupt controller (`irqc.v`, 16 lines; in the computer: 16 the display's line interrupt, 17 its frame interrupt, 18 the sound, 19 the serial port, 20 the keyboard, 21 the buttons, 22 timer 0, 23 timer 1, 24 Ethernet, 25 .. 31 free) |
 | 32 .. 47| free for more lines |
 | 48 .. 255 | free: system calls (INTR n from a program) |
@@ -2482,8 +2488,8 @@ The processor raises exceptions itself, in the same way:
   of CONS) and sends fetch back to the CONS with the exception; fetch hands decode
   `EXC 4` there, as for an undefined opcode. R = the address of the CONS, which runs
   again after the RET. See LISP.
-- **A stack limit** (exceptions 8 .. 11): a push, pop, ENTER or LEAVE that would take
-  PSP or RSP past its limit. Execute finds it before the instruction changes anything
+- **A stack limit** (exceptions 8 .. 13): a push, pop, ENTER or LEAVE that would take
+  PSP or RSP past its limit, or an LPUSH / LPOP that would take LSP past its limit. Execute finds it before the instruction changes anything
   and sends fetch back to it, as for CONS. See The stack limits.
 
 So the processor raises an exception in one way, wherever it finds it: a redirect
@@ -2500,7 +2506,7 @@ An exception is found before the instruction changes anything, so it is precise 
     RTI     byte 0   0x36             no operands
 
 (CLRE and SETE were CLI 0x34 and SEI 0x35, named after the I flag; they change E.
-0x34 and 0x35 are now undefined: exception 1. See EXT for the other flag ops.)
+0x34 and 0x35 are now LPUSH and LPOP (see LISP). See EXT for the other flag ops.)
 
 CLRE: E = 0. SETE: E = 1. RTI: the jump to R with bit 31 cleared, I = R[31], E = 1,
 then R = the word popped from the stack in use (the interrupts', as I is 1 until the
@@ -2619,8 +2625,11 @@ aligned, so bits 1..0 are not part of a limit):
 | RSPL     | 0x36     | a push of RSP (or ENTER) below RSPL: overflow | 10 |
 | RSPH     | 0x37     | a pop of RSP (or LEAVE) above RSPH: underflow | 11 |
 | iPSPL .. iRSPH | 0x3C .. 0x3F | the same for the interrupts' stacks | 8 .. 11 |
+| LSPL     | 0x2E     | an LPUSH below LSPL: overflow       | 12 |
+| LSPH     | 0x2F     | an LPOP above LSPH: underflow       | 13 |
 
-Reset clears all eight: no checks. A program sets them with MOVR, MOV2, MOVI2, ADDI2,
+Reset clears all ten: no checks. (LSPL and LSPH are there once: the interrupts do
+not use the Lisp stack.) A program sets them with MOVR, MOV2, MOVI2, ADDI2,
 ... like any register of stage 3 (`MOVR PSPL, T`), and reads them back the same way.
 
 A stack grows down: a push stores at the pointer and then takes 4 off it, a pop adds
@@ -2634,8 +2643,8 @@ The check is made on the pointer as it is before the instruction:
 
 | instruction | fails when | |
 |-------------|-----------|-|
-| a push (DUP, OVER, DIP, TUCK, PUSH, PUSHS, PUSHF, the calls) | ptr - 4 < LO | ptr[31:2] <= LO[31:2] |
-| a pop (DROP, NIP, DRIP, ROT, DROT, ADD .. XOR, TADD, TSUB, CONS, POP, POPS, POPF, RET, RTI, UNEXT / NEXT R at the end of the loop) | ptr + 4 > HI | ptr[31:2] >= HI[31:2] |
+| a push (DUP, OVER, DIP, TUCK, PUSH, PUSHS, PUSHF, the calls, LPOP's DUP; LPUSH on LSP) | ptr - 4 < LO | ptr[31:2] <= LO[31:2] |
+| a pop (DROP, NIP, DRIP, ROT, DROT, ADD .. XOR, TADD, TSUB, CONS, POP, POPS, POPF, RET, RTI, UNEXT / NEXT R at the end of the loop, LPUSH's DROP; LPOP on LSP) | ptr + 4 > HI | ptr[31:2] >= HI[31:2] |
 | ENTER n | RSP - 4 - 4n < RSPL (or below 0) | |
 | LEAVE | FP + 4 > RSPH | FP[31:2] >= RSPH[31:2] |
 
@@ -2652,14 +2661,15 @@ report the error and go elsewhere.
 **INTR and EXC are never checked**, so a handler can always be entered (keep a few
 words free below RSPL, and below iRSPL, for that). An exception in a device's handler
 runs on the interrupts' stacks (I stays 1). ROT and DROT are checked at their first step (a pop),
-CONS at its first step for the pop of its last one: none is stopped halfway. MOVR,
+CONS at its first step for the pop of its last one, LPUSH and LPOP at their first
+step for both their stack ops: none is stopped halfway. MOVR,
 INCR, ADDI2, ... that write PSP or RSP directly are not checked either: that is how a
 program switches stacks.
 
 | stage           | what the check does |
 |-----------------|---------------------|
-| 2 decode        | `d_chk` bit 0 with each push and pop (not INTR, EXC, the second step of ROT / DROT); bit 1 for CONS's first step (its pop of PSP); ENTER puts 4n on `d_imm` |
-| 3 execute       | compares PSP, RSP, FP and RSP - 4n with the limits; on a failure `act` = 0 (nothing is written or stored) and a redirect back to the instruction (`d_pc`) with the exception: fetch injects `EXC n` there |
+| 2 decode        | `d_chk` bit 0 with each push and pop (not INTR, EXC, the second step of ROT / DROT / LPUSH / LPOP); bit 1 for the first step of CONS and LPUSH (their later pop of PSP); bit 2 for LPOP's first step (its later pop of LSP); ENTER puts 4n on `d_imm` |
+| 3 execute       | compares PSP, RSP, FP, LSP and RSP - 4n with the limits; on a failure `act` = 0 (nothing is written or stored) and a redirect back to the instruction (`d_pc`) with the exception: fetch injects `EXC n` there |
 
 ### The interrupt controller: priorities and nesting
 
@@ -2741,7 +2751,7 @@ entry's jump). From a device asking to the INTR in execute: about 4 ticks.
 ## LISP
 
 The opcodes in this part make the processor suitable for LISP: lists, allocation and
-tagged values. They fix one representation of LISP values; the rest of the instruction
+tagged values (a Scheme that uses them: `../forth/lisp.md`). They fix one representation of LISP values; the rest of the instruction
 set does not depend on it.
 
 ### Tags
@@ -2927,6 +2937,56 @@ CJMPL) branches on it.
 
 Byte 1 is all mask (no opx bits).
 
+### The Lisp stack: LSP, LSPL, LSPH; LPUSH (0x34), LPOP (0x35)
+
+    byte 0   0x34 / 0x35    no operands
+
+    LPUSH   ( x -- )    L: ( -- x )      push T onto the Lisp stack, then DROP
+    LPOP    ( -- x )    L: ( x -- )      DUP, then pop the Lisp stack into T
+
+A third stack in memory, for the values a LISP system keeps where its garbage
+collector can find them (and move them): the parameter stack holds raw numbers and
+addresses too, the return stack return addresses, so a collector cannot scan them;
+the Lisp stack holds only LISP values, so it can, from LSP + 4 up to the empty
+pointer.
+
+**LSP** (special register 01101, selector 0x2D) is its pointer, in `stackregs` next
+to PSP, RSP and FP; **LSPL** (01110, 0x2E) and **LSPH** (01111, 0x2F) are its
+limits, as PSPL and PSPH are PSP's. They are there once: not swapped with I (the
+interrupts do not use the Lisp stack). It works as the other stacks: it grows down,
+a push stores at LSP and then takes 4 off it, a pop adds 4 and then loads; LSP + 4
+is the top. For a Lisp stack in the words from A up to B - 4:
+
+    LIT24  B - 4
+    MOVR   LSP, T       ; empty
+    LIT24  (B - 4) | 1
+    MOVR   LSPH, T      ; LPOP on the empty stack: exception 13
+    LIT24  (A - 4) | 1
+    MOVR   LSPL, T      ; LPUSH on the full stack: exception 12
+
+    LPUSH               ; ... x  ->  ...       L: ... x
+    LDR3   T, LSP, 4    ; the top, without a pop (DUP first to keep T)
+    LDR3   T, LSP, 8    ; the one under it
+    LPOP                ; ...    ->  ... x     L: ...
+    ADDI2  LSP, 8       ; drop two (not checked)
+
+LSP can be named wherever MOVR names a register (MOVR, ADDR .. CMPR, INCR, ADD2 ..,
+MOV2, MOVI2, ADDI2, ADD3 ..), as a register of stage 3: in ADD2 .. CMP3 at most one
+operand of stage 3, and as the base (or offset) of LDR3 / STR3. Writing it directly
+is not checked (as for PSP).
+
+Each is **two steps** (`stage2/sequencer.v`), as ROT: nothing comes between them,
+not even an interrupt. Both steps' stack ops are checked in the first one, so a
+failing check stops the instruction before anything is done (R = its address, as for
+the other stack exceptions).
+
+| step | LPUSH | LPOP |
+|------|-------|------|
+| 0 | the word at LSP = T, LSP = LSP - 4 (`stackregs` PUSH, sel LSP); checked: LSP overflow (12), and the pop of step 1 (PSP underflow, 9: `d_chk` bit 1) | DUP: the word at PSP = S, PSP = PSP - 4, S = T; checked: PSP overflow (8), and the pop of step 1 (LSP underflow, 13: `d_chk` bit 2) |
+| 1 | DROP: T = S, S = the word at PSP + 4, PSP = PSP + 4 | LSP = LSP + 4, T = the word at LSP (a load: an instruction right after it that reads T waits a tick) |
+
+No flags change.
+
 ### LISP with the rest of the instruction set
 
 | LISP | mp32 |
@@ -2941,6 +3001,7 @@ Byte 1 is all mask (no opx bits).
 | `(eq a b)` | CMP, CBR EQ |
 | `(null x)` | TTAG $FF, NIL (with NIL = 3) |
 | fixnum to integer and back | ASRI 2, LSLI 2 |
+| keep a value where the GC finds it | LPUSH ... LPOP; the n-th from the top: LDR3 T, LSP, 4n |
 
 ## Sequences
 

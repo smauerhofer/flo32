@@ -793,7 +793,7 @@ public sealed class Assembler(AssemblerOptions? options = null) : IEvalContext
                 int dst = ParseRegister(t, ops[0]);
                 int src = ParseRegister(t, ops[1]);
                 if (Isa.IsStage3(dst) && Isa.IsStage3(src))
-                    throw new AsmException($"{op.Mnemonic}: at most one register of stage 3 (PSP, RSP, FP, TMPL, TMPH, ST, HLIM, VEC, the stack limits, the i-names)", t[ops[0].Start].Column);
+                    throw new AsmException($"{op.Mnemonic}: at most one register of stage 3 (PSP, RSP, FP, LSP, TMPL, TMPH, ST, HLIM, VEC, the stack limits, the i-names)", t[ops[0].Start].Column);
                 AddStmt(new InstrStmt
                 {
                     Src = sl, Sec = CurrentSection, Op = op, Form = op.Form, Size = op.Length,
@@ -846,7 +846,7 @@ public sealed class Assembler(AssemblerOptions? options = null) : IEvalContext
                     if (r3 == (0x20 | Isa.SpecialRegisters["PC"]))
                         throw new AsmException($"{op.Mnemonic}: the offset register cannot be PC", t[ops[2].Start].Column);
                     if (Isa.IsStage3(bas) && Isa.IsStage3(r3))
-                        throw new AsmException($"{op.Mnemonic}: at most one of base and offset in stage 3 (PSP, RSP, FP, TMPL, TMPH, ST, HLIM, VEC, the stack limits, the i-names)", t[ops[1].Start].Column);
+                        throw new AsmException($"{op.Mnemonic}: at most one of base and offset in stage 3 (PSP, RSP, FP, LSP, TMPL, TMPH, ST, HLIM, VEC, the stack limits, the i-names)", t[ops[1].Start].Column);
                     if (store && Isa.IsFileReg(bas) && Isa.IsFileReg(r3))
                         throw new AsmException($"{op.Mnemonic}: data, base and offset cannot all be r0..r31, T, S, R, L (two read ports)", t[ops[1].Start].Column);
                 }
@@ -988,7 +988,7 @@ public sealed class Assembler(AssemblerOptions? options = null) : IEvalContext
                 int src1 = ParseRegister(t, ops[1]);
                 int src2 = ParseRegister(t, ops[2]);
                 if (Isa.IsStage3(src1) && Isa.IsStage3(src2))
-                    throw new AsmException($"{op.Mnemonic}: at most one source in stage 3 (PSP, RSP, FP, TMPL, TMPH, ST, HLIM, VEC, the stack limits, the i-names)", t[ops[1].Start].Column);
+                    throw new AsmException($"{op.Mnemonic}: at most one source in stage 3 (PSP, RSP, FP, LSP, TMPL, TMPH, ST, HLIM, VEC, the stack limits, the i-names)", t[ops[1].Start].Column);
                 if (op.Mnemonic == "CMP3" && dst == (0x20 | Isa.SpecialRegisters["PC"]))
                     throw new AsmException("CMP3: the destination cannot be PC", t[ops[0].Start].Column);
                 AddStmt(new InstrStmt
@@ -1023,7 +1023,7 @@ public sealed class Assembler(AssemblerOptions? options = null) : IEvalContext
         if (op.End - op.Start == 1 && t[op.Start].Kind == TokenKind.Ident &&
             Isa.TryParseRegister(t[op.Start].Text, out var r))
             return r;
-        throw new AsmException("register expected: r0..r31, T, S, R, L, PSP, RSP, FP, PC, TMPL, TMPH, ST, HLIM, VEC, PSPL, PSPH, RSPL, RSPH, iPSP, iRSP, iPSPL, iPSPH, iRSPL, iRSPH", t[op.Start].Column);
+        throw new AsmException("register expected: r0..r31, T, S, R, L, PSP, RSP, FP, PC, TMPL, TMPH, ST, HLIM, VEC, LSP, LSPL, LSPH, PSPL, PSPH, RSPL, RSPH, iPSP, iRSP, iPSPL, iPSPH, iRSPL, iRSPH", t[op.Start].Column);
     }
 
     /// <summary>A register of the register file (r0..r31, T, S, R, L): the register shifts, MIN .. MAXU, ABS, CLZ, PCNT, SET2.</summary>
