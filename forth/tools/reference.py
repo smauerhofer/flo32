@@ -240,6 +240,7 @@ KERNEL = {
 "HEADER":("a n --","Make a header named a n in CURRENT; HERE is its xt."),
 ":":("\"name\" --","Start a colon definition (hidden until ;)."),
 ";":("--","End a colon definition; a last call becomes a jump."),
+":NONAME":("-- xt","Start a definition without a name (ended by ;); xt is its execution token."),
 "IMMEDIATE":("--","Make the newest word immediate."),
 "CREATE":("\"name\" --","Make a word that pushes the address of its data field."),
 "VARIABLE":("\"name\" --","Make a variable (one cell, inlined when used)."),

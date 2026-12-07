@@ -5048,7 +5048,39 @@ errword:
         STR3    r0, r31, U_STATE
         STR3    r0, r30, G_CALLAT
         RET
-        HEAD    w_immediate, w_semicolon, "IMMEDIATE", 9, 0, 0
+; :NONAME ( -- xt ): a definition without a name, ended by ; as :'s. Its code starts
+; at a 16-byte line with a header cell of 0 in front (no name, no link, INL 0: it is
+; called), which COMPILE, and ; read as any word's. It is in no word list.
+        HEAD    w_noname, w_semicolon, ":NONAME", 7, 0, 0
+        LDR3    r2, r31, U_DP
+        MOV2    r3, r2                  ; the padding: -(HERE + 4) & 15
+        ADDI2   r3, 4
+        MOVI2   r4, 0
+        SUB3    r3, r4, r3
+        MOVI2   r4, 15
+        AND2    r3, r4
+        MOVI2   r4, 0
+@pad:   CMPI2   r3, 0
+        B       EQ, @cell
+        STRB    r4, r2
+        INCR    r2
+        DECR    r3
+        B       A, @pad
+@cell:  STR     r4, r2                  ; the header cell: 0
+        INCWR   r2                      ; the xt
+        STR3    r2, r30, G_LAST         ; for ; and RECURSE
+        STR3    r2, r31, U_DP
+        DUP
+        MOVR    T, r2
+        MOVI2   r0, -1
+        STR3    r0, r31, U_STATE
+        LDA     r0, LEAVES
+        STR3    r0, r30, G_LSP
+        MOVI2   r0, 0
+        STR3    r0, r30, G_CALLAT
+        STR3    r0, r30, G_LABEL
+        RET
+        HEAD    w_immediate, w_noname, "IMMEDIATE", 9, 0, 0
         LDR3    r0, r30, G_LAST
         LDR3    r1, r0, -4
         MOVI2   r2, F_IMMEDIATE

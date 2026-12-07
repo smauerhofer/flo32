@@ -160,12 +160,16 @@ line's end with `NOP`s (`0x00`) first.
 | `VARIABLE` | as `CREATE`, INL 5 | one cell at xt + 16 |
 | `CONSTANT` | `DUP LIT24 n RET`, INL 5; beyond 24 bits `DUP LIT24 low LITH high RET`, INL 7 | - |
 | `DOES>` | the `CREATE`d word's line becomes `DUP LIT24 xt+16`, then a jump to the code after `DOES>` | xt + 16 on |
+| `:NONAME` | as `:`, with no name: a header cell of 0 in front of the xt (no link, INL 0), in no word list; its xt on the stack | - |
+| `VALUE` `2CONSTANT` | `CREATE` and `DOES>` (`editor.fs`): `DOES> @`, `DOES> 2@`; `TO` stores into the body (compiled: the body's address as a literal, then `!`) | one or two cells at xt + 16 |
 
 `CREATE`'s code always fits the first line, so the body can always start at xt + 16,
 and `DOES>` can rewrite the line in place, whatever the word was before.
 
 `:` lays down the name and the header cell with HIDDEN set and makes the word the
-newest of `CURRENT` (so `RECURSE` knows its xt); `;` clears HIDDEN.
+newest of `CURRENT` (so `RECURSE` knows its xt); `;` clears HIDDEN. `:NONAME` sets
+the same globals (`G_LAST` the xt, `STATE`, the LEAVE stack) without a name, so `;`,
+`RECURSE` and the tail call work as in any colon definition.
 
 ## Loops in a line
 
@@ -199,6 +203,7 @@ makes no tail call into it.
 | `EXIT` | `RET` |
 | `." ..."`, `S" ..."`, `ABORT" ..."` | a call of `(.")`, `(S")`, `(ABORT")`, then the counted string; the word takes it from R and returns after it |
 | `DOES>` | a call of `(DOES>)`; the code after it is the `DOES>` part |
+| `CASE` `OF` `ENDOF` `ENDCASE` | `editor.fs`: `CASE` nothing (a 0 on the compiler's stack), `OF` as `OVER = IF DROP`, `ENDOF` as `ELSE`, `ENDCASE` a `DROP`, then a `THEN` for each `ENDOF` |
 
 ## The kernel's own words
 

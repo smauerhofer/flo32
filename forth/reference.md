@@ -1,6 +1,6 @@
 # mp32 FORTH word reference
 
-Every word, 763 in all, by vocabulary: FORTH (354), COMPUTER (196), EDITOR (102), FILE (74), ROOT (11), SYSTEM (26).
+Every word, 777 in all, by vocabulary: FORTH (368), COMPUTER (196), EDITOR (102), FILE (74), ROOT (11), SYSTEM (26).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `editor.fs` and `source/file.fb` (the words written in
@@ -18,7 +18,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## FORTH
 
-354 words.
+368 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -84,12 +84,15 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `2/` | `( n -- n/2 )` |  | Arithmetic shift right by one bit (the sign is kept). |
 | `2>R` | `( a b --  R: -- a b )` | C | Move a pair to the return stack. |
 | `2@` | `( a -- x1 x2 )` |  | Fetch a pair: x2 from a, x1 from a+4. |
+| `2CONSTANT` | `( x1 x2 "name" -- )` | F | name gives x1 x2 (a double: d 2CONSTANT name) |
 | `2DROP` | `( a b -- )` |  | Remove the top pair. |
 | `2DUP` | `( a b -- a b a b )` |  | Copy the top pair. |
 | `2OVER` | `( a b c d -- a b c d a b )` |  | Copy the second pair to the top. |
 | `2R>` | `( -- a b  R: a b -- )` | C | Move a pair from the return stack. |
 | `2SWAP` | `( a b c d -- c d a b )` |  | Exchange the top two pairs. |
+| `2VARIABLE` | `( "name" -- )` | F | name gives the address of two cells, 0 (for 2@ 2!) |
 | `:` | `( "name" -- )` |  | Start a colon definition (hidden until ;). |
+| `:NONAME` | `( -- xt )` |  | Start a definition without a name (ended by ;); xt is its execution token. |
 | `;` | `( -- )` | I C | End a colon definition; a last call becomes a jump. |
 | `<` | `( n1 n2 -- f )` |  | True if n1 < n2 (signed). |
 | `<#` | `( -- )` |  | Start converting a number to text. |
@@ -139,6 +142,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `C,` | `( c -- )` |  | Store a byte at HERE and advance HERE. |
 | `C-UPPER` | `( c -- c' )` | F | a small letter as a capital, any other character as it is |
 | `C@` | `( a -- c )` |  | Fetch a byte. |
+| `CASE` | `( -- 0 )` | F | the start of a CASE .. ENDCASE (compiling) |
 | `CATCH` | `( xt -- 0 \| n )` |  | Run xt; 0 if it ended normally, else the THROW code, with the stack depth restored. |
 | `CD` | `( "path" -- )` | F | the current directory the one of the path (CD / the root, CD .. the one above) |
 | `CD..` | `( -- )` | F | the current directory the one above |
@@ -161,11 +165,14 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `CREATE` | `( "name" -- )` |  | Make a word that pushes the address of its data field. |
 | `D+` | `( d1 d2 -- d3 )` |  | Add doubles. |
 | `D-` | `( d1 d2 -- d3 )` |  | Subtract doubles: d1 - d2. |
+| `D.` | `( d -- )` | F | print a signed double and a space |
+| `D.R` | `( d n -- )` | F | print a signed double right-aligned in n columns |
 | `D0=` | `( d -- f )` |  | True if d is 0. |
 | `D2*` | `( d -- d' )` |  | Shift a double left by one bit. |
 | `D2/` | `( d -- d' )` |  | Shift a double right by one bit, the sign kept. |
 | `D<` | `( d1 d2 -- f )` |  | True if d1 < d2 (signed). |
 | `D=` | `( d1 d2 -- f )` |  | True if the doubles are equal. |
+| `D>S` | `( d -- n )` | F | a double as a single (its low cell) |
 | `DABS` | `( d -- ud )` |  | Absolute value of a double. |
 | `DAMAGED?` | `( -- f )` |  | The block of the last BLOCK did not match its CRC when it was read (a source block, a directory block). |
 | `DECIMAL` | `( -- )` |  | Set BASE to 10. |
@@ -173,6 +180,8 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `DEPTH` | `( -- n )` |  | The number of items on the parameter stack. |
 | `DIGIT?` | `( c -- f )` | F | c is '0' .. '9' |
 | `DIR` | `( -- )` | F | the current directory: its path, then a line for each entry: name, kind, format, first block, blocks, bytes, when added; a new line at the end |
+| `DMAX` | `( d1 d2 -- d )` | F | the larger double (signed) |
+| `DMIN` | `( d1 d2 -- d )` | F | the smaller double (signed) |
 | `DNEGATE` | `( d -- -d )` |  | Negate a double. |
 | `DO` | `( limit start -- )` | I C | Start a counted loop. |
 | `DOC` | `( u -- )` |  | LIST the shadow block of block u. |
@@ -187,6 +196,8 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `ELSE` | `( -- )` | I C | The other branch of an IF. |
 | `EMIT` | `( c -- )` |  | Output a character through the task's 'EMIT vector (default (EMIT)). |
 | `EMPTY-BUFFERS` | `( -- )` |  | Forget all buffers, changed or not. |
+| `ENDCASE` | `( 0 orig .. -- )` | F | at run time ( x -- ): the end of the CASE; x (no OF matched) dropped |
+| `ENDOF` | `( orig -- orig' )` | F | the end of an OF's part: on after the ENDCASE |
 | `ESC-CSI` | `( -- x )` | F | the rest of ESC [ ...: the number, ; and more numbers, the final byte |
 | `ESC-LETTER` | `( c -- x )` | F | the key of ESC [ c or ESC O c (0: none) |
 | `ESC-LETTERS` | `( -- a )` | F | EKEY's table: the keys of ESC [ c and ESC O c, c 'A' .. 'S' |
@@ -264,6 +275,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `NEXT` | `( -- )` | I C | End a FOR loop (UNEXT when the loop fits in a 16-byte line). |
 | `NIP` | `( a b -- b )` |  | Remove the second item. |
 | `NUMBER?` | `( a n -- x -1 \| 0 )` |  | Convert a string to a number: in BASE, with - in front, $ # % prefixes for hex, decimal, binary, or 'c' for a character. |
+| `OF` | `( -- orig )` | F | at run time ( x1 x2 -- \| x1 ): x1 = x2: both dropped, the part up to ENDOF runs; else x1 stays, on to the next OF |
 | `OPEN` | `( "path" -- u n len kind format )` | F | a file's entry: its first block, how many blocks, its length in bytes, kind, format (none: -266) |
 | `OPERATOR` | `( -- task )` | F | the task COLD makes: the interpreter on the screen and the serial port; its user area is in the system area, at SYSTEM + $1000 |
 | `OR` | `( x1 x2 -- x3 )` |  | Bitwise or. |
@@ -334,6 +346,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `THROW` | `( n -- )` |  | 0: nothing; else return to the innermost CATCH with n (no CATCH: the message and QUIT). |
 | `THRU` | `( u1 u2 -- )` |  | LOAD blocks u1 to u2. |
 | `TITLE` | `( addr n -- )` |  | Set the title of block SCR (32 characters at most). |
+| `TO` | `( x "name" -- )` | F | the VALUE name is x from now on (compiled: when the word runs) |
 | `TRUE` | `( -- -1 )` |  | The true flag. |
 | `TUCK` | `( a b -- b a b )` |  | Copy the top item below the second. |
 | `TYPE` | `( a n -- )` |  | Output a string. |
@@ -356,6 +369,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `UP@` | `( -- task )` |  | The running task: its UP, the address of its user area + $80 (tasks.md). |
 | `UPDATE` | `( -- )` |  | Mark the last BLOCK / BUFFER as changed. |
 | `USER` | `( "name" -- )` | F | a new user variable: the next free cell of every task's user area (up to 85 of them; ABORT" when it is full) |
+| `VALUE` | `( x "name" -- )` | F | name gives x; x TO name changes it |
 | `VARIABLE` | `( "name" -- )` |  | Make a variable (one cell, inlined when used). |
 | `VOCABULARY` | `( "name" -- )` | F | a vocabulary: name puts its word list in place of the first of the search order |
 | `VOLUME` | `( -- )` |  | Print the volume: its name, the startup block, the ranges. |

@@ -12,6 +12,8 @@
 //   P-RECT G-RECT   a rectangle's outline, a filled rectangle
 //   SPRITE SPRITE-XY PATTERN GRAB ...   the 32 sprites (sprites.v); MOUSE-ON MOUSE@ ...
 //               the mouse, sprite 0 its pointer
+//   D. D.R D>S DMAX DMIN 2CONSTANT 2VARIABLE VALUE TO CASE OF ENDOF ENDCASE   the
+//               doubles' printing, values, CASE (FORTH 2012)
 //   EKEY ( -- x )   a key: a character 0 .. 255, or a key without one (K-UP, K-F1, ..)
 //   EDIT ( u -- )   the block editor: source block u on the whole screen
 //   ALLOCATE FREE RESIZE .MEMORY   the FORTH heap (FORTH-HEAP .. LISP-HEAP)
@@ -154,6 +156,42 @@ FORTH-WORDLIST SET-CURRENT
 : [DEFINED] ( "name" -- f )  BL WORD FIND NIP 0<> ; IMMEDIATE
 // [UNDEFINED] ( "name" -- f ) name is not found in the search order
 : [UNDEFINED] ( "name" -- f )  BL WORD FIND NIP 0= ; IMMEDIATE
+
+// ================================================================ doubles, VALUE, CASE
+// The double-cell words beyond the kernel's (D+ .. DU<, UM+ M+: forth.s), VALUE and
+// TO, 2CONSTANT 2VARIABLE, and CASE .. OF .. ENDOF .. ENDCASE (FORTH 2012). A double
+// is lo hi, hi on top. (:NONAME is the kernel's.)
+
+// D>S ( d -- n ) a double as a single (its low cell)
+: D>S ( d -- n )  DROP ;
+// DMAX ( d1 d2 -- d ) the larger double (signed)
+: DMAX ( d1 d2 -- d )  2OVER 2OVER D< IF 2SWAP THEN 2DROP ;
+// DMIN ( d1 d2 -- d ) the smaller double (signed)
+: DMIN ( d1 d2 -- d )  2OVER 2OVER D< 0= IF 2SWAP THEN 2DROP ;
+// D. ( d -- ) print a signed double and a space
+: D. ( d -- )  TUCK DABS <# #S ROT SIGN #> TYPE SPACE ;
+// D.R ( d n -- ) print a signed double right-aligned in n columns
+: D.R ( d n -- )  >R TUCK DABS <# #S ROT SIGN #>  R> OVER - SPACES TYPE ;
+// 2CONSTANT ( x1 x2 "name" -- ) name gives x1 x2 (a double: d 2CONSTANT name)
+: 2CONSTANT ( x1 x2 "name" -- )  CREATE , ,  DOES> 2@ ;
+// 2VARIABLE ( "name" -- ) name gives the address of two cells, 0 (for 2@ 2!)
+: 2VARIABLE ( "name" -- )  CREATE 0 , 0 , ;
+// VALUE ( x "name" -- ) name gives x; x TO name changes it
+: VALUE ( x "name" -- )  CREATE ,  DOES> @ ;
+// TO ( x "name" -- ) the VALUE name is x from now on (compiled: when the word runs)
+: TO ( x "name" -- )
+    ' >BODY  STATE @ IF POSTPONE LITERAL POSTPONE ! ELSE ! THEN ; IMMEDIATE
+// CASE ( -- 0 ) the start of a CASE .. ENDCASE (compiling)
+: CASE ( -- 0 )  0 ; IMMEDIATE
+// OF ( -- orig ) at run time ( x1 x2 -- | x1 ): x1 = x2: both dropped, the part up to
+// ENDOF runs; else x1 stays, on to the next OF
+: OF ( -- orig )  POSTPONE OVER POSTPONE = POSTPONE IF POSTPONE DROP ; IMMEDIATE
+// ENDOF ( orig -- orig' ) the end of an OF's part: on after the ENDCASE
+: ENDOF ( orig -- orig' )  POSTPONE ELSE ; IMMEDIATE
+// ENDCASE ( 0 orig .. -- ) at run time ( x -- ): the end of the CASE; x (no OF
+// matched) dropped
+: ENDCASE ( 0 orig .. -- )
+    POSTPONE DROP  BEGIN ?DUP WHILE POSTPONE THEN REPEAT ; IMMEDIATE
 
 // ================================================================ the hardware
 // From here to the source blocks: the vocabulary COMPUTER. The device addresses
