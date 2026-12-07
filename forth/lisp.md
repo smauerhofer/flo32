@@ -64,6 +64,8 @@ Steps 1 .. 4 of [the plan](#the-plan) are done: the values, the heap with its
 collector, the symbol table, the reader, the printer, and the evaluator: the REPL
 reads a datum, evaluates it in the global environment and writes its value (nothing
 for an unspecified one, as after `(display "hi")`).
+Of step 6 the primitives are done: numbers, bits, lists, `map`, vectors, characters
+and strings ([one by one](#the-primitives-one-by-one)).
 
 The dialect is Scheme: one namespace, `#t` / `#f` (only `#f` is false, `()` is
 true), lexical closures and **proper tail calls**: a loop written as a recursion in a
@@ -99,6 +101,75 @@ case (`Define` is `define`), as in R5RS, so the keyboard's capitals do no harm.
 | output | `display write newline` |
 | loading | `load` (`(load u)`: the Scheme text of block u and its chain), `defined?` (`(defined? 'x)`: x has a global value) |
 | the rest | `(apply f list)`, `exit`, `gc` (collects; the bytes free) |
+
+### The primitives one by one
+
+`n` a fixnum, `k` a fixnum >= 0, `x` any value, `l` a list, `v` a vector, `s` a
+string, `c` a character, `f` a procedure; `...` any number more. The block is the one
+that defines it (`DEFPRIM`).
+
+| primitive | arguments | gives | block |
+|---|---|---|---|
+| `+` `*` | n ... | the sum, the product (`(+)` 0, `(*)` 1) | 5024 |
+| `-` | n n ... | the difference; `(- n)` the negation | 5024 |
+| `quotient` `remainder` `modulo` | n n | truncated quotient and remainder; `modulo` floored | 5024 |
+| `=` `<` `>` `<=` `>=` | n n ... | #t when it holds for each neighbouring pair | 5024 |
+| `abs` | n | the absolute value | 5028 |
+| `min` `max` | n n ... | the smallest, the largest | 5028 |
+| `zero?` `positive?` `negative?` `odd?` `even?` | n | #t / #f | 5028 |
+| `square` | n | n * n | 5028 |
+| `gcd` `lcm` | n ... | the greatest common divisor (`(gcd)` 0), the least common multiple (`(lcm)` 1), >= 0 | 5028 |
+| `expt` | n k | n to the power k | 5028 |
+| `bitwise-and` `bitwise-ior` `bitwise-xor` | n ... | the bits combined (`(bitwise-and)` -1, the others 0) | 5030 |
+| `bitwise-not` | n | -n - 1 | 5030 |
+| `arithmetic-shift` | n n2 | n shifted left by n2 (right when n2 < 0, the sign kept) | 5030 |
+| `bit-count` | n | the 1 bits of n >= 0, the 0 bits of n < 0 (PCNT) | 5030 |
+| `integer-length` | n | the bits n needs without its sign: `(integer-length 255)` 8 (CLZ) | 5030 |
+| `first-set-bit` | n | the number of the lowest 1 bit, -1 for 0 | 5030 |
+| `bit-set?` | k n | #t when bit k of n is 1 | 5030 |
+| `car` `cdr` | pair | its car, its cdr | 5026 |
+| `cons` | x x2 | a new pair | 5026 |
+| `set-car!` `set-cdr!` | pair x | changes the pair | 5026 |
+| `list` | x ... | a new list of them | 5026 |
+| `length` | l | its number of elements | 5026 |
+| `append` | l ... x | a list of the elements of each, then the last (not copied) | 5032 |
+| `reverse` | l | a new list, reversed | 5032 |
+| `list-tail` | l k | l after k cdrs | 5032 |
+| `list-ref` | l k | element k (0: the first) | 5032 |
+| `memq` `memv` `member` | x l | the first tail of l whose car is x (`eq?`, `eqv?`, `equal?`), else #f | 5032 |
+| `assq` `assv` `assoc` | x l | the first pair of the list l whose car is x, else #f | 5032 |
+| `map` | f l | a new list of `(f x)` for each element (one list) | 5032 |
+| `for-each` | f l | `(f x)` for each element, in order; no value | 5032 |
+| `apply` | f l | f called with the elements of l | 5026 |
+| `null?` `pair?` `list?` `number?` `symbol?` `string?` `char?` `vector?` `boolean?` `procedure?` | x | #t / #f (`list?`: a proper list) | 5026 .. 5034 |
+| `not` | x | #t for #f, else #f | 5026 |
+| `eq?` `eqv?` | x x2 | the same value (fixnums and characters are immediate) | 5026 |
+| `equal?` | x x2 | the same, or lists and strings with equal parts | 5026 |
+| `vector` | x ... | a new vector of them | 5034 |
+| `make-vector` | k [x] | a new vector of k elements, each x (0 without it) | 5034 |
+| `vector-length` | v | its number of elements | 5026 |
+| `vector-ref` | v k | element k | 5026 |
+| `vector-set!` | v k x | sets element k | 5034 |
+| `vector->list` `list->vector` | v / l | the elements as a new list / vector | 5034 |
+| `char->integer` `integer->char` | c / k | the code 0 .. 255, the character | 5034 |
+| `string-length` | s | its number of characters | 5034 |
+| `string-ref` | s k | character k | 5034 |
+| `string=?` | s s2 | the same characters | 5034 |
+| `substring` | s k k2 | a new string of characters k .. k2 - 1 | 5034 |
+| `string-append` | s ... | a new string of them all | 5038 |
+| `symbol->string` `string->symbol` | sym / s | its name; the symbol of that name (the case kept) | 5038 |
+| `number->string` | n [radix] | its digits (radix 2 .. 36, 10 without it) | 5038 |
+| `string->number` | s | the fixnum it reads as (decimal), else #f | 5038 |
+| `display` `write` | x | x shown as the printer shows it: strings and characters as they are / as the reader reads them back | 5038 |
+| `newline` | | a new line | 5038 |
+| `load` | k | reads and evaluates the Scheme blocks from block k (its chain) | 5040 |
+| `defined?` | sym | #t when the symbol has a global value | 5040 |
+| `gc` | | collects; the bytes free | 5026 |
+| `exit` | | the REPL ends after this datum: back to FORTH | 5026 |
+
+An argument of the wrong type is an error (`not a number`, `not a pair`, `not a
+vector`, `not a string`, `not a list`, `index out of range`, ...), a result beyond the
+fixnums `integer overflow`. Any of them can be replaced by a `define` of its name.
 
 ## The hardware
 

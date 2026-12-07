@@ -254,7 +254,7 @@ PSPH, RSPL, RSPH, LSP, LSPL, LSPH and the i-names (iPSP .. iRSPH).
 The assembler takes one register for both (`CLZ r4` = `CLZ r4, r4`) and none for T
 (`ABS` = `ABS T, T`).
 
-    ABS                 ; Forth's ABS
+    ABS                 ; Forth's ABS; PCNT and CLZ alone are Forth's PCNT, CLZ
     CLZ     r1, r2      ; 31 - CLZ: the number of the highest 1 bit (log2)
     PCNT    r3, r3      ; the bits that are set (e.g. in a bitmap of the GC)
 
@@ -3024,6 +3024,14 @@ Forth words made of several opcodes. The return stack ends as it started.
 | MAX  | ( a b -- m )          | MAX3 T, S, T NIP |
 | LSHIFT | ( x u -- x' )       | LSL3 T, S, T NIP |
 | RSHIFT | ( x u -- x' )       | LSR3 T, S, T NIP |
+| ARSHIFT | ( x u -- x' )      | ASR3 T, S, T NIP |
+| LROTATE RROTATE | ( x u -- x' ) | ROL3 / ROR3 T, S, T NIP |
+| UMIN UMAX | ( u1 u2 -- u )   | MINU3 / MAXU3 T, S, T NIP |
+| PCNT CLZ | ( x -- n )        | PCNT / CLZ (T) |
+| LOG2 | ( u -- n )            | CLZ INV ADDI2 T, 32 (31 - CLZ) |
+| UM+  | ( u1 u2 -- u c )      | ADD DUP SETB CS |
+| D+   | ( d1 d2 -- d )        | MOVR r1, T DROP MOVR r0, T DROP ADD2 S, r0 ADC2 T, r1 (D-: SUB2 SBC2) |
+| D2* D2/ | ( d -- d' )        | SWAP LSL SWAP ROLC; ASR SWAP RORC SWAP |
 | 1+ .. n+ | ( a -- a+n )      | ADDI2 T, n (n = -128 .. 127) |
 
 ROT and -ROT are single opcodes now (ROT, DROT). Without them they would take 4

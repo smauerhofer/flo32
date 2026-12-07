@@ -27,6 +27,8 @@ LISP has its own support in the processor: tagged values, CAR / CDR / CONS as op
 ```
 scheme> '(1 "two" #\3 #(4 5))
 '(1 "two" #\3 #(4 5))
+scheme> (map (lambda (n) (bit-count n)) '(7 255 1023))
+(3 8 10)
 ```
 
 ## What is where

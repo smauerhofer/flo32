@@ -123,6 +123,12 @@ Examples (bytes of code, `RET` not counted):
 | `R>` | `DUP POP` | 2 |
 | `RDUP` `RDROP` | the opcode | 1 |
 | `2DUP` | `OVER OVER` | 2 |
+| `ABS` `PCNT` `CLZ` | the opcode (0x89, 3 bytes) | 3 |
+| `MIN` `MAX` `UMIN` `UMAX` `LSHIFT` `RSHIFT` `ARSHIFT` `LROTATE` `RROTATE` | `MIN3 T, S, T` ... `ROR3 T, S, T`, `NIP` | 5 |
+| `LOG2` | `CLZ INV ADDI2 T, 32` | 7 |
+| `UM+` | `ADD DUP SETB CS` | 4 |
+| `D+` `D-` | `MOVR r1, T DROP MOVR r0, T DROP`, `ADD2 S, r0 ADC2 T, r1` (`SUB2` `SBC2`) | 12 |
+| `D<` `DU<` `D=` | as `D-` (`XOR2` for `D=`), then `NIP SET LT` / `LO` (`OR SET TZ`) | 15 |
 | a `VARIABLE` | `DUP LIT24 addr` | 5 |
 | a `CONSTANT` (fits 24 bits) | `DUP LIT24 n` | 5 |
 | a `CONSTANT` (32 bits) | `DUP LIT24 low LITH high` | 7 |

@@ -140,7 +140,9 @@ pins are the interrupt inputs).
 | | |
 |---|---|
 | stacks | `DUP DROP SWAP OVER NIP TUCK ROT -ROT 2DUP 2DROP 2SWAP 2OVER ?DUP PICK DEPTH >R R> R@ 2>R 2R> RDUP RDROP` |
-| arithmetic | `+ - AND OR XOR INVERT NEGATE 1+ 1- 2* 2/ CELL+ CELLS CHAR+ CHARS ABS MIN MAX LSHIFT RSHIFT * UM* M* S>D UM/MOD SM/REM FM/MOD /MOD / MOD */MOD */` |
+| arithmetic | `+ - AND OR XOR INVERT NEGATE 1+ 1- 2* 2/ CELL+ CELLS CHAR+ CHARS ABS MIN MAX UMIN UMAX LSHIFT RSHIFT ARSHIFT LROTATE RROTATE * UM* M* S>D UM/MOD SM/REM FM/MOD /MOD / MOD */MOD */` |
+| bits | `PCNT` (the 1 bits), `CLZ` (the leading 0 bits), `LOG2` (the highest 1 bit, -1 for 0): one opcode each (`../cpu/isa.md`, 0x89) |
+| doubles | `UM+ D+ D- M+ DNEGATE DABS D2* D2/ D0= D= D< DU<` (a double is lo hi, hi on top; ADC / SBC, ROLC / RORC) |
 | comparisons | `= <> < > <= >= U< U> U<= U>= 0= 0<> 0< 0> 0<= 0>= WITHIN TRUE FALSE BL` |
 | memory | `@ ! C@ C! +! 2@ 2! COUNT /STRING CMOVE CMOVE> MOVE FILL` |
 | variables | `BASE STATE >IN HEX DECIMAL PAD SOURCE` |
@@ -619,7 +621,7 @@ spot; `MOUSE-HIDE`, `MOUSE-SHOW`, `MOUSE-OFF`.
 - a second terminal (a `TERMINAL` with its own `'KEY` / `'EMIT`, its own dictionary);
   `MS` sleeping on the timers (`tasks.md`)
 - the card's waits (a write can take up to a second) do not `PAUSE` yet
-- doubles beyond `UM*`, `UM/MOD`, `M*`, `S>D`; `VALUE`, `CASE`, `:NONAME`
+- doubles: `D.` `D.R` `D>S` `DMAX` `DMIN` `2CONSTANT` `2VARIABLE` (the arithmetic is there: `D+` .. `DU<`); `VALUE`, `CASE`, `:NONAME`
 - other keyboard layouts (the table `kbd_table` at the end of `forth.s`)
 - directories: renaming, moving an entry, `PLAY` through the sample banks (no gaps),
   `SHOW` at a place other than the top left corner; decoders for the PC's formats
