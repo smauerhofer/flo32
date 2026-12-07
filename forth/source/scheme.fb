@@ -1135,12 +1135,6 @@ P-MAP P-FOR-EACH  f, the list and the results on the value stack;
     SWAP PAYLOAD + C@ >CHAR ;
 : P-STRING=? ( args -- x )
     DUP ARG1 CHECK-STR SWAP ARG2 CHECK-STR EQUAL? TRUTH ;
-: P-SUBSTRING ( args -- s )   // (substring s start end)
-    DUP ARG1 CHECK-STR >L  DUP ARG2 NUM UNTAG SWAP CDR CDR CAR NUM
-    UNTAG  2DUP > OVER L@ LEN@ > OR 2 PICK 0< OR IF
-    S" substring: out of range" ERROR THEN  OVER - SWAP >R DUP >R
-    T-STRING ALLOC  L> PAYLOAD R> R> ROT +  SWAP 2 PICK PAYLOAD SWAP
-    MOVE ;
 ' P-VECTOR? 1 1 DEFPRIM vector?
 ' P-MAKE-VECTOR 1 2 DEFPRIM make-vector
 ' P-VECTOR-SET! 3 3 DEFPRIM vector-set!
@@ -1151,7 +1145,6 @@ P-MAP P-FOR-EACH  f, the list and the results on the value stack;
 ' P-INTEGER->CHAR 1 1 DEFPRIM integer->char
 ' P-STRING-LENGTH 1 1 DEFPRIM string-length
 ' P-STRING-REF 2 2 DEFPRIM string-ref ' P-STRING=? 2 2 DEFPRIM string=?
-' P-SUBSTRING 3 3 DEFPRIM substring
 @shadow
 vector? make-vector vector-set! vector->list list->vector vector
          (vector-ref, vector-length: block 5026). (make-vector k x):
@@ -1159,8 +1152,8 @@ vector? make-vector vector-set! vector->list list->vector vector
          stack while ALLOC runs. vector is LIST>VECTOR of the args
 char? char->integer integer->char  a character is c * 256 + $0B;
          codes 0 .. 255 (the strings' bytes)
-string-length string-ref string=? substring  (substring s b e): the
-         characters b .. e-1, a new string (s on the value stack)
+string-length string-ref string=?  (substring and the other strings
+         that are made: block 5038)
 CHECK-VEC CHECK-STR ( x -- x ) "not a vector" / "not a string"
 CHECK-INDEX ( obj i n -- obj i ) "index out of range" unless 0 <= i < n
          (unsigned: a negative i is too large)
@@ -1245,16 +1238,35 @@ ends with a FORTH error (-5), which the REPL shows.
 
 @block title="Scheme: primitives 7" type=part
 // strings that are made, output: after the printer (DISPLAY WRITE)
-: P-STRING-APPEND ( args -- s )   // the arguments on the value stack
-    DUP >L 0 SWAP BEGIN DUP PAIR? WHILE
-        DUP CAR CHECK-STR LEN@ ROT + SWAP CDR REPEAT DROP
-    T-STRING ALLOC  DUP PAYLOAD  BEGIN L@ PAIR? WHILE
-        L@ CAR STR >R OVER R@ MOVE R> +  L> CDR >L REPEAT DROP LDROP ;
+// a text in the heap: base k n (base a payload's start), FRESH after
+: FRESH ( base -- base' )   // an ALLOC: where its text is now
+    DUP OTHER DUP SPACE-SIZE + WITHIN 0= IF EXIT THEN
+    DUP 4 - @ FWD = IF @ -4 AND 4 + THEN ;
+: >TEXT ( base k n -- a n )  >R SWAP FRESH + R> ;
+: MAKE-STRING3 ( base k n -- s )  DUP T-STRING ALLOC >R
+    >TEXT R@ PAYLOAD SWAP MOVE  R> ;
+: SPAN ( args -- base k n )   // (s [start [end]]), checked
+    DUP ARG1 CHECK-STR LEN@                            ( args len )
+    OVER CDR PAIR? IF OVER ARG2 NUM UNTAG ELSE 0 THEN
+    2 PICK CDR CDR PAIR? IF 2 PICK CDR CDR CAR NUM UNTAG ELSE OVER
+    THEN  DUP 3 PICK U> >R 2DUP U> R> OR
+    IF S" index out of range" ERROR THEN     ( args len start end )
+    OVER - ROT DROP ROT ARG1 PAYLOAD -ROT ;
+: P-SUBSTRING ( args -- s )  SPAN MAKE-STRING3 ;
+VARIABLE APPEND-P   // string-append: where the next text ends
+: P-STRING-APPEND ( args -- s )   // base n of each, then ALLOC
+    0 >R 0 SWAP BEGIN DUP PAIR? WHILE      ( total args ) R: count
+        DUP CAR CHECK-STR DUP PAYLOAD SWAP LEN@
+        2SWAP >R OVER + R> CDR  R> 1+ >R  REPEAT DROP
+    DUP T-STRING ALLOC  TUCK PAYLOAD + APPEND-P !
+    R> 0 ?DO  -ROT SWAP FRESH SWAP
+        APPEND-P @ OVER - DUP APPEND-P ! SWAP MOVE  LOOP ;
 : P-SYMBOL->STRING ( args -- s )  ARG1 DUP SYMBOL? 0= IF
     S" not a symbol" ERROR-WITH THEN  SYM-NAME ;
-: P-STRING->SYMBOL ( args -- sym )  ARG1 CHECK-STR STR   // via PAD
-    DUP 128 > IF S" name too long" ERROR THEN
-    TUCK PAD SWAP MOVE  PAD SWAP INTERN ;
+: P-STRING->SYMBOL ( args -- sym )   // as INTERN, the hash first
+    ARG1 CHECK-STR STR 2DUP FIND-SYMBOL ?DUP IF NIP NIP EXIT THEN
+    2DUP HASH >R  0 SWAP MAKE-STRING3 MAKE-SYMBOL  R> SWAP
+    OVER BUCKET @ CONS  DUP CAR -ROT SWAP BUCKET ! ;
 : P-NUMBER->STRING ( args -- s )   // (number->string n [radix])
     DUP ARG1 NUM UNTAG SWAP CDR DUP PAIR? IF CAR NUM UNTAG ELSE DROP
     10 THEN  DUP 2 37 WITHIN 0= IF S" bad radix" ERROR THEN
@@ -1266,6 +1278,8 @@ ends with a FORTH error (-5), which the REPL shows.
 : P-DISPLAY ( args -- u )  ARG1 DISPLAY UNSPEC ;
 : P-WRITE   ( args -- u )  ARG1 WRITE UNSPEC ;
 : P-NEWLINE ( args -- u )  DROP CR UNSPEC ;
+' P-SUBSTRING 3 3 DEFPRIM substring
+' P-SUBSTRING 1 3 DEFPRIM string-copy
 ' P-STRING-APPEND 0 -1 DEFPRIM string-append
 ' P-SYMBOL->STRING 1 1 DEFPRIM symbol->string
 ' P-STRING->SYMBOL 1 1 DEFPRIM string->symbol
@@ -1274,12 +1288,21 @@ ends with a FORTH error (-5), which the REPL shows.
 ' P-DISPLAY 1 1 DEFPRIM display   ' P-WRITE 1 1 DEFPRIM write
 ' P-NEWLINE 0 0 DEFPRIM newline
 @shadow
-string-append  a new string of all of them: the lengths added, one
-         ALLOC, then the bytes copied (the list on the value stack)
+A text in the heap is base k n: base the payload's start (STR), k an
+offset, n a length. A GC in the ALLOC changes only the first two words
+of each object it copies (FWD, where the copy is); one it leaves (dead)
+stays whole till the next GC. FRESH ( base -- base' ), after the ALLOC:
+outside the old space (OTHER) as it is; FWD at base - 4: the copy's
+payload; else the old text. Only for a payload's start: k is added
+after (>TEXT ( base k n -- a n )). MAKE-STRING3 ( base k n -- s ) ALLOC,
+then the copy (MAKE-STRING: a text outside the heap only).
+substring string-copy  (substring s b e), (string-copy s [b [e]]):
+         the characters b .. e-1, a new string (SPAN checks them)
+string-append  base and length of each on the stack, the lengths
+         added, one ALLOC, then FRESH and MOVE each, from the last
 symbol->string  the symbol's name (the same string)
-string->symbol  INTERN of a copy at PAD (INTERN allocates: the
-         string's bytes would move); 128 characters at most. The case
-         is kept: (string->symbol "ABC") is not abc
+string->symbol  as INTERN: FIND-SYMBOL, the HASH before the ALLOCs,
+         then MAKE-STRING3. The case is kept: "ABC" is not abc
 number->string  (number->string n [radix]): radix 2 .. 36, 10 without
          it (<# #S SIGN #>, BASE kept), then MAKE-STRING
 string->number  the reader's >NUMBER? (decimal fixnums); #f when the

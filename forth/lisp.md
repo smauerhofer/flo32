@@ -97,7 +97,7 @@ case (`Define` is `define`), as in R5RS, so the keyboard's capitals do no harm.
 | higher order | `map for-each` (one list: `(map f l)`), `apply` |
 | predicates | `null? pair? list? not number? symbol? string? char? vector? boolean? procedure? eq? eqv? equal?` |
 | vectors | `vector make-vector vector-length vector-ref vector-set! vector->list list->vector` |
-| characters, strings | `char->integer integer->char string-length string-ref string=? substring string-append symbol->string string->symbol number->string string->number` |
+| characters, strings | `char->integer integer->char string-length string-ref string=? substring string-copy string-append symbol->string string->symbol number->string string->number` |
 | output | `display write newline` |
 | loading | `load` (`(load u)`: the Scheme text of block u and its chain), `defined?` (`(defined? 'x)`: x has a global value) |
 | the rest | `(apply f list)`, `exit`, `gc` (collects; the bytes free) |
@@ -155,7 +155,7 @@ that defines it (`DEFPRIM`).
 | `string-length` | s | its number of characters | 5034 |
 | `string-ref` | s k | character k | 5034 |
 | `string=?` | s s2 | the same characters | 5034 |
-| `substring` | s k k2 | a new string of characters k .. k2 - 1 | 5034 |
+| `substring` `string-copy` | s k k2 / s [k [k2]] | a new string of characters k .. k2 - 1 (`string-copy`: all of s without k, k2) | 5038 |
 | `string-append` | s ... | a new string of them all | 5038 |
 | `symbol->string` `string->symbol` | sym / s | its name; the symbol of that name (the case kept) | 5038 |
 | `number->string` | n [radix] | its digits (radix 2 .. 36, 10 without it) | 5038 |
@@ -301,6 +301,19 @@ ALLOC, INTERN, READ, ...) **or PAUSE** (EMIT, KEY, ...: another task may GC
 meanwhile), except the two operands of that CONS. Such code keeps its
 values on the Lisp stack (`>L ... L>`) or in LVARs. The reader, for instance, keeps a
 list's items on the Lisp stack until the `)`, then builds the list with CONSes only.
+
+**Texts in the heap.** The string primitives that make a string (block 5038) keep a
+source's text as *base k n* (base the payload's start, k an offset, n a length) and
+make the base good again after the one ALLOC. A GC changes in the old space only the
+first two words of each object it copies (the header becomes `FWD`, the first payload
+word the copy's address); an object it does not copy (dead) stays whole until the next
+GC. So `FRESH ( base -- base' )`, right after the ALLOC: a base outside the old space
+(`OTHER`) stays; with `FWD` at base - 4 it becomes the copy's payload; else it stays
+(the old text is whole). Only a payload's start can be checked (an address inside a
+text has no header before it), so k is added afterwards: `>TEXT ( base k n -- a n )`,
+`MAKE-STRING3 ( base k n -- s )`. `string-append` puts base and length of each string
+on the stack, adds the lengths, ALLOCs once, then copies each text after `FRESH`.
+`MAKE-STRING ( a n -- str )` is for a text outside the heap (the reader, `INTERN`).
 
 ## The Lisp stack
 
@@ -462,9 +475,9 @@ The Scheme's words are in the vocabulary SCHEMEV (`ALSO SCHEMEV` finds them); on
 | 5028 primitives 3 | numbers: `FOLD FOLD1 ABS-T GCD-T LCM-T`, `P-ABS ... P-EXPT` |
 | 5030 primitives 4 | bits: `P-BIT-AND ... P-BIT-SET? BITS`; `PCNT CLZ ARSHIFT` made here for a kernel without them |
 | 5032 primitives 5 | lists: `CHECK-LIST LIST-REVERSE LIST-APPEND (APPEND) TAIL MEM ASS`, `P-APPEND ... P-FOR-EACH` |
-| 5034 primitives 6 | vectors, characters, strings: `CHECK-VEC CHECK-STR CHECK-INDEX`, `P-VECTOR? ... P-SUBSTRING` |
+| 5034 primitives 6 | vectors, characters, strings: `CHECK-VEC CHECK-STR CHECK-INDEX`, `P-VECTOR? ... P-STRING=?` |
 | 5036 printer | `WRITE ( x -- ) DISPLAY ( x -- ) PRINT` |
-| 5038 primitives 7 | `P-STRING-APPEND P-SYMBOL->STRING P-STRING->SYMBOL P-NUMBER->STRING P-STRING->NUMBER P-DISPLAY P-WRITE P-NEWLINE` |
+| 5038 primitives 7 | `FRESH >TEXT MAKE-STRING3 SPAN APPEND-P`, `P-SUBSTRING P-STRING-APPEND P-SYMBOL->STRING P-STRING->SYMBOL P-NUMBER->STRING P-STRING->NUMBER P-DISPLAY P-WRITE P-NEWLINE` |
 | 5040 load | `FMT-SCHEME ?CR SCHEME-BLOCK BLOCK-REFILL SAVE-SRC RESTORE-SRC LOAD-LOOP .WHERE SCM-BLOCKS P-LOAD P-DEFINED?`; `EOF?` (block 5010) |
 | 5042 REPL | `MAKE-PRIM INIT-PRIMS REPL REPL-ONE .ERROR`; the tests `IOTA LSUM .HEAP GC-TEST`; `SCHEME-INIT`; `SCHEME` and `SCM-LOAD` (in FORTH) |
 
