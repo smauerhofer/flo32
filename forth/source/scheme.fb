@@ -5,7 +5,7 @@ forms, closures and tail calls, the first primitives, a REPL.
   make blocks FB=source/scheme.fb FIRST=5000 PORT=COM4
   on the board:  5000 RECEIVE   then  5000 LOAD   (loads it, starts it)
 
-5000 LOAD loads the words once (blocks 5002 .. 5032; again: only
+5000 LOAD loads the words once (blocks 5002 .. 5042; again: only
 started) and starts SCHEME, the REPL: "scheme> " asks for a datum,
 ".. " for the rest of one that goes on over more lines; (exit) goes back
 to FORTH.
@@ -25,18 +25,18 @@ SCHEME is in FORTH.
 These lines, before the first @block, are a comment: they stay on the PC.
 
 @block title="Scheme" type=app next=0
-// Scheme: 5000 LOAD loads it once (5002 .. 5032), then starts the
+// Scheme: 5000 LOAD loads it once (5002 .. 5042), then starts the
 // REPL SCHEME; (exit) goes back to FORTH.
 DECIMAL
 [UNDEFINED] SCHEME [IF] BLK @ 2 + LOAD [THEN]       // the words, once
 SCHEME
 @shadow
 Scheme: the app's block. 5000 LOAD (or BROWSE in LCARS) loads the words
-unless SCHEME is there already (blocks 5002 .. 5032, once), then starts
+unless SCHEME is there already (blocks 5002 .. 5042, once), then starts
 the REPL. This block ends the LOAD (next=0): it loads the others itself.
 
 The heap is set up once, when the words are loaded (SCHEME-INIT, block
-5032): what was read or defined stays from one SCHEME to the next. To
+5042): what was read or defined stays from one SCHEME to the next. To
 LOAD a changed Scheme again: a new boot first, else the old words stay.
 
 @block title="Scheme: primitives" type=part
@@ -928,12 +928,242 @@ P-CAR ... P-GC  car cdr cons set-car! set-cdr! list length null? pair?
          (exit) sets DONE?: the REPL ends after this datum
 DEFPRIM  ( xt min max "name" -- ) an entry of the table (PRIM-LINK, a
          list in the dictionary: link, xt, min, max, the name counted).
-         max -1: any number. INIT-PRIMS (block 5032) makes a primitive
+         max -1: any number. INIT-PRIMS (block 5042) makes a primitive
          object of each and binds it to the symbol of its name.
 
 A new primitive: a word ( args -- v ), then  ' word min max DEFPRIM
 name  here, before SCHEME-INIT runs (it is not in the heap yet).
 
+@block title="Scheme: primitives 3" type=part
+// numbers: abs min max zero? ... gcd lcm expt
+: FOLD ( acc args xt -- acc' )   // xt ( n acc -- acc' ) on each
+    >R BEGIN DUP PAIR? WHILE DUP CAR NUM ROT R@ EXECUTE SWAP CDR
+    REPEAT DROP R> DROP ;
+: FOLD1 ( args xt -- x )  >R DUP CAR NUM SWAP CDR R> FOLD ;
+: ABS-T ( x -- x' )  DUP $80000000 = IF OVERFLOW THEN ABS ;
+: P-ABS ( args -- n )  ARG1 NUM ABS-T ;
+: P-MIN ( args -- n )  ['] MIN FOLD1 ;
+: P-MAX ( args -- n )  ['] MAX FOLD1 ;
+: P-ZERO?     ( args -- x )  ARG1 NUM 0= TRUTH ;
+: P-POSITIVE? ( args -- x )  ARG1 NUM 0> TRUTH ;
+: P-NEGATIVE? ( args -- x )  ARG1 NUM 0< TRUTH ;
+: P-ODD?      ( args -- x )  ARG1 NUM 4 AND 0<> TRUTH ;
+: P-EVEN?     ( args -- x )  ARG1 NUM 4 AND 0= TRUTH ;
+: P-SQUARE ( args -- n )  ARG1 NUM DUP FIX* ;
+: GCD-T ( n acc -- g )  UNTAG ABS SWAP UNTAG ABS
+    BEGIN ?DUP WHILE TUCK MOD REPEAT
+    DUP $20000000 = IF OVERFLOW THEN TAG ;
+: LCM-T ( n acc -- l )  2DUP GCD-T ?DUP 0= IF 2DROP 0 EXIT THEN
+    UNTAG SWAP UNTAG SWAP / TAG FIX* ABS-T ;
+: P-GCD ( args -- n )  0 SWAP ['] GCD-T FOLD ;
+: P-LCM ( args -- n )  4 SWAP ['] LCM-T FOLD ;
+: P-EXPT ( args -- n )  DUP ARG1 NUM SWAP ARG2 NUM UNTAG  ( b e )
+    DUP 0< IF S" expt: negative exponent" ERROR THEN  4 -ROT
+    BEGIN ?DUP WHILE                                   ( r b e )
+        DUP 1 AND IF >R TUCK FIX* SWAP R> THEN
+        2/ DUP IF >R DUP FIX* R> THEN
+    REPEAT DROP ;
+' P-ABS 1 1 DEFPRIM abs    ' P-MIN 1 -1 DEFPRIM min
+' P-MAX 1 -1 DEFPRIM max   ' P-ZERO? 1 1 DEFPRIM zero?
+' P-POSITIVE? 1 1 DEFPRIM positive?
+' P-NEGATIVE? 1 1 DEFPRIM negative?
+' P-ODD? 1 1 DEFPRIM odd?  ' P-EVEN? 1 1 DEFPRIM even?
+' P-SQUARE 1 1 DEFPRIM square   ' P-GCD 0 -1 DEFPRIM gcd
+' P-LCM 0 -1 DEFPRIM lcm   ' P-EXPT 2 2 DEFPRIM expt
+@shadow
+abs min max zero? positive? negative? odd? even? square gcd lcm expt
+         of fixnums. min and max compare n * 4 as it is; odd? even?
+         test its bit 2. Beyond -2^29 .. 2^29 - 1: "integer overflow"
+         ((abs -536870912), a large square, gcd, lcm or expt).
+         (expt b e): e >= 0, by squaring (FIX*: the range checked)
+FOLD     ( acc args xt -- acc' ) xt ( n acc -- acc' ) on each number
+         of the list (NUM: "not a number" else)
+FOLD1    ( args xt -- x ) FOLD from the first one (min, max: at least
+         one argument)
+ABS-T    ( x -- x' ) ABS of a fixnum; -2^29 has no positive fixnum
+GCD-T    ( n acc -- g ) Euclid on the values; (gcd) is 0
+LCM-T    ( n acc -- l ) |n * acc / gcd|, 0 if one is 0; (lcm) is 1
+@block title="Scheme: primitives 4" type=part
+// the bits of fixnums (SRFI 151): AND OR XOR work on n * 4 as it is
+[UNDEFINED] PCNT [IF]       // an older kernel: the words made here
+: PCNT ( x -- n )  [ $89 C, $A0 C, $20 C, ] ;  3 INLINE   // PCNT T
+: CLZ  ( x -- n )  [ $89 C, $60 C, $20 C, ] ;  3 INLINE   // CLZ T
+: ARSHIFT ( x u -- x' )  0 ?DO 2/ LOOP ;
+[THEN]
+: P-BIT-AND ( args -- n )  -4 SWAP ['] AND FOLD ;
+: P-BIT-IOR ( args -- n )  0 SWAP ['] OR FOLD ;
+: P-BIT-XOR ( args -- n )  0 SWAP ['] XOR FOLD ;
+: P-BIT-NOT ( args -- n )  ARG1 NUM INVERT -4 AND ;
+: P-ASH ( args -- n )  DUP ARG1 NUM SWAP ARG2 NUM UNTAG  ( x k )
+    DUP 0< IF NEGATE 31 MIN ARSHIFT -4 AND EXIT THEN
+    DUP 31 > IF DROP DUP IF OVERFLOW THEN EXIT THEN
+    2DUP LSHIFT DUP ROT ARSHIFT ROT <> IF OVERFLOW THEN ;
+: BITS ( args -- n )  ARG1 NUM UNTAG DUP 0< IF INVERT THEN ;
+: P-BIT-COUNT ( args -- n )  BITS PCNT TAG ;
+: P-INTEGER-LENGTH ( args -- n )  BITS CLZ 32 SWAP - TAG ;
+: P-FIRST-SET-BIT ( args -- n )  ARG1 NUM UNTAG DUP NEGATE AND
+    CLZ 31 SWAP - TAG ;
+: P-BIT-SET? ( args -- x )   // (bit-set? i n): bit i of n
+    DUP ARG2 NUM UNTAG SWAP ARG1 NUM UNTAG 0 MAX 31 MIN ARSHIFT 1 AND
+    TRUTH ;
+' P-BIT-AND 0 -1 DEFPRIM bitwise-and
+' P-BIT-IOR 0 -1 DEFPRIM bitwise-ior
+' P-BIT-XOR 0 -1 DEFPRIM bitwise-xor
+' P-BIT-NOT 1 1 DEFPRIM bitwise-not
+' P-ASH 2 2 DEFPRIM arithmetic-shift
+' P-BIT-COUNT 1 1 DEFPRIM bit-count
+' P-INTEGER-LENGTH 1 1 DEFPRIM integer-length
+' P-FIRST-SET-BIT 1 1 DEFPRIM first-set-bit
+' P-BIT-SET? 2 2 DEFPRIM bit-set?
+@shadow
+The bits (SRFI 151), two's complement: the sign repeats to the left.
+bitwise-and -ior -xor  any number of fixnums ((bitwise-and) is -1)
+bitwise-not  (bitwise-not n) = -n - 1 (INVERT, the tag bits cleared)
+arithmetic-shift  (arithmetic-shift n k): k > 0 left ("integer
+         overflow" when bits are lost), k < 0 right, the sign kept
+         (ARSHIFT)
+bit-count  the 1 bits of n >= 0, the 0 bits of n < 0 (PCNT)
+integer-length  the bits n needs, its sign left out: 32 - CLZ (of the
+         inverted bits for n < 0); (integer-length 255) is 8
+first-set-bit  the number of the lowest 1 bit: CLZ of n AND -n; -1
+         for 0
+bit-set? (bit-set? i n): bit i of n (i >= 31: the sign)
+BITS     ( args -- n ) the first argument's value, inverted when < 0
+
+PCNT CLZ ARSHIFT are the kernel's words (forth.s). With an older
+kernel this block makes them: PCNT and CLZ of the opcode $89 (on T),
+ARSHIFT a loop of 2/ (slow, but right).
+@block title="Scheme: primitives 5" type=part
+// lists: reverse append list-tail list-ref memq member assq assoc
+// list?; map for-each (one list); vectors
+: CHECK-LIST ( x -- )  NIL <> IF S" not a list" ERROR THEN ;
+: LIST-REVERSE ( list -- list' )   // a reversed copy
+    >L NIL BEGIN L@ PAIR? WHILE L@ CAR SWAP CONS L> CDR >L REPEAT
+    L> CHECK-LIST ;
+: LIST-APPEND ( list rest -- list' )   // a copy of list, then rest
+    >L LIST-REVERSE L> SWAP >L
+    BEGIN L@ PAIR? WHILE L@ CAR SWAP CONS L> CDR >L REPEAT LDROP ;
+: (APPEND) ( args -- list )   // the last one is not copied
+    DUP CDR PAIR? 0= IF CAR EXIT THEN
+    DUP >L CDR RECURSE  L> CAR SWAP LIST-APPEND ;
+: P-APPEND ( args -- l )  DUP PAIR? IF (APPEND) ELSE DROP NIL THEN ;
+: P-REVERSE ( args -- l )  ARG1 LIST-REVERSE ;
+: TAIL ( args -- list )   // (list-tail l k): k cdrs
+    DUP ARG1 SWAP ARG2 NUM UNTAG DUP 0< IF S" bad index" ERROR THEN
+    0 ?DO DUP PAIR? 0= IF S" index out of range" ERROR THEN CDR LOOP ;
+: P-LIST-TAIL ( args -- l )  TAIL ;
+: P-LIST-REF ( args -- x )  TAIL DUP PAIR? 0= IF
+    S" index out of range" ERROR THEN  CAR ;
+: MEM ( args xt -- x )   // the first tail whose car matches, or #f
+    >R DUP ARG1 SWAP ARG2  BEGIN DUP PAIR? WHILE
+        2DUP CAR R@ EXECUTE IF NIP R> DROP EXIT THEN  CDR
+    REPEAT 2DROP R> DROP #F ;
+: ASS ( args xt -- x )   // the first pair whose car matches, or #f
+    >R DUP ARG1 SWAP ARG2  BEGIN DUP PAIR? WHILE
+        DUP CAR DUP PAIR? IF CAR 2 PICK R@ EXECUTE
+            IF CAR NIP R> DROP EXIT THEN
+        ELSE DROP THEN  CDR
+    REPEAT 2DROP R> DROP #F ;
+: P-MEMQ ( args -- x )  ['] = MEM ;
+: P-MEMBER ( args -- x )  ['] EQUAL? MEM ;
+: P-ASSQ ( args -- x )  ['] = ASS ;
+: P-ASSOC ( args -- x )  ['] EQUAL? ASS ;
+: P-LIST? ( args -- x )
+    ARG1 BEGIN DUP PAIR? WHILE CDR REPEAT NIL = TRUTH ;
+: P-MAP ( args -- l )   // L: f list acc
+    DUP ARG1 >L ARG2 >L NIL >L
+    BEGIN L2@ PAIR? WHILE
+        L2@ CAR NIL CONS L3@ APPLY-PROC L@ CONS L1!  L2@ CDR L2!
+    REPEAT L> LDROP LDROP LIST-REVERSE ;
+: P-FOR-EACH ( args -- u )   // L: f list
+    DUP ARG1 >L ARG2 >L
+    BEGIN L@ PAIR? WHILE
+        L@ CAR NIL CONS L2@ APPLY-PROC DROP  L> CDR >L
+    REPEAT LDROP LDROP UNSPEC ;
+' P-APPEND 0 -1 DEFPRIM append   ' P-REVERSE 1 1 DEFPRIM reverse
+' P-LIST-TAIL 2 2 DEFPRIM list-tail
+' P-LIST-REF 2 2 DEFPRIM list-ref   ' P-LIST? 1 1 DEFPRIM list?
+' P-MEMQ 2 2 DEFPRIM memq   ' P-MEMQ 2 2 DEFPRIM memv
+' P-MEMBER 2 2 DEFPRIM member   ' P-ASSQ 2 2 DEFPRIM assq
+' P-ASSQ 2 2 DEFPRIM assv   ' P-ASSOC 2 2 DEFPRIM assoc
+' P-MAP 2 2 DEFPRIM map   ' P-FOR-EACH 2 2 DEFPRIM for-each
+@shadow
+append reverse list-tail list-ref list? memq memv member assq assv
+         assoc map for-each. memv assv are memq assq (as eqv? is
+         eq?); member assoc compare with equal?. map and for-each
+         take one list: (map f l)
+CHECK-LIST ( x -- ) x must be () (the end of a proper list)
+LIST-REVERSE ( list -- list' ) a reversed copy (the list on the value
+         stack while it CONSes; the new one is a CONS operand)
+LIST-APPEND ( list rest -- list' ) the copy of list, then rest: list
+         reversed, then CONSed onto rest from its end
+(APPEND) ( args -- list ) (append a b c): b and c first (a waits on
+         the value stack), then a in front; the last is not copied
+TAIL     ( args -- list ) (list-tail l k); MEM ASS ( args xt -- x )
+         the search, xt ( x y -- f ) = or EQUAL?. Nothing allocates.
+P-MAP P-FOR-EACH  f, the list and the results on the value stack;
+         each call (APPLY-PROC) gets a fresh list of one argument.
+         map's results are collected reversed, then LIST-REVERSE
+@block title="Scheme: primitives 6" type=part
+// vectors, characters, strings
+: CHECK-VEC ( x -- x )  DUP VECTOR? 0= IF S" not a vector" ERROR-WITH
+    THEN ;
+: CHECK-STR ( x -- x )  DUP STRING? 0= IF S" not a string" ERROR-WITH
+    THEN ;
+: CHECK-INDEX ( obj i n -- obj i )  OVER U> 0= IF S" index out of range"
+    ERROR THEN ;
+: P-VECTOR? ( args -- x )  ARG1 VECTOR? TRUTH ;
+: P-MAKE-VECTOR ( args -- v )   // (make-vector k [fill])
+    DUP ARG1 NUM UNTAG SWAP CDR DUP PAIR? IF CAR ELSE DROP 0 THEN
+    >L  DUP 0< IF S" bad length" ERROR THEN  CELLS T-VECTOR ALLOC
+    DUP LEN@ 2 RSHIFT 0 ?DO L@ OVER PAYLOAD I CELLS + ! LOOP LDROP ;
+: P-VECTOR-SET! ( args -- u )  DUP CDR CDR CAR >R  DUP ARG1 CHECK-VEC
+    SWAP ARG2 NUM UNTAG  OVER LEN@ 2 RSHIFT CHECK-INDEX
+    CELLS SWAP PAYLOAD +  R> SWAP !  UNSPEC ;
+: P-VECTOR->LIST ( args -- l )  ARG1 CHECK-VEC >L
+    NIL L@ LEN@ 2 RSHIFT BEGIN ?DUP WHILE
+        1- DUP >R CELLS L@ PAYLOAD + @ SWAP CONS R> REPEAT LDROP ;
+: P-LIST->VECTOR ( args -- v )  ARG1 LIST>VECTOR ;
+: P-CHAR? ( args -- x )  ARG1 CHAR? TRUTH ;
+: P-CHAR->INTEGER ( args -- n )  ARG1 DUP CHAR? 0= IF
+    S" not a character" ERROR-WITH THEN  CHAR> TAG ;
+: P-INTEGER->CHAR ( args -- c )  ARG1 NUM DUP UNTAG DUP 256 U< 0= IF
+    DROP S" not a character code" ERROR-WITH THEN  NIP >CHAR ;
+: P-STRING-LENGTH ( args -- n )  ARG1 CHECK-STR LEN@ TAG ;
+: P-STRING-REF ( args -- c )
+    DUP ARG1 CHECK-STR SWAP ARG2 NUM UNTAG  OVER LEN@ CHECK-INDEX
+    SWAP PAYLOAD + C@ >CHAR ;
+: P-STRING=? ( args -- x )
+    DUP ARG1 CHECK-STR SWAP ARG2 CHECK-STR EQUAL? TRUTH ;
+: P-SUBSTRING ( args -- s )   // (substring s start end)
+    DUP ARG1 CHECK-STR >L  DUP ARG2 NUM UNTAG SWAP CDR CDR CAR NUM
+    UNTAG  2DUP > OVER L@ LEN@ > OR 2 PICK 0< OR IF
+    S" substring: out of range" ERROR THEN  OVER - SWAP >R DUP >R
+    T-STRING ALLOC  L> PAYLOAD R> R> ROT +  SWAP 2 PICK PAYLOAD SWAP
+    MOVE ;
+' P-VECTOR? 1 1 DEFPRIM vector?
+' P-MAKE-VECTOR 1 2 DEFPRIM make-vector
+' P-VECTOR-SET! 3 3 DEFPRIM vector-set!
+' P-VECTOR->LIST 1 1 DEFPRIM vector->list
+' P-LIST->VECTOR 1 1 DEFPRIM list->vector
+' LIST>VECTOR 0 -1 DEFPRIM vector   ' P-CHAR? 1 1 DEFPRIM char?
+' P-CHAR->INTEGER 1 1 DEFPRIM char->integer
+' P-INTEGER->CHAR 1 1 DEFPRIM integer->char
+' P-STRING-LENGTH 1 1 DEFPRIM string-length
+' P-STRING-REF 2 2 DEFPRIM string-ref ' P-STRING=? 2 2 DEFPRIM string=?
+' P-SUBSTRING 3 3 DEFPRIM substring
+@shadow
+vector? make-vector vector-set! vector->list list->vector vector
+         (vector-ref, vector-length: block 5026). (make-vector k x):
+         k cells of x (0 without it); the fill waits on the value
+         stack while ALLOC runs. vector is LIST>VECTOR of the args
+char? char->integer integer->char  a character is c * 256 + $0B;
+         codes 0 .. 255 (the strings' bytes)
+string-length string-ref string=? substring  (substring s b e): the
+         characters b .. e-1, a new string (s on the value stack)
+CHECK-VEC CHECK-STR ( x -- x ) "not a vector" / "not a string"
+CHECK-INDEX ( obj i n -- obj i ) "index out of range" unless 0 <= i < n
+         (unsigned: a negative i is too large)
 @block title="Scheme: printer" type=part
 // EMIT may PAUSE (and another task GC): values wait on the L stack
 USER WRITE?   // TRUE: as WRITE (strings quoted), FALSE: DISPLAY
@@ -1013,6 +1243,50 @@ WRITE?   a USER variable: each task prints in its own mode
 A list nested deeper than the return stack allows (some thousands)
 ends with a FORTH error (-5), which the REPL shows.
 
+@block title="Scheme: primitives 7" type=part
+// strings that are made, output: after the printer (DISPLAY WRITE)
+: P-STRING-APPEND ( args -- s )   // the arguments on the value stack
+    DUP >L 0 SWAP BEGIN DUP PAIR? WHILE
+        DUP CAR CHECK-STR LEN@ ROT + SWAP CDR REPEAT DROP
+    T-STRING ALLOC  DUP PAYLOAD  BEGIN L@ PAIR? WHILE
+        L@ CAR STR >R OVER R@ MOVE R> +  L> CDR >L REPEAT DROP LDROP ;
+: P-SYMBOL->STRING ( args -- s )  ARG1 DUP SYMBOL? 0= IF
+    S" not a symbol" ERROR-WITH THEN  SYM-NAME ;
+: P-STRING->SYMBOL ( args -- sym )  ARG1 CHECK-STR STR   // via PAD
+    DUP 128 > IF S" name too long" ERROR THEN
+    TUCK PAD SWAP MOVE  PAD SWAP INTERN ;
+: P-NUMBER->STRING ( args -- s )   // (number->string n [radix])
+    DUP ARG1 NUM UNTAG SWAP CDR DUP PAIR? IF CAR NUM UNTAG ELSE DROP
+    10 THEN  DUP 2 37 WITHIN 0= IF S" bad radix" ERROR THEN
+    BASE @ >R BASE !  DUP ABS 0 <# #S ROT SIGN #>  R> BASE !
+    MAKE-STRING ;
+: P-STRING->NUMBER ( args -- x )   // #f if it is not one
+    ARG1 CHECK-STR STR DUP 1 128 WITHIN 0= IF 2DROP #F EXIT THEN
+    >NUMBER? 0= IF #F THEN ;
+: P-DISPLAY ( args -- u )  ARG1 DISPLAY UNSPEC ;
+: P-WRITE   ( args -- u )  ARG1 WRITE UNSPEC ;
+: P-NEWLINE ( args -- u )  DROP CR UNSPEC ;
+' P-STRING-APPEND 0 -1 DEFPRIM string-append
+' P-SYMBOL->STRING 1 1 DEFPRIM symbol->string
+' P-STRING->SYMBOL 1 1 DEFPRIM string->symbol
+' P-NUMBER->STRING 1 2 DEFPRIM number->string
+' P-STRING->NUMBER 1 1 DEFPRIM string->number
+' P-DISPLAY 1 1 DEFPRIM display   ' P-WRITE 1 1 DEFPRIM write
+' P-NEWLINE 0 0 DEFPRIM newline
+@shadow
+string-append  a new string of all of them: the lengths added, one
+         ALLOC, then the bytes copied (the list on the value stack)
+symbol->string  the symbol's name (the same string)
+string->symbol  INTERN of a copy at PAD (INTERN allocates: the
+         string's bytes would move); 128 characters at most. The case
+         is kept: (string->symbol "ABC") is not abc
+number->string  (number->string n [radix]): radix 2 .. 36, 10 without
+         it (<# #S SIGN #>, BASE kept), then MAKE-STRING
+string->number  the reader's >NUMBER? (decimal fixnums); #f when the
+         string is not a number
+display write newline  (display x) (write x) as the REPL shows them;
+         (newline) a CR. They give no value: the REPL shows nothing
+         more, and starts its next line itself (?CR)
 @block title="Scheme: load" type=part
 // (load u): Scheme text from source block u (format 1, Scheme) and
 // the blocks it CHAINs to; the input before it is kept (CTXS)

@@ -4,7 +4,7 @@ The mp32 is made for FORTH, C and LISP. For LISP the processor has tagged values
 list opcodes, an allocation pointer with a heap limit that traps to the garbage
 collector, and a stack of its own for the values the collector must find. On top of
 that runs a **Scheme**, written in FORTH as an app on the SD card (`source/scheme.fb`,
-blocks 5000 .. 5033).
+blocks 5000 .. 5043).
 
 This file is the whole picture: what the hardware gives (in short; the details are in
 `../cpu/isa.md`, LISP), how to use the Scheme, and how it is built.
@@ -34,7 +34,7 @@ The Scheme needs the bitstream with the Lisp stack (LSP, LPUSH, LPOP: `../comput
     on the board:   5000 RECEIVE      (once: the blocks stay on the card)
                     5000 LOAD
 
-`5000 LOAD` loads the words once (blocks 5002 .. 5032; a second LOAD only starts it),
+`5000 LOAD` loads the words once (blocks 5002 .. 5042; a second LOAD only starts it),
 sets up the heap and starts the REPL, `SCHEME` (a word in FORTH: later just `SCHEME`):
 
     mp32 Scheme, (exit) to leave
@@ -89,13 +89,16 @@ case (`Define` is `define`), as in R5RS, so the keyboard's capitals do no harm.
 
 | | |
 |---|---|
-| numbers | `+ - * quotient remainder modulo = < > <= >=` (fixnums; "integer overflow" beyond -2^29 .. 2^29 - 1) |
-| pairs, lists | `car cdr cons set-car! set-cdr! list length` |
-| predicates | `null? pair? not number? symbol? string? boolean? procedure? eq? eqv? equal?` |
-| vectors | `vector-length vector-ref` |
+| numbers | `+ - * quotient remainder modulo = < > <= >=`, `abs min max zero? positive? negative? odd? even? square gcd lcm expt` (fixnums; "integer overflow" beyond -2^29 .. 2^29 - 1) |
+| bits (SRFI 151) | `bitwise-and bitwise-ior bitwise-xor bitwise-not arithmetic-shift bit-count integer-length first-set-bit bit-set?` (`bit-count`: PCNT, `integer-length`, `first-set-bit`: CLZ) |
+| pairs, lists | `car cdr cons set-car! set-cdr! list length append reverse list-tail list-ref memq memv member assq assv assoc` |
+| higher order | `map for-each` (one list: `(map f l)`), `apply` |
+| predicates | `null? pair? list? not number? symbol? string? char? vector? boolean? procedure? eq? eqv? equal?` |
+| vectors | `vector make-vector vector-length vector-ref vector-set! vector->list list->vector` |
+| characters, strings | `char->integer integer->char string-length string-ref string=? substring string-append symbol->string string->symbol number->string string->number` |
 | output | `display write newline` |
 | loading | `load` (`(load u)`: the Scheme text of block u and its chain), `defined?` (`(defined? 'x)`: x has a global value) |
-| the rest | `apply` (`(apply f list)`), `exit`, `gc` (collects; the bytes free) |
+| the rest | `(apply f list)`, `exit`, `gc` (collects; the bytes free) |
 
 ## The hardware
 
@@ -385,9 +388,14 @@ The Scheme's words are in the vocabulary SCHEMEV (`ALSO SCHEMEV` finds them); on
 | 5022 eval | `SPECIALS SPECIAL APPLICATION (EVAL) EVAL-SYMBOLS` |
 | 5024 primitives 1 | `ARG1 ARG2 NUM (T+) (T-) P+ P- P* FIX* P-QUOTIENT P-REMAINDER P-MODULO COMPARE P= P< P> P<= P>= EQUAL?` |
 | 5026 primitives 2 | `P-CAR ... P-GC`, `DONE?`; `DEFPRIM PRIM-LINK` and the table of the primitives |
-| 5028 printer | `WRITE ( x -- ) DISPLAY ( x -- ) PRINT` |
-| 5030 load | `FMT-SCHEME ?CR SCHEME-BLOCK BLOCK-REFILL SAVE-SRC RESTORE-SRC LOAD-LOOP .WHERE SCM-BLOCKS P-LOAD P-DEFINED?`; `EOF?` (block 5010) |
-| 5032 REPL | `MAKE-PRIM INIT-PRIMS REPL REPL-ONE .ERROR`; the tests `IOTA LSUM .HEAP GC-TEST`; `SCHEME-INIT`; `SCHEME` and `SCM-LOAD` (in FORTH) |
+| 5028 primitives 3 | numbers: `FOLD FOLD1 ABS-T GCD-T LCM-T`, `P-ABS ... P-EXPT` |
+| 5030 primitives 4 | bits: `P-BIT-AND ... P-BIT-SET? BITS`; `PCNT CLZ ARSHIFT` made here for a kernel without them |
+| 5032 primitives 5 | lists: `CHECK-LIST LIST-REVERSE LIST-APPEND (APPEND) TAIL MEM ASS`, `P-APPEND ... P-FOR-EACH` |
+| 5034 primitives 6 | vectors, characters, strings: `CHECK-VEC CHECK-STR CHECK-INDEX`, `P-VECTOR? ... P-SUBSTRING` |
+| 5036 printer | `WRITE ( x -- ) DISPLAY ( x -- ) PRINT` |
+| 5038 primitives 7 | `P-STRING-APPEND P-SYMBOL->STRING P-STRING->SYMBOL P-NUMBER->STRING P-STRING->NUMBER P-DISPLAY P-WRITE P-NEWLINE` |
+| 5040 load | `FMT-SCHEME ?CR SCHEME-BLOCK BLOCK-REFILL SAVE-SRC RESTORE-SRC LOAD-LOOP .WHERE SCM-BLOCKS P-LOAD P-DEFINED?`; `EOF?` (block 5010) |
+| 5042 REPL | `MAKE-PRIM INIT-PRIMS REPL REPL-ONE .ERROR`; the tests `IOTA LSUM .HEAP GC-TEST`; `SCHEME-INIT`; `SCHEME` and `SCM-LOAD` (in FORTH) |
 
 Each source block has a shadow block (the odd one after it) that says what its words
 do: `5003 LIST`, or `5002 EDIT` and its shadow there.
@@ -429,7 +437,7 @@ the roots, and the symbol table found again after it.
 | 3 | the heap: two spaces, a copying GC (Cheney), its roots; the Lisp stack in the CPU | done |
 | 4 | EVAL / APPLY: special forms (`quote if define set! lambda let begin cond and or`), closures, tail calls, primitives (`+ - * car cdr cons eq? ...`) | done |
 | 5 | errors as Scheme values, named `let`, `let*`, `letrec`, strings and characters as primitives (`quasiquote`, `load` from source blocks: done) | next |
-| 6 | the library in Scheme (`map`, `append`, `assoc` ...), the graphics, sound and mouse words | |
+| 6 | the library: lists, vectors, strings, characters, bits as primitives (done); `map` over several lists, the graphics, sound and mouse words | |
 | 7 | a compiler to mp32 code: subroutine threaded as FORTH, CAR / CDR / TADD inlined, `LDR3 T, LSP, 4n` for the arguments | |
 | - | Scheme in several tasks (below), with FORTH's task words (`TASK`, `ACTIVATE`: `tasks.md`) | the stacks, the GC, the printer: done; the reader per task: next |
 
