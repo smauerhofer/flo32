@@ -146,7 +146,7 @@ pins are the interrupt inputs).
 | comparisons | `= <> < > <= >= U< U> U<= U>= 0= 0<> 0< 0> 0<= 0>= WITHIN TRUE FALSE BL` |
 | memory | `@ ! C@ C! +! 2@ 2! COUNT /STRING CMOVE CMOVE> MOVE FILL` |
 | variables | `BASE STATE >IN HEX DECIMAL PAD SOURCE` |
-| the system's variables (vocabulary SYSTEM) | `CONTEXT #ORDER CURRENT VOC-LINK DICT-LIMIT! LISP-LIMIT! NO-SCHEME FORTH-HEAP LISP-HEAP` |
+| the system's variables (vocabulary SYSTEM) | `CONTEXT #ORDER CURRENT VOC-LINK DICT-LIMIT! LISP-LIMIT! FORTH-HEAP LISP-HEAP` |
 | the frames, the clock (COMPUTER) | `FRAMES JIFFIES CLOCK CLOCK-JIFFY VSYNC-RATE DAYS TIME@ TIME! .TIME DATE@ DATE! .DATE TIME&DATE DAYS>DATE DATE>DAYS .STAMP` |
 | the timers (COMPUTER) | `MILLIS MS CPU-HZ CYCLES T1-START T1-STOP T1? T1-WAIT` |
 | buttons and interrupt inputs (COMPUTER) | `BUTTONS@ BUTTON? S1-BUTTON S1-RESET EXT@ EXT? EXT-MODE EXT-IRQ EXT-FILTER EXT-CTRL!` |
@@ -154,7 +154,7 @@ pins are the interrupt inputs).
 | the GUI (COMPUTER) | `GUI-CODE GUI-XT` (the GUI running now, 0 none; the xt that starts the GUI loaded last: `memory.md`, the globals) |
 | the device addresses (COMPUTER) | `TEXT-RAM PIXEL-RAM UART-IO SD-IO BOARD-IO SOUND-IO IRQC-IO FLASH-IO KBD-IO TIMER-IO FONT-RAM VIDEO-IO PALETTE MODE-RAM SAMPLE-RAM` |
 | dictionary | `HERE ALLOT ALIGN ALIGNED , C, UNUSED >BODY EXECUTE` |
-| the FORTH heap | `ALLOCATE FREE RESIZE .MEMORY HEAP-STATS HEAP-CHECK LISP-USED` (`memory.md`, the free memory) |
+| the FORTH heap | `ALLOCATE FREE RESIZE .MEMORY HEAP-STATS HEAP-CHECK LISP-USED NO-SCHEME` (`memory.md`, the free memory) |
 | tasks | `PAUSE STOP WAKE SLEEP UP@` (kernel); `TASK TERMINAL BUILD ACTIVATE HALT KILL TASK-NAME GET RELEASE HIS USER .TASKS .NAME OPERATOR STATUS LINK S0 R0 'LSP L0 'LSTACK` and the facilities `SCREEN SERIAL KEYS` (`tasks.md`) |
 | terminal | `EMIT KEY KEY? EKEY TYPE CR SPACE SPACES PAGE AT-XY ACCEPT` (and `(EMIT) (KEY)`, the vectors' defaults) |
 | keys (`EKEY`) | `K-UP K-DOWN K-RIGHT K-LEFT K-HOME K-END K-INSERT K-DELETE K-PRIOR K-NEXT K-F1` (Fn is `K-F1 n + 1-`) |

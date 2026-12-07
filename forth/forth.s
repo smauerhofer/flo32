@@ -4692,48 +4692,7 @@ undefined:
         DROP
         RET
 
-; ---------------------------------------------------------------- CATCH and THROW
-; CATCH ( xt -- 0 | n ) keeps a frame on the return stack: R (its return), S, T, PSP
-; and the HANDLER before; HANDLER points at it. THROW goes back to it.
-;   HANDLER + 4   the HANDLER before      + 8   PSP        + 12  T
-;   HANDLER + 16  S                       + 20  the return address of CATCH
-        HEAD    w_catch, w_evaluate, "CATCH", 5, 0, 0
-        MOVR    r0, T                   ; the xt
-        DROP
-        PUSHS                           ; the return address into memory, R = S
-        PUSH                            ; S into memory, R = T
-        MOV2    r1, PSP
-        DUP
-        MOVR    T, r1
-        PUSH                            ; T into memory, R = PSP
-        DROP
-        LDR3    r2, r31, U_HANDLER
-        DUP
-        MOVR    T, r2
-        PUSH                            ; PSP into memory, R = the old HANDLER
-        DROP
-        PUSH                            ; the old HANDLER into memory
-        MOV2    r3, RSP
-        STR3    r3, r31, U_HANDLER
-        DUP
-        MOVR    T, r0
-        PUSH
-        DROP
-        EXEC                            ; the xt
-        LDR3    r1, r31, U_HANDLER      ; back without a THROW
-        LDR3    r2, r1, 4
-        STR3    r2, r31, U_HANDLER
-        LDR3    R, r1, 20
-        ADDI2   r1, 20
-        MOV2    RSP, r1
-        PUSHL   0
-        RET
-        HEAD    w_throw, w_catch, "THROW", 5, 0, 0
-        CMPI2   T, 0                    ; ( n -- ): 0 does nothing
-        B       NE, @t
-        DROP
-        RET
-@t:     MOVR    r0, T
+; ---------------------------------------------------------------- the heaps' checks
 ; heap_init: the FORTH heap (G_HEAP .. LISP-HEAP) empty: one free block over all of
 ; it. A block's header is its first 16 bytes: its size (the header too, a multiple of 16;
 ; bit 0: in use) and HEAP_MAGIC; ALLOCATE, FREE and RESIZE (editor.fs) do the rest. No
@@ -4786,6 +4745,49 @@ lheap_check:
         RET
 @used:  LDA     r0, -274
         B       A, throw_r0
+
+; ---------------------------------------------------------------- CATCH and THROW
+; CATCH ( xt -- 0 | n ) keeps a frame on the return stack: R (its return), S, T, PSP
+; and the HANDLER before; HANDLER points at it. THROW goes back to it.
+;   HANDLER + 4   the HANDLER before      + 8   PSP        + 12  T
+;   HANDLER + 16  S                       + 20  the return address of CATCH
+        HEAD    w_catch, w_evaluate, "CATCH", 5, 0, 0
+        MOVR    r0, T                   ; the xt
+        DROP
+        PUSHS                           ; the return address into memory, R = S
+        PUSH                            ; S into memory, R = T
+        MOV2    r1, PSP
+        DUP
+        MOVR    T, r1
+        PUSH                            ; T into memory, R = PSP
+        DROP
+        LDR3    r2, r31, U_HANDLER
+        DUP
+        MOVR    T, r2
+        PUSH                            ; PSP into memory, R = the old HANDLER
+        DROP
+        PUSH                            ; the old HANDLER into memory
+        MOV2    r3, RSP
+        STR3    r3, r31, U_HANDLER
+        DUP
+        MOVR    T, r0
+        PUSH
+        DROP
+        EXEC                            ; the xt
+        LDR3    r1, r31, U_HANDLER      ; back without a THROW
+        LDR3    r2, r1, 4
+        STR3    r2, r31, U_HANDLER
+        LDR3    R, r1, 20
+        ADDI2   r1, 20
+        MOV2    RSP, r1
+        PUSHL   0
+        RET
+        HEAD    w_throw, w_catch, "THROW", 5, 0, 0
+        CMPI2   T, 0                    ; ( n -- ): 0 does nothing
+        B       NE, @t
+        DROP
+        RET
+@t:     MOVR    r0, T
 ; throw_r0: THROW r0 (from the exceptions too)
 throw_r0:
         MOV2    r1, ST                  ; in an interrupt (I = 1)?

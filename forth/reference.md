@@ -1,6 +1,6 @@
 # mp32 FORTH word reference
 
-Every word, 778 in all, by vocabulary: FORTH (368), COMPUTER (196), EDITOR (102), FILE (74), ROOT (11), SYSTEM (27).
+Every word, 778 in all, by vocabulary: FORTH (369), COMPUTER (196), EDITOR (102), FILE (74), ROOT (11), SYSTEM (26).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `editor.fs` and `source/file.fb` (the words written in
@@ -18,7 +18,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## FORTH
 
-368 words.
+369 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -274,6 +274,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `NEW-VOLUME` | `( addr n -- )` |  | Make block 0 a new volume block named addr n, with the default ranges BOOT, FONTS, SYSTEM, SOURCE, DATA. |
 | `NEXT` | `( -- )` | I C | End a FOR loop (UNEXT when the loop fits in a 16-byte line). |
 | `NIP` | `( a b -- b )` |  | Remove the second item. |
+| `NO-SCHEME` | `( -- )` | F | for the startup block: no Lisp heap. LISP-LIMIT! at its end ($770000, HEAP_END), so the FORTH heap has all the free memory after the dictionary; a CONS traps at once (-257), Scheme's LOAD refuses (its heap too small). THROW -279 / -274 when a heap is in use already (as LISP-LIMIT!) |
 | `NUMBER?` | `( a n -- x -1 \| 0 )` |  | Convert a string to a number: in BASE, with - in front, $ # % prefixes for hex, decimal, binary, or 'c' for a character. |
 | `OF` | `( -- orig )` | F | at run time ( x1 x2 -- \| x1 ): x1 = x2: both dropped, the part up to ENDOF runs; else x1 stays, on to the next OF |
 | `OPEN` | `( "path" -- u n len kind format )` | F | a file's entry: its first block, how many blocks, its length in bytes, kind, format (none: -266) |
@@ -804,7 +805,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## SYSTEM
 
-27 words.
+26 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -833,5 +834,4 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `HEAP-USED?` | `( b -- f )` | F | block b is in use |
 | `LISP-HEAP` | `( -- a )` |  | Variable: the Lisp heap's start, the FORTH heap's end (LISP-LIMIT! moves it); it ends at $770000. |
 | `LISP-LIMIT!` | `( a -- )` |  | Move the end of the FORTH heap and the start of the Lisp heap (CONS: L, HLIM; Scheme's two spaces, which take it in halves) to a: on a 16-byte line, FORTH-HEAP @ .. $770000 (else THROW -24); only while both heaps are empty (else THROW -279, -274): for the startup block. COLD sets the build's split back ($570000: 3.5 MB FORTH heap, 2 MB Lisp heap). |
-| `NO-SCHEME` | `( -- )` | F | for the startup block: no Lisp heap. LISP-LIMIT! at its end ($770000, HEAP_END), so the FORTH heap has all the free memory after the dictionary; a CONS traps at once (-257), Scheme's LOAD refuses (its heap too small). THROW -279 / -274 when a heap is in use already (as LISP-LIMIT!) |
 | `VOC-LINK` | `( -- a )` | F | the newest vocabulary's body (0: none); each body links to the one before |

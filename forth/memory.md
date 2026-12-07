@@ -323,7 +323,7 @@ MB, as before). Both boundaries can be moved, while nothing is in the heaps, so 
                             // 3 MB dictionary, 448 KB FORTH heap, 4 MB Lisp heap
                             // (Scheme: two spaces of 2 MB)
 
-`NO-SCHEME` (SYSTEM, editor.fs) is `HEAP_END LISP-LIMIT!`: no Lisp heap at all, so the
+`NO-SCHEME` (FORTH, editor.fs) is `HEAP_END LISP-LIMIT!`: no Lisp heap at all, so the
 FORTH heap gets everything from the dictionary's end to `HEAP_END` (5.4 MiB after COLD).
 A CONS then traps at once (L > HLIM: THROW -257), and Scheme's LOAD refuses (`Scheme:
 the Lisp heap is too small`). Like `LISP-LIMIT!`, it is for the startup block, before
