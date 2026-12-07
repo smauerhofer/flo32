@@ -146,7 +146,7 @@ pins are the interrupt inputs).
 | comparisons | `= <> < > <= >= U< U> U<= U>= 0= 0<> 0< 0> 0<= 0>= WITHIN TRUE FALSE BL` |
 | memory | `@ ! C@ C! +! 2@ 2! COUNT /STRING CMOVE CMOVE> MOVE FILL` |
 | variables | `BASE STATE >IN HEX DECIMAL PAD SOURCE` |
-| the system's variables (vocabulary SYSTEM) | `CONTEXT #ORDER CURRENT VOC-LINK DICT-LIMIT! LISP-LIMIT! FORTH-HEAP LISP-HEAP` |
+| the system's variables (vocabulary SYSTEM) | `CONTEXT #ORDER CURRENT VOC-LINK DICT-LIMIT! LISP-LIMIT! NO-SCHEME FORTH-HEAP LISP-HEAP` |
 | the frames, the clock (COMPUTER) | `FRAMES JIFFIES CLOCK CLOCK-JIFFY VSYNC-RATE DAYS TIME@ TIME! .TIME DATE@ DATE! .DATE TIME&DATE DAYS>DATE DATE>DAYS .STAMP` |
 | the timers (COMPUTER) | `MILLIS MS CPU-HZ CYCLES T1-START T1-STOP T1? T1-WAIT` |
 | buttons and interrupt inputs (COMPUTER) | `BUTTONS@ BUTTON? S1-BUTTON S1-RESET EXT@ EXT? EXT-MODE EXT-IRQ EXT-FILTER EXT-CTRL!` |

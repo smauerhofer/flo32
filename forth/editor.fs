@@ -837,6 +837,11 @@ $A110CA7E CONSTANT HEAP-MAGIC
 : HEAP-LO ( -- a )  FORTH-HEAP @ ;
 // HEAP-HI ( -- a ) the FORTH heap's end (LISP-HEAP)
 : HEAP-HI ( -- a )  LISP-HEAP @ ;
+// NO-SCHEME ( -- ) for the startup block: no Lisp heap. LISP-LIMIT! at its end
+// ($770000, HEAP_END), so the FORTH heap has all the free memory after the dictionary;
+// a CONS traps at once (-257), Scheme's LOAD refuses (its heap too small). THROW -279 /
+// -274 when a heap is in use already (as LISP-LIMIT!)
+: NO-SCHEME ( -- )  $770000 LISP-LIMIT! ;
 // HEAP-SIZE ( b -- u ) the size of block b, its header too
 : HEAP-SIZE ( b -- u )  @ -16 AND ;
 // HEAP-USED? ( b -- f ) block b is in use

@@ -322,6 +322,14 @@ MB, as before). Both boundaries can be moved, while nothing is in the heaps, so 
     HEX 300000 DICT-LIMIT!  370000 LISP-LIMIT! DECIMAL
                             // 3 MB dictionary, 448 KB FORTH heap, 4 MB Lisp heap
                             // (Scheme: two spaces of 2 MB)
+
+`NO-SCHEME` (SYSTEM, editor.fs) is `HEAP_END LISP-LIMIT!`: no Lisp heap at all, so the
+FORTH heap gets everything from the dictionary's end to `HEAP_END` (5.4 MiB after COLD).
+A CONS then traps at once (L > HLIM: THROW -257), and Scheme's LOAD refuses (`Scheme:
+the Lisp heap is too small`). Like `LISP-LIMIT!`, it is for the startup block, before
+anything is ALLOCATEd or CONSed:
+
+    NO-SCHEME  .MEMORY      // the FORTH heap: 5.4 MiB, the Lisp heap: none
     .MEMORY                 // the dictionary, the heaps: what is used, what is free
 
 COLD sets both back (`DICT_END` / `HEAP0`, `LHEAP0` in `memmap.inc`). `DICT-LIMIT!` does
