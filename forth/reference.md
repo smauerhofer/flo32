@@ -1,6 +1,6 @@
 # mp32 FORTH word reference
 
-Every word, 743 in all, by vocabulary: FORTH (334), COMPUTER (196), EDITOR (102), FILE (74), ROOT (11), SYSTEM (26).
+Every word, 763 in all, by vocabulary: FORTH (354), COMPUTER (196), EDITOR (102), FILE (74), ROOT (11), SYSTEM (26).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `editor.fs` and `source/file.fb` (the words written in
@@ -18,7 +18,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## FORTH
 
-334 words.
+354 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -121,6 +121,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `ALLOT` | `( n -- )` |  | Reserve n bytes of the dictionary (negative: give back). |
 | `AND` | `( x1 x2 -- x3 )` |  | Bitwise and. |
 | `APPS` | `( from to -- )` | F | the applications (source blocks of type 2) from .. to |
+| `ARSHIFT` | `( x u -- x' )` |  | Arithmetic shift right by u bits (the sign shifted in). |
 | `AT-XY` | `( col row -- )` |  | Move the cursor (clamped to 0..79, 0..59). |
 | `BASE` | `( -- a )` |  | User variable: the number base for input and output. |
 | `BEGIN` | `( -- )` | I C | Start a loop. |
@@ -147,6 +148,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `CHAR` | `( "c" -- c )` |  | The first character of the next word. |
 | `CHAR+` | `( a -- a+1 )` |  | Add the size of a character (1 byte). |
 | `CHARS` | `( n -- n )` |  | Bytes in n characters (no change). |
+| `CLZ` | `( x -- n )` |  | The number of leading 0 bits of x, 0 .. 32 (32 for 0). |
 | `CMOVE` | `( from to n -- )` |  | Copy n bytes, lowest address first. |
 | `CMOVE>` | `( from to n -- )` |  | Copy n bytes, highest address first. |
 | `COLD` | `( -- )` |  | Start FORTH again from scratch (the dictionary back to the kernel). |
@@ -157,16 +159,26 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `COUNT` | `( c-addr -- a n )` |  | The text and length of a counted string. |
 | `CR` | `( -- )` |  | Output a new line (CR LF). |
 | `CREATE` | `( "name" -- )` |  | Make a word that pushes the address of its data field. |
+| `D+` | `( d1 d2 -- d3 )` |  | Add doubles. |
+| `D-` | `( d1 d2 -- d3 )` |  | Subtract doubles: d1 - d2. |
+| `D0=` | `( d -- f )` |  | True if d is 0. |
+| `D2*` | `( d -- d' )` |  | Shift a double left by one bit. |
+| `D2/` | `( d -- d' )` |  | Shift a double right by one bit, the sign kept. |
+| `D<` | `( d1 d2 -- f )` |  | True if d1 < d2 (signed). |
+| `D=` | `( d1 d2 -- f )` |  | True if the doubles are equal. |
+| `DABS` | `( d -- ud )` |  | Absolute value of a double. |
 | `DAMAGED?` | `( -- f )` |  | The block of the last BLOCK did not match its CRC when it was read (a source block, a directory block). |
 | `DECIMAL` | `( -- )` |  | Set BASE to 10. |
 | `DELETE` | `( "path" -- )` | F | a file's entry away (its blocks stay as they are, free for another file); a directory: -269 (RMDIR) |
 | `DEPTH` | `( -- n )` |  | The number of items on the parameter stack. |
 | `DIGIT?` | `( c -- f )` | F | c is '0' .. '9' |
 | `DIR` | `( -- )` | F | the current directory: its path, then a line for each entry: name, kind, format, first block, blocks, bytes, when added; a new line at the end |
+| `DNEGATE` | `( d -- -d )` |  | Negate a double. |
 | `DO` | `( limit start -- )` | I C | Start a counted loop. |
 | `DOC` | `( u -- )` |  | LIST the shadow block of block u. |
 | `DOES>` | `( -- )` | I C | In a defining word: the code after it becomes the run-time action of the words it CREATEs. |
 | `DROP` | `( x -- )` |  | Remove the top of the stack. |
+| `DU<` | `( ud1 ud2 -- f )` |  | True if ud1 < ud2 (unsigned). |
 | `DUMP` | `( a n -- )` |  | Print n bytes from a in hex. |
 | `DUP` | `( x -- x x )` |  | Copy the top of the stack. |
 | `EDIT` | `( u -- )` | F | edit source block u on the whole screen. F1 title / text, F2 write the block, F3 restore it from the card, F4 the next block (LOAD goes on with it), F5 F6 insert / delete a line, F7 the block's type, F9 its language, Page Up / Page Down the block 2 before / after, Insert insert / overwrite, F10 go to the shadow block (from a shadow block: back to its source block), F11 set the shadow block, F12 exit. A click of the mouse's left button puts the cursor on the character under the pointer (the text or the title); a click on a function key in the bottom row (or PgUp, Dn) is that key. The screen and the mouse come back as they were. A directory block (FILE): -265, it is not changed. |
@@ -233,10 +245,13 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `LIST` | `( u -- )` |  | Show source block u: 56 lines of 72 characters; sets SCR. |
 | `LITERAL` | `( x -- )` | I C | Compile x as a literal. |
 | `LOAD` | `( u -- )` |  | Interpret source block u (and the blocks it CHAINs to). Its buffer is kept for it while its text is read, so a LOAD in it (and BLOCK) does not take it: LOADs nest (3 deep: 4 buffers; deeper THROW -275). |
+| `LOG2` | `( u -- n )` |  | The number of the highest 1 bit, 31 - CLZ (-1 for 0). |
 | `LOOP` | `( -- )` | I C | Add 1 to the index; loop until it reaches the limit. |
+| `LROTATE` | `( x u -- x' )` |  | Rotate left by u bits (u mod 32). |
 | `LS` | `( "path" -- )` | F | the names in a directory, in columns, a directory's with / after it, then a new line (no path: the current directory; not a directory: -266) |
 | `LSHIFT` | `( x u -- x' )` |  | Shift left by u bits. |
 | `M*` | `( n1 n2 -- d )` |  | Signed 32 x 32 multiply, 64-bit result. |
+| `M+` | `( d n -- d' )` |  | Add a single (sign-extended) to a double. |
 | `MAX` | `( n1 n2 -- n )` |  | The larger (signed). |
 | `MIN` | `( n1 n2 -- n )` |  | The smaller (signed). |
 | `MKDIR` | `( "path" -- )` | F | a new directory, empty (there already: -268) |
@@ -258,6 +273,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `PARSE` | `( c "ccc<c>" -- a n )` |  | The input up to the delimiter c (or the end). |
 | `PARSE-NAME` | `( "name" -- a n )` |  | The next blank-delimited word of the input (length 0 at the end). |
 | `PAUSE` | `( -- )` |  | Let the other tasks run (round robin); returns when this task's turn comes again. With no task awake the CPU WAITs for an interrupt. |
+| `PCNT` | `( x -- n )` |  | The number of 1 bits in x, 0 .. 32 (population count). |
 | `PICK` | `( xu .. x0 u -- xu .. x0 xu )` |  | Copy the u-th item (0 PICK = DUP). |
 | `PLAY` | `( "path" -- )` | F | a sound of the mp32's own format (sound, PCM: 16-bit samples, signed, the low byte first, at SAMPLE-RATE); a key stops it. Between two blocks it is silent for a moment (the card). |
 | `POSTPONE` | `( "name" -- )` | I C | Compile the compilation behaviour of name. |
@@ -279,6 +295,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `RM` | `( "path" -- )` | F | an entry away: a file's (its blocks stay as they are, free for another file) or an empty directory's (not empty: -270); none: -266 |
 | `RMDIR` | `( "path" -- )` | F | a directory away: only an empty one (-270); not a directory: -266 |
 | `ROT` | `( a b c -- b c a )` |  | Rotate the third item to the top. |
+| `RROTATE` | `( x u -- x' )` |  | Rotate right by u bits (u mod 32). |
 | `RSHIFT` | `( x u -- x' )` |  | Logical shift right by u bits (0s shifted in). |
 | `RUN` | `( "path" -- )` | F | LOAD a program's first block (kind 0 .. 2; else -272); a Scheme program (format 1): SCM-LOAD (Scheme loaded first) |
 | `S"` | `( "ccc"" -- a n )` | I | A string; compiled into a definition, or into a buffer while interpreting. |
@@ -329,7 +346,10 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `U>` | `( u1 u2 -- f )` |  | True if u1 > u2 (unsigned). |
 | `U>=` | `( u1 u2 -- f )` |  | True if u1 >= u2 (unsigned). |
 | `UM*` | `( u1 u2 -- ud )` |  | Unsigned 32 x 32 multiply, 64-bit result. |
+| `UM+` | `( u1 u2 -- u carry )` |  | Add; carry is 1 if the sum overflowed 32 bits, else 0. |
 | `UM/MOD` | `( ud u -- urem uquot )` |  | Unsigned divide of a double by a single. |
+| `UMAX` | `( u1 u2 -- u )` |  | The larger (unsigned). |
+| `UMIN` | `( u1 u2 -- u )` |  | The smaller (unsigned). |
 | `UNLOOP` | `( -- )` | C | Drop the loop parameters (before EXIT inside a DO loop). |
 | `UNTIL` | `( f -- )` | I C | Loop back to BEGIN until f is true. |
 | `UNUSED` | `( -- u )` |  | Bytes left in the dictionary. |

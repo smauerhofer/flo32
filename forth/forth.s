@@ -2565,7 +2565,38 @@ t_ploop_end:
         LSR3    T, S, T
         NIP
         RET
-        HEAD    w_star, w_rshift, "*", 1, 0, 2
+        HEAD    w_arshift, w_rshift, "ARSHIFT", 7, 0, 5
+        ASR3    T, S, T                 ; ( x u -- x' ): the sign shifted in
+        NIP
+        RET
+        HEAD    w_lrotate, w_arshift, "LROTATE", 7, 0, 5
+        ROL3    T, S, T                 ; ( x u -- x' ): rotated left by u (mod 32)
+        NIP
+        RET
+        HEAD    w_rrotate, w_lrotate, "RROTATE", 7, 0, 5
+        ROR3    T, S, T                 ; ( x u -- x' ): rotated right by u (mod 32)
+        NIP
+        RET
+        HEAD    w_umin, w_rrotate, "UMIN", 4, 0, 5
+        MINU3   T, S, T
+        NIP
+        RET
+        HEAD    w_umax, w_umin, "UMAX", 4, 0, 5
+        MAXU3   T, S, T
+        NIP
+        RET
+        HEAD    w_pcnt, w_umax, "PCNT", 4, 0, 3
+        PCNT                            ; ( x -- n ): the 1 bits of x, 0 .. 32
+        RET
+        HEAD    w_clz, w_pcnt, "CLZ", 3, 0, 3
+        CLZ                             ; ( x -- n ): the 0 bits above the highest 1, 0 .. 32
+        RET
+        HEAD    w_log2, w_clz, "LOG2", 4, 0, 7
+        CLZ                             ; ( u -- n ): the highest 1 bit, 31 - CLZ (-1 for 0)
+        INV                             ; ~n + 32 = 31 - n
+        ADDI2   T, 32
+        RET
+        HEAD    w_star, w_log2, "*", 1, 0, 2
         MUL
         NIP
         RET
@@ -2581,7 +2612,100 @@ t_ploop_end:
         DUP
         ASRI    31
         RET
-        HEAD    w_ummod, w_stod, "UM/MOD", 6, 0, 0
+
+; ---------------------------------------------------------------- double cells
+; d is ( lo hi ): the high cell on top. r0, r1 the second double's cells.
+        HEAD    w_umplus, w_stod, "UM+", 3, 0, 4
+        ADD                             ; ( u1 u2 -- u carry ): carry 0 / 1
+        DUP
+        SETB    CS
+        RET
+        HEAD    w_dplus, w_umplus, "D+", 2, 0, 12
+        MOVR    r1, T                   ; ( d1 d2 -- d )
+        DROP
+        MOVR    r0, T
+        DROP
+        ADD2    S, r0
+        ADC2    T, r1
+        RET
+        HEAD    w_dminus, w_dplus, "D-", 2, 0, 12
+        MOVR    r1, T                   ; ( d1 d2 -- d ): d1 - d2
+        DROP
+        MOVR    r0, T
+        DROP
+        SUB2    S, r0
+        SBC2    T, r1
+        RET
+        HEAD    w_mplus, w_dminus, "M+", 2, 0, 15
+        DUP                             ; ( d n -- d' ): n sign-extended, then D+
+        ASRI    31
+        MOVR    r1, T
+        DROP
+        MOVR    r0, T
+        DROP
+        ADD2    S, r0
+        ADC2    T, r1
+        RET
+        HEAD    w_dnegate, w_mplus, "DNEGATE", 7, 0, 11
+        MOVI2   r0, 0                   ; ( d -- -d )
+        SUB3    S, r0, S
+        SBC3    T, r0, T
+        RET
+        HEAD    w_dabs, w_dnegate, "DABS", 4, 0, 0
+        CMPI2   T, 0                    ; ( d -- ud )
+        B       GE, @r
+        MOVI2   r0, 0
+        SUB3    S, r0, S
+        SBC3    T, r0, T
+@r:     RET
+        HEAD    w_d2star, w_dabs, "D2*", 3, 0, 4
+        SWAP                            ; ( d -- d*2 )
+        LSL                             ; C = the low cell's bit 31
+        SWAP
+        ROLC
+        RET
+        HEAD    w_d2slash, w_d2star, "D2/", 3, 0, 4
+        ASR                             ; ( d -- d/2 ): C = the high cell's bit 0
+        SWAP
+        RORC
+        SWAP
+        RET
+        HEAD    w_dzequal, w_d2slash, "D0=", 3, 0, 3
+        OR                              ; ( d -- f )
+        SET     TZ
+        RET
+        HEAD    w_dequal, w_dzequal, "D=", 2, 0, 15
+        MOVR    r1, T                   ; ( d1 d2 -- f )
+        DROP
+        MOVR    r0, T
+        DROP
+        XOR2    S, r0
+        XOR2    T, r1
+        OR
+        SET     TZ
+        RET
+        HEAD    w_dless, w_dequal, "D<", 2, 0, 15
+        MOVR    r1, T                   ; ( d1 d2 -- f ): signed
+        DROP
+        MOVR    r0, T
+        DROP
+        SUB2    S, r0
+        SBC2    T, r1                   ; the flags of d1 - d2 (64 bits)
+        NIP
+        SET     LT
+        RET
+        HEAD    w_duless, w_dless, "DU<", 3, 0, 15
+        MOVR    r1, T                   ; ( ud1 ud2 -- f ): unsigned
+        DROP
+        MOVR    r0, T
+        DROP
+        SUB2    S, r0
+        SBC2    T, r1
+        NIP
+        SET     LO
+        RET
+
+        HEAD    w_ummod, w_duless, "UM/MOD", 6, 0, 0
         MOVR    r2, T                   ; ( ud u -- urem uquot )
         DROP
         MOVR    r1, T
