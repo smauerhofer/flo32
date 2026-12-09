@@ -1,4 +1,4 @@
-// leds.v: the six LEDs of the Tang Nano 20K, as an I/O device of the mp32 computer.
+// leds.v: the six LEDs of the Tang Nano 20K, as an I/O device of the flo32 computer.
 //
 //   The LEDs are in a row along one edge of the board, on pins 15 to 20 (see
 //   leds.cst); led[0], on pin 15, is the one nearest the USB-C port. An LED is lit

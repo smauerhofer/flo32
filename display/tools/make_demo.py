@@ -75,7 +75,7 @@ for r in range(60):                        # every row: blank, white on blue
 for r in range(1, 50):                     # rows 1 - 49 (shown as graphics in the demo)
     text(r, 0, f"text row {r:2d}: only seen when this row is text ".ljust(80, "."),
          paper=0, ink=12)
-text(0, 0, " mp32 display: 8 bits a pixel, 256 colors".ljust(80), paper=13, ink=0)
+text(0, 0, " flo32 display: 8 bits a pixel, 256 colors".ljust(80), paper=13, ink=0)
 text(0, 50, "row 0 text | rows 1-49 graphics", paper=13, ink=0)
 text(50, 2, "Font 0: The quick brown fox jumps over the lazy dog. 0123456789", font=0, ink=7)
 text(51, 2, "Font 1: The quick brown fox jumps over the lazy dog. 0123456789", font=1, ink=7)

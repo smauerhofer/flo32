@@ -1,4 +1,4 @@
-// tmplh.v: TMPL and TMPH, two 32-bit registers of the mp32 processor (temp lo, temp
+// tmplh.v: TMPL and TMPH, two 32-bit registers of the flo32 processor (temp lo, temp
 // hi), in stage 3 (execute), next to the ALU.
 //
 //   They hold a 64-bit value for the ALU: {TMPH, TMPL}. A 64-bit shift (LSL64 ..

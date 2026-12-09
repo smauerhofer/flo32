@@ -1,4 +1,4 @@
-// alu.v: the ALU of the mp32 processor, in stage 3 (execute).
+// alu.v: the ALU of the flo32 processor, in stage 3 (execute).
 //
 //   Two 32-bit inputs, a and b, a carry in, two 32-bit outputs, y and y2, and four
 //   flags out. No clock: the flags register is flags.v.

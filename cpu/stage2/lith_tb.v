@@ -7,8 +7,8 @@
 //   make test-lith
 //
 // lith.hex is made from lith.s with the toolchain (../../toolchain/bin):
-//   mp32as -o build/lith.o -l build/lith.lst lith.s
-//   mp32ld -C lith.cfg -o build/lith.bin build/lith.o
+//   flo32as -o build/lith.o -l build/lith.lst lith.s
+//   flo32ld -C lith.cfg -o build/lith.bin build/lith.o
 //   then the bytes of build/lith.bin, one per line in hex, padded to 1 KB
 //
 // At the end the test bench checks the registers.

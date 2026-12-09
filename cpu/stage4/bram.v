@@ -1,4 +1,4 @@
-// bram.v: the block RAM mapped into the address space of the mp32 processor.
+// bram.v: the block RAM mapped into the address space of the flo32 processor.
 //
 //   2^BITS bytes (8 KB by default), 128 bits (one 16-byte line) wide, so the fetch
 //   stage reads a whole line in one access and can run a program from it, e.g. the

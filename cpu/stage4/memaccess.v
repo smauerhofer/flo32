@@ -1,4 +1,4 @@
-// memaccess.v: stage 4 of the mp32 pipeline, memory access.
+// memaccess.v: stage 4 of the flo32 pipeline, memory access.
 //
 //   Loads and stores go to the memory bus (membus.v): the SDRAM through the cache,
 //   the mapped block RAM and the I/O range, picked by the address. Stage 3

@@ -8,14 +8,14 @@ grenchen.fb):
 
     python tools/grenchen_pics.py build/grenchen.pic
 
-Then an image of it for RECEIVE (mp32img) and onto the card at block 21200:
+Then an image of it for RECEIVE (flo32img) and onto the card at block 21200:
 
-    ../toolchain/bin/mp32img -o build/grenchen.pic.img build/grenchen.pic
+    ../toolchain/bin/flo32img -o build/grenchen.pic.img build/grenchen.pic
     make term PORT=COM4 SEND=build/grenchen.pic.img
     (on the board)  21200 RECEIVE
 
 The photos are kept in build/grenchen/ (fetched once); a preview of each
-picture as the board will show it is written there too (*-mp32.png). To use
+picture as the board will show it is written there too (*-flo32.png). To use
 another photo, put a file of the same name (title.jpg, ...) into
 build/grenchen/ and run it again: a file that is there is not fetched.
 
@@ -67,7 +67,7 @@ def fetch(name, path, cache):
     f = os.path.join(cache, name + ".jpg")
     print(f"fetching {name} ...")
     url = path if path.startswith("http") else CDN + path
-    req = urllib.request.Request(url, headers={"User-Agent": "mp32-slideshow"})
+    req = urllib.request.Request(url, headers={"User-Agent": "flo32-slideshow"})
     try:
         with urllib.request.urlopen(req, timeout=60) as r, open(f, "wb") as out:
             out.write(r.read())
@@ -110,7 +110,7 @@ def main():
     for i, (name, path, w, h) in enumerate(PICTURES):
         img = cover(Image.open(fetch(name, path, cache)), w, h)
         colours, pixels, q = reduce(img)
-        q.convert("RGB").save(os.path.join(cache, name + "-mp32.png"))
+        q.convert("RGB").save(os.path.join(cache, name + "-flo32.png"))
         while len(data) % 16:
             data.append(0)
         off = len(data)

@@ -1,4 +1,4 @@
-; boot.s: the boot loader of the mp32 computer, in the block RAM at $F000_0000 (loaded
+; boot.s: the boot loader of the flo32 computer, in the block RAM at $F000_0000 (loaded
 ; with the FPGA: the linker writes build/boot.hex for BRAM_INIT). The processor starts
 ; here after reset.
 ;
@@ -7,7 +7,7 @@
 ; gone: their pins are inputs, see ../extint/extint.v):
 ;
 ;   1. initialize the processor: the stacks, the registers, the screen
-;      -> "mp32 boot", a short beep (0.1 s)
+;      -> "flo32 boot", a short beep (0.1 s)
 ;   2. find a boot method: the first place that holds an image with a good header,
 ;      in this order:
 ;        - the SPI flash, at $400000 (the bitstream is at 0; see FLASH_IMAGE)
@@ -26,7 +26,7 @@
 ; Once it stopped, only S1 (or a new bitstream) starts it again. A place without an
 ; image, or with a bad header, in phase 2 is no failure: the next place is tried.
 ;
-; The image (made by mp32img, see ../toolchain/src/Mp32.Core/BootImage.cs): a header
+; The image (made by flo32img, see ../toolchain/src/Flo32.Core/BootImage.cs): a header
 ; of 8 little-endian words, then the payload.
 ;
 ;   +0  "mp32"  +4 load  +8 size  +12 entry  +16 sum  +20 0  +24 0  +28 check
@@ -970,7 +970,7 @@ palette0:
         .word   $00080808, $00121212, $001C1C1C, $00262626, $00303030, $003A3A3A, $00444444, $004E4E4E
         .word   $00585858, $00626262, $006C6C6C, $00767676, $00808080, $008A8A8A, $00949494, $009E9E9E
         .word   $00A8A8A8, $00B2B2B2, $00BCBCBC, $00C6C6C6, $00D0D0D0, $00DADADA, $00E4E4E4, $00EEEEEE
-msg_banner:     .asciiz "mp32 boot\r\n"
+msg_banner:     .asciiz "flo32 boot\r\n"
 msg_flash:      .asciiz "flash: "
 msg_sd:         .asciiz "sd card: "
 msg_serial:     .asciiz "serial port: send the image\r\n"

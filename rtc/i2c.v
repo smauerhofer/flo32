@@ -1,4 +1,4 @@
-// i2c.v: the I2C master of the mp32 computer, for the real-time clock: a DS3231 module
+// i2c.v: the I2C master of the flo32 computer, for the real-time clock: a DS3231 module
 // (Purecrea, with an AT24C32 EEPROM on the same bus) on three pins of the board:
 //
 //   pin 48  SDA   the data, both ways (open drain: the module's 4.7 k pull-ups to 3.3 V)
@@ -87,7 +87,7 @@ module i2c #(
 
     // ================================================================ the pins
     // In a simulation without the module the pins float (z): a pull-up makes them 1.
-`ifdef MP32_SIM
+`ifdef FLO32_SIM
     wire sda_pin = (sda_in === 1'b0) ? 1'b0 : 1'b1;
     wire sqw_pin = (sqw_in === 1'b0) ? 1'b0 : 1'b1;
 `else

@@ -1,4 +1,4 @@
-# Stage 3 of the mp32 processor: execute.
+# Stage 3 of the flo32 processor: execute.
 #   make test           run the test benches
 #   make test-alu       run one of them: stackregs, forward, alu, mul, tmplh, cond
 #                       or execute (the whole stage, with stages 2, 4 and 5)
@@ -17,11 +17,11 @@ OTHERS = ../stage2/regfile.v ../stage4/memaccess.v ../stage5/writeback.v
 
 test: test-stackregs test-forward test-alu test-mul test-tmplh test-cond test-execute
 
-# Simulation: iverilog compiles a test bench, vvp runs it. MP32_SIM: mul.v uses its
+# Simulation: iverilog compiles a test bench, vvp runs it. FLO32_SIM: mul.v uses its
 # simulation model instead of the chip's multiplier.
 $(BUILD)/%_tb.vvp: %_tb.v $(BLOCKS) $(OTHERS)
 	mkdir -p $(BUILD)
-	iverilog -g2005 -DMP32_SIM -s $*_tb -o $@ $^
+	iverilog -g2005 -DFLO32_SIM -s $*_tb -o $@ $^
 
 test-%: $(BUILD)/%_tb.vvp
 	cd $(BUILD) && vvp $*_tb.vvp

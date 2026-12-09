@@ -1,4 +1,4 @@
-# The mp32 computer on the Tang Nano 20K
+# The flo32 computer on the Tang Nano 20K
 
 The whole computer: the processor (`../cpu`), its memory (block RAM, cache, the 8 MB
 SDRAM inside the chip), a serial port, the microSD card, the SPI flash, the sound (the
@@ -23,7 +23,7 @@ make boot-serial PORT=/dev/ttyS3
                 Ctrl-C
 ```
 
-Rename `Makefile.txt` to `Makefile` first. The assembler, the linker and `mp32img`
+Rename `Makefile.txt` to `Makefile` first. The assembler, the linker and `flo32img`
 come from `../toolchain/bin`.
 
 ## What is where
@@ -77,7 +77,7 @@ the serial port and the speaker say how far it got (the board's LEDs are gone):
 
 | phase | what | says | sound | failed |
 |---|---|---|---|---|
-| 1 | initialize the processor: stacks, registers, screen | `mp32 boot` | a short beep (0.1 s) | |
+| 1 | initialize the processor: stacks, registers, screen | `flo32 boot` | a short beep (0.1 s) | |
 | 2 | find a boot method: the first place with an image whose header is good | `flash: ...`, `sd card: ...`, `serial port: ...` | | `serial port: bad header`, 2 long beeps |
 | 3 | load the operating system: copy it, check its sum | `loading ...`, a dot every 64 KB | | `read error` or `bad checksum`, 3 long beeps |
 | 4 | jump to it | `ok, start at ...` | | |
@@ -107,7 +107,7 @@ place with a good header is the boot method: if loading from it fails in phase 3
 It says what it does on the serial port (115,200 baud) and on the screen, e.g.
 
 ```
-mp32 boot
+flo32 boot
 flash: no image
 sd card: loading 00000660 bytes to 00000000 ok, start at 00000000
 ```
@@ -128,12 +128,12 @@ the screen and the serial port, and stops.
 
 ### The image
 
-`mp32img` (`../toolchain`) puts a header of 8 little-endian words in front of the
+`flo32img` (`../toolchain`) puts a header of 8 little-endian words in front of the
 program (the linker's raw `bin` output, see `../forth/forth.cfg`):
 
 | offset | word |
 |---|---|
-| +0 | `mp32` (`$3233706D`) |
+| +0 | `flo32` (`$3233706D`) |
 | +4 | load: where the payload goes, 1 KB aligned (VEC = load) |
 | +8 | size: the payload's bytes, a multiple of 4, not 0 |
 | +12 | entry: where it starts (normally load: the reset entry of the vector table) |

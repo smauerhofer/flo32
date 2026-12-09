@@ -1,6 +1,6 @@
-# The dictionary of the mp32 FORTH machine
+# The dictionary of the flo32 FORTH machine
 
-The code is **subroutine threaded, with inlining**: a word's code is mp32 code, a
+The code is **subroutine threaded, with inlining**: a word's code is flo32 code, a
 colon definition calls other words with `JSRS` / `JSR` / `JSRL` and ends with `RET`,
 and short words (the primitives) are copied into the caller instead of called.
 

@@ -1,4 +1,4 @@
-# The mp32 computer on the Tang Nano 20K.
+# The flo32 computer on the Tang Nano 20K.
 #   make test       the boot loader, then the whole computer in simulation
 #                   (computer_tb.v, with models of the SDRAM, the SPI flash and the
 #                   microSD card): it boots an image of its own from each of the three
@@ -29,7 +29,7 @@
 #                   computer starts with (Latin-1, PETSCII, PETSCII text, the book's)
 #   make clean      throw away what the build made
 #
-# The assembler, the linker and mp32img come from ../toolchain/bin: build the
+# The assembler, the linker and flo32img come from ../toolchain/bin: build the
 # toolchain first (see ../toolchain/README.md). Everything is built in build/, where
 # the memory files (boot.hex, startfonts.hex, palette.hex) are put next to what reads
 # them.
@@ -39,12 +39,12 @@ DEVICE   = GW2AR-LV18QN88C8/I7
 FAMILY   = GW2A-18C
 FREQ     = 42
 TOOLS   ?= ../toolchain/bin
-AS       = $(TOOLS)/mp32as
-LD       = $(TOOLS)/mp32ld
-IMG      = $(TOOLS)/mp32img
+AS       = $(TOOLS)/flo32as
+LD       = $(TOOLS)/flo32ld
+IMG      = $(TOOLS)/flo32img
 # the toolchain itself (its .dll: the same on Windows and Linux): when it is built
 # again (an opcode changed, ...), everything assembled with it is built again too
-TOOLDEP  = $(wildcard $(TOOLS)/mp32as.dll $(TOOLS)/mp32ld.dll $(TOOLS)/Mp32.Core.dll)
+TOOLDEP  = $(wildcard $(TOOLS)/flo32as.dll $(TOOLS)/flo32ld.dll $(TOOLS)/Flo32.Core.dll)
 # where the image goes in the flash: FLASH_IMAGE in boot.s
 OS_FLASH = 0x400000
 # the operating system: FORTH (make it in ../forth first)
@@ -103,7 +103,7 @@ test: $(BUILD)/computer_tb.vvp $(DATA)
 
 $(BUILD)/computer_tb.vvp: computer_tb.v $(COMPUTER) $(MODELS)
 	mkdir -p $(BUILD)
-	iverilog -g2005 -DMP32_SIM -s computer_tb -o $@ $^
+	iverilog -g2005 -DFLO32_SIM -s computer_tb -o $@ $^
 
 # the I/O decoder alone: LEDS, BUTTONS, TICKS, CTRL and the buttons' interrupt
 test-iodec: $(BUILD)/iodec_tb.vvp

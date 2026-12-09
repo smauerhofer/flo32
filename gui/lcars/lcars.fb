@@ -1,4 +1,4 @@
-lcars.fb: LCARS, a GUI for the mp32 FORTH, in source blocks from 10000.
+lcars.fb: LCARS, a GUI for the flo32 FORTH, in source blocks from 10000.
 
   make send PORT=COM4     (in gui/lcars: the blocks, then the terminal)
   on the board:  10000 RECEIVE   then  10000 LOAD   (loads and starts)
@@ -14,7 +14,7 @@ itself in FORTH.
 These lines, before the first @block, are a comment: they stay here.
 
 @block title="LCARS GUI" type=app
-// LCARS: a GUI for the mp32 FORTH. 10000 LOAD loads it and starts it,
+// LCARS: a GUI for the flo32 FORTH. 10000 LOAD loads it and starts it,
 // LCARS starts it again. Its words are in the vocabulary GUI.
 [DEFINED] LCARS [IF] LCARS \\S [THEN]     // loaded: only started
 DECIMAL
@@ -453,7 +453,7 @@ that fills the panes ( -- ), its layout (0: G-LAYOUT's; FIXED ( xt
 scr -- ) gives it one of its own), then the title and the status,
 each a counted string in 32 bytes (TEXT" ..."):
     M-MAIN M-AUX ' MENU-KEYS ' WELCOME SCREEN S-MAIN
-    TEXT" MP32 LCARS"  TEXT" READY"
+    TEXT" FLO32 LCARS"  TEXT" READY"
 CUR is the screen shown; TITLE$ STATUS$ ( -- a n ) its texts.
 MENU-W   ( -- w ) the vertical bar for its labels: 8 x + 4, >= 20
 
@@ -957,7 +957,7 @@ CREATE T-BUF 64 ALLOT  VARIABLE T#     // CAPTURE$'s text
     OPERATOR BEGIN DUP P-TASK  LINK HIS @  DUP OPERATOR = UNTIL DROP ;
 : DO-SYSTEM ( -- )
     0 PANE P-TEXT  S" SYSTEM" HEAD
-    S" PROCESSOR  MP32, " P-TYPE CPU-HZ 1000000 / P-. S"  MHZ" P-TYPE
+    S" PROCESSOR  FLO32, " P-TYPE CPU-HZ 1000000 / P-. S"  MHZ" P-TYPE
     P-CR S" MEMORY     8 MB" P-TYPE  P-HEAPS
     P-CR S" SCREEN     640 X 480, 256 COLOURS" P-TYPE
     P-CR S" NOW        " P-TYPE ['] .NOW CAPTURE DROP
@@ -1040,7 +1040,7 @@ END-MENU
     DUP 0< IF DROP EXIT THEN
     DUP G-LAYOUT !  REDRAW  M-LAYOUTS SWAP M-ITEM I-LABEL MESSAGE ;
 : WELCOME ( -- )   // the main screen's panes
-    0 PANE  S" LCARS  MP32 FORTH" HEAD
+    0 PANE  S" LCARS  FLO32 FORTH" HEAD
     S" THE MENU: F1 .. F12, A CLICK," P-TYPE P-CR
     S" UP, DOWN AND ENTER, OR THE" P-TYPE P-CR
     S" FIRST LETTER OF AN ITEM" P-TYPE P-CR
@@ -1104,7 +1104,7 @@ CREATE CON-OLD 80 ALLOT  VARIABLE CON-OLD#
 : CON-DO ( xt -- )   // a menu item of the console: FORTH's output
     FALSE CURSOR P-CR CAPTURE CON-DONE ;
 : CON-INIT ( -- )
-    0 PANE  S" MP32 FORTH" HEAD
+    0 PANE  S" FLO32 FORTH" HEAD
     S" ENTER RUNS THE LINE, UP" P-TYPE P-CR
     S" GIVES THE LAST ONE AGAIN" P-TYPE P-CR
     S" ESC OR AN ELBOW: BACK" P-TYPE P-CR P-CR
@@ -1314,7 +1314,7 @@ MENU M-AUX
 ' DO-TIME ITEM" TIME"  ' DO-CLEAR ITEM" CLEAR"  ' DO-SCAN ITEM" SCAN"
 END-MENU
 M-MAIN M-AUX ' MENU-KEYS ' WELCOME SCREEN S-MAIN
-    TEXT" MP32 LCARS"  TEXT" READY"
+    TEXT" FLO32 LCARS"  TEXT" READY"
 
 // starting and ending: the palette and the mouse as before; at the
 // end the screen all text, blank

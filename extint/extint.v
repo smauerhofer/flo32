@@ -1,4 +1,4 @@
-// extint.v: four interrupt inputs of the mp32 computer, on the pins of the board's
+// extint.v: four interrupt inputs of the flo32 computer, on the pins of the board's
 // LED0 .. LED3 (15 .. 18), given up for them:
 //
 //   input 0  pin 15 (LED0's)   line 7 of the interrupt controller, vector 23
@@ -64,7 +64,7 @@ module extint #(
 );
     // ================================================================ the pins
     // In a simulation without anything on them they float (z): the pull-up makes 1.
-`ifdef MP32_SIM
+`ifdef FLO32_SIM
     wire [3:0] pin = {pins[3] !== 1'b0, pins[2] !== 1'b0, pins[1] !== 1'b0, pins[0] !== 1'b0};
 `else
     wire [3:0] pin = pins;

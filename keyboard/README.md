@@ -1,6 +1,6 @@
 # The keyboard and the mouse
 
-A USB keyboard and a USB mouse for the mp32 computer, through a CH9350L module (a
+A USB keyboard and a USB mouse for the flo32 computer, through a CH9350L module (a
 generic one, below; the book's chapter 21 uses the KAmod USB HID Extender from Kamami),
 on its lower side.
 The chip is the USB host of the keyboard and the mouse, and talks to us on a serial

@@ -1,4 +1,4 @@
-# mp32 instruction set
+# flo32 instruction set
 
 ## Format
 
@@ -2989,7 +2989,7 @@ No flags change.
 
 ### LISP with the rest of the instruction set
 
-| LISP | mp32 |
+| LISP | flo32 |
 |------|------|
 | `(car x)`, `(cdr x)`, `(cadr x)` | CAR, CDR, CDR CAR |
 | `(cons a d)` | CONS |

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""hexlist.py: the CODE bytes of an mp32as listing as a hex file, one byte a line from
+"""hexlist.py: the CODE bytes of an flo32as listing as a hex file, one byte a line from
 address 0, padded with 00 to a size (the programs of the stage 2 test benches).
 
-  mp32as -o build/irq.o -l build/irq.lst irq.s
+  flo32as -o build/irq.o -l build/irq.lst irq.s
   python3 ../tools/hexlist.py build/irq.lst irq.hex 2048 "the comment of line 1"
 """
 import re

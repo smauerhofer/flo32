@@ -1,6 +1,6 @@
-# The memory of the mp32 FORTH machine
+# The memory of the flo32 FORTH machine
 
-After boot the mp32 is a FORTH machine: it waits for words from the serial port and
+After boot the flo32 is a FORTH machine: it waits for words from the serial port and
 from the keyboard. Both feed **one** input queue, so `KEY` does not know (and does not
 care) where a character came from. `EMIT` writes to the screen and to the serial port.
 
@@ -10,7 +10,7 @@ OPERATOR, which runs the interpreter after COLD, and any number of tasks made wi
 stacks**; the dictionary, the queues and the devices are shared.
 
 The compiled code is **subroutine threaded, with inlining**: a colon definition is
-mp32 code, `JSR` to other words, with the primitives (`DUP`, `DROP`, `+`, ... one
+flo32 code, `JSR` to other words, with the primitives (`DUP`, `DROP`, `+`, ... one
 byte each) put in place instead of called.
 
 The numbers are in `memmap.inc`; the kernel and every later program include it.
@@ -471,7 +471,7 @@ entries of 64 bytes (`DIR_ENTRY`), a free one beginning with 0:
 | 40 .. 43 | the length in bytes (a data file) |
 | 44 .. 47 | when it was added: the seconds since 2020-01-01 |
 | 48 | the kind: as `SRC_KIND`; 16 text, 17 image, 18 sound, 19 video, 20 font, 21 binary |
-| 49 | the format within the kind: 0 not known, 1 the mp32's own (PIX, PCM, VID, FNT, IMG), then the PC's (MP3, WAV, PNG, TXT, DOC, ...: `.FORMATS`) |
+| 49 | the format within the kind: 0 not known, 1 the flo32's own (PIX, PCM, VID, FNT, IMG), then the PC's (MP3, WAV, PNG, TXT, DOC, ...: `.FORMATS`) |
 | 50 | the flags (as `SRC_FLAGS`) |
 | 51 | 0 |
 | 52 .. 59 | two cells for the kind: an image's width and height, a sound's samples a second (`SET-SIZE`) |
@@ -497,7 +497,7 @@ again the next time. `SD-INFO` shows what the CSD and the CID say.
 
 ## Changes to what is there
 
-- the image stays at 0: `forth.cfg` links it there, `mp32img` without
+- the image stays at 0: `forth.cfg` links it there, `flo32img` without
   `--load`.
 - r30 and r31 are reserved (GP, UP): no handler and no code word may use them for
   anything else.

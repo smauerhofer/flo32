@@ -1,4 +1,4 @@
-// pc.v: the program counter (PC) of the mp32 processor, a 32-bit register in stage 1.
+// pc.v: the program counter (PC) of the flo32 processor, a 32-bit register in stage 1.
 //
 //   It holds the byte address of the next instruction to fetch. At each rising edge:
 //

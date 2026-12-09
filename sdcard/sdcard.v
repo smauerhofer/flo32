@@ -1,4 +1,4 @@
-// sdcard.v: the microSD card of the mp32 computer, in SPI mode, as an I/O device.
+// sdcard.v: the microSD card of the flo32 computer, in SPI mode, as an I/O device.
 //
 //   The card is driven by software: this module only moves bytes. It sends a byte (or
 //   four) on MOSI and takes in the byte (or four) that comes back on MISO at the same

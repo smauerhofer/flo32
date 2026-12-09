@@ -1,4 +1,4 @@
-# Stage 5 of the mp32 processor: writeback.
+# Stage 5 of the flo32 processor: writeback.
 #   make test             run the test benches
 #   make test-writeback   run one of them: writeback
 #   make clean            throw away what the build made

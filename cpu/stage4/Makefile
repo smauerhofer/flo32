@@ -1,4 +1,4 @@
-# Stage 4 of the mp32 processor: memory access, and the memory system it reaches.
+# Stage 4 of the flo32 processor: memory access, and the memory system it reaches.
 #   make test             run the test benches
 #   make test-memsys      run one of them: memaccess, membus or memsys (the memory
 #                         system with the real cache and SDRAM controller, at 42 MHz)

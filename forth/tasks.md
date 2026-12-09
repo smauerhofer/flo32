@@ -1,4 +1,4 @@
-# The tasks of the mp32 FORTH machine
+# The tasks of the flo32 FORTH machine
 
 Several FORTH tasks, as polyFORTH has them: **cooperative** and **round robin**. A
 task runs until it calls `PAUSE` (by itself, or inside `KEY`, `EMIT`, `MS`, `GET`,

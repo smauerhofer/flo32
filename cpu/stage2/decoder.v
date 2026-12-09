@@ -1,4 +1,4 @@
-// decoder.v: the decoder of stage 2 (decode.v) in the mp32 pipeline: from the
+// decoder.v: the decoder of stage 2 (decode.v) in the flo32 pipeline: from the
 // instruction (f_instr, its PC and length) and the step of the sequencer (d_step), the
 // two operands' registers or constants and the control word of execute. It has no
 // clock: a function of its inputs.

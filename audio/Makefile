@@ -1,4 +1,4 @@
-# The sound of the mp32 computer: test it.
+# The sound of the flo32 computer: test it.
 #   make test          run the test bench (audio.v at 42 MHz, with a model of the chip)
 #   make size          synthesize the sound alone and count what it takes
 #   make clean         throw away what the build made

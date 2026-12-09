@@ -1,4 +1,4 @@
-# LCARS, the GUI of the mp32's FORTH, and LEDIT, its block editor (rename to Makefile:
+# LCARS, the GUI of the flo32's FORTH, and LEDIT, its block editor (rename to Makefile:
 # mv Makefile.txt Makefile).
 #   make                        build/lcars.blk (blocks 10000 ..) and build/ledit.blk
 #                               (blocks 11000 ..), made by ../../forth/tools/blocks.py

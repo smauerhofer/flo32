@@ -1,4 +1,4 @@
-// uart.v: the serial port of the mp32 computer, as an I/O device.
+// uart.v: the serial port of the flo32 computer, as an I/O device.
 //
 //   The Tang Nano 20K has a serial port on its USB-C cable already: the BL616, the
 //   chip that loads the FPGA, is also a USB serial port for the PC (a COM port on

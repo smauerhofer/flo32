@@ -1,30 +1,30 @@
-# mp32 toolchain
+# flo32 toolchain
 
-An assembler, a librarian, a linker and a boot image maker for the mp32 processor, written in C#
+An assembler, a librarian, a linker and a boot image maker for the flo32 processor, written in C#
 (.NET 10, Visual Studio 2026). The instruction set they know is the one in
 `cpu/isa.md`.
 
 | tool     | project             | does |
 |----------|---------------------|------|
-| `mp32as` | `src/Mp32.Assembler` | assembles a source file (`.s`) into an object module (`.o`) |
-| `mp32ar` | `src/Mp32.Librarian` | collects object modules into a library (`.lib`) |
-| `mp32ld` | `src/Mp32.Linker`    | links object modules and libraries into a memory image, e.g. the `$readmemh` file for the block RAM |
-| `mp32img` | `src/Mp32.Image`    | puts the header in front of a program the boot loader loads (`computer/boot.s`) |
-|          | `src/Mp32.Core`      | shared: the instruction set table, the relocations, the object and library formats, the boot image |
-|          | `tests/Mp32.Tests`   | xUnit tests of all four |
+| `flo32as` | `src/Flo32.Assembler` | assembles a source file (`.s`) into an object module (`.o`) |
+| `flo32ar` | `src/Flo32.Librarian` | collects object modules into a library (`.lib`) |
+| `flo32ld` | `src/Flo32.Linker`    | links object modules and libraries into a memory image, e.g. the `$readmemh` file for the block RAM |
+| `flo32img` | `src/Flo32.Image`    | puts the header in front of a program the boot loader loads (`computer/boot.s`) |
+|          | `src/Flo32.Core`      | shared: the instruction set table, the relocations, the object and library formats, the boot image |
+|          | `tests/Flo32.Tests`   | xUnit tests of all four |
 
 The flow is the same as with cc65's `ca65`, `ar65` and `ld65` in the 6502 book:
 
-    mp32as -o build/main.o main.s
-    mp32as -o build/udiv.o udiv.s
-    mp32ar a build/math.lib build/udiv.o
-    mp32ld -C mp32.cfg -o build/boot.hex -m build/boot.map build/main.o build/math.lib
+    flo32as -o build/main.o main.s
+    flo32as -o build/udiv.o udiv.s
+    flo32ar a build/math.lib build/udiv.o
+    flo32ld -C flo32.cfg -o build/boot.hex -m build/boot.map build/main.o build/math.lib
 
 `examples/hello` is a complete example with its `Makefile.txt`.
 
 ## Building
 
-In Visual Studio 2026: open `Mp32.Toolchain.slnx`, build, and run the tests in the
+In Visual Studio 2026: open `Flo32.Toolchain.slnx`, build, and run the tests in the
 Test Explorer. To debug a tool, set its project as the startup project and give it
 arguments under *Debug > Properties*.
 
@@ -32,12 +32,12 @@ From the MinGW shell (rename `Makefile.txt` to `Makefile` first):
 
     make build      # dotnet build
     make test       # dotnet test
-    make publish    # mp32as.exe, mp32ar.exe, mp32ld.exe, mp32img.exe into bin/
+    make publish    # flo32as.exe, flo32ar.exe, flo32ld.exe, flo32img.exe into bin/
     make example    # publish, then build examples/hello
 
-## The assembler: mp32as
+## The assembler: flo32as
 
-    mp32as [-o file.o] [-l file.lst] [-I dir] [-D name[=value]] source.s
+    flo32as [-o file.o] [-l file.lst] [-I dir] [-D name[=value]] source.s
 
 Errors come as `file(line,col): error AS: message`, which Visual Studio and
 MSBuild understand.
@@ -198,17 +198,17 @@ The listing (`-l`) shows the NOPs put in, as `+n` before the bytes.
 | `.ifdef name` `.ifndef name` | ... on whether a symbol is defined so far (or with `-D`) |
 | `.error "text"` `.warning "text"` | stop with an error / print a warning |
 
-## The librarian: mp32ar
+## The librarian: flo32ar
 
-    mp32ar a lib.lib a.o b.o      add or replace members (makes the library if needed)
-    mp32ar d lib.lib a.o          delete members
-    mp32ar l lib.lib              list the members
-    mp32ar t lib.lib              list the members with their exports and imports
-    mp32ar x lib.lib [a.o]        extract members (all if none is named)
+    flo32ar a lib.lib a.o b.o      add or replace members (makes the library if needed)
+    flo32ar d lib.lib a.o          delete members
+    flo32ar l lib.lib              list the members
+    flo32ar t lib.lib              list the members with their exports and imports
+    flo32ar x lib.lib [a.o]        extract members (all if none is named)
 
-## The linker: mp32ld
+## The linker: flo32ld
 
-    mp32ld [-C config] [-o name] [-m map] [-L dir] [-D name=value] files...
+    flo32ld [-C config] [-o name] [-m map] [-L dir] [-D name=value] files...
 
 Object files are always linked. From a library, only the members that define a
 symbol still needed are taken (again and again, until nothing more is needed),
@@ -229,7 +229,7 @@ The configuration says where the segments go, in the style of ld65:
         HEAP:   load = SDRAM, type = bss, define = yes;
     }
 
-That is also the built-in configuration, used without `-C` (`mp32ld
+That is also the built-in configuration, used without `-C` (`flo32ld
 --print-config` prints it): everything in the block RAM the processor boots
 from, written as the `$readmemh` file for `BRAM_INIT` of `cpu/stage4/membus.v`.
 
@@ -249,22 +249,22 @@ address), `define = yes` (defines `__NAME_START__`, `__NAME_SIZE__` and
 The map file (`-m`) shows the memory areas, the segments, where each module went
 and every global symbol by name and by address.
 
-## The boot image maker: mp32img
+## The boot image maker: flo32img
 
-    mp32img [-o file.img] [--load addr] [--entry addr] payload.bin
-    mp32img --info file.img
+    flo32img [-o file.img] [--load addr] [--entry addr] payload.bin
+    flo32img --info file.img
 
 The boot loader in the block RAM (`computer/boot.s`) loads an operating system from
-the SPI flash, the microSD card or the serial port. `mp32img` makes what it loads: a
+the SPI flash, the microSD card or the serial port. `flo32img` makes what it loads: a
 header of 32 bytes, then the program, the linker's raw output (`format = bin`, see
 `forth/forth.cfg`) padded to a multiple of 4 bytes.
 
-    mp32ld -C forth.cfg -o build/forth.bin -m build/forth.map build/forth.o
-    mp32img -o build/forth.img build/forth.bin
+    flo32ld -C forth.cfg -o build/forth.bin -m build/forth.map build/forth.o
+    flo32img -o build/forth.img build/forth.bin
 
 | offset | word (little-endian) |
 |---|---|
-| +0 | `mp32` (`$3233706D`) |
+| +0 | `flo32` (`$3233706D`) |
 | +4 | load (`--load`, default 0): where the program goes, 1 KB aligned; the loader sets VEC = load, so the program begins with its vector table |
 | +8 | size: the program's bytes |
 | +12 | entry (`--entry`, default load): where the loader jumps to |
@@ -275,7 +275,7 @@ header of 32 bytes, then the program, the linker's raw output (`format = bin`, s
 It refuses what the loader would refuse (load not 1 KB aligned, entry outside the
 program, a program that goes past `$780000`, where the screen starts). `--info`
 checks an image as the loader does and prints its header. The format is
-`src/Mp32.Core/BootImage.cs`.
+`src/Flo32.Core/BootImage.cs`.
 
 ## The object and library formats
 
@@ -292,7 +292,7 @@ The relocation kinds (`Relocations.cs`) are the fields of the instruction set:
 
 ## When the instruction set grows
 
-New opcodes go into the table in `src/Mp32.Core/Isa.cs`. One that fits an
+New opcodes go into the table in `src/Flo32.Core/Isa.cs`. One that fits an
 existing operand form (no operands, a constant, a condition and an offset, a
 register move, two or three registers of the register file, a register and an
 8-bit constant, a condition) needs nothing else. A new form needs its parsing in

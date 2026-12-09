@@ -1,4 +1,4 @@
-climb.fb: Barrel Climb on the mp32, in FORTH: a girders-and-barrels
+climb.fb: Barrel Climb on the flo32, in FORTH: a girders-and-barrels
 arcade game, in the way of invaders.fb.
 
   make blocks FB=source/climb.fb FIRST=1200 PORT=COM4
@@ -489,7 +489,7 @@ VARIABLE TX  VARIABLE TY  VARIABLE TI  VARIABLE TP
 : PANEL ( -- )
     60 0 DO I BLANK-ROW LOOP
     7 PP INK   S" BARREL  CLIMB" 2 CTR
-    12 PP INK  S" on the mp32" 4 CTR
+    12 PP INK  S" on the flo32" 4 CTR
     1 PP INK   S" SCORE" 8 CTR  S" HI-SCORE" 13 CTR
     S" LIVES" 18 CTR  S" ROUND" 23 CTR  S" BONUS" 28 CTR
     3 PP INK   S" POINTS" 34 CTR

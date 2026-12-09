@@ -1,4 +1,4 @@
-// mp32 uses tmds.v of chapter 23 of 6502-gate-by-gate. This file is a copy of it, unchanged.
+// flo32 uses tmds.v of chapter 23 of 6502-gate-by-gate. This file is a copy of it, unchanged.
 // Chapter 23 uses the tmds from chapter 5. This file is a copy of it, unchanged.
 // Chapter 5: the TMDS encoder. It turns one byte into the ten bits that
 // travel down one pair of wires of the HDMI cable.

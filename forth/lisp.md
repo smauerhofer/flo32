@@ -1,6 +1,6 @@
-# LISP on the mp32
+# LISP on the flo32
 
-The mp32 is made for FORTH, C and LISP. For LISP the processor has tagged values,
+The flo32 is made for FORTH, C and LISP. For LISP the processor has tagged values,
 list opcodes, an allocation pointer with a heap limit that traps to the garbage
 collector, and a stack of its own for the values the collector must find. On top of
 that runs a **Scheme**, written in FORTH as an app on the SD card (`source/scheme.fb`,
@@ -37,7 +37,7 @@ The Scheme needs the bitstream with the Lisp stack (LSP, LPUSH, LPOP: `../comput
 `5000 LOAD` loads the words once (blocks 5002 .. 5042; a second LOAD only starts it),
 sets up the heap and starts the REPL, `SCHEME` (a word in FORTH: later just `SCHEME`):
 
-    mp32 Scheme, (exit) to leave
+    flo32 Scheme, (exit) to leave
     scheme> (+ 1 2)
     3
     scheme> (define (fact n)
@@ -522,7 +522,7 @@ the roots, and the symbol table found again after it.
 | 4 | EVAL / APPLY: special forms (`quote if define set! lambda let begin cond and or`), closures, tail calls, primitives (`+ - * car cdr cons eq? ...`) | done |
 | 5 | errors as Scheme values, named `let`, `let*`, `letrec`, strings and characters as primitives (`quasiquote`, `load` from source blocks: done) | next |
 | 6 | the library: lists, vectors, strings, characters, bits as primitives (done); `map` over several lists, the graphics, sound and mouse words | |
-| 7 | a compiler to mp32 code: subroutine threaded as FORTH, CAR / CDR / TADD inlined, `LDR3 T, LSP, 4n` for the arguments | |
+| 7 | a compiler to flo32 code: subroutine threaded as FORTH, CAR / CDR / TADD inlined, `LDR3 T, LSP, 4n` for the arguments | |
 | - | Scheme in several tasks (below), with FORTH's task words (`TASK`, `ACTIVATE`: `tasks.md`) | the stacks, the GC, the printer: done; the reader per task: next |
 
 ## Scheme in several tasks

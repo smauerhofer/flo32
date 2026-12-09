@@ -1,4 +1,4 @@
-// sequencer.v: the sequencer of decode (stage 2) in the mp32 pipeline.
+// sequencer.v: the sequencer of decode (stage 2) in the flo32 pipeline.
 //
 //   Most instructions are one pass through the pipeline. A few are issued by decode
 //   as two steps, one after the other, each one pass: ROT (0x0E) and DROT (0x0F).

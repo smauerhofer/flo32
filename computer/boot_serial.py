@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""boot_serial.py: boot the mp32 computer over the serial port (pyserial).
+"""boot_serial.py: boot the flo32 computer over the serial port (pyserial).
 
   python boot_serial.py --port COM4                 load build/top.fs into the board,
                                                     wait for the boot loader to ask,
@@ -15,7 +15,7 @@
                                                     FORTH's RECEIVE or INSTALL), FILE
                                                     goes to it
 
-A FILE that is not an mp32 image (a font, say) is sent with an image header of its
+A FILE that is not an flo32 image (a font, say) is sent with an image header of its
 own (load 0, entry 0), the way RECEIVE wants it; its size is rounded up to 4.
 
 The port is opened before the bitstream goes in, so nothing the board says is missed.
@@ -63,7 +63,7 @@ def show_raw(data):
 
 
 def as_image(data):
-    """data as an mp32 image: as it is if it is one, else with a header of its own."""
+    """data as an flo32 image: as it is if it is one, else with a header of its own."""
     if data[:4] == b"mp32":
         return data
     data = data + b"\0" * (-len(data) % 4)
@@ -74,7 +74,7 @@ def as_image(data):
 
 
 # the keys without a character in a Windows console (msvcrt: "\x00" or "\xe0", then
-# this code): the bytes after ESC that an xterm sends for them, as the mp32's keyboard
+# this code): the bytes after ESC that an xterm sends for them, as the flo32's keyboard
 # does (forth.s, kbd_special). A Unix terminal sends them itself.
 WIN_KEYS = {
     ";": "OP", "<": "OQ", "=": "OR", ">": "OS",                       # F1 .. F4

@@ -1,4 +1,4 @@
-# mp32
+# flo32
 
 A 32-bit computer of my own, in Verilog, for one small FPGA board: the Sipeed Tang Nano 20K.
 
@@ -11,12 +11,12 @@ It grew out of the book and video series *Our Own 6502, Gate by Gate* by Yves Ro
 On the board, the computer boots over the serial port and runs FORTH:
 
 ```
-mp32 boot
+flo32 boot
 flash: no image
 sd card: no card
 serial port: send the image
 loading 000034CC bytes to 00000000 ok, start at 00000000
-mp32 FORTH, 2080656 bytes free
+flo32 FORTH, 2080656 bytes free
 > : SQ DUP * ;  ok
 > 7 SQ . 49  ok
 >
@@ -66,7 +66,7 @@ On Windows, in the MinGW64 shell. Some folders hold `Makefile.txt`: rename it to
 
 ```
 source ~/oss-cad-suite/environment       # once in each terminal
-cd toolchain && make publish && cd ..    # mp32as, mp32ar, mp32ld, mp32img into toolchain/bin
+cd toolchain && make publish && cd ..    # flo32as, flo32ar, flo32ld, flo32img into toolchain/bin
 cd computer && make test                 # the whole computer in simulation
 make flash                               # the bitstream into the board
 cd ../forth && make boot-serial PORT=COM4   # boot FORTH over the serial port and talk to it

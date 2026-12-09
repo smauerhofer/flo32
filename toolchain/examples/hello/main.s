@@ -1,4 +1,4 @@
-; main.s - a first program for the mp32: 1000 / 7 * 6, with the arithmetic
+; main.s - a first program for the flo32: 1000 / 7 * 6, with the arithmetic
 ; taken from the library math.lib (udiv.s, umul.s).
 ;
 ; The processor starts at $F0000000, the block RAM: the linker puts CODE there

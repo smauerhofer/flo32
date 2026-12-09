@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""reference.py: the word reference of the mp32 FORTH, every word in alphabetical order.
+"""reference.py: the word reference of the flo32 FORTH, every word in alphabetical order.
 
   python tools/reference.py forth.s editor.fs source/file.fb reference.md
 
@@ -416,7 +416,7 @@ def main():
         rows += [(n, s, "F", d, v) for n, s, d, v in forth_words(ed)]
     vocs = ["FORTH"] + sorted({r[4] for r in rows} - {"FORTH"})
     count = {v: sum(1 for r in rows if r[4] == v) for v in vocs}
-    lines = ["# mp32 FORTH word reference", "",
+    lines = ["# flo32 FORTH word reference", "",
              f"Every word, {len(rows)} in all, by vocabulary: "
              + ", ".join(f"{v} ({count[v]})" for v in vocs) + ".",
              "In each, the words are in alphabetical order (ASCII: symbols, then digits, then",

@@ -1,4 +1,4 @@
-# Stage 2 of the mp32 processor: decode.
+# Stage 2 of the flo32 processor: decode.
 #   make test             run the test benches
 #   make test-decode      run one of them: regfile, sequencer, decode (the whole
 #                         pipeline, fetch to writeback, on random machine code) or
@@ -25,11 +25,11 @@ OTHERS = ../cpu.v ../irqc.v ../stage1/fetch.v ../stage1/pc.v ../stage1/irq_seque
 
 test: test-regfile test-sequencer test-decode test-lisp test-loop test-lith test-irq
 
-# Simulation: iverilog compiles a test bench, vvp runs it. MP32_SIM: mul.v uses its
+# Simulation: iverilog compiles a test bench, vvp runs it. FLO32_SIM: mul.v uses its
 # simulation model instead of the chip's multiplier.
 $(BUILD)/%_tb.vvp: %_tb.v $(BLOCKS) $(OTHERS)
 	mkdir -p $(BUILD)
-	iverilog -g2005 -DMP32_SIM -s $*_tb -o $@ $^
+	iverilog -g2005 -DFLO32_SIM -s $*_tb -o $@ $^
 
 test-%: $(BUILD)/%_tb.vvp
 	cd $(BUILD) && vvp $*_tb.vvp

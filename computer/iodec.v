@@ -1,4 +1,4 @@
-// iodec.v: the I/O decoder of the mp32 computer. The memory system's I/O port
+// iodec.v: the I/O decoder of the flo32 computer. The memory system's I/O port
 // (stage4/memsys.v: io_*, the range 0xFFFF_0000 - 0xFFFF_FFFF, io_addr = bits 15..0)
 // goes to the device its address picks:
 //

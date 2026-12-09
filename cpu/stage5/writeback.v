@@ -1,4 +1,4 @@
-// writeback.v: stage 5 of the mp32 pipeline, writeback.
+// writeback.v: stage 5 of the flo32 pipeline, writeback.
 //
 //   It writes the result of an instruction back into the register file in stage 2
 //   (regfile.v): r0 .. r31, or one of the special registers T, S, R, L.

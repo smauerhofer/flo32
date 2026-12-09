@@ -1,4 +1,4 @@
-// execute.v: stage 3 of the mp32 pipeline, execute: the wiring of its parts.
+// execute.v: stage 3 of the flo32 pipeline, execute: the wiring of its parts.
 //
 //   forward.v    the two operands A and B, forwarded
 //   alu.v        the ALU (with mul.v, the on-chip multiplier)

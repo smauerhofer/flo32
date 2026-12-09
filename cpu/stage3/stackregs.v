@@ -1,4 +1,4 @@
-// stackregs.v: the stack and frame registers of the mp32 processor, in stage 3
+// stackregs.v: the stack and frame registers of the flo32 processor, in stage 3
 // (execute).
 //
 //   PSP   parameter stack pointer      (two of them: bank 0, the program's, and

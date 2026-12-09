@@ -1,4 +1,4 @@
-// forward.v: forwarding for the mp32 pipeline, in stage 3 (execute).
+// forward.v: forwarding for the flo32 pipeline, in stage 3 (execute).
 //
 //   It holds the two operands of the instruction in execute (stage 3's operand
 //   registers) and gives the ALU their up-to-date values, taken from the

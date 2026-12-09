@@ -1,4 +1,4 @@
-// cond.v: the branch conditions of the mp32 processor, in stage 3 (execute), next to
+// cond.v: the branch conditions of the flo32 processor, in stage 3 (execute), next to
 // the flags.
 //
 //   take = 1 when the condition cond holds for the flags f = {V, N, Z, C}.

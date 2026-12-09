@@ -24,7 +24,7 @@
 //                                     (SDSC: C_SIZE, C_SIZE_MULT 7, READ_BL_LEN 9),
 //                                     for a capacity of SIZE (rounded up)
 //   CMD10  the CID                    the same with the CID: maker $03, OEM "SD",
-//                                     product "MP32C", revision 1.0, serial
+//                                     product "FLO32C", revision 1.0, serial
 //                                     $12345678, made 2026-11
 //   others                            R1 = $04 (illegal command), or $05 while idle
 //

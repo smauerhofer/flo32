@@ -1,4 +1,4 @@
-// top.v: the mp32 computer on the Tang Nano 20K.
+// top.v: the flo32 computer on the Tang Nano 20K.
 //
 //   pll.v          the clocks: 126 MHz (HDMI), 25.2 MHz (pixels), 42 MHz (processor)
 //   computer.v     the computer itself
@@ -111,7 +111,7 @@ module top #(
     wire [9:0] blue_code, green_code, red_code;
     wire       rtc_scl_low, rtc_sda_low;
 
-    computer #(.RD_LAT(3), .RD_NEG(1)) mp32 (   // see computer.v
+    computer #(.RD_LAT(3), .RD_NEG(1)) flo32 (   // see computer.v
         .clk(cpu_clk), .pixel_clk(pixel_clk), .reset(reset),
         .buttons({s2[1], s1[1]}), .s1_reset(s1_reset),
         .uart_rx(rx[1]), .uart_tx(uart_tx),

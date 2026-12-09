@@ -87,7 +87,7 @@ case-insensitive, up to 32 characters.
 // The kinds 0 .. 4 are a source block's (+56): 0 an ordinary block, 1
 // a part of a larger program, 2 an application, 3 a directory, 4
 // documentation. From 16 on, data. A format is a number within its
-// kind: 0 not known, 1 the mp32's own, the others the PC's formats.
+// kind: 0 not known, 1 the flo32's own, the others the PC's formats.
 // A source block's format is its language: 0 FORTH, 1 Scheme (SCM).
 // KIND-NAME ( kind -- a n ) the name of a kind
 : KIND-NAME ( kind -- a n )
@@ -516,7 +516,7 @@ VARIABLE S-FORMAT
     DUP RECEIVE
     RECEIVED @ DUP 4095 + 12 RSHIFT SWAP
     F-KIND @ F-FMT @ 2R> R> (ADD)  SAVE-BUFFERS ;
-// SHOW ( "path" -- ) a picture of the mp32's own format (image, PIX:
+// SHOW ( "path" -- ) a picture of the flo32's own format (image, PIX:
 // 1,024 bytes of PALETTE, then width x height pixels, a byte each;
 // SET-SIZE) from the top left corner, cut at 640 x 480; it shows where
 // the screen shows graphics (GRAPHIC)
@@ -530,7 +530,7 @@ VARIABLE S-FORMAT
         PIXEL-RAM I 640 * +  OVER I * 1024 +  2 PICK 640 MIN (READ)
     LOOP DROP ;
 @block title="FILE: the words 3" type=part
-// PLAY ( "path" -- ) a sound of the mp32's own format (sound, PCM:
+// PLAY ( "path" -- ) a sound of the flo32's own format (sound, PCM:
 // 16-bit samples, signed, the low byte first, at SAMPLE-RATE); a key
 // stops it. Between two blocks it is silent for a moment (the card).
 : PLAY ( "path" -- )

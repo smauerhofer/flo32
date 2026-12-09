@@ -1,6 +1,6 @@
-# FORTH on the mp32
+# FORTH on the flo32
 
-After the boot loader (`../computer/boot.s`) the mp32 is a FORTH machine: `forth.s` is
+After the boot loader (`../computer/boot.s`) the flo32 is a FORTH machine: `forth.s` is
 the kernel, loaded into the SDRAM at 0 like any image the loader loads. It takes
 words from the serial port and the keyboard alike, and answers on the screen and the
 serial port.
@@ -27,12 +27,12 @@ Without winpty (plain mintty) it sends a line at a time. Any terminal program at
 On the board:
 
 ```
-mp32 boot
+flo32 boot
 flash: no image
 sd card: no card
 serial port: send the image
 loading 000034CC bytes to 00000000 ok, start at 00000000
-mp32 FORTH, 2080656 bytes free
+flo32 FORTH, 2080656 bytes free
 > : SQ DUP * ;
  ok
 > 7 SQ .
@@ -59,12 +59,12 @@ pins are the interrupt inputs).
 | `reference.md` | every word, alphabetically: its stack effect and what it does |
 | `tools/reference.py` | makes `reference.md` from `forth.s`, `editor.fs` and `source/file.fb` |
 | `tools/blocks.py` | makes source blocks of a text file (`.fb`) for `RECEIVE` (`make blocks`) |
-| `source/` | FORTH source for the card, as `.fb` files: `file.fb`, the vocabulary FILE, the directories (blocks 512 .., the range SYSTEM: COLD loads it; `make system`); `demo.fb`, the mp32 demo (blocks 1024 .., `1024 LOAD` runs it); `scheme.fb`, the Scheme (blocks 5000 .., `5000 LOAD` starts it: `lisp.md`) |
+| `source/` | FORTH source for the card, as `.fb` files: `file.fb`, the vocabulary FILE, the directories (blocks 512 .., the range SYSTEM: COLD loads it; `make system`); `demo.fb`, the flo32 demo (blocks 1024 .., `1024 LOAD` runs it); `scheme.fb`, the Scheme (blocks 5000 .., `5000 LOAD` starts it: `lisp.md`) |
 | `tools/heads.py` | fills in and checks the headers' links and lengths in `forth.s` |
 
 ## The kernel
 
-- **Subroutine threaded, with inlining.** A colon definition is mp32 code: calls
+- **Subroutine threaded, with inlining.** A colon definition is flo32 code: calls
   (`JSRS`, `JSR`, `JSRL`, the shortest that reaches) of the words it uses, the
   primitives copied in (`DUP`, `+`, `@`, `>R`, `I`, a `VARIABLE`, a `CONSTANT`, ...),
   literals as `DUP LIT8 / LIT16 / LIT24 (+ LITH)`. `;` makes a last call a jump
@@ -462,13 +462,13 @@ finds n free blocks in a row: in SOURCE for the kinds below 16, in DATA for the 
 | 0 1 2 4 | source, part, app, doc | 0 FORTH (`.fb`, `.blk`: an app), 1 Scheme (`.scm`: an app; `RUN` SCM-LOADs it) |
 | 3 | dir | 0 |
 | 16 | text | 1 TXT, 2 UTF8, 3 MD, 4 DOC, 5 DOCX, 6 PDF, 7 HTML (HTM), 8 CSV, 9 RTF |
-| 17 | image | 1 **PIX** (the mp32's own), 2 BMP, 3 PNG, 4 JPEG (JPG), 5 GIF |
-| 18 | sound | 1 **PCM** (the mp32's own), 2 WAV, 3 MP3 |
-| 19 | video | 1 **VID** (the mp32's own), 2 AVI, 3 MP4 |
-| 20 | font | 1 FNT (the mp32's 8 x 8) |
-| 21 | binary | 1 IMG (an mp32 image), 2 BIN; and every extension not in the table, format 0 |
+| 17 | image | 1 **PIX** (the flo32's own), 2 BMP, 3 PNG, 4 JPEG (JPG), 5 GIF |
+| 18 | sound | 1 **PCM** (the flo32's own), 2 WAV, 3 MP3 |
+| 19 | video | 1 **VID** (the flo32's own), 2 AVI, 3 MP4 |
+| 20 | font | 1 FNT (the flo32's 8 x 8) |
+| 21 | binary | 1 IMG (an flo32 image), 2 BIN; and every extension not in the table, format 0 |
 
-Format 0 is always "not known". The mp32's own formats are what the hardware shows or
+Format 0 is always "not known". The flo32's own formats are what the hardware shows or
 plays as they are; the others are for keeping the PC's files on the card (nothing
 decodes an MP3 or a PNG yet). `SHOW path` shows a PIX picture: 1,024 bytes of palette
 (256 colours, as `PALETTE`), then the pixels, a byte each, row after row; its width and

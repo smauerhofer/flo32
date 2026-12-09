@@ -1,4 +1,4 @@
-// uart_tx.v: the transmitter of the mp32's serial port, the receiver's twin.
+// uart_tx.v: the transmitter of the flo32's serial port, the receiver's twin.
 //
 //   It sends a byte as ten bits on one wire: a start bit at 0, the eight bits of
 //   the byte, the lowest first, and a stop bit at 1. Each bit lasts div ticks (the

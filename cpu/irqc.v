@@ -1,4 +1,4 @@
-// irqc.v: the interrupt controller of the mp32 processor: 16 lines from the devices,
+// irqc.v: the interrupt controller of the flo32 processor: 16 lines from the devices,
 // with priorities and nesting.
 //
 // ---------------------------------------------------------------- the lines

@@ -1,4 +1,4 @@
-// flags.v: the flags register of the mp32 processor, in stage 3 (execute), next to
+// flags.v: the flags register of the flo32 processor, in stage 3 (execute), next to
 // the ALU.
 //
 //   bit 0 C (carry), bit 1 Z (zero), bit 2 N (negative), bit 3 V (overflow).

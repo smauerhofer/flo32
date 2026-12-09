@@ -1,4 +1,4 @@
-// scratch.v: TMP, the internal scratch register of the mp32 processor, in stage 3
+// scratch.v: TMP, the internal scratch register of the flo32 processor, in stage 3
 // (execute).
 //
 //   It carries a value from the first step of a two-step instruction (ROT, DROT) to

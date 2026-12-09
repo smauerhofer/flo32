@@ -1,7 +1,7 @@
-# mp32 CPU
+# flo32 CPU
 
 A 32-bit pipelined processor for the Tang Nano 20K, in front of the cache in
-`mp32/cache` (8 MB SDRAM, 16-byte lines).
+`flo32/cache` (8 MB SDRAM, 16-byte lines).
 
 ## Address map
 
@@ -253,7 +253,7 @@ control word of execute (see execute.v).
   and kept in registers: on fetch's next instruction (`f_next_instr`, step 0) and on
   this one at its next step; `f_load` and `advance` pick one at the end. So the
   register file reads from a register, not from the end of the decoder. With
-  `MP32_SIM` decode checks every tick that they are what the decoder makes of the
+  `FLO32_SIM` decode checks every tick that they are what the decoder makes of the
   instruction in `f_*`.
 - **LISP (0x2C .. 0x33, 0x47, 0x87):** CAR, CDR load into T from T - 1, T + 3 (the
   address through the ALU, as LDR3); RPLACA, RPLACD store S there (the offset on
@@ -402,7 +402,7 @@ Test: `stage3/stackregs_tb.v`, run with `make test` in `stage3`.
   `timing/core.v` (the same with and without the LISP opcodes), the path being
   `stackregs` sel -> s3 -> ALU b -> the divider -> y -> r -> FP.
 - `mul.v`: one MULT36X36 of the GW2AR with all its registers bypassed (the product in
-  the same tick); signed or unsigned (`sgn`). In simulation (`-DMP32_SIM`, set by the
+  the same tick); signed or unsigned (`sgn`). In simulation (`-DFLO32_SIM`, set by the
   Makefile) a plain multiply stands in for it.
 - Size: about 910 LUTs, 77 carry cells and 1 MULT36X36 (MUL and SMUL share it);
   `make size` in `stage3`.

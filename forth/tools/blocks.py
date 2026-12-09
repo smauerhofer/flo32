@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""blocks.py: FORTH source written on the PC as mp32 source blocks, to send to the board.
+"""blocks.py: FORTH source written on the PC as flo32 source blocks, to send to the board.
 
   python tools/blocks.py [--first 1024] demo.fb [-o build/demo.blk]
 

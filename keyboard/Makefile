@@ -1,4 +1,4 @@
-# The keyboard and the mouse of the mp32 computer: test it.
+# The keyboard and the mouse of the flo32 computer: test it.
 #   make test          run the test bench (keyboard.v at 42 MHz, with a model of the
 #                      CH9350L module on both wires)
 #   make size          synthesize the device alone and count what it takes

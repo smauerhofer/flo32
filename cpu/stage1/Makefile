@@ -1,4 +1,4 @@
-# Stage 1 of the mp32 processor: the fetch stage.
+# Stage 1 of the flo32 processor: the fetch stage.
 #   make test           run the test benches
 #   make test-fetch     run one of them: pc, fetch
 #   make clean          throw away what the build made

@@ -1,4 +1,4 @@
-# LCARS: a GUI for the mp32 FORTH
+# LCARS: a GUI for the flo32 FORTH
 
 Frames of bars and elbows around one or two panes of text or graphics, in seven
 layouts; menus in the vertical bars; three pop-ups; a FORTH console in a pane. The

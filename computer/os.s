@@ -1,9 +1,9 @@
-; os.s: a first operating system for the mp32 computer - the demo that used to be the
+; os.s: a first operating system for the flo32 computer - the demo that used to be the
 ; boot program. The boot loader (boot.s) loads it from the flash, the microSD card or
-; the serial port into the SDRAM at 0 and starts it (os.cfg, mp32img).
+; the serial port into the SDRAM at 0 and starts it (os.cfg, flo32img).
 ;
 ; It sets up the stacks and the LISP heap, leaves what the boot loader wrote on the
-; screen (green on black, as a PET) and goes on at row 8: it writes "mp32 ready" there
+; screen (green on black, as a PET) and goes on at row 8: it writes "flo32 ready" there
 ; and to the serial port, beeps, and then echoes every byte that comes in on the
 ; serial port, to the serial port and to the screen. A CR starts a new line on the screen; when the screen is full it starts
 ; at the top again, clearing each line as it gets there.
@@ -331,7 +331,7 @@ cls_loop:
 
 ; ---------------------------------------------------------------- data
         .rodata
-banner:   .asciiz "mp32 ready\r\n"
+banner:   .asciiz "flo32 ready\r\n"
 msg_full: .asciiz "\r\nheap full: no garbage collector yet\r\n"
 msg_undefined:  .asciiz "\r\nundefined opcode\r\n"
 msg_unexpected: .asciiz "\r\nunexpected interrupt or exception\r\n"

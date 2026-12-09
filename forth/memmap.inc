@@ -1,4 +1,4 @@
-; memmap.inc - the memory of the mp32 FORTH machine (see memory.md, tasks.md)
+; memmap.inc - the memory of the flo32 FORTH machine (see memory.md, tasks.md)
 ;
 ;   .include "memmap.inc"
 ;

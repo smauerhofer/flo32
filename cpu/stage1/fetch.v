@@ -1,4 +1,4 @@
-// fetch.v: stage 1 of the mp32 pipeline, the fetch stage.
+// fetch.v: stage 1 of the flo32 pipeline, the fetch stage.
 //
 //   It reads whole 16-byte lines into a 16-byte instruction buffer (IB) and hands
 //   the decode stage one instruction per tick, as long as the instructions come from

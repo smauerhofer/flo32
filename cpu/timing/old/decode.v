@@ -1,4 +1,4 @@
-// decode.v: stage 2 of the mp32 pipeline, decode.
+// decode.v: stage 2 of the flo32 pipeline, decode.
 //
 //   It takes the instruction from fetch (f_*), reads its registers from the register
 //   file (regfile.v), and gives execute (stage 3) the two operands and the control

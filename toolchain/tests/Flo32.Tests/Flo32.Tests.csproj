@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>Flo32.Tests</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit.v3" Version="3.1.0" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Flo32.Core\Flo32.Core.csproj" />
+    <ProjectReference Include="..\..\src\Flo32.Assembler\Flo32.Assembler.csproj" />
+    <ProjectReference Include="..\..\src\Flo32.Librarian\Flo32.Librarian.csproj" />
+    <ProjectReference Include="..\..\src\Flo32.Linker\Flo32.Linker.csproj" />
+    <ProjectReference Include="..\..\src\Flo32.Image\Flo32.Image.csproj" />
+  </ItemGroup>
+</Project>

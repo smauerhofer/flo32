@@ -3,7 +3,7 @@
 ;
 ; irq.hex holds its CODE bytes from address 0, one per line, padded to 2 KB: the bytes
 ; of the listing of
-;   mp32as -o build/irq.o -l build/irq.lst irq.s
+;   flo32as -o build/irq.o -l build/irq.lst irq.s
 ;
 ; Two vector tables: at 0 (VEC after reset: irq_tb.v gives the processor
 ; RESET_PC = VEC_RESET = 0) and at $400; halfway the program moves VEC there. They are

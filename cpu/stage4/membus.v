@@ -1,4 +1,4 @@
-// membus.v: the memory bus of the mp32 processor.
+// membus.v: the memory bus of the flo32 processor.
 //
 //   Two masters: stage 4 (memory access, 32-bit words) and stage 1 (fetch, 16-byte
 //   lines). Stage 4 has priority over stage 1.

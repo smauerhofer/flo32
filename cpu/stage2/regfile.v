@@ -1,4 +1,4 @@
-// regfile.v: the registers of the mp32 processor, in stage 2 (decode).
+// regfile.v: the registers of the flo32 processor, in stage 2 (decode).
 //
 //   r0 .. r31   32 general registers of 32 bits; r0 is a normal register
 //   T, S, R, L  4 special registers of 32 bits, used by special opcodes only

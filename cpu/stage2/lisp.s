@@ -3,7 +3,7 @@
 ;
 ; lisp.hex holds its CODE bytes from address 0, one per line, padded to 1 KB: the bytes
 ; of the listing of
-;   mp32as -o build/lisp.o -l build/lisp.lst lisp.s
+;   flo32as -o build/lisp.o -l build/lisp.lst lisp.s
 ; The vector table is at 0 (VEC: lisp_tb.v gives execute VEC_RESET = 0): at 0 the
 ; reset (a jump to start), at $10 (VEC + 16, exception 4) the GC handler.
 ;

@@ -1,5 +1,5 @@
 #!/bin/bash
-# make.sh: puts the Makefiles in place, then runs make in mp32/cpu.
+# make.sh: puts the Makefiles in place, then runs make in flo32/cpu.
 #
 #   ./make.sh               rename every Makefile.txt to Makefile, then make test
 #   ./make.sh test-stage1   the same, then make test-stage1 (any make target works)

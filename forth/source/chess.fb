@@ -1,4 +1,4 @@
-chess.fb: Chess on the mp32, in FORTH: the board and the info panel.
+chess.fb: Chess on the flo32, in FORTH: the board and the info panel.
 
   make blocks FB=source/chess.fb FIRST=1300 PORT=COM4
   on the board:  1300 RECEIVE   then  1300 LOAD   (loads it and starts it)

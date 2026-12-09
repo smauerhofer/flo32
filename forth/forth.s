@@ -1,15 +1,15 @@
-; forth.s: the FORTH kernel of the mp32 computer. The boot loader (../computer/boot.s)
+; forth.s: the FORTH kernel of the flo32 computer. The boot loader (../computer/boot.s)
 ; loads it from the flash, the microSD card or the serial port into the SDRAM at 0 and
-; starts it; after COLD the mp32 is a FORTH machine.
+; starts it; after COLD the flo32 is a FORTH machine.
 ;
-;   make            build/forth.img (mp32as, mp32ld with forth.cfg, mp32img)
+;   make            build/forth.img (flo32as, flo32ld with forth.cfg, flo32img)
 ;   make test       boot it on the whole computer in simulation and talk to it
 ;
 ; The design is in memory.md (the memory), dictionary.md (headers, compiling) and
 ; tasks.md (PAUSE); the numbers are in memmap.inc.
 ;
 ; ---------------------------------------------------------------- what it is
-;   - subroutine threaded with inlining: a colon definition is mp32 code; it calls
+;   - subroutine threaded with inlining: a colon definition is flo32 code; it calls
 ;     other words (JSRS / JSR / JSRL, the shortest that reaches) and has the short
 ;     ones (the primitives: INL > 0 in their header) copied in. ; makes a last call a
 ;     jump (a tail call): JSRx + 1 is JMPx, with the same offset, so it only sets
@@ -1073,7 +1073,7 @@ cold:   CLRE
         B       A, @fdone
 @fok:   DROP
 @fdone: CALL    only_forth              ; also when editor.fs stopped in the middle
-        ZDOTQ   "mp32 FORTH, "
+        ZDOTQ   "flo32 FORTH, "
         CALL    w_unused
         CALL    w_udot
         ZDOTQ   "bytes free"

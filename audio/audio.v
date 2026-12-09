@@ -1,4 +1,4 @@
-// audio.v: the sound of the mp32 computer, as an I/O device.
+// audio.v: the sound of the flo32 computer, as an I/O device.
 //
 //   The Tang Nano 20K has a MAX98357A on it: a DAC and a 3 W class-D amplifier in one
 //   chip, for a 4 or 8 ohm speaker on the board's 2-pin header. The FPGA talks to it

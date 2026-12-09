@@ -1,4 +1,4 @@
-// mp32 uses serializer.v of chapter 23 of 6502-gate-by-gate. This file is a copy of it, unchanged.
+// flo32 uses serializer.v of chapter 23 of 6502-gate-by-gate. This file is a copy of it, unchanged.
 // Chapter 23 uses the serializer from chapter 5. This file is a copy of it, unchanged.
 // Chapter 5: the serializer. It takes the ten bits of a code, all at once,
 // and sends them out one after the other on a single wire, bit 0 first.

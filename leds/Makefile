@@ -1,4 +1,4 @@
-# The six LEDs of the mp32 computer, as an I/O device: test it, and see what the chip
+# The six LEDs of the flo32 computer, as an I/O device: test it, and see what the chip
 # makes of it.
 #   make test          run the test bench (at 42 MHz)
 #   make size          synthesize it alone and count what it takes

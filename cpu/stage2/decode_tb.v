@@ -3,7 +3,7 @@
 //
 //   make test-decode
 // or by hand:
-//   iverilog -g2005 -DMP32_SIM -o decode_tb.vvp decode_tb.v decode.v regfile.v \
+//   iverilog -g2005 -DFLO32_SIM -o decode_tb.vvp decode_tb.v decode.v regfile.v \
 //            sequencer.v ../stage1/fetch.v ../stage1/pc.v ../stage1/irq_sequence.v \
 //            ../stage3/execute.v ../stage3/forward.v ../stage3/alu.v ../stage3/mul.v \
 //            ../stage3/flags.v ../stage3/cond.v ../stage3/stackregs.v \

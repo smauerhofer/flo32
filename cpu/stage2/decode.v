@@ -1,4 +1,4 @@
-// decode.v: stage 2 of the mp32 pipeline, decode.
+// decode.v: stage 2 of the flo32 pipeline, decode.
 //
 //   It takes the instruction from fetch (f_*), reads its registers from the register
 //   file (regfile.v), and gives execute (stage 3) the two operands and the control
@@ -33,7 +33,7 @@
 // be in f_* and the sequencer after the next edge (fetch's f_next_instr at step 0
 // when it loads, else f_instr at its next step), and they go into registers. So the
 // register file reads from a register, not from the end of the decoder (timing). In
-// simulation (MP32_SIM) decode checks every tick that they are what the decoder makes
+// simulation (FLO32_SIM) decode checks every tick that they are what the decoder makes
 // of the instruction in f_*.
 //
 // ---------------------------------------------------------------- unknown opcodes
@@ -237,7 +237,7 @@ module decode (
             d_b_use <= s_b_use;  d_b_sel <= s_b_sel;       // new: f_load)
         end
 
-`ifdef MP32_SIM
+`ifdef FLO32_SIM
     // the pre-decode must be what the decoder makes of the instruction in f_*
     integer predecode_errors = 0;
     always @(posedge clk)

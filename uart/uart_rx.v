@@ -1,4 +1,4 @@
-// uart_rx.v: the receiver of the mp32's serial port.
+// uart_rx.v: the receiver of the flo32's serial port.
 //
 //   A byte comes as ten bits on one wire, each held for the same time: a start
 //   bit at 0, the eight bits, the lowest first, and a stop bit at 1. When nothing

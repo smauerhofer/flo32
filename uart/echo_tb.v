@@ -44,7 +44,7 @@ module echo_tb;
         end
     endtask
 
-    reg [8*18-1:0] greeting = {"mp32 serial port", 8'h0D, 8'h0A};
+    reg [8*18-1:0] greeting = {"flo32 serial port", 8'h0D, 8'h0A};
     reg [8*5-1:0]  answer   = {"Hi!", 8'h0D, 8'h0A};
     integer i;
 

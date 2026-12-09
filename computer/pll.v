@@ -1,4 +1,4 @@
-// pll.v: the clocks of the mp32 computer, from the board's 27 MHz. The book's pll
+// pll.v: the clocks of the flo32 computer, from the board's 27 MHz. The book's pll
 // (chapter 5 of 6502-gate-by-gate) with one more output, the processor's clock:
 //
 //   fast_clk   126 MHz   27 / 3 * 14: the HDMI serializers (five ticks a pixel)

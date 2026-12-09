@@ -2,7 +2,7 @@
 //
 //   make test-alu
 // or by hand:
-//   iverilog -g2005 -DMP32_SIM -o alu_tb.vvp alu_tb.v alu.v mul.v flags.v
+//   iverilog -g2005 -DFLO32_SIM -o alu_tb.vvp alu_tb.v alu.v mul.v flags.v
 //   vvp alu_tb.vvp
 //
 // Every op is checked against a reference written another way (64-bit integer

@@ -4,7 +4,7 @@
 ;
 ; loop.hex holds its CODE bytes from address 0, one per line, padded to 1 KB: the bytes
 ; of the listing of
-;   mp32as -o build/loop.o -l build/loop.lst loop.s
+;   flo32as -o build/loop.o -l build/loop.lst loop.s
 ;
 ; The rule of all three: if the counter is not 0, counter = counter - 1 and branch;
 ; if it is 0, fall through (for R: drop it, the return stack is popped into R).

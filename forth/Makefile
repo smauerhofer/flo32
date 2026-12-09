@@ -1,4 +1,4 @@
-# The FORTH kernel of the mp32 computer (rename to Makefile).
+# The FORTH kernel of the flo32 computer (rename to Makefile).
 #   make            build/forth.img: the kernel as an image for the boot loader
 #                   (and build/forth.lst, forth.map)
 #   make test       the whole computer in simulation (forth_tb.v): it boots the kernel
@@ -47,18 +47,18 @@
 # In the MinGW shell (mintty) start it through winpty so it gets every key at once:
 # make boot-serial PYTHON="winpty python". Without winpty it works a line at a time.
 #
-# The assembler, the linker and mp32img come from ../toolchain/bin; the computer's
+# The assembler, the linker and flo32img come from ../toolchain/bin; the computer's
 # Verilog, the boot loader and the fonts from ../computer (make there first builds
 # them: make -C ../computer boot).
 
 BUILD   ?= build
 TOOLS   ?= ../toolchain/bin
-AS       = $(TOOLS)/mp32as
-LD       = $(TOOLS)/mp32ld
-IMG      = $(TOOLS)/mp32img
+AS       = $(TOOLS)/flo32as
+LD       = $(TOOLS)/flo32ld
+IMG      = $(TOOLS)/flo32img
 # the toolchain itself (its .dll: the same on Windows and Linux): when it is built
 # again (an opcode changed, ...), everything assembled with it is built again too
-TOOLDEP  = $(wildcard $(TOOLS)/mp32as.dll $(TOOLS)/mp32ld.dll $(TOOLS)/Mp32.Core.dll)
+TOOLDEP  = $(wildcard $(TOOLS)/flo32as.dll $(TOOLS)/flo32ld.dll $(TOOLS)/Flo32.Core.dll)
 PYTHON  ?= python
 PORT    ?= COM4
 FIRST   ?= 1024
@@ -114,21 +114,21 @@ test: $(BUILD)/forth_tb.vvp $(DATA) $(BUILD)/forth.img
 
 $(BUILD)/forth_tb.vvp: forth_tb.v $(COMPUTER) $(MODELS)
 	mkdir -p $(BUILD)
-	iverilog -g2005 -DMP32_SIM -s forth_tb -o $@ $^
+	iverilog -g2005 -DFLO32_SIM -s forth_tb -o $@ $^
 
 test-quick: $(BUILD)/forth_quick.vvp $(DATA) $(BUILD)/forth.img
 	cd $(BUILD) && vvp forth_quick.vvp
 
 $(BUILD)/forth_quick.vvp: forth_tb.v $(COMPUTER) $(MODELS)
 	mkdir -p $(BUILD)
-	iverilog -g2005 -DMP32_SIM -DSCREEN_ONLY -s forth_tb -o $@ $^
+	iverilog -g2005 -DFLO32_SIM -DSCREEN_ONLY -s forth_tb -o $@ $^
 
 test-edit: $(BUILD)/forth_edit.vvp $(DATA) $(BUILD)/forth.img
 	cd $(BUILD) && vvp forth_edit.vvp
 
 $(BUILD)/forth_edit.vvp: forth_tb.v $(COMPUTER) $(MODELS)
 	mkdir -p $(BUILD)
-	iverilog -g2005 -DMP32_SIM -DEDIT_ONLY -s forth_tb -o $@ $^
+	iverilog -g2005 -DFLO32_SIM -DEDIT_ONLY -s forth_tb -o $@ $^
 
 $(BUILD)/boot.hex: $(COMP)/boot.s $(COMP)/boot.cfg $(TOOLDEP)
 	mkdir -p $(BUILD)

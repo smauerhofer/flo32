@@ -1,4 +1,4 @@
-// core.cst: the pins of core.v (the mp32 core alone, for its timing) on the Tang Nano 20K.
+// core.cst: the pins of core.v (the flo32 core alone, for its timing) on the Tang Nano 20K.
 //
 //   clk      4    the board's 27 MHz crystal
 //   led      15 .. 20   the 6 LEDs (0 = lit)

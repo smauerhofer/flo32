@@ -9,9 +9,9 @@ the slideshow's format (see the block "Entris: the font" in entris.fb):
 
 The characters: printable ASCII and every other character of the strings
 (S" ..." and ." ...") in the .fb file (Latin-1). Then an image of it for
-RECEIVE (mp32img) and onto the card at block 20100:
+RECEIVE (flo32img) and onto the card at block 20100:
 
-    ../toolchain/bin/mp32img -o build/entris.fnt.img build/entris.fnt
+    ../toolchain/bin/flo32img -o build/entris.fnt.img build/entris.fnt
     make term PORT=COM4 SEND=build/entris.fnt.img
     (on the board)  20100 RECEIVE
 

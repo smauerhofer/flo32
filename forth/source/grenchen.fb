@@ -9,7 +9,7 @@ The letters: an outline font that the PC renders (tools/entris_font.py,
 Pillow), at block 21100 (about 40 blocks):
   python tools/entris_font.py --block 21100 \
          source/grenchen.fb build/grenchen.fnt
-  ../toolchain/bin/mp32img -o build/grenchen.fnt.img build/grenchen.fnt
+  ../toolchain/bin/flo32img -o build/grenchen.fnt.img build/grenchen.fnt
   make term PORT=COM4 SEND=build/grenchen.fnt.img
   on the board:  21100 RECEIVE
 Again when a string gets a character the font has not yet.
@@ -17,7 +17,7 @@ Again when a string gets a character the font has not yet.
 The photos: fetched from grenchen.ch, cut and reduced to 96 colours each
 on the PC (tools/grenchen_pics.py), at block 21200 (about 220 blocks):
   python tools/grenchen_pics.py build/grenchen.pic
-  ../toolchain/bin/mp32img -o build/grenchen.pic.img build/grenchen.pic
+  ../toolchain/bin/flo32img -o build/grenchen.pic.img build/grenchen.pic
   make term PORT=COM4 SEND=build/grenchen.pic.img
   on the board:  21200 RECEIVE
 

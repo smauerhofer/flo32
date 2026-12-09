@@ -1,7 +1,7 @@
 // core_old.v: core.v for the CPU as it was before the LISP opcodes (old/*.v), to
 // compare the timing: make timing-old.
 //
-// core.v: the mp32 core alone, for its timing on the chip: fetch, decode, execute,
+// core.v: the flo32 core alone, for its timing on the chip: fetch, decode, execute,
 // memory access and writeback, with two 8 KB block RAMs (stage4/bram.v), one for the
 // code (on fetch's line port) and one for the data (on stage 4's word port). No cache,
 // SDRAM, I/O or interrupts: what is measured is the pipeline itself.

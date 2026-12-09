@@ -1,4 +1,4 @@
-// timer.v: two timers of the mp32 computer, for regular interrupts. They are the
+// timer.v: two timers of the flo32 computer, for regular interrupts. They are the
 // same; they differ only in their line of the interrupt controller:
 //
 //   timer 0  line 3, vector 19   the fast one: e.g. 1 ms (MS, TICKS, the scheduler)

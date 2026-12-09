@@ -1,4 +1,4 @@
-// memsys.v: the memory system of the mp32 processor.
+// memsys.v: the memory system of the flo32 processor.
 //
 //   What stage 4 (memory access, words) and stage 1 (fetch, 16-byte lines) reach:
 //

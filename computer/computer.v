@@ -1,4 +1,4 @@
-// computer.v: the mp32 computer, without the board: the processor, its memory, the
+// computer.v: the flo32 computer, without the board: the processor, its memory, the
 // I/O devices and the picture.
 //
 //   ../cpu/cpu.v                 the processor (the five stages)

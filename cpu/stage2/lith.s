@@ -3,8 +3,8 @@
 ; (LIT24 + LITH).
 ;
 ; lith.hex holds its CODE bytes from address 0, one per line, padded to 1 KB:
-;   mp32as -o build/lith.o -l build/lith.lst lith.s
-;   mp32ld -C lith.cfg -o build/lith.bin build/lith.o
+;   flo32as -o build/lith.o -l build/lith.lst lith.s
+;   flo32ld -C lith.cfg -o build/lith.bin build/lith.o
 ;   python3 -c "..." (see lith_tb.v)
 ;
 ; What lith_tb.v checks at the end:

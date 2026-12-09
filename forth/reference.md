@@ -1,4 +1,4 @@
-# mp32 FORTH word reference
+# flo32 FORTH word reference
 
 Every word, 778 in all, by vocabulary: FORTH (369), COMPUTER (196), EDITOR (102), FILE (74), ROOT (11), SYSTEM (26).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
@@ -288,7 +288,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `PAUSE` | `( -- )` |  | Let the other tasks run (round robin); returns when this task's turn comes again. With no task awake the CPU WAITs for an interrupt. |
 | `PCNT` | `( x -- n )` |  | The number of 1 bits in x, 0 .. 32 (population count). |
 | `PICK` | `( xu .. x0 u -- xu .. x0 xu )` |  | Copy the u-th item (0 PICK = DUP). |
-| `PLAY` | `( "path" -- )` | F | a sound of the mp32's own format (sound, PCM: 16-bit samples, signed, the low byte first, at SAMPLE-RATE); a key stops it. Between two blocks it is silent for a moment (the card). |
+| `PLAY` | `( "path" -- )` | F | a sound of the flo32's own format (sound, PCM: 16-bit samples, signed, the low byte first, at SAMPLE-RATE); a key stops it. Between two blocks it is silent for a moment (the card). |
 | `POSTPONE` | `( "name" -- )` | I C | Compile the compilation behaviour of name. |
 | `PWD` | `( -- )` | F | the current directory's path |
 | `QUIT` | `( -- )` |  | The interpreter loop: empty the return stack, prompt '> ', read a line, interpret it under CATCH, ' ok'. |
@@ -325,7 +325,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `SET-RANGE` | `( u n "name" -- )` |  | Add or change a range of the volume. |
 | `SET-SIZE` | `( w h "path" -- )` | F | a file's two cells for its kind: a picture's width and height for SHOW, a sound's samples a second, 0 |
 | `SHADOW` | `( u -- )` |  | Block u documents block SCR (0: none). |
-| `SHOW` | `( "path" -- )` | F | a picture of the mp32's own format (image, PIX: 1,024 bytes of PALETTE, then width x height pixels, a byte each; SET-SIZE) from the top left corner, cut at 640 x 480; it shows where the screen shows graphics (GRAPHIC) |
+| `SHOW` | `( "path" -- )` | F | a picture of the flo32's own format (image, PIX: 1,024 bytes of PALETTE, then width x height pixels, a byte each; SET-SIZE) from the top left corner, cut at 640 x 480; it shows where the screen shows graphics (GRAPHIC) |
 | `SIGN` | `( n -- )` |  | Add a '-' if n is negative. |
 | `SLEEP` | `( task -- )` |  | Put a task to sleep. |
 | `SM/REM` | `( d n -- rem quot )` |  | Signed divide, symmetric (rounded toward 0). |

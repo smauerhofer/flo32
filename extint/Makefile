@@ -1,4 +1,4 @@
-# The four interrupt inputs of the mp32 computer (on LED0 .. LED3's pins), as an I/O
+# The four interrupt inputs of the flo32 computer (on LED0 .. LED3's pins), as an I/O
 # device: test it, and see what the chip makes of it.
 #   make test          run the test bench (extint_tb.v)
 #   make size          synthesize it alone and count what it takes

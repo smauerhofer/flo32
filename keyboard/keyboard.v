@@ -1,4 +1,4 @@
-// keyboard.v: the keyboard and the mouse of the mp32 computer, as an I/O device.
+// keyboard.v: the keyboard and the mouse of the flo32 computer, as an I/O device.
 //
 //   A USB keyboard and a USB mouse plug into a CH9350L module (the KAmod USB HID
 //   Extender of chapter 21 of the book, its DEVICE side). The chip is their USB host

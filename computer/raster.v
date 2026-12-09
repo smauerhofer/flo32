@@ -1,4 +1,4 @@
-// mp32 uses raster.v of chapter 23 of 6502-gate-by-gate. This file is a copy of it, unchanged.
+// flo32 uses raster.v of chapter 23 of 6502-gate-by-gate. This file is a copy of it, unchanged.
 // Chapter 23 uses the raster from chapter 4. This file is a copy of it, unchanged.
 // Chapter 4: the raster. Two counters that sweep the picture, left to right
 // and top to bottom, sixty times a second: 640 x 480 pixels at 60 Hz.

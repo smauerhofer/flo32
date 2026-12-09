@@ -2,7 +2,7 @@
 //
 //   make test-execute
 // or by hand:
-//   iverilog -g2005 -DMP32_SIM -o execute_tb.vvp execute_tb.v execute.v forward.v \
+//   iverilog -g2005 -DFLO32_SIM -o execute_tb.vvp execute_tb.v execute.v forward.v \
 //            alu.v mul.v flags.v cond.v stackregs.v scratch.v tmplh.v \
 //            ../stage2/regfile.v ../stage4/memaccess.v ../stage5/writeback.v
 //   vvp execute_tb.vvp

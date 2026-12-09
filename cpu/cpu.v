@@ -1,4 +1,4 @@
-// cpu.v: the mp32 processor: the five stages of its pipeline, wired together.
+// cpu.v: the flo32 processor: the five stages of its pipeline, wired together.
 //
 //   stage1/fetch.v      fetch          (with pc.v and irq_sequence.v: INTR / EXC)
 //   stage2/decode.v     decode         (with decoder.v, regfile.v, sequencer.v)

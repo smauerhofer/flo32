@@ -1,4 +1,4 @@
-# net: Ethernet for the mp32
+# net: Ethernet for the flo32
 
 A MAC of our own for a **LAN8720 PHY module** on RMII: 10 or 100 Mbit/s, full duplex.
 The PHY does the analogue part and the auto-negotiation; everything from the bits on

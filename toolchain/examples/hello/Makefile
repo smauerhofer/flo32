@@ -4,9 +4,9 @@
 # The tools come from ../../bin: run "make publish" in the toolchain folder first.
 
 TOOLS ?= ../../bin
-AS = $(TOOLS)/mp32as
-AR = $(TOOLS)/mp32ar
-LD = $(TOOLS)/mp32ld
+AS = $(TOOLS)/flo32as
+AR = $(TOOLS)/flo32ar
+LD = $(TOOLS)/flo32ld
 
 LIBSRC = udiv.s umul.s
 
@@ -22,8 +22,8 @@ build/math.lib: $(LIBSRC:%.s=build/%.o)
 	rm -f $@
 	$(AR) a $@ $^
 
-build/boot.hex: build/main.o build/math.lib mp32.cfg
-	$(LD) -C mp32.cfg -o $@ -m build/boot.map build/main.o build/math.lib
+build/boot.hex: build/main.o build/math.lib flo32.cfg
+	$(LD) -C flo32.cfg -o $@ -m build/boot.map build/main.o build/math.lib
 
 clean:
 	rm -rf build

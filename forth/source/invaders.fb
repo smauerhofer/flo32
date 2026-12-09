@@ -1,4 +1,4 @@
-invaders.fb: Space Invaders on the mp32, in FORTH.
+invaders.fb: Space Invaders on the flo32, in FORTH.
 
   make blocks FB=source/invaders.fb FIRST=1100 PORT=COM4
   on the board:  1100 RECEIVE   then  1100 LOAD   (loads it and starts it)
@@ -318,7 +318,7 @@ VARIABLE TX  VARIABLE TY  VARIABLE TI  VARIABLE TP
 : PANEL ( -- )
     60 0 DO I BLANK-ROW LOOP
     7 PP INK   S" SPACE  INVADERS" 2 CTR
-    12 PP INK  S" on the mp32" 4 CTR
+    12 PP INK  S" on the flo32" 4 CTR
     1 PP INK   S" SCORE" 8 CTR  S" HI-SCORE" 13 CTR
     S" LIVES" 18 CTR  S" WAVE" 23 CTR
     3 PP INK   S" SCORE ADVANCE TABLE" 29 CTR

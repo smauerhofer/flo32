@@ -1,4 +1,4 @@
-scheme.fb: Scheme on the mp32, written in FORTH: values, the heap and
+scheme.fb: Scheme on the flo32, written in FORTH: values, the heap and
 its garbage collector, the reader, the printer, eval with the special
 forms, closures and tail calls, the first primitives, a REPL.
 
@@ -1424,7 +1424,7 @@ LVAR KEEP     // the tests of the heap, from FORTH (ALSO SCHEMEV)
 SCHEME-INIT
 FORTH-WORDLIST SET-CURRENT      // SCHEME into FORTH
 : SCHEME ( -- )   // the Scheme REPL; (exit) goes back to FORTH
-    CR ." mp32 Scheme, (exit) to leave" CR
+    CR ." flo32 Scheme, (exit) to leave" CR
     REPL  ." back in FORTH" CR ;
 : SCM-LOAD ( u -- )   // (load u) from FORTH (and FILE's RUN)
     L-EMPTY  0 #CTX !  ['] SCM-BLOCKS CATCH ?DUP IF .ERROR DROP THEN ;

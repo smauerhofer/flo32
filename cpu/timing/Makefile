@@ -1,4 +1,4 @@
-# The timing of the mp32 core on the chip: the five stages with two 8 KB block RAMs
+# The timing of the flo32 core on the chip: the five stages with two 8 KB block RAMs
 # (core.v), placed and routed at the processor's 42 MHz (126 / 3).
 #   make test       check core.v in simulation first (it runs ../stage2/lisp.s)
 #   make timing     synthesize, then place and route with three seeds; prints the
@@ -32,7 +32,7 @@ test: $(BUILD)/core_tb.vvp
 
 $(BUILD)/core_tb.vvp: core_tb.v core.v $(CORE) lisp_lines.hex
 	mkdir -p $(BUILD)
-	iverilog -g2005 -DMP32_SIM -s core_tb -o $@ core_tb.v core.v $(CORE)
+	iverilog -g2005 -DFLO32_SIM -s core_tb -o $@ core_tb.v core.v $(CORE)
 
 # synthesis: the code RAM starts with lisp.s, so the program is in the bitstream
 $(BUILD)/core.json: core.v $(CORE) lisp_lines.hex

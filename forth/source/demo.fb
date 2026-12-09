@@ -1,4 +1,4 @@
-demo.fb: the mp32 demo, its graphics and text mixed in blocks of 8 x 8.
+demo.fb: the flo32 demo, its graphics and text mixed in blocks of 8 x 8.
 
   make blocks FB=source/demo.fb FIRST=1024 PORT=COM4
   on the board:  1024 RECEIVE   then  1024 LOAD   (loads it and starts it)
@@ -13,8 +13,8 @@ in FORTH.
 
 These lines, before the first @block, are a comment: they stay on the PC.
 
-@block title="mp32 demo" type=app
-// mp32 demo: the vocabulary, the variables, waiting for the frames
+@block title="flo32 demo" type=app
+// flo32 demo: the vocabulary, the variables, waiting for the frames
 [DEFINED] DEMO [IF] DEMO \\S [THEN]       // loaded: only started
 DECIMAL
 VOCABULARY DEMOS
@@ -46,7 +46,7 @@ VARIABLE BX  VARIABLE BY  VARIABLE DX  VARIABLE DY      // the ball
 The first line guards the app: when DEMO is there already (the app
 is loaded), a second LOAD only starts it (\\S: no more of the LOAD).
 
-the mp32 demo: block 1024 starts it, LOAD goes on with 1026, 1028, ...
+the flo32 demo: block 1024 starts it, LOAD goes on with 1026, 1028, ...
 
 VOCABULARY DEMOS: the demo's words, apart from FORTH's; ALSO SYSTEM
 for FRAMES, the frame counter (60 a second) of the vertical sync.
@@ -62,7 +62,7 @@ PACE     ( i -- ) a frame every 4th i: the drawing can be watched
 RND      ( n -- u ) a random number 0 .. n-1 (a linear congruential
          generator; DEMO seeds it from FRAMES)
 
-@block title="mp32 demo: drawing" type=part
+@block title="flo32 demo: drawing" type=part
 // drawing: text in its colours, areas of blocks (the rectangles are
 // FORTH's: P-RECT the outline, G-RECT filled, both x y w h colour)
 : INK ( ink paper -- )  TP ! TI ! ;
@@ -103,7 +103,7 @@ The palette: 0 .. 15 the C64's colours (0 black, 1 white, 7 yellow,
 11 dark grey, 12 grey, 13 light green, 14 light blue), 16 .. 231 the
 cube 16 + 36 r + 6 g + b (each 0 .. 5), 232 .. 255 greys.
 
-@block title="mp32 demo: circles, title" type=part
+@block title="flo32 demo: circles, title" type=part
 // circles (the midpoint algorithm), the title picture
 : PLOT ( dx dy -- )  CY @ + SWAP CX @ + SWAP CC @ P! ;
 : 4P ( x y -- )   // the four mirror images of a point
@@ -153,7 +153,7 @@ S-TITLE  the title: 60 rectangles drawn one a frame (P-RECT), then
          and written in colours (T!): the letters lie
          inside the picture, which goes on around them
 
-@block title="mp32 demo: palette, lines" type=part
+@block title="flo32 demo: palette, lines" type=part
 // the palette, the lines
 : SWATCH ( i j -- )   // colour 16 j + i as a box of 36 x 24
     2DUP 16 * + >R  SWAP 40 * 2 +  SWAP 27 * 48 +  36 24 R> G-RECT ;
@@ -187,7 +187,7 @@ RAY        ( x y -- ) a line from the middle to x y, the next colour
 S-LINES    rays to every 8th point of the edge, 4 a frame, all the
            colours of the cube in turn; the bottom row is text (LABEL)
 
-@block title="mp32 demo: circles, boxes" type=part
+@block title="flo32 demo: circles, boxes" type=part
 // random circles and boxes
 : S-CIRCLES ( -- )
     FRESH
@@ -211,7 +211,7 @@ S-BOXES    600 boxes at random, 4 a frame: 3 of 4 filled (G-RECT),
            the 4th an outline (P-RECT); what lies past the edge is
            left out
 
-@block title="mp32 demo: split screen" type=part
+@block title="flo32 demo: split screen" type=part
 // graphics above, a text window below that scrolls in hardware
 : STEP-X ( -- )
     BX @ DX @ +  DUP 8 < OVER 607 > OR IF
@@ -243,7 +243,7 @@ S-SPLIT  T-WINDOW makes the rows 40 .. 59 text and the text window,
          register moves it, no text is copied, and the graphics above
          do not move
 
-@block title="mp32 demo: sprite patterns" type=part
+@block title="flo32 demo: sprite patterns" type=part
 // sprites: their patterns, drawn pixel by pixel (PATTERN-PIXEL!)
 CREATE SPX 32 CELLS ALLOT   CREATE SPY 32 CELLS ALLOT   // places
 CREATE SVX 32 CELLS ALLOT   CREATE SVY 32 CELLS ALLOT   // speeds
@@ -302,7 +302,7 @@ SP-SETUP the patterns, then sprites 1 .. 24 at random places with
          random speeds: balls 1 .. 20 (1 .. 4 twice as big: S-X2
          S-Y2), rockets 21 .. 24
 
-@block title="mp32 demo: sprites" type=part
+@block title="flo32 demo: sprites" type=part
 // sprites flying, the mouse's pointer, collisions
 : BOUNCE ( a va lim -- )   // a place on by its speed (at va), turned
     >R OVER @ OVER @ +  DUP 0< OVER R> > OR IF    // back at 0 and lim
@@ -353,12 +353,12 @@ S-SPRITES  stars (P!) and a text box (T-AREA) under them, the mouse
          before recolour the balls, then 1 TICK waits for the next
          frame. At the end all sprites off, the mouse too.
 
-@block title="mp32 demo: blocks, DEMO" type=part
+@block title="flo32 demo: blocks, DEMO" type=part
 // every 8 x 8 block text or graphics, both kept; DEMO
 : TEXT-FILL ( -- )   // every text cell, while the blocks show pixels
     60 0 DO
         0 I AT  I 36 MOD 196 + 0 INK
-        80 0 DO S" mp32 " DROP I 5 MOD + C@ CH LOOP
+        80 0 DO S" flo32 " DROP I 6 MOD + C@ CH LOOP
     LOOP ;
 : CHECKER ( phase -- )   // squares of 4 x 4 blocks, text or graphics
     59 0 DO 80 0 DO
@@ -390,11 +390,11 @@ S-SPRITES  stars (P!) and a text box (T-AREA) under them, the mouse
 FORTH-WORDLIST SET-CURRENT      // DEMO into FORTH, DEMOS searched
 : DEMO ( -- )   // the demo; ESC ends it; the screen is text after it
     ['] (DEMO) CATCH  S-END  THROW
-    CR ." the end of the mp32 demo: DEMO shows it again" ;
+    CR ." the end of the flo32 demo: DEMO shows it again" ;
 ONLY FORTH DEFINITIONS
 DEMO
 @shadow
-TEXT-FILL  writes every text cell ("mp32 mp32 ...", a colour a row)
+TEXT-FILL  writes every text cell ("flo32 flo32 ...", a colour a row)
            while every block shows pixels: the text is there, unseen
 CHECKER    ( phase -- ) squares of 4 x 4 blocks: text and graphics
 S-BLOCKS   a picture of tiles, then the hidden text: T-COL turns it on

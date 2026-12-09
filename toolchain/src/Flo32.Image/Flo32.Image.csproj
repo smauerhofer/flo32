@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>flo32img</AssemblyName>
+    <RootNamespace>Flo32.Image</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Flo32.Core\Flo32.Core.csproj" />
+  </ItemGroup>
+</Project>

@@ -81,7 +81,7 @@ $900DF11E CONSTANT DIR-MAGIC
 // The kind says what a file is, the format how it is written. The kinds 0 .. 4 are
 // those of a source block's header (+56): 0 an ordinary block, 1 a part of a larger
 // program, 2 an application, 3 a directory, 4 documentation. The kinds from 16 are
-// data. A format is a number within its kind: 0 not known (raw), 1 the mp32's own
+// data. A format is a number within its kind: 0 not known (raw), 1 the flo32's own
 // (the hardware shows or plays it as it is), the others the PC's formats, for
 // storing them.
 
@@ -414,7 +414,7 @@ FORTH-WORDLIST SET-CURRENT             // the words for the user into FORTH
     DUP RECEIVE
     RECEIVED @ DUP 4095 + 12 RSHIFT SWAP
     F-KIND @ F-FMT @ 2R> R> (ADD)  SAVE-BUFFERS ;
-// SHOW ( "path" -- ) a picture of the mp32's own format (image, PIX: 1,024 bytes, the
+// SHOW ( "path" -- ) a picture of the flo32's own format (image, PIX: 1,024 bytes, the
 // 256 colours of PALETTE, then width x height pixels, a byte each; SET-SIZE): the
 // palette set, the pixels from the top left corner (cut at 640 x 480). They show where
 // the screen shows graphics (GRAPHIC).
@@ -425,7 +425,7 @@ FORTH-WORDLIST SET-CURRENT             // the words for the user into FORTH
     480 MIN 0 ?DO
         PIXEL-RAM I 640 * +  OVER I * 1024 +  2 PICK 640 MIN (READ)
     LOOP DROP ;
-// PLAY ( "path" -- ) a sound of the mp32's own format (sound, PCM: 16-bit samples,
+// PLAY ( "path" -- ) a sound of the flo32's own format (sound, PCM: 16-bit samples,
 // signed, the low byte first, at SAMPLE-RATE) from the start to its end; a key stops it
 // (it stays for the input). Between two blocks it is silent for a moment (the card).
 : PLAY ( "path" -- )

@@ -1,12 +1,12 @@
-// mul.v: the 32 x 32 -> 64 multiplier of the mp32 processor, on the on-chip
+// mul.v: the 32 x 32 -> 64 multiplier of the flo32 processor, on the on-chip
 // multiplier of the GW2AR (one MULT36X36: 4 of the 18 x 18 multipliers).
 //
 //   p = a * b, 64 bits. sgn = 0: unsigned; 1: signed (two's complement). No clock:
 //   all the primitive's registers are bypassed, so the product is ready in the same
 //   tick.
 //
-// Simulation: iverilog has no model of MULT36X36, so with MP32_SIM defined (the
-// Makefiles pass -DMP32_SIM) the same product is written as a plain multiply.
+// Simulation: iverilog has no model of MULT36X36, so with FLO32_SIM defined (the
+// Makefiles pass -DFLO32_SIM) the same product is written as a plain multiply.
 
 module mul (
     input  wire [31:0] a,
@@ -14,7 +14,7 @@ module mul (
     input  wire        sgn,            // 1: signed
     output wire [63:0] p
 );
-`ifdef MP32_SIM
+`ifdef FLO32_SIM
     // 33 bits, signed: the 32 bits with a sign bit (0 when unsigned)
     wire signed [32:0] sa = $signed({sgn & a[31], a});
     wire signed [32:0] sb = $signed({sgn & b[31], b});

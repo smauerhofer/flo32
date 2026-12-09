@@ -7,7 +7,7 @@ drawn in pixels, its text in letters of font 0 at any size.
 The letters are smooth (anti-aliased): an outline font that the PC
 renders (tools/entris_font.py, Pillow), at block 20100 (about 40 blocks):
   python tools/entris_font.py source/entris.fb build/entris.fnt
-  ../toolchain/bin/mp32img -o build/entris.fnt.img build/entris.fnt
+  ../toolchain/bin/flo32img -o build/entris.fnt.img build/entris.fnt
   make term PORT=COM4 SEND=build/entris.fnt.img
   on the board:  20100 RECEIVE
 Again when a string gets a character the font has not yet.

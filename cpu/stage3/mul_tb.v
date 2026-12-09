@@ -2,7 +2,7 @@
 //
 //   make test-mul
 // or by hand:
-//   iverilog -g2005 -DMP32_SIM -o mul_tb.vvp mul_tb.v mul.v
+//   iverilog -g2005 -DFLO32_SIM -o mul_tb.vvp mul_tb.v mul.v
 //   vvp mul_tb.vvp
 //
 // Unsigned and signed, edge values and 200,000 random cases. (The real multiplier

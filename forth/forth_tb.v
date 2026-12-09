@@ -1,4 +1,4 @@
-// forth_tb.v: the whole mp32 computer (../computer/computer.v) boots the FORTH kernel
+// forth_tb.v: the whole flo32 computer (../computer/computer.v) boots the FORTH kernel
 // (build/forth.img, from the SPI flash's model) and the test bench talks to it, as the
 // PC on the serial port and as a keyboard on the CH9350L's wire.
 //
@@ -475,15 +475,15 @@ module forth_tb;
         reset = 0;
 
         // ================================================ the boot
-        expect({"mp32 boot", CRLF, "flash: loading "}, 10);
+        expect({"flo32 boot", CRLF, "flash: loading "}, 10);
         expect({"ok, start at 00000000", CRLF}, 120);    // (over 64 KB: a dot, no space)
-        expect("mp32 FORTH, ", 1000);                 // (COLD compiles editor.fs first)
+        expect("flo32 FORTH, ", 1000);                 // (COLD compiles editor.fs first)
         expect({" bytes free", CRLF}, 20);
         $display("booted: the banner after %0.2f ms", ($time - t0) / 1.0e6);
         #100000;
         // the loader's two lines, then the banner on row 2
-        check_row(0, "mp32 boot", 9);
-        check_row(2, "mp32 FORTH, ", 12);
+        check_row(0, "flo32 boot", 10);
+        check_row(2, "flo32 FORTH, ", 13);
 
 `ifdef EDIT_ONLY
         edit_test;
@@ -582,7 +582,7 @@ module forth_tb;
         check("3 LOAD", "hi from block 3 42 ");
         check("SD-BLOCKS . BLOCKS .", "17408 2176 ");
         check("SD-INFO", {"SDHC/SDXC card, 8 MB: 17408 blocks of 512 bytes, 2176 FORTH blocks of 4 KB", CRLF,
-                          "maker 03, OEM SD, product MP32C, revision 1.0, serial 12345678, made 2026-11", CRLF});
+                          "maker 03, OEM SD, product FLO32C, revision 1.0, serial 12345678, made 2026-11", CRLF});
         check("1 NEW-SOURCE S\" .( written by FORTH)\" 0 LINE SWAP MOVE UPDATE FLUSH", "");
         for (i = 0; i < 20; i = i + 1)
             if (card.mem[4096 + 64 + i] !== ((".( written by FORTH)" >> (8 * (19 - i))) & 8'hFF)) begin
@@ -650,7 +650,7 @@ module forth_tb;
 
         // ================================================ the startup block
         say("3 STARTUP COLD");
-        expect("mp32 FORTH, ", 30);
+        expect("flo32 FORTH, ", 30);
         expect({"startup block 3", CRLF}, 30);
         expect("hi from block 3 42 written by FORTH", 100);
         expect({"> "}, 30);

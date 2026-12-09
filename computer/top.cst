@@ -1,4 +1,4 @@
-// top.cst: the pins of the mp32 computer on the Tang Nano 20K (top.v).
+// top.cst: the pins of the flo32 computer on the Tang Nano 20K (top.v).
 //
 // The board's clock, buttons, serial port, LEDs and HDMI: board.cst of chapter 23 of
 // 6502-gate-by-gate (without the keyboard's pin). The microSD card: ../sdcard/sdcard.cst.

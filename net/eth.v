@@ -1,4 +1,4 @@
-// eth.v: Ethernet for the mp32 computer, as an I/O device: a MAC of our own for a
+// eth.v: Ethernet for the flo32 computer, as an I/O device: a MAC of our own for a
 // LAN8720 PHY module on RMII, 10 or 100 Mbit/s, full duplex.
 //
 //   rmii_rx.v   receiving, on the PHY's REF_CLK

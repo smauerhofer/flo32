@@ -1,7 +1,7 @@
-// computer_tb.v: the whole mp32 computer (computer.v) with models of the SDRAM, the SPI
+// computer_tb.v: the whole flo32 computer (computer.v) with models of the SDRAM, the SPI
 // flash and the microSD card, running the boot loader (boot.s, as build/boot.hex).
 // What it loads is an image the test bench makes itself (make_image): the header as
-// mp32img writes it, then 1 KB of payload whose first instruction is a jump to itself
+// flo32img writes it, then 1 KB of payload whose first instruction is a jump to itself
 // (B A, 0: 81 ED FF) and the rest a pattern. The loader adds the payload's words up
 // and compares them with the header's sum before it says "ok": so "ok" says it came
 // over whole; after it the processor must keep going round at 0.
@@ -15,7 +15,7 @@
 // second. Half a second is long to simulate: for the stop the test bench moves TICKS
 // on by 21,000,000 at a time.
 //
-//   1. from the flash: the image at $400000. Then: "mp32 boot" in row 0 of the screen
+//   1. from the flash: the image at $400000. Then: "flo32 boot" in row 0 of the screen
 //      (ink 82, paper 0), the loader's short beep (+4000 for 53 samples, then -4000, on
 //      both channels), VEC = 0.
 //   2. from the card: the flash erased ("no image"), the card holds the image from
@@ -373,7 +373,7 @@ module computer_tb;
         t0 = $time;
         nbeep = 0;
         reset = 0;
-        expect({"mp32 boot", CRLF, "flash: "}, 10);
+        expect({"flo32 boot", CRLF, "flash: "}, 10);
         expect_load(5);
         check_phases;
         mark1 = mark;
@@ -381,7 +381,7 @@ module computer_tb;
         if (dut.processor.ex.vec_r !== 22'd0) fail("VEC is not 0");
 
         // the screen: the loader's first line
-        check_row(0, "mp32 boot", 9);
+        check_row(0, "flo32 boot", 10);
 
         // the loader's short beep (started after the banner)
         wait (minus || $time > t0 + 20_000_000);
@@ -396,7 +396,7 @@ module computer_tb;
         // ================================================ S2 held: the serial port
         buttons = 2'b10;
         restart;
-        expect({"mp32 boot", CRLF, "S2: the flash and the card passed over", CRLF,
+        expect({"flo32 boot", CRLF, "S2: the flash and the card passed over", CRLF,
                 "serial port: send the image", CRLF}, 10);
         buttons = 2'b00;
         $display("   S2 held at reset: straight to the serial port");
@@ -405,7 +405,7 @@ module computer_tb;
         flash.erase;
         t0 = $time;
         restart;
-        expect({"mp32 boot", CRLF, "flash: no image", CRLF, "sd card: "}, 10);
+        expect({"flo32 boot", CRLF, "flash: no image", CRLF, "sd card: "}, 10);
         expect_load(20);
         check_phases;
         $display("2. from the card: running after %0.2f ms (%0d commands, %0d blocks)",
@@ -416,7 +416,7 @@ module computer_tb;
         card.present = 0;
         t0 = $time;
         restart;
-        expect({"mp32 boot", CRLF, "flash: no image", CRLF}, 10);
+        expect({"flo32 boot", CRLF, "flash: no image", CRLF}, 10);
         expect({"sd card: no card", CRLF}, 10);
         expect({"serial port: send the image", CRLF}, 10);
         send(8'h00); send("m"); send("p");          // noise first
@@ -433,7 +433,7 @@ module computer_tb;
         card.blocks_read = 0;
         t0 = $time;
         restart;
-        expect({"mp32 boot", CRLF, "flash: no image", CRLF, "sd card: "}, 10);
+        expect({"flo32 boot", CRLF, "flash: no image", CRLF, "sd card: "}, 10);
         expect_load(20);
         check_phases;
         $display("4. from an SDSC card: running after %0.2f ms (%0d blocks)",
@@ -446,7 +446,7 @@ module computer_tb;
         card.present = 0;
         t0 = $time;
         restart;
-        expect({"mp32 boot", CRLF, "flash: loading "}, 10);
+        expect({"flo32 boot", CRLF, "flash: loading "}, 10);
         expect({" bytes to 00000000 bad checksum", CRLF}, 10);
         check_phases;
         check_stop(3, "phase 3");
