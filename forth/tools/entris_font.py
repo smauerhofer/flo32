@@ -1,4 +1,5 @@
-"""entris_font.py: the smooth font of the Entris slideshow (source/entris.fb).
+"""entris_font.py: the smooth font of the Entris slideshow (source/entris.fb)
+and of the Grenchen slideshow (source/grenchen.fb, --block 21100).
 
 Renders an outline font (Segoe UI; bold for the big sizes) with 16 levels of
 coverage a pixel, in one size for each scale the slides use, and writes it in
@@ -89,6 +90,8 @@ def main():
     ap.add_argument("--sizes", default=SIZES, help=f"scale:em:r|b,... ({SIZES})")
     ap.add_argument("--regular", help="the regular font (.ttf)")
     ap.add_argument("--bold", help="the bold font (.ttf)")
+    ap.add_argument("--block", type=int, default=20100,
+                    help="the block the board RECEIVEs it at (default 20100)")
     a = ap.parse_args()
 
     regular = first_there(REGULAR, a.regular)
@@ -137,7 +140,7 @@ def main():
     print(f"{a.out}: {len(chars)} characters, {len(sizes)} sizes "
           f"({os.path.basename(regular)}, {os.path.basename(bold)}), "
           f"{len(data)} bytes, {blocks} blocks")
-    print("        on the board: 20100 RECEIVE")
+    print(f"        on the board: {a.block} RECEIVE")
 
 
 if __name__ == "__main__":
