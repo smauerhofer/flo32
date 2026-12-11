@@ -58,32 +58,31 @@
 //   Each sample played is the sum of three, held at -32768 .. 32767:
 //
 //   the queue   samples the processor writes to DATA, one by one (64 of them wait)
-//   the banks   the sample memory: two banks of block RAM, 1024 stereo samples each
-//               (four block RAMs of 1024 x 16: the even and the odd samples, left
-//               and right). The
+//   the banks   the sample memory: two banks of block RAM, 512 stereo samples each
+//               (two block RAMs of 512 x 32: the even and the odd samples). The
 //               sound plays one bank from start to end, then switches to the other
 //               by itself, while the processor fills the one not playing. A program
 //               fills a bank, says so (READY), and fills the other while that plays.
 //   the tone    a square wave, made here, for a beep without a program (both channels)
 //
 // ---------------------------------------------------------------- the sample memory
-//   At io_addr[13] = 1 the I/O decoder maps it to $FFFF_2000 - $FFFF_3FFF: all 8 KB
+//   At io_addr[13] = 1 the I/O decoder maps it to $FFFF_2000 - $FFFF_2FFF: all 4 KB
 //   of the two banks, no banking. Write only (reads give 0); a write never waits.
 //   What a word is depends on CTRL.STEREO:
 //
 //   STEREO = 1: one stereo sample in each word, left in bits 15..0, right in bits
 //   31..16 (a 16-bit stereo PCM file, the low byte first, as it is):
 //
-//     $FFFF_2000 - $FFFF_2FFF   bank 0: samples 0 .. 1023
-//     $FFFF_3000 - $FFFF_3FFF   bank 1: samples 0 .. 1023
+//     $FFFF_2000 - $FFFF_27FF   bank 0: samples 0 .. 511
+//     $FFFF_2800 - $FFFF_2FFF   bank 1: samples 0 .. 511
 //
-//   A 16-bit store writes one channel (by io_be: the left at +0, the right at +2).
+//   32-bit stores only: a narrower one is ignored.
 //
 //   STEREO = 0, mono: two samples in each word, the first in bits 15..0, the next in
-//   bits 31..16, each for both channels; the first 4 KB only (the rest is ignored):
+//   bits 31..16, each for both channels; the first 2 KB only (the rest is ignored):
 //
-//     $FFFF_2000 - $FFFF_27FF   bank 0: samples 0 .. 1023
-//     $FFFF_2800 - $FFFF_2FFF   bank 1: samples 0 .. 1023
+//     $FFFF_2000 - $FFFF_23FF   bank 0: samples 0 .. 511
+//     $FFFF_2400 - $FFFF_27FF   bank 1: samples 0 .. 511
 //
 //   A 16-bit store writes its one sample (by io_be), a 32-bit store two.
 //
@@ -98,7 +97,7 @@
 //             write READY = 1 << bank
 //             bank = 1 - bank
 //
-//   At 46,875 Hz a bank of 1024 lasts 21.8 ms: that long has the program to fill the
+//   At 48 kHz a bank of 512 lasts 10.7 ms: that long has the program to fill the
 //   other one. A smaller BLEN plays shorter banks (less delay, less time).
 //
 // ---------------------------------------------------------------- the registers
@@ -155,15 +154,15 @@
 //                         bit  5     DONE0   bank 0 has been played to its end: it is
 //                                            empty, fill it (stays 1)
 //                         bit  6     DONE1   the same for bank 1
-//                         bits 25..16        the sample of BANK played next
+//                         bits 24..16        the sample of BANK played next
 //                  write: a 1 in bit 3 clears BUNDER, in bit 5 DONE0, in bit 6 DONE1
 //                  (a bank that ends in the same tick sets its DONE again)
 //
 //                  An interrupt handler: read BSTATUS; for each DONE bit, fill that
 //                  bank, write READY for it and a 1 to its DONE bit.
 //
-//     +28  BLEN    bits 10..0: samples played from each bank, 1 .. 1024; 0 or more
-//                  than 1024 is taken as 1024. From reset 1024.
+//     +28  BLEN    bits 10..0: samples played from each bank, 1 .. 512; 0 or more
+//                  than 512 is taken as 512. From reset 512.
 //
 //     +32  READY   write: a 1 in bit 0 makes bank 0 FULL, in bit 1 bank 1. read: 0
 //
@@ -251,44 +250,44 @@ module audio #(
     end
 
     // ================================================================ the sample memory
-    // Four block RAMs of 1024 x 16: the even samples' left and right channel, the odd
-    // samples' left and right. Address: {bank, sample / 2}. The processor writes; the
-    // sound reads, every tick, the pair of the next sample, so it is there long before
-    // it is due.
-    //   stereo: word w = bank w[10], sample w[9:0]: even or odd by w[0], the left
-    //       channel from bits 15..0, the right one from bits 31..16
-    //   mono (STEREO = 0): word w (w[10] = 0) = bank w[9], samples 2 w[8:0] (bits
-    //       15..0: into both even RAMs) and 2 w[8:0] + 1 (bits 31..16: both odd RAMs)
-    reg  [15:0] even_l [0:1023];
-    reg  [15:0] even_r [0:1023];
-    reg  [15:0] odd_l  [0:1023];
-    reg  [15:0] odd_r  [0:1023];
-    reg  [15:0] even_l_out, even_r_out, odd_l_out, odd_r_out;
+    // Two block RAMs of 512 x 32, a stereo sample (right, left) each: the even samples
+    // and the odd ones. Address: {bank, sample / 2}. (1024 stereo samples a bank would
+    // take 4 block RAMs: the chip's last two; with them the design no longer placed.)
+    // The processor writes whole entries; the sound reads, every tick, the pair of the
+    // next sample, so it is there long before it is due.
+    //   stereo: word w (w[10] = 0) = bank w[9], sample w[8:0]: even or odd by w[0];
+    //       32-bit stores only (a narrower one is ignored)
+    //   mono (STEREO = 0): word w (w[10:9] = 0) = bank w[8], samples 2 w[7:0] (bits
+    //       15..0, on both channels: into the even RAM) and 2 w[7:0] + 1 (bits 31..16:
+    //       the odd RAM); a 16-bit store writes its one sample
+    reg  [31:0] even_mem [0:511];
+    reg  [31:0] odd_mem  [0:511];
+    reg  [31:0] even_out, odd_out;
 
     reg         bank;                   // the bank playing, or waited for
-    reg  [9:0]  pos;                    // its sample played next
-    wire [9:0]  mem_rd   = {bank, pos[9:1]};
+    reg  [9:0]  pos;                    // its sample played next (0 .. 511)
+    wire [8:0]  mem_rd   = {bank, pos[8:1]};
     wire [10:0] w        = io_addr[12:2];
-    wire [9:0]  mem_wr   = stereo ? w[10:1] : w[9:0];
-    wire        mem_put  = io_sel & io_ready & io_we & is_mem & (stereo | ~w[10]);
+    wire [8:0]  mem_wr   = stereo ? w[9:1] : w[8:0];
+    wire        mem_put  = io_sel & io_ready & io_we & is_mem & ~w[10] & (stereo | ~w[9]);
     wire        be_lo    = io_be[0] | io_be[1];
     wire        be_hi    = io_be[2] | io_be[3];
     wire [15:0] w_lo     = io_wdata[15:0];
     wire [15:0] w_hi     = io_wdata[31:16];
+    wire        be_all   = &io_be;
 
     always @(posedge clk) begin
-        if (mem_put & (stereo ? ~w[0] & be_lo : be_lo)) even_l[mem_wr] <= w_lo;
-        if (mem_put & (stereo ? ~w[0] & be_hi : be_lo)) even_r[mem_wr] <= stereo ? w_hi : w_lo;
-        if (mem_put & (stereo ?  w[0] & be_lo : be_hi)) odd_l[mem_wr]  <= stereo ? w_lo : w_hi;
-        if (mem_put & (stereo ?  w[0] & be_hi : be_hi)) odd_r[mem_wr]  <= w_hi;
-        even_l_out <= even_l[mem_rd];
-        even_r_out <= even_r[mem_rd];
-        odd_l_out  <= odd_l[mem_rd];
-        odd_r_out  <= odd_r[mem_rd];
+        if (mem_put & (stereo ? ~w[0] & be_all : be_lo))
+            even_mem[mem_wr] <= stereo ? io_wdata : {w_lo, w_lo};
+        if (mem_put & (stereo ?  w[0] & be_all : be_hi))
+            odd_mem[mem_wr]  <= stereo ? io_wdata : {w_hi, w_hi};
+        even_out <= even_mem[mem_rd];
+        odd_out  <= odd_mem[mem_rd];
     end
 
-    wire [15:0] b_left   = pos[0] ? odd_l_out : even_l_out;
-    wire [15:0] b_right  = pos[0] ? odd_r_out : even_r_out;
+    wire [31:0] b_pair   = pos[0] ? odd_out : even_out;
+    wire [15:0] b_left   = b_pair[15:0];
+    wire [15:0] b_right  = b_pair[31:16];
     wire        b_plays  = play & full[bank];
 
     // ================================================================ the bit clock
@@ -416,7 +415,7 @@ module audio #(
             tone_half   <= 0;
             tone_height <= 0;
             len         <= 0;
-            blen        <= 11'd1024;
+            blen        <= 11'd512;
             full        <= 2'b00;
             done        <= 2'b00;
             bank        <= 0;
@@ -489,8 +488,8 @@ module audio #(
                 R_TONE:    begin tone_half <= io_wdata[15:0]; tone_height <= io_wdata[30:16]; end
                 R_LEN:     begin len <= io_wdata[23:0]; phase <= 0; high <= 1; end
                 R_BSTATUS: if (io_wdata[3]) bunder <= 0;
-                R_BLEN:    blen <= (io_wdata[10:0] == 11'd0 || io_wdata[10:0] > 11'd1024)
-                                   ? 11'd1024 : io_wdata[10:0];
+                R_BLEN:    blen <= (io_wdata[10:0] == 11'd0 || io_wdata[10:0] > 11'd512)
+                                   ? 11'd512 : io_wdata[10:0];
                 default:   ;
             endcase
         end

@@ -545,7 +545,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `S1-BUTTON` | `( -- )` | F | S1 a button for BUTTON?, no longer the reset (S1-RESET: the reset again; until then only a new bitstream or power brings the reset back) |
 | `S1-RESET` | `( -- )` | F | S1 the reset again (held: the whole computer starts again) |
 | `SAMPLE` | `( n -- )` | F | one sample, -32768 .. 32767, into the sound's queue, for left and right, in MONO or STEREO; waits while the queue is full (SOUND-ON first) |
-| `SAMPLE-RAM` | `( -- a )` | F | the sound's sample memory (write only), 1024 samples a bank: STEREO, bank 0 at +0, bank 1 at +$1000, one stereo sample a cell; mono, bank 0 at +0, bank 1 at +$800, two samples to a cell |
+| `SAMPLE-RAM` | `( -- a )` | F | the sound's sample memory (write only), 512 samples a bank: STEREO, bank 0 at +0, bank 1 at +$800, one stereo sample a cell (32-bit stores); mono, bank 0 at +0, bank 1 at +$400, two samples to a cell |
 | `SAMPLE-RATE` | `( -- u )` | F | the samples a second: 48,000 with HDMI, else CPU-HZ / (128 DIV), 46,875 (DIV 7) |
 | `SAMPLE2` | `( l r -- )` | F | a stereo sample, left and right (-32768 .. 32767 each), into the queue; waits while it is full (STEREO and SOUND-ON first) |
 | `SCREEN-RESTORE` | `( a -- )` |  | Put a screen saved by SCREEN-SAVE back, exactly as it was. |

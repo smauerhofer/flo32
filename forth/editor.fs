@@ -258,9 +258,9 @@ $FFFFC400 CONSTANT PALETTE
 // MODE-RAM ( -- a ) the mode RAM: 3 cells a text row, bit c mod 32 of cell 3 r + c / 32
 // is 1: the 8 x 8 block at row r, column c shows pixels
 $FFFFD000 CONSTANT MODE-RAM
-// SAMPLE-RAM ( -- a ) the sound's sample memory (write only), 1024 samples a bank:
-// STEREO, bank 0 at +0, bank 1 at +$1000, one stereo sample a cell; mono, bank 0 at +0,
-// bank 1 at +$800, two samples to a cell
+// SAMPLE-RAM ( -- a ) the sound's sample memory (write only), 512 samples a bank:
+// STEREO, bank 0 at +0, bank 1 at +$800, one stereo sample a cell (32-bit stores); mono,
+// bank 0 at +0, bank 1 at +$400, two samples to a cell
 $FFFF2000 CONSTANT SAMPLE-RAM
 
 // ================================================================ the timers

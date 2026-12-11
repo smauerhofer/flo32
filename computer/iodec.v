@@ -6,9 +6,10 @@
 //
 //   0xFFFF_0000 - 0xFFFF_0FFF   the devices' registers, 256 bytes each
 //   0xFFFF_1000 - 0xFFFF_1FFF   Ethernet's two windows
-//   0xFFFF_2000 - 0xFFFF_3FFF   the sound's sample memory (8 KB, both banks)
+//   0xFFFF_2000 - 0xFFFF_2FFF   the sound's sample memory (4 KB, both banks)
 //   0xFFFF_4000 - 0xFFFF_DFFF   the video unit: sprite patterns, fonts 0 .. 7,
 //                               registers, mode RAM
+//   0xFFFF_3000 - 0xFFFF_3FFF   free
 //   0xFFFF_E000 - 0xFFFF_FFFF   free
 //
 //   0xFFFF_0000 - 0xFFFF_00FF   the serial port (../uart/uart.v): +0 DATA, +4 STATUS,
@@ -65,10 +66,10 @@
 //                               +4 DATA32, +8 CTRL, +12 DATA32LE
 //   0xFFFF_1000 - 0xFFFF_17FF   Ethernet's receive window: the oldest frame kept
 //   0xFFFF_1800 - 0xFFFF_1FFF   Ethernet's send window: the frame to send next
-//   0xFFFF_2000 - 0xFFFF_3FFF   the sound's sample memory (../audio/audio.v), write
-//                               only: stereo one pair a word, bank 0 at 0x2000,
-//                               bank 1 at 0x3000; mono two samples a word, bank 0
-//                               at 0x2000, bank 1 at 0x2800
+//   0xFFFF_2000 - 0xFFFF_2FFF   the sound's sample memory (../audio/audio.v), write
+//                               only, 512 samples a bank: stereo one pair a word,
+//                               bank 0 at 0x2000, bank 1 at 0x2800; mono two samples
+//                               a word, bank 0 at 0x2000, bank 1 at 0x2400
 //   0xFFFF_4000 - 0xFFFF_DFFF   the video unit (../display/video.v), whose own
 //                               addresses (18 bits) are mapped so:
 //                               0xFFFF_4000 - 0x7FFF  sprite patterns video 0x34000 - 0x37FFF
@@ -218,7 +219,7 @@ module iodec #(
     wire is_ext   = (io_addr[15:8] == 8'h0A);
     wire is_irqc  = (io_addr[15:8] == 8'h04);
     wire is_board = (io_addr[15:8] == 8'h02) | is_irqc;   // answered here
-    wire is_amem  = (io_addr[15:13] == 3'b001);       // 0x2000 - 0x3FFF
+    wire is_amem  = (io_addr[15:12] == 4'h2);         // 0x2000 - 0x2FFF
     wire is_audio = (io_addr[15:8] == 8'h03) | is_amem;
     wire is_font  = (io_addr[15:14] == 2'b10);        // 0x8000 - 0xBFFF: fonts 0 .. 7
     wire is_regs  = (io_addr[15:12] == 4'hC);
@@ -238,7 +239,7 @@ module iodec #(
     assign i2c_sel  = sel & is_i2c;
     assign ext_sel  = sel & is_ext;
     assign audio_sel = sel & is_audio;
-    assign audio_addr = is_amem ? {1'b1, io_addr[12:0]} : {6'b000000, io_addr[7:0]};
+    assign audio_addr = is_amem ? {2'b10, io_addr[11:0]} : {6'b000000, io_addr[7:0]};
     assign eth_sel  = sel & is_eth;
     assign eth_addr = is_ewin ? {1'b1, io_addr[11:0]} : {5'b00000, io_addr[7:0]};
     assign vid_sel  = sel & is_vid;

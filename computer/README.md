@@ -52,7 +52,8 @@ come from `../toolchain/bin`.
 | `F000_0000 - F000_00BF` | its vector table (VEC after reset): entry n at `F000_0000 + 4n` (0 reset, 1 undefined opcode, the rest: "unexpected") |
 | `FFFF_0000 - FFFF_0FFF` | the devices' registers, 256 bytes each (below) |
 | `FFFF_1000 - FFFF_1FFF` | Ethernet's two windows |
-| `FFFF_2000 - FFFF_3FFF` | the sound's sample memory, both banks (8 KB) |
+| `FFFF_2000 - FFFF_2FFF` | the sound's sample memory, both banks (4 KB) |
+| `FFFF_3000 - FFFF_3FFF` | free (reads 0) |
 | `FFFF_4000 - FFFF_DFFF` | the video unit: sprite patterns, fonts 0 .. 7, registers, mode RAM |
 | `FFFF_E000 - FFFF_FFFF` | free (reads 0) |
 | `FFFF_0000` | serial port: +0 DATA, +4 STATUS, +8 DIV, +12 CTRL (`../uart/uart.v`) |
@@ -69,7 +70,7 @@ come from `../toolchain/bin`.
 | `FFFF_0B00` | microSD: +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE (`../sdcard/sdcard.v`) |
 | `FFFF_1000 - FFFF_17FF` | Ethernet's receive window: the oldest frame kept, its status word at `1000`, the frame from `1004` (read only) |
 | `FFFF_1800 - FFFF_1FFF` | Ethernet's send window: the frame to send next (write only) |
-| `FFFF_2000 - FFFF_3FFF` | the sound's sample memory (write only), 1024 samples a bank: stereo, bank 0 at `2000`, bank 1 at `3000`, a stereo sample a word; mono, bank 0 at `2000`, bank 1 at `2800`, two to a word |
+| `FFFF_2000 - FFFF_2FFF` | the sound's sample memory (write only), 512 samples a bank: stereo, bank 0 at `2000`, bank 1 at `2800`, a stereo sample a word (32-bit stores); mono, bank 0 at `2000`, bank 1 at `2400`, two to a word |
 | `FFFF_4000 - FFFF_7FFF` | the sprites' patterns: 64 of 16 x 16 bytes, pattern p row r column c at `FFFF_4000 + 256 p + 16 r + c` (write only; `../display/sprites.v`) |
 | `FFFF_8000 - FFFF_BFFF` | the video unit's font RAM, fonts 0 .. 7 (2 KB each), font f at `FFFF_8000 + 2048 f`; after reset: 0 Latin-1, 1 PETSCII, 2 PETSCII text, 3 the book's font, 4 .. 7 blank, free for programs |
 | `FFFF_C000 - FFFF_CFFF` | its registers: `C020` text_base, `C024` pixel_base, `C028` IRQ_LINE, `C02C` IRQ_CTRL, `C030` IRQ_STATUS, `C034` LINE, `C038` SCROLL (the text window: TOP, ROWS << 8, OFFSET << 16), `C03C` BLINK (RATE: frames shown, then hidden, 30 after reset, 0 no blinking; bit 8 HIDDEN, read only; a FLASH cell is inverted while HIDDEN is 0), `C040` SPR_CTRL, `C044` SPR_STATUS, `C048` SS_COLL, `C04C` SB_COLL (the sprites), `C400 - C7FF` palette, `C800 - C8FF` the sprite table (sprite n: POS at `C800 + 8n`, LOOK at `+4`) |
@@ -286,20 +287,22 @@ speaker gets the two mixed, (L + R) / 2, on both slots; HDMI gets them as they a
 Three sources, added, each channel on its own:
 
 - the queue: samples written to DATA one by one (64 wait; the write waits while it is full)
-- the sample memory: two banks of block RAM, 1024 stereo samples each (four block RAMs
-  of 1024 x 16: the even and the odd samples, left and right). The sound plays a
-  bank to its end (BLEN samples), then the other one by itself, while the program
-  fills the one not playing and marks it READY. A bank lasts 21.8 ms.
+- the sample memory: two banks of block RAM, 512 stereo samples each (two block RAMs
+  of 512 x 32: the even and the odd samples). The sound plays a bank to its end (BLEN
+  samples), then the other one by itself, while the program fills the one not playing
+  and marks it READY. A bank lasts 10.7 ms at 48 kHz.
 - the tone: a square wave from TONE and LEN, made in the hardware (the boot beep), on
   both channels
 
 CTRL bit 5 (STEREO) says what a program writes. 0 (after reset), mono as before: DATA
 bits 15..0 a sample for both channels; the sample memory two samples a word, bank 0 at
-`FFFF_2000`, bank 1 at `FFFF_2800`. 1, stereo: DATA a left sample in bits 15..0 and a
-right one in bits 31..16; the sample memory one such pair a word, bank 0 at
-`FFFF_2000`, bank 1 at `FFFF_3000`: all 8 KB in the address space, no banking.
+`FFFF_2000`, bank 1 at `FFFF_2400` (16-bit stores: one sample). 1, stereo: DATA a left
+sample in bits 15..0 and a right one in bits 31..16; the sample memory one such pair a
+word (32-bit stores only), bank 0 at `FFFF_2000`, bank 1 at `FFFF_2800`: both banks in
+the address space, no banking.
 
-The sample memory takes the computer's last two block RAMs: all 46 are used.
+512 stereo samples a bank, not 1024: 1024 took the chip's last two block RAMs (46 of
+46), and the design no longer placed (nextpnr: "Unable to find legal placement").
 
 CTRL bit 0 switches the amplifier on, bit 2 plays the banks. When a bank has been
 played to its end, its DONE bit in BSTATUS goes to 1 and, with CTRL bit 3 (BIE), the
