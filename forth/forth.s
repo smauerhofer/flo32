@@ -5179,24 +5179,21 @@ errword:
         STR3    r0, r30, G_CALLAT
         RET
 ; (DOES>): the newest word (CREATEd) goes on with the code after the call: its
-; line becomes DUP LIT24 body, CBRL A code. Then back to the caller of the defining
-; word.
+; line becomes DUP LIT24 body, JMPL code. Then back to the caller of the defining
+; word. JMPL (24-bit offset, +-8 MB), not CBRL (20 bits, +-512 KB): a word CREATEd
+; more than 512 KB above its DOES> code (VOCABULARY's, in editor.fs) jumped 1 MB off.
         HEAD    w_pdoes, w_does, "(DOES>)", 7, 0, 0
         LDR3    r0, r30, G_LAST
         MOV2    r6, R                   ; the code after DOES>
-        MOVI2   r4, -63                 ; $C1 at xt + 5
+        MOVI2   r4, -61                 ; $C3 JMPL at xt + 5
         STRB3   r4, r0, 5
         SUB3    r9, r6, r0
-        ADDI2   r9, -9
-        MOVI2   r4, 15
-        AND2    r4, r9
-        MOVI2   r2, -32                 ; $E0: A
-        OR2     r4, r2
-        STRB3   r4, r0, 6
-        MOVI2   r2, 4
+        ADDI2   r9, -9                  ; from the next instruction, xt + 9
+        STRB3   r9, r0, 6               ; the offset, the lowest byte first
+        MOVI2   r2, 8
         ASR3    r4, r9, r2
         STRB3   r4, r0, 7
-        MOVI2   r2, 12
+        MOVI2   r2, 16
         ASR3    r4, r9, r2
         STRB3   r4, r0, 8
         LDR3    R, RSP, 4               ; R dropped: back past the defining word
