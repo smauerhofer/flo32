@@ -47,6 +47,8 @@ module cpu #(
     output wire         data_we,
     output wire [3:0]   data_be,
     output wire [31:0]  data_addr,
+    output wire         data_next,      // a load or store comes next (a guess, for the cache) ...
+    output wire [31:0]  data_next_addr, // ... at this address
     output wire [31:0]  data_wdata,
     input  wire [31:0]  data_rdata,
     input  wire         data_ready,
@@ -171,7 +173,8 @@ module cpu #(
         .irq(irq), .irq_num(irq_num), .irq_live(irq_live),
         .advance(advance), .mem_stall(mem_stall),
         .x_valid(x_valid), .x_load(x_load), .x_store(x_store), .x_size(x_size),
-        .x_signed(x_signed), .x_addr(x_addr), .x_wdata(x_wdata), .x_wen(x_wen),
+        .x_signed(x_signed), .x_addr(x_addr), .n_mem(data_next), .n_addr(data_next_addr),
+        .x_wdata(x_wdata), .x_wen(x_wen),
         .x_rd(x_rd), .x_result(x_result), .x2_wen(x2_wen), .x2_sel(x2_sel), .x2_data(x2_data),
         .w_en(w_en), .w_sel(w_sel), .w_data(w_data),
         .w2_en(w2_en), .w2_sel(w2_sel), .w2_data(w2_data),

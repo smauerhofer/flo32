@@ -246,6 +246,8 @@ module execute #(
     output reg  [1:0]  x_size,
     output reg         x_signed,
     output reg  [31:0] x_addr,
+    output wire        n_mem,          // a load or store is in execute (a guess for the cache) ...
+    output wire [31:0] n_addr,         // ... its address: what x_addr becomes when it goes on
     output reg  [31:0] x_wdata,
     output reg         x_wen,
     output reg  [5:0]  x_rd,
@@ -540,6 +542,11 @@ module execute #(
     assign irq_ack     = go & e_hw & !refuse;
     assign irq_ack_num = e_a[9:2];
 
+    // for the cache's early tag (see ../../cache/cache.v, timing): the address the next
+    // load or store will have in stage 4. A guess only: whether it goes on is not asked.
+    assign n_mem  = e_valid & (e_load | e_store);
+    assign n_addr = e_addr ? ya : sp_addr;
+
     // ================================================================ the ALU
     // s3, picked with the one-hot e_s3h (decoded from d_s3 as it is held): an AND-OR,
     // so each source goes through one level of gates, not a tree of multiplexers
@@ -632,7 +639,7 @@ module execute #(
             x_store  <= e_store & act;
             x_size   <= e_size;
             x_signed <= e_signed;
-            x_addr   <= e_addr ? ya : sp_addr;
+            x_addr   <= n_addr;
             x_wdata  <= e_wdata ? e_b : e_a;
             x_wen    <= e_wen & act & (!e_loop | ltake | e_load);
             x_rd     <= e_rd;

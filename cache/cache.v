@@ -83,6 +83,21 @@
 // The write-combining buffer (wc_valid, wc_addr) only changes in the tick that leaves
 // S_CHECK or S_FLUSH, so in S_CHECK it is compared as it is.
 //
+// The tag a tick early (2026-12-11): the hit itself is worked out in S_IDLE, a tick
+// before S_CHECK, and cpu_ready comes from registers (hit_q, wtw_q): the tag RAM's
+// slow output (2.3 ns) and the compare are off the processor's critical path, and a
+// hit still takes 2 ticks. For that the tag RAM must have read the access's line at
+// the edge where cpu_sel came: before the access was there. So while the cache is
+// not starting an access (anything but S_IDLE with cpu_sel), the tag RAM reads the
+// line of the access that comes next, as the bus guesses it (hint_addr: stage 3's
+// load or store, or what fetch will ask for: see membus.v). In S_IDLE with cpu_sel
+// the tag that came out is used only if it is the access's line (rd_q, the index the
+// RAM read, is the access's index) and was not written at that edge (rd_wr_q).
+// If the guess was wrong, S_CHECK answers nothing and goes back to S_IDLE (the tag
+// RAM reads the access's own line meanwhile), and the next S_IDLE gets it right: 2
+// ticks more for that access. After a miss the line comes in with S_FILL, which marks
+// it (filled_q), so the hit after the fill needs no new guess.
+//
 // ---------------------------------------------------------------- the SDRAM's clock
 // EXT_CLK and clk_sdram go to the SDRAM controller: see sdram.v. Above about 60 MHz
 // the SDRAM needs a phase-shifted clock from the PLL.
@@ -112,6 +127,7 @@ module cache #(
     output wire [31:0] cpu_rdata,
     output wire [127:0] cpu_rline,     // the whole line of a read
     output wire        cpu_ready,
+    input  wire [22:4] hint_addr,      // the line of the access that comes next (a guess)
 
     // The video unit: row bursts, on clk
     input  wire         vid_req,
@@ -172,9 +188,14 @@ module cache #(
 
     reg [127:0]        line_q;
     reg [TAG_BITS+1:0] tag_q;
+    // the tag RAM's read address: the access's own line while one starts (S_IDLE with
+    // cpu_sel: S_CHECK needs its tag for a miss) or is tried again, else the guess
+    wire                  own_line;        // (below)
+    wire [INDEX_BITS-1:0] hint_index = hint_addr[INDEX_BITS+3:4];
+    wire [INDEX_BITS-1:0] rd_index   = own_line ? index : hint_index;
     always @(posedge clk) begin
         line_q <= data_ram[index];
-        tag_q  <= tag_ram[index];
+        tag_q  <= tag_ram[rd_index];
     end
 
     wire                q_valid = tag_q[TAG_BITS+1];
@@ -233,8 +254,23 @@ module cache #(
     reg [2:0]            state;
     reg [INDEX_BITS-1:0] clear_index;
 
-    wire   hit_now   = (state == S_CHECK) & cpu_sel & hit;
-    assign cpu_ready = hit_now & ~wt_wait;
+    // ---- the hit a tick early (see timing): worked out in S_IDLE with cpu_sel
+    reg [INDEX_BITS-1:0] rd_q;             // the index the tag RAM read at the last edge
+    reg                  rd_wr_q;          // ... and it was written at that edge
+    reg                  filled_q;         // S_FILL has just brought the access's line in
+    reg                  hit_q, wtw_q;     // in S_CHECK: the hit, the write-through wait
+    wire [TAG_BITS-1:0]  e_tag  = tag_q[TAG_BITS-1:0];
+    wire                 e_ok   = (rd_q == index) & ~rd_wr_q;
+    wire                 e_hit  = filled_q | (e_ok & tag_q[TAG_BITS+1] & (e_tag == tag));
+    wire                 e_wtw  = cpu_we & through_now & wc_valid & (wc_addr != cpu_addr[22:4]);
+    wire                 start  = (state == S_IDLE) & cpu_sel & ~wc_due;   // S_CHECK next
+    // S_CHECK with the hit not known early: go back to S_IDLE, read the own line
+    wire                 retry  = (state == S_CHECK) & cpu_sel & ~hit_q;
+    assign own_line = ((state == S_IDLE) & cpu_sel) | retry;
+
+    // In S_CHECK, hit_q = 1 means hit = 1 (the same tag, read at the same index, not
+    // written since); hit_q = 0 with hit = 1 is a guess that went wrong: try again.
+    assign cpu_ready = (state == S_CHECK) & hit_q & ~wtw_q;
     assign cpu_rline = line_q;
     assign cpu_rdata = (word == 2'd0) ? line_q[31:0]  : (word == 2'd1) ? line_q[63:32] :
                        (word == 2'd2) ? line_q[95:64] :                   line_q[127:96];
@@ -258,7 +294,7 @@ module cache #(
             tag_wd = 0;
         end
         S_CHECK:                           // a write hit: the bytes in, the line dirty
-            if (cpu_sel & hit & we_q & ~wt_wait) begin   // (clean if it goes through)
+            if (cpu_sel & hit_q & we_q & ~wtw_q) begin   // (clean if it goes through)
                 data_we = 1'b1;
                 tag_we  = 1'b1;
                 data_wd = merged;
@@ -278,6 +314,14 @@ module cache #(
     always @(posedge clk) begin
         if (data_we) data_ram[index]  <= data_wd;
         if (tag_we)  tag_ram[tag_wa]  <= tag_wd;
+    end
+
+    always @(posedge clk) begin
+        rd_q     <= rd_index;
+        rd_wr_q  <= tag_we & (tag_wa == rd_index);
+        hit_q    <= start & e_hit;
+        wtw_q    <= start & e_wtw;
+        filled_q <= (state == S_FILL) & mem_ack;
     end
 
     // ---- the states
@@ -311,9 +355,11 @@ module cache #(
             S_CHECK:
                 if (!cpu_sel)
                     state <= S_IDLE;           // the processor gave up
+                else if (hit & ~hit_q)
+                    state <= S_IDLE;           // the early tag was the wrong one: again
                 else if ((hit & ~we_q) | (hit & we_q & ~through))
                     state <= S_IDLE;           // done
-                else if (hit & ~wt_wait) begin // a write in the region: into the buffer
+                else if (hit & ~wtw_q) begin   // a write in the region: into the buffer
                     wc_line  <= merged;
                     wc_addr  <= {tag, index};
                     wc_valid <= 1'b1;

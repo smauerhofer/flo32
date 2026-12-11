@@ -65,6 +65,12 @@ module membus #(
     output wire [127:0] line_data,
     output wire         line_ready,
 
+    // what comes next (for the cache's early tag): stage 3's load or store, and where
+    // fetch would read now (its PC)
+    input  wire         d_next,
+    input  wire [31:0]  d_next_addr,
+    input  wire [31:4]  f_next_addr,
+
     // slave: the cache
     output wire         c_sel,
     output wire         c_we,
@@ -73,6 +79,7 @@ module membus #(
     output wire [31:0]  c_wdata,
     input  wire [127:0] c_rline,
     input  wire         c_ready,
+    output wire [22:4]  c_hint,         // the line of the access that comes next (a guess)
 
     // slave: the I/O
     output wire         io_sel,
@@ -99,6 +106,17 @@ module membus #(
     wire [31:0]  b_addr  = (grant == DATA) ? d_addr : {line_addr, 4'b0000};
     wire [3:0]   b_be    = d_be;
     wire [31:0]  b_wdata = d_wdata;
+
+    // the guess for the cache (see ../../cache/cache.v, timing): whose access starts
+    // next, in the bus's order (stage 4 before fetch). A master that asks and does not
+    // have the bus is next; else stage 3's load or store (x_addr at the next edge);
+    // else fetch, waiting or about to ask for its PC's line. Only for the tag RAM's
+    // read address: a wrong guess costs 2 ticks, nothing more.
+    wire        d_wait = d_sel & (owner != DATA);
+    wire        f_wait = line_sel & (owner != FETCH);
+    assign c_hint = d_wait ? d_addr[22:4] :
+                    d_next ? d_next_addr[22:4] :
+                    f_wait ? line_addr[22:4] : f_next_addr[22:4];
 
     // ================================================================ which slave
     wire to_sdram = (b_addr[31:23] == 9'd0);

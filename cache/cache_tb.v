@@ -42,7 +42,17 @@ module cache_tb;
     wire [1:0]  sd_ba;
     wire [31:0] sd_dq;
 
+    // the guess of the next line (hint_addr): sometimes right (set a tick before the
+    // access), else random, so both the early hit and the retry are tested
+    reg  [22:4] hint = 0;
+    integer     retries = 0, early = 0;
+    always @(posedge clk) begin
+        if (dut.retry & dut.hit) retries = retries + 1;   // (a miss is no retry)
+        if (cpu_ready) early = early + 1;
+    end
+
     cache #(.CLK_MHZ(CLK_MHZ)) dut (
+        .hint_addr(hint),
         .clk(clk), .reset(reset),
         .cpu_sel(cpu_sel), .cpu_we(cpu_we), .cpu_be(cpu_be), .cpu_addr(cpu_addr),
         .cpu_wdata(cpu_wdata), .cpu_rdata(cpu_rdata), .cpu_ready(cpu_ready),
@@ -81,6 +91,11 @@ module cache_tb;
     task access(input we, input [22:0] a, input [3:0] be, input [31:0] wd,
                 output [31:0] rd);
         begin
+            if ($random(seed) & 1) begin           // the right guess, a tick early
+                hint <= a[22:4];
+                @(posedge clk);
+            end else
+                hint <= $random(seed);
             cpu_sel   <= 1;
             cpu_we    <= we;
             cpu_addr  <= a;
@@ -180,6 +195,7 @@ module cache_tb;
         end
         $display("random traffic: %0d accesses in %0.1f us, %0d errors so far",
                  OPS, ($realtime - t0) / 1000.0, errors);
+        $display("early tag: %0d accesses answered, %0d guesses tried again", early, retries);
 
         // ---- idle: the refresh must go on without the processor
         repeat (100 * CLK_MHZ) @(posedge clk);

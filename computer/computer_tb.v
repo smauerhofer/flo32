@@ -476,8 +476,15 @@ module computer_tb;
         $display("%0d bytes on the serial port, %0d video fetches, SDRAM: %0d reads, %0d writes, %0d refreshes",
                  n_got, fetches, chip.reads, chip.writes, chip.refreshes);
         $display("simulated %0.2f ms", $time / 1.0e6);
+        $display("cache: %0d answered, %0d with a wrong early tag (tried again)", c_ready_n, c_retry_n);
         if (errors == 0) $display("PASS");
         else             $display("FAIL: %0d errors", errors);
         $finish;
+    end
+    // the cache's early tag (../cache/cache.v, timing): how often the guess was wrong
+    integer c_ready_n = 0, c_retry_n = 0;
+    always @(posedge clk) begin
+        if (dut.memory.cache.cpu_ready)                         c_ready_n = c_ready_n + 1;
+        if (dut.memory.cache.retry & dut.memory.cache.hit)      c_retry_n = c_retry_n + 1;
     end
 endmodule

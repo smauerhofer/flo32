@@ -59,6 +59,11 @@ module memsys #(
     output wire [127:0] line_data,
     output wire         line_ready,
 
+    // what comes next, for the cache's early tag (see membus.v)
+    input  wire         d_next,
+    input  wire [31:0]  d_next_addr,
+    input  wire [31:4]  f_next_addr,
+
     // ---- the I/O devices
     output wire         io_sel,
     output wire         io_we,
@@ -95,6 +100,7 @@ module memsys #(
     wire [31:0]  c_wdata;
     wire [127:0] c_rline;
     wire         c_ready;
+    wire [22:4]  c_hint;
 
     membus #(
         .BRAM_BASE(BRAM_BASE), .BRAM_BITS(BRAM_BITS), .BRAM_INIT(BRAM_INIT)
@@ -104,8 +110,9 @@ module memsys #(
         .d_rdata(d_rdata), .d_ready(d_ready),
         .line_sel(line_sel), .line_addr(line_addr), .line_data(line_data),
         .line_ready(line_ready),
+        .d_next(d_next), .d_next_addr(d_next_addr), .f_next_addr(f_next_addr),
         .c_sel(c_sel), .c_we(c_we), .c_be(c_be), .c_addr(c_addr), .c_wdata(c_wdata),
-        .c_rline(c_rline), .c_ready(c_ready),
+        .c_rline(c_rline), .c_ready(c_ready), .c_hint(c_hint),
         .io_sel(io_sel), .io_we(io_we), .io_be(io_be), .io_addr(io_addr),
         .io_wdata(io_wdata), .io_rdata(io_rdata), .io_ready(io_ready)
     );
@@ -118,6 +125,7 @@ module memsys #(
         .clk(clk), .clk_sdram(clk_sdram), .reset(reset),
         .cpu_sel(c_sel), .cpu_we(c_we), .cpu_be(c_be), .cpu_addr(c_addr),
         .cpu_wdata(c_wdata), .cpu_rdata(), .cpu_rline(c_rline), .cpu_ready(c_ready),
+        .hint_addr(c_hint),
         .vid_req(vid_req), .vid_addr(vid_addr), .vid_count(vid_count),
         .vid_word(vid_word), .vid_valid(vid_valid), .vid_ack(vid_ack),
         .O_sdram_clk(O_sdram_clk), .O_sdram_cke(O_sdram_cke), .O_sdram_cs_n(O_sdram_cs_n),

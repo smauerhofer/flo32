@@ -124,6 +124,8 @@ module computer #(
     wire [7:0]   irq_num, irq_ack_num;
     wire [15:0]  irq_live;          // the lines now: execute checks the one it takes
 
+    wire         data_next;         // the next load or store (a guess, for the cache)
+    wire [31:0]  data_next_addr;
     cpu #(.RESET_PC(32'hF000_0000), .VEC_RESET(32'hF000_0000)) processor (
         .clk(clk), .reset(reset), .irq(irq), .irq_num(irq_num), .irq_live(irq_live),
         .irq_ack(irq_ack), .irq_ack_num(irq_ack_num),
@@ -131,6 +133,7 @@ module computer #(
         .line_ready(line_ready),
         .data_sel(data_sel), .data_we(data_we), .data_be(data_be), .data_addr(data_addr),
         .data_wdata(data_wdata), .data_rdata(data_rdata), .data_ready(data_ready),
+        .data_next(data_next), .data_next_addr(data_next_addr),
         .pc(pc), .t(), .s(), .r(), .l(), .psp(), .rsp(), .fp(), .flags(), .ie()
     );
 
@@ -152,6 +155,7 @@ module computer #(
         .d_wdata(data_wdata), .d_rdata(data_rdata), .d_ready(data_ready),
         .line_sel(line_sel), .line_addr(line_addr), .line_data(line_data),
         .line_ready(line_ready),
+        .d_next(data_next), .d_next_addr(data_next_addr), .f_next_addr(pc[31:4]),
         .io_sel(io_sel), .io_we(io_we), .io_be(io_be), .io_addr(io_addr),
         .io_wdata(io_wdata), .io_rdata(io_rdata), .io_ready(io_ready),
         .vid_req(vmem_req), .vid_addr(vmem_addr), .vid_count(vmem_count),

@@ -68,6 +68,7 @@ module memsys_tb;
         .d_rdata(d_rdata), .d_ready(d_ready),
         .line_sel(line_sel), .line_addr(line_addr), .line_data(line_data),
         .line_ready(line_ready),
+        .d_next(1'b0), .d_next_addr(32'h0), .f_next_addr(line_addr),
         .io_sel(io_sel), .io_we(io_we), .io_be(io_be), .io_addr(io_addr),
         .io_wdata(io_wdata), .io_rdata(io_rdata), .io_ready(io_ready),
         .vid_req(vid_req), .vid_addr(vid_addr), .vid_count(vid_count),

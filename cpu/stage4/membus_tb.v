@@ -56,8 +56,9 @@ module membus_tb;
         .d_rdata(d_rdata), .d_ready(d_ready),
         .line_sel(line_sel), .line_addr(line_addr), .line_data(line_data),
         .line_ready(line_ready),
+        .d_next(1'b0), .d_next_addr(32'h0), .f_next_addr(line_addr),
         .c_sel(c_sel), .c_we(c_we), .c_be(c_be), .c_addr(c_addr), .c_wdata(c_wdata),
-        .c_rline(c_rline), .c_ready(c_ready),
+        .c_rline(c_rline), .c_ready(c_ready), .c_hint(),
         .io_sel(io_sel), .io_we(io_we), .io_be(io_be), .io_addr(io_addr),
         .io_wdata(io_wdata), .io_rdata(io_rdata), .io_ready(io_ready)
     );

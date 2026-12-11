@@ -668,7 +668,8 @@ against a reference running one instruction at a time.
   fetch can run a program from it. 8 KB = 4 block RAMs. Answers 1 tick after sel.
   It can be loaded with the FPGA from a `$readmemh` file (parameter `BRAM_INIT`).
 - A cache hit or a block RAM access takes 2 ticks, so every load or store stalls at
-  least 1 tick.
+  least 1 tick. The cache's tag is read a tick early, for the access the bus guesses
+  comes next (`c_hint`); a wrong guess adds 2 ticks (see Timing).
 
 - `memsys.v` is the memory system that stage 4 and fetch reach: the bus (with the
   block RAM) and the cache with the SDRAM controller under it, on the SDRAM range;
@@ -726,9 +727,10 @@ Two changes:
   or come from a device: see execute.v).
 
 Measured with yosys 0.71 / nextpnr-himbaechel (YoWASP), the same sources, default
-seed: `cpu_clk` **50.38 -> 66.92 MHz** (the pixel clock 82.7 -> 127.7 MHz). The
-critical path is now execute's own: forwarding -> the ALU's adder -> the condition
-(`cnd`) -> the jump. Tests: irq_tb (8,231 INTR taken, 147 turned down, 3,990 nested),
+seed, routed: `cpu_clk` **71.95 -> 79.35 MHz** (after placement, before routing, the
+estimates were 50.38 -> 66.92 MHz: only the routed numbers count). The critical path
+is now execute's own: forwarding -> the ALU's adder -> the condition (`cnd`) -> the
+jump. Tests: irq_tb (8,231 INTR taken, 147 turned down, 3,990 nested),
 execute_tb, lisp_tb, lith_tb, loop_tb, iodec_tb pass.
 
 With the Windows OSS CAD Suite (`make board`, the routed numbers, the last of the two
@@ -737,8 +739,21 @@ With the Windows OSS CAD Suite (`make board`, the routed numbers, the last of th
 about 30 % to spare. Its critical path (18.3 ns, 8.8 of it routing) is now the stall
 network: the cache's tag RAM -> hit / `through` -> the memory bus's owner ->
 `mem_stall` / `advance` -> execute's holds (`irq_q`, `e_wait`) -> fetch -> decode's
-next step. The interrupt controller and the stack limits are off it. 63 MHz would
-need `mem_stall` from a register (see below).
+next step. The interrupt controller and the stack limits are off it.
+
+**2026-12-11, the cache's tag a tick early** (`../cache/cache.v`, timing). The hit is
+worked out in S_IDLE and `cpu_ready` comes from registers (`hit_q`, `wtw_q`), so the
+tag RAM's output (2.3 ns) and the compare leave the stall path; a hit still takes 2
+ticks. The tag RAM reads, while no access starts, the line of the access that comes
+next as the bus guesses it (`c_hint`, membus.v: a master waiting for the bus, else
+stage 3's load or store, `n_mem` / `n_addr` from execute, the address x_addr gets,
+else fetch's PC). A wrong guess costs 2 ticks (S_CHECK answers nothing, S_IDLE again);
+after a fill the line is known (`filled_q`). Tests: cache_tb (half the guesses right,
+half random), membus_tb, memsys_tb, computer_tb pass; in computer_tb 107 of 37,331
+cache accesses had a wrong guess (0.3 %). YoWASP, default seed, routed: 79.35 -> 68.46
+MHz, the critical path in execute (the stack registers -> forwarding -> the
+condition, 14.6 ns), not the memory path: with one seed that is within the placer's
+spread. The Windows build decides (before: 54.53 MHz, the stall path critical).
 
 **Earlier** (`timing/core.v`: the five stages with two 8 KB block RAMs, `make timing` in
 `timing`; yosys 0.71, nextpnr-himbaechel, three seeds): 54.6 .. 56.8 MHz after the
