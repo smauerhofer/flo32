@@ -245,7 +245,7 @@ module execute_tb;
         .d_jump(d_jump), .d_cond(d_cond), .d_tgt(d_tgt), .d_trap(1'b0), .d_hl_we(1'b0), .d_loop(1'b0),
         .d_vec(1'b0), .d_hw(1'b0), .d_ie(2'b00), .d_vec_we(1'b0), .d_rti(1'b0), .d_ralt(1'b0), .d_walt(1'b0),   // INTR, EXC, I, VEC: in stage2/decode_tb.v
         .d_lim_we(4'h0), .d_chk(2'b00), .d_wait(1'b0), .d_pc(32'h0), // the stack limits, WAIT: there too
-        .irq(1'b0), .irq_num(8'h0),                                  // and ../irq_tb.v
+        .irq(1'b0), .irq_num(8'h0), .irq_live(16'h0),                                  // and ../irq_tb.v
         .advance(advance),
         .mem_stall(mem_stall),
         .x_valid(x_valid), .x_load(x_load), .x_store(x_store), .x_size(x_size),

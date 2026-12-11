@@ -445,13 +445,13 @@ With each instruction decode gives the two operands (`d_a_*`, `d_b_*`) and a
 | `d_hl_we` | HLIM = r |
 | `d_vec_we` | VEC = r (bits 9..0 dropped) |
 | `d_vec` | INTR, EXC: a jump to {VEC[31:10], operand A[9:0]} with the push of R and R = `d_imm` |
-| `d_hw` | an INTR injected for a device: taken only if `irq`, E and `irq_num` still say so (then E = 0, I = 1, its push on the interrupts' RSP, R = {the old I, `d_imm`[30:0]}); else no effect but a jump to `d_imm` |
+| `d_hw` | an INTR injected for a device: taken only if `irq`, E and `irq_num` still say so and its line still asks (`irq_live`[k], k = `irq_num` - 16) (then E = 0, I = 1, its push on the interrupts' RSP, R = {the old I, `d_imm`[30:0]}); else no effect but a jump to `d_imm` |
 | `d_ie` | E = 0 (CLRE), 1 (SETE, RTI) or r[4] (POPF) |
 | `d_rti` | RTI: the jump to operand A (R) with bit 31 cleared, I = A[31] |
 | `d_ralt`, `d_walt` | the register of stage 3 read / written (or the `stackregs` op's) is an i-name: the other bank (I xor it) |
 | `d_lim_we` | PSPL, PSPH, RSPL, RSPH, LSPL, LSPH = r (one bit each) |
 | `d_chk` | the stack check: bit 0 of the instruction's own push / pop / ENTER / LEAVE, bit 1 of a later pop of PSP (CONS, LPUSH step 0), bit 2 of a later pop of LSP (LPOP step 0). When it fails, nothing takes effect (`act` = 0) and a redirect goes back to `d_pc` with `redirect_exc_n` = 8 .. 13 |
-| `d_wait` | WAIT: stage 3 holds (as a load-use wait, `forward`'s `hold`) until `irq` (a tick late) is 1 |
+| `d_wait` | WAIT: stage 3 holds (as a load-use wait, `forward`'s `hold`) until `irq` is 1 (through `irq_q`: two ticks after the line, one in the controller) |
 | `d_pc` | the instruction's address (for the stack check) |
 
 The table of control words for every instruction is in `stage3/execute_tb.v` (the
@@ -470,9 +470,15 @@ part that plays decode); the real decode will make the same.
 
 ### The interrupt controller (`irqc.v`)
 
-Eight lines from the devices (levels), MASK, and the in-service bits ISR: the
+Sixteen lines from the devices (levels), MASK, and the in-service bits ISR: the
 processor is offered the line of the highest priority (lowest number) that asks, is
 not masked, and is above every line in service (`irq`, `irq_num` = 16 + the line).
+`irq` and `irq_num` come from registers (since 2026-12-11, see Timing), worked out
+from the lines and ISR of this tick and the MASK after this edge: a MASK write counts
+at once, a line or an EOI a tick later. `live` (`irq_live` in cpu.v) is the lines as
+they are now; execute takes INTR 16 + k only while line k still asks, so a device
+served in that tick is not interrupted for nothing. An INTR taken sets ISR at the
+edge that also clears E, so the tick-old `irq` cannot start it twice.
 `irq_ack` from execute puts the line in service; a write to EOI takes the highest
 one in service out. So handlers can nest by priority (see isa.md). Registers: +0
 PENDING, +4 MASK, +8 NUMBER, +12 ISR / EOI. A write must reach it once per access
@@ -707,7 +713,27 @@ Target clock: **42 MHz** (23.8 ns), 126 / 3 (see Clocks). It was 63 MHz (126 / 2
 the core does not reach that now (below), so the computer is brought up at 42 MHz
 first. Going to 63 MHz later changes only the clock and `CLK_MHZ`, not the CPU.
 
-**Now** (`timing/core.v`: the five stages with two 8 KB block RAMs, `make timing` in
+**2026-12-11, the whole computer** (`make board`). The Windows OSS CAD Suite build
+gave 51.07 MHz for `cpu_clk`; its critical path (19.6 ns, 10.2 of it routing) began
+in the interrupt controller: ISR -> the priority logic (two adders: `top`, `top - 1`)
+-> `irq` / `irq_num` -> execute's INTR check (`refuse`) -> `act` -> the enables of
+stage 3, ending on the stack limits (`lim[0]`), with a 1.9 ns route across the chip.
+Two changes:
+- `irqc.v` gives `irq` / `irq_num` from registers (the priority with one subtraction,
+  `~isr & (isr - 1)`); execute checks the live line (`irq_live`) before it takes an
+  INTR (see the interrupt controller);
+- the limits, HLIM and VEC are written without `act` (their writers never push, pop
+  or come from a device: see execute.v).
+
+Measured with yosys 0.71 / nextpnr-himbaechel (YoWASP), the same sources, default
+seed: `cpu_clk` **50.38 -> 66.92 MHz** (the pixel clock 82.7 -> 127.7 MHz). The
+critical path is now execute's own: forwarding -> the ALU's adder -> the condition
+(`cnd`) -> the jump. Tests: irq_tb (8,231 INTR taken, 147 turned down, 3,990 nested),
+execute_tb, lisp_tb, lith_tb, loop_tb, iodec_tb pass. 42 MHz now has about 37 % to
+spare; 63 MHz is within reach of the computer as a whole (to be confirmed with the
+Windows nextpnr, whose numbers run lower).
+
+**Earlier** (`timing/core.v`: the five stages with two 8 KB block RAMs, `make timing` in
 `timing`; yosys 0.71, nextpnr-himbaechel, three seeds): 54.6 .. 56.8 MHz after the
 LISP opcodes and the short result path of execute (49 .. 52 MHz before that, the
 same with and without the LISP opcodes). So 42 MHz has about 25 % to spare. The

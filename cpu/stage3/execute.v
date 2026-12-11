@@ -234,6 +234,7 @@ module execute #(
     // ---- the interrupt request (for the check of an injected INTR)
     input  wire        irq,
     input  wire [7:0]  irq_num,
+    input  wire [15:0] irq_live,       // the controller's lines now: line k = INTR 16 + k
 
     output wire        advance,        // stage 3 takes decode's instruction at the edge
 
@@ -363,8 +364,11 @@ module execute #(
     reg        ie_r;                    // E (below)
     reg        in_r;                    // I (below): the bank in use
     reg [31:10] vec_r;                  // VEC (below)
-    // an INTR from fetch: taken only if the interrupt is still wanted (see d_hw)
-    wire refuse = e_hw & !(irq & ie_r & (irq_num == e_a[9:2]));
+    // an INTR from fetch: taken only if the interrupt is still wanted (see d_hw). irq
+    // and irq_num come from registers in the controller (a tick old, for timing);
+    // irq_live[k] says that line k still asks now (its device may have just been
+    // served), so a request that went away in that tick is not taken
+    wire refuse = e_hw & !(irq & ie_r & (irq_num == e_a[9:2]) & irq_live[e_a[5:2]]);
 
     // UNEXT, NEXT2, NEXT3: the counter (operand B) is not 0: branch, write counter - 1,
     // and no load or stack op (they pop R when the loop ends). When it is 0: no
@@ -423,15 +427,24 @@ module execute #(
     reg [31:0] hlim_r;
     always @(posedge clk)
         if (reset)                  hlim_r <= 32'h0;
-        else if (go & act & e_hl_we) hlim_r <= rs;
+        else if (go & e_hl_we)       hlim_r <= rs;      // (no act: see the limits)
     assign hlim = hlim_r;
 
     // VEC: the vector table, 1 KB aligned (bits 9..0 are 0)
     always @(posedge clk)
         if (reset)                  vec_r <= VEC_RESET[31:10];
-        else if (go & act & e_vec_we) vec_r <= rs[31:10];
+        else if (go & e_vec_we)       vec_r <= rs[31:10];   // (no act: see the limits)
     assign vec = {vec_r, 10'h000};
 
+    // The limits, HLIM and VEC are written without act (2026-12-11, for timing: act
+    // waits for the stack check and the INTR check, the slowest signals of the stage,
+    // and it went across the chip to these 300 flip-flops). That changes nothing: the
+    // instructions that write them (MOVR, xR, ADDI2, INCR, ADD2, MOV2 to a register of
+    // stage 3: s3_write in ../stage2/decoder.v) push and pop nothing, so d_chk = 0 and
+    // they never fail the stack check, and they are never an INTR from a device (d_hw),
+    // the only instruction that is turned down. An instruction that writes one of them
+    // must stay so: if one ever pushes or pops, put act back here.
+    //
     // PSPL, PSPH, RSPL, RSPH: the limits of the stacks, bit 0 = the check on; two sets,
     // lim_b[0 .. 3] bank 0, lim_b[4 .. 7] bank 1. lim_r: the bank in use (the check),
     // lim_s: the bank an instruction reads (I xor d_ralt)
@@ -443,7 +456,7 @@ module execute #(
             reg [31:0] v;
             always @(posedge clk)
                 if (reset)                                                  v <= 32'h0;
-                else if (go & act & e_lim_we[li % 4] & (lim_wb == (li / 4)))  v <= rs;
+                else if (go & e_lim_we[li % 4] & (lim_wb == (li / 4)))        v <= rs;   // (no act: see above)
             assign lim_b[li] = v;
         end
     endgenerate
@@ -466,7 +479,7 @@ module execute #(
     reg [31:0] lspl_r, lsph_r;
     always @(posedge clk)
         if (reset)                        begin lspl_r <= 32'h0; lsph_r <= 32'h0; end
-        else if (go & act) begin
+        else if (go) begin                                                 // (no act: see the limits)
             if (e_lim_we[4]) lspl_r <= rs;
             if (e_lim_we[5]) lsph_r <= rs;
         end

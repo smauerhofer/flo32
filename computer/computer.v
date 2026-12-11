@@ -122,9 +122,10 @@ module computer #(
 
     wire         irq, irq_ack;      // the interrupt controller (in iodec.v) and back
     wire [7:0]   irq_num, irq_ack_num;
+    wire [15:0]  irq_live;          // the lines now: execute checks the one it takes
 
     cpu #(.RESET_PC(32'hF000_0000), .VEC_RESET(32'hF000_0000)) processor (
-        .clk(clk), .reset(reset), .irq(irq), .irq_num(irq_num),
+        .clk(clk), .reset(reset), .irq(irq), .irq_num(irq_num), .irq_live(irq_live),
         .irq_ack(irq_ack), .irq_ack_num(irq_ack_num),
         .line_sel(line_sel), .line_addr(line_addr), .line_data(line_data),
         .line_ready(line_ready),
@@ -210,7 +211,7 @@ module computer #(
         .irq_lines({rtc_irq, 1'b0, ext_irq[3], timer1_irq, ext_irq[2], kbd_irq, ext_irq[1],
                     uart1_irq, ext_irq[0], uart_irq, 1'b0, eth_irq, timer0_irq, audio_irq,
                     frame_irq, line_irq}),
-        .irq(irq), .irq_num(irq_num), .irq_ack(irq_ack), .irq_ack_num(irq_ack_num)
+        .irq(irq), .irq_num(irq_num), .irq_live(irq_live), .irq_ack(irq_ack), .irq_ack_num(irq_ack_num)
     );
 
     uart #(.DIV_INIT(UART_DIV)) serial (

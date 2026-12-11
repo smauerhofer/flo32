@@ -32,6 +32,7 @@ module cpu #(
     input  wire         reset,          // synchronous, active high
     input  wire         irq,            // a device wants an interrupt
     input  wire [7:0]   irq_num,        // its number (the vector)
+    input  wire [15:0]  irq_live,       // the controller's lines now (execute's last check)
     output wire         irq_ack,        // that INTR is taken (for one tick) ...
     output wire [7:0]   irq_ack_num,    // ... with this number: the controller marks it in service
 
@@ -167,7 +168,7 @@ module cpu #(
         .d_jump(d_jump), .d_cond(d_cond), .d_tgt(d_tgt), .d_trap(d_trap), .d_hl_we(d_hl_we), .d_loop(d_loop),
         .d_vec(d_vec), .d_hw(d_hw), .d_ie(d_ie), .d_vec_we(d_vec_we), .d_rti(d_rti), .d_ralt(d_ralt), .d_walt(d_walt),
         .d_lim_we(d_lim_we), .d_chk(d_chk), .d_wait(d_wait), .d_pc(d_pc),
-        .irq(irq), .irq_num(irq_num),
+        .irq(irq), .irq_num(irq_num), .irq_live(irq_live),
         .advance(advance), .mem_stall(mem_stall),
         .x_valid(x_valid), .x_load(x_load), .x_store(x_store), .x_size(x_size),
         .x_signed(x_signed), .x_addr(x_addr), .x_wdata(x_wdata), .x_wen(x_wen),

@@ -202,6 +202,7 @@ module iodec #(
     input  wire [15:0] irq_lines,      // the devices' irq (see above); line 14 is ours
     output wire        irq,            // to the processor
     output wire [7:0]  irq_num,
+    output wire [15:0] irq_live,       // the lines now (execute's last check)
     input  wire        irq_ack,        // from the processor: it takes vector irq_ack_num
     input  wire [7:0]  irq_ack_num
 );
@@ -256,7 +257,7 @@ module iodec #(
     wire [15:0] lines = {irq_lines[15], btn_irq, irq_lines[13:0]};
     irqc controller (
         .clk(clk), .reset(reset), .lines(lines),
-        .irq(irq), .irq_num(irq_num), .ack(irq_ack), .ack_num(irq_ack_num),
+        .irq(irq), .irq_num(irq_num), .live(irq_live), .ack(irq_ack), .ack_num(irq_ack_num),
         .io_sel(sel & is_irqc & !here_ready_w), .io_we(io_we), .io_be(io_be),
         .io_addr(io_addr[3:2]), .io_wdata(io_wdata), .io_rdata(irqc_rdata)
     );

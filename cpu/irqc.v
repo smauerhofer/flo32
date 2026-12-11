@@ -26,11 +26,24 @@
 //   irq     = 1 while a line asks, its MASK bit is 1, and it is of a higher priority
 //             than every line in service
 //   irq_num = 16 + the lowest such line
+//   live    = the lines as they are now (for execute's last check, below)
+//
+// irq and irq_num come from registers (2026-12-11, for timing: before, the priority
+// logic ran combinationally from ISR into execute's enables and was the CPU clock's
+// critical path). They are worked out from the lines and ISR of this tick and the
+// MASK of the next one (a MASK write counts at once), so they are a tick late only
+// for a change of a line or of ISR:
+//   - a line that starts asking, an EOI: the interrupt comes a tick later (harmless)
+//   - an INTR taken (ISR set): irq still shows that line for a tick, but taking it
+//     cleared E at the same edge, so nothing takes it again
+//   - a line that stops asking (its device was served): execute checks live[k]
+//     itself before it takes INTR 16 + k, so a request that went away is not taken
 //
 // ---------------------------------------------------------------- the registers
 //   +0   PENDING  read: the lines that ask now (bit k = line k), whatever MASK and ISR say
 //   +4   MASK     bit k = 1: line k may interrupt. Read: as written. After reset 0.
 //   +8   NUMBER   read: the vector the processor is offered now (16 + k), 0 if none
+//                  (irq_num: as of the last edge)
 //   +12  ISR      read: the lines in service. Write (any value): EOI.
 //
 // The bus: io_sel with io_we, io_be, io_addr (bits 3..2 of the address) and io_wdata;
@@ -45,8 +58,9 @@ module irqc (
     input  wire [15:0] lines,          // 1 = the device asks
 
     // ---- the processor
-    output wire        irq,
+    output reg         irq,
     output reg  [7:0]  irq_num,
+    output wire [15:0] live,           // the lines now (execute checks the one it takes)
     input  wire        ack,            // a device's INTR taken at this edge
     input  wire [7:0]  ack_num,        // its number
 
@@ -61,18 +75,30 @@ module irqc (
     reg  [15:0] mask;
     reg  [15:0] isr;
 
-    // the lines of a higher priority than the highest one in service: those below its bit
-    wire [15:0] top     = isr & (~isr + 16'd1);        // the lowest bit of ISR set, one-hot
-    wire [15:0] allowed = (isr == 16'd0) ? 16'hFFFF : (top - 16'd1);
-    wire [15:0] wants   = lines & mask & allowed;
+    // MASK after this edge (a write counts at once)
+    wire        mask_w0 = io_sel & io_we & (io_addr == 2'd1) & io_be[0];
+    wire        mask_w1 = io_sel & io_we & (io_addr == 2'd1) & io_be[1];
+    wire [15:0] mask_n  = {mask_w1 ? io_wdata[15:8] : mask[15:8],
+                           mask_w0 ? io_wdata[7:0]  : mask[7:0]};
 
-    assign irq = |wants;
+    // the lines of a higher priority than the highest one in service: those below the
+    // lowest bit of ISR set (all 16 when none is): one subtraction, no special case
+    wire [15:0] top     = isr & (~isr + 16'd1);        // the lowest bit of ISR set, one-hot (EOI)
+    wire [15:0] allowed = ~isr & (isr - 16'd1);
+    wire [15:0] wants   = lines & mask_n & allowed;
+
+    reg  [7:0]  num_n;
     integer k;
     always @* begin
-        irq_num = 8'd0;
+        num_n = 8'd0;
         for (k = 15; k >= 0; k = k - 1)
-            if (wants[k]) irq_num = 8'd16 + k;
+            if (wants[k]) num_n = 8'd16 + k;
     end
+    always @(posedge clk) begin
+        irq     <= !reset & (|wants);
+        irq_num <= reset ? 8'd0 : num_n;
+    end
+    assign live = lines;
 
     // a device's INTR taken: its line in service (only vectors 16 .. 31 are lines)
     wire [15:0] taken = (ack && ack_num[7:4] == 4'b0001) ? (16'd1 << ack_num[3:0]) : 16'd0;
@@ -83,8 +109,7 @@ module irqc (
             mask <= 16'h0000;
             isr  <= 16'h0000;
         end else begin
-            if (io_sel & io_we & (io_addr == 2'd1) & io_be[0]) mask[7:0]  <= io_wdata[7:0];
-            if (io_sel & io_we & (io_addr == 2'd1) & io_be[1]) mask[15:8] <= io_wdata[15:8];
+            mask <= mask_n;
             isr <= (eoi ? (isr & ~top) : isr) | taken;
         end
 

@@ -203,7 +203,10 @@ display's frame interrupt (vector 17) counts the frames in the word `frames`.
 ## Interrupts
 
 The interrupt controller (`../cpu/irqc.v`, in `iodec.v`) has 16 lines; line k is
-vector 16 + k, and the lower the line, the higher its priority:
+vector 16 + k, and the lower the line, the higher its priority. Its request to the
+processor (`irq`, `irq_num`) comes from registers, for timing; the lines themselves
+also go to the processor (`irq_live`), which takes an interrupt only while its line
+still asks (see `../cpu/cpu.md`, the interrupt controller):
 
 | line | vector | device | how its handler serves it |
 |------|--------|--------|---------------------------|

@@ -204,9 +204,10 @@ module irq_tb_system #(
     wire         ie;
     wire         irq, irq_ack;
     wire [7:0]   irq_num, irq_ack_num;
+    wire [15:0]  irq_live;
 
     cpu #(.RESET_PC(32'h0), .VEC_RESET(32'h0)) processor (
-        .clk(clk), .reset(reset), .irq(irq), .irq_num(irq_num),
+        .clk(clk), .reset(reset), .irq(irq), .irq_num(irq_num), .irq_live(irq_live),
         .irq_ack(irq_ack), .irq_ack_num(irq_ack_num),
         .line_sel(line_sel), .line_addr(line_addr), .line_data(line_data),
         .line_ready(line_ready),
@@ -251,7 +252,7 @@ module irq_tb_system #(
     wire [31:0] irqc_rdata;
     irqc irq_ctrl (
         .clk(clk), .reset(reset), .lines({5'b00000, pend}),
-        .irq(irq), .irq_num(irq_num), .ack(irq_ack), .ack_num(irq_ack_num),
+        .irq(irq), .irq_num(irq_num), .live(irq_live), .ack(irq_ack), .ack_num(irq_ack_num),
         .io_sel(irqc_wr), .io_we(1'b1), .io_be(irqc_wbe),
         .io_addr(irqc_wr ? irqc_wa : data_addr[3:2]), .io_wdata(irqc_wd),
         .io_rdata(irqc_rdata)
