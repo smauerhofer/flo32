@@ -13,7 +13,8 @@
 #   make boot-serial PORT=COM4
 #                   start the board again (the bitstream of ../computer, as there) and
 #                   boot build/forth.img over the serial port, then a terminal: what
-#                   you type goes to FORTH (Ctrl-] to stop)
+#                   you type goes to FORTH (Ctrl-] to stop); INSTALL there gets
+#                   build/forth.img too (hold S2 to pass over the flash and the card)
 #   make send PORT=COM4
 #                   only send build/forth.img, to a loader that waits for it
 #   make term PORT=COM4 [SEND=file]
@@ -79,7 +80,7 @@ MEM = ../cpu/stage4/memsys.v ../cpu/stage4/membus.v ../cpu/stage4/bram.v \
 DEV = $(COMP)/iodec.v ../uart/uart.v ../uart/uart_rx.v ../uart/uart_tx.v ../uart/fifo.v \
       ../sdcard/sdcard.v ../audio/audio.v ../keyboard/keyboard.v ../timer/timer.v ../rtc/i2c.v \
       ../extint/extint.v \
-      ../display/video.v ../display/sprites.v $(COMP)/raster.v $(COMP)/tmds.v $(COMP)/hdmi.v \
+      ../display/video.v ../display/sprites.v $(COMP)/raster.v $(COMP)/tmds.v \
       ../net/eth.v ../net/rmii_rx.v ../net/rmii_tx.v ../net/crc32.v
 COMPUTER = $(COMP)/computer.v $(CPU) $(MEM) $(DEV)
 MODELS   = ../cache/sdram_model.v $(COMP)/flash_model.v ../sdcard/sd_model.v \
@@ -142,7 +143,7 @@ $(BUILD)/%.hex: ../display/%.hex
 # ---------------------------------------------------------------- the board
 boot-serial: $(BUILD)/forth.img
 	$(PYTHON) $(COMP)/boot_serial.py --port $(PORT) --bitstream $(COMP)/build/top.fs \
-		--image $(BUILD)/forth.img --wait $(WAIT) --terminal
+		--image $(BUILD)/forth.img --wait $(WAIT) --terminal --send $(BUILD)/forth.img
 
 send: $(BUILD)/forth.img
 	$(PYTHON) $(COMP)/boot_serial.py --port $(PORT) --image $(BUILD)/forth.img --send-only
