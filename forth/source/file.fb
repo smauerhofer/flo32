@@ -532,19 +532,21 @@ VARIABLE S-FORMAT
 @block title="FILE: the words 3" type=part
 // PLAY ( "path" -- ) a sound of the flo32's own format (sound, PCM:
 // 16-bit samples, signed, the low byte first, at SAMPLE-RATE; stereo
-// when its second cell is 2 (SET-SIZE): left, right, left, ...); a
-// key stops it. Between two blocks it is silent for a moment.
+// when its second cell is 2 (SET-SIZE): left, right, left, ...),
+// through a ring of 64 KB and the banks (SND-START): no gaps between
+// the card's blocks; a key stops it
 : PLAY ( "path" -- )
     PARSE-NAME (OPEN) 18 1 ?FORMAT
     DUP E-H @ 2 = >R  DUP E-FIRST @ SWAP E-LEN @   ( u len )
-    STEREO? R@ IF STEREO THEN SOUND-ON  -ROT
+    65536 ALLOCATE THROW  DUP 65536 SND-START  -ROT  ( a u len )
     BEGIN DUP 0> KEY? 0= AND WHILE
         OVER BLOCK OVER 4096 MIN
-        R@ IF 0 ?DO DUP I + @ SOUND-IO ! 4 +LOOP ELSE
-        0 ?DO DUP I + DUP C@ SWAP 1+ C@ 8 LSHIFT OR S16 SAMPLE
-        2 +LOOP THEN DROP
+        R@ IF 0 ?DO DUP I + @ SND-PUT 4 +LOOP ELSE
+        0 ?DO DUP I + DUP C@ SWAP 1+ C@ 8 LSHIFT OR S16
+            DUP SND-PUT2 2 +LOOP THEN DROP
         4096 - SWAP 1+ SWAP
-    REPEAT 2DROP  R> DROP  0= IF MONO THEN ;
+    REPEAT 2DROP  R> DROP
+    KEY? 0= IF SND-WAIT THEN  SND-STOP  FREE THROW ;
 // LS ( "path" -- ) the names in a directory, in columns, a directory's
 // with / after it, then a new line (no path: the current directory;
 // not a directory: -266)

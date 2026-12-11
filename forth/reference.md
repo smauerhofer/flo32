@@ -1,6 +1,6 @@
 # flo32 FORTH word reference
 
-Every word, 802 in all, by vocabulary: FORTH (369), COMPUTER (220), EDITOR (102), FILE (74), ROOT (11), SYSTEM (26).
+Every word, 812 in all, by vocabulary: FORTH (369), COMPUTER (230), EDITOR (102), FILE (74), ROOT (11), SYSTEM (26).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `editor.fs` and `source/file.fb` (the words written in
@@ -288,7 +288,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `PAUSE` | `( -- )` |  | Let the other tasks run (round robin); returns when this task's turn comes again. With no task awake the CPU WAITs for an interrupt. |
 | `PCNT` | `( x -- n )` |  | The number of 1 bits in x, 0 .. 32 (population count). |
 | `PICK` | `( xu .. x0 u -- xu .. x0 xu )` |  | Copy the u-th item (0 PICK = DUP). |
-| `PLAY` | `( "path" -- )` | F | a sound of the flo32's own format (sound, PCM: 16-bit samples, signed, the low byte first, at SAMPLE-RATE; stereo when its second cell is 2 (SET-SIZE): left, right, left, ...); a key stops it. Between two blocks it is silent for a moment. |
+| `PLAY` | `( "path" -- )` | F | a sound of the flo32's own format (sound, PCM: 16-bit samples, signed, the low byte first, at SAMPLE-RATE; stereo when its second cell is 2 (SET-SIZE): left, right, left, ...), through a ring of 64 KB and the banks (SND-START): no gaps between the card's blocks; a key stops it |
 | `POSTPONE` | `( "name" -- )` | I C | Compile the compilation behaviour of name. |
 | `PWD` | `( -- )` | F | the current directory's path |
 | `QUIT` | `( -- )` |  | The interpreter loop: empty the return stack, prompt '> ', read a line, interpret it under CATCH, ' ok'. |
@@ -394,7 +394,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## COMPUTER
 
-220 words.
+230 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -410,6 +410,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `(PROW)` | `( a n row p -- )` | F | a row of pattern p from the string a n: # white (1), + black (16), anything else left as it is |
 | `(RTC-BUF!)` | `( sec min hour day month year -- )` | F | a time and a date into RTC-BUF, as the DS3231's registers 0 .. 6 (24-hour mode; the day of the week 1 Monday .. 7 Sunday; the years 2000 .. 2199) |
 | `(S11)` | `( u -- n )` | F | the low 11 bits of u, signed |
+| `(SND-STEREO)` | `( -- a )` | F | Variable: STEREO was on before SND-START (SND-STOP restores it) |
 | `(SQW-WAIT)` | `( -- f )` | F | wait for the DS3231's next second (SQW falls), 1.25 s at most; false: no tick came (SQW not wired, or not a square wave) |
 | `(TIME!)` | `( sec min hour -- )` | F | set the clock only (TIME! sets the DS3231 too); the second starts now |
 | `(UART1-HEAD)` | `( -- a )` | F | where the handler puts the next byte (S1VARS + 8) |
@@ -558,10 +559,19 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `SD-IO` | `( -- a )` | F | the microSD card: +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE |
 | `SD-READ` | `( addr lba -- ior )` |  | Read the card's 512-byte block lba to addr; ior 0 if it worked. |
 | `SD-WRITE` | `( addr lba -- ior )` |  | Write 512 bytes from addr to the card's block lba. |
+| `SND-EMPTY?` | `( -- f )` | F | the ring is empty: the handler has taken all of it |
+| `SND-PUT` | `( x -- )` | F | a stereo sample (left in bits 15..0, right in bits 31..16) into the ring; waits while it is full |
+| `SND-PUT2` | `( l r -- )` | F | a left and a right sample (-32768 .. 32767 each) into the ring |
+| `SND-ROOM` | `( -- n )` | F | the samples the ring still takes |
+| `SND-START` | `( a u -- )` | F | the ring at a (a cell boundary), u bytes (a power of 2, 4096 at least), empty; the banks start, silent until the ring has samples (STEREO, BLEN 512, SOUND-ON, their interrupt) |
+| `SND-STOP` | `( -- )` | F | the banks stopped (PLAY, their interrupt off), MONO again if it was |
+| `SND-UNDER` | `( -- n )` | F | the samples played as silence since SND-START: the ring was empty |
+| `SND-VARS` | `( -- a )` | F | the ring's state (SNDVARS): +0 its address, +4 its size - 1, +8 its head (SND-PUT), +12 its tail (the handler), +16 the samples of silence |
+| `SND-WAIT` | `( -- )` | F | wait until the ring is empty and its last samples have been played |
 | `SOUND-IO` | `( -- a )` | F | the sound: +0 DATA, +4 STATUS, +8 CTRL (bit 0 the speaker, bit 4 HDMI, bit 5 stereo), +12 DIV, +16 TONE, +20 LEN, +24 BSTATUS, +28 BLEN, +32 READY |
 | `SOUND-OFF` | `( -- )` | F | the tone stopped, the amplifier off (HDMI stays: silent) |
 | `SOUND-ON` | `( -- )` | F | the sound on, where SOUND-OUT says: the amplifier for SPEAKER, the sound in the picture for HDMI (TONE, NOTE do it) |
-| `SOUND-OUT` | `( -- a )` | F | where the sound goes: SPEAKER, HDMI or both (SPEAKER at COLD); SOUND-TO sets it |
+| `SOUND-OUT` | `( -- a )` | F | where the sound goes: SPEAKER, HDMI or both (at COLD HDMI, or SPEAKER while S2 is held); SOUND-TO sets it |
 | `SOUND-TO` | `( n -- )` | F | the sound to SPEAKER, HDMI, both (3) or none (0). HDMI sends the picture as HDMI with the sound in it (from the next frame), at 48,000 samples a second; without it the picture is DVI, as before. The speaker's amplifier stays on if it was and SPEAKER is in n |
 | `SPEAKER` | `( -- n )` | F | for SOUND-TO: the board's speaker |
 | `SPRITE` | `( x y p n -- )` | F | sprite n shows pattern p at x y: on, not flipped, not enlarged |

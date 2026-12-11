@@ -35,7 +35,8 @@ NBUF        = 4
 BTAB        = SYSTEM + $6200    ; for each buffer: its block (-1: none), changed (8 bytes)
 CRC_TAB     = SYSTEM + $6220    ; the CRC-32's table (256 words), made by COLD
 PINS        = SYSTEM + $6620    ; for each buffer: the LOADs reading its text (a word)
-FREE0       = SYSTEM + $6630    ; free, 1.4 KB (up to S1VARS)
+SNDVARS     = SYSTEM + $6630    ; the sound's ring for its banks (SND_..., irq_sound), 32 bytes
+FREE0       = SYSTEM + $6650    ; free, 1.4 KB (up to S1VARS)
 S1VARS      = SYSTEM + $6BE0    ; the second serial port's state (S1_...), 32 bytes
 S1Q         = SYSTEM + $6C00    ; the second serial port's receive queue, 1024 bytes
 S1Q_SIZE    = 1024              ; (the same size as INQ: its index is round with G_QMASK)
@@ -62,6 +63,14 @@ S1_QB       = 4                 ; S1Q: the queue's address
 S1_HEAD     = 8                 ; the handler writes here
 S1_TAIL     = 12                ; UART1-KEY reads here
 S1_LOST     = 16                ; UART1-LOST: the bytes lost, the queue full
+
+; the sound's ring (SNDVARS; SND-START, SND-PUT, ... in editor.fs): irq_sound refills
+; the sample memory's banks from it
+SND_BUF     = 0                 ; the ring's address (a cell boundary)
+SND_MASK    = 4                 ; its size in bytes - 1 (the size a power of 2)
+SND_HEAD    = 8                 ; SND-PUT writes the next sample here (a byte offset)
+SND_TAIL    = 12                ; irq_sound reads the next sample here
+SND_UNDER   = 16                ; samples played as silence: the ring was empty
 ; the mouse: followed by the frame interrupt while D_MOUSE is not 0 (editor.fs: MOUSE-ON)
 D_MOUSE     = 12                ; bit 0: followed, bit 1: sprite 0 is the pointer
 D_MX        = 16                ; MOUSE-X: 0 .. D_XMAX

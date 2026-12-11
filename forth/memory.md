@@ -70,7 +70,8 @@ it, change `SYSTEM` in `memmap.inc`.
 | `6200 - 621F` | 32 B | `BTAB`: for each buffer its block (-1: none) and its state (bit 0 changed, 2: a damaged source block) |
 | `6220 - 661F` | 1 KB | `CRC_TAB`: the CRC-32 table (`crc_init` at `COLD`) |
 | `6620 - 662F` | 16 B | `PINS`: for each buffer the `LOAD`s reading its text (pinned: not taken for another block while not 0) |
-| `6630 - 6BDF` | 1.4 KB | free for now |
+| `6630 - 664F` | 32 B | `SNDVARS`: the sound's ring for its banks: +0 its address, +4 its size - 1, +8 head (`SND-PUT`), +12 tail (its handler, vector 18), +16 the samples played as silence (`SND-UNDER`) |
+| `6650 - 6BDF` | 1.4 KB | free for now |
 | `6BE0 - 6BFF` | 32 B | `S1VARS`: the second serial port's state: +0 its registers (`$FFFF_0100`), +4 the queue's address, +8 head (the handler), +12 tail (`UART1-KEY`), +16 `UART1-LOST` |
 | `6C00 - 6FFF` | 1 KB | `S1Q`: the second serial port's **receive queue**, a ring of 1024 bytes: its handler (vector 24) puts in, `UART1-KEY` takes out |
 | `7000 - 77FF` | 2 KB | the **interrupts' return stack** (iRSP, 512 cells; `I_RSTACK`, empty at `I_R0`) |

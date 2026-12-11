@@ -308,12 +308,15 @@ CTRL bit 0 switches the amplifier on, bit 2 plays the banks. When a bank has bee
 played to its end, its DONE bit in BSTATUS goes to 1 and, with CTRL bit 3 (BIE), the
 sound's irq: the handler fills that bank, writes READY and clears DONE. The irq is
 line 2 of the interrupt controller: vector 18. All the registers are described in `audio.v`.
+The FORTH kernel's handler (`irq_sound` in `../forth/forth.s`) refills the banks from a
+ring in RAM: `SND-START`, `SND-PUT2`, `SND-WAIT`, `SND-STOP`, and `PLAY` for a file.
 
 ### Sound over HDMI
 
 CTRL bit 4 (HDMI) sends the sound down the HDMI cable too, to the TV or the
 monitor's speakers; CTRL bit 0 (ON) is still the board's speaker. So the sound goes to
-the speaker, to HDMI, to both or to none (FORTH: `SPEAKER`, `HDMI`, `SOUND-TO`).
+the speaker, to HDMI, to both or to none (FORTH: `SPEAKER`, `HDMI`, `SOUND-TO`; COLD
+picks HDMI, or the speaker while S2 is held).
 
 With HDMI, `hdmi.v` sends the picture as HDMI instead of DVI, from the next vertical
 blank: a video preamble and guard band before each line of pixels, and in each

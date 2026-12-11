@@ -399,8 +399,8 @@ $776BF0 CONSTANT UART1-LOST
 // channels; the speaker plays left and right mixed. TONE plays a
 // square wave made in the hardware, for a time, while the program goes on; NOTE plays
 // it and waits. SAMPLE puts one sample into the hardware's queue (64 wait) at
-// SAMPLE-RATE. The two banks of the sample memory, for a long sound played by an
-// interrupt, are not used here yet.
+// SAMPLE-RATE. A long sound goes through the two banks of the sample memory, refilled
+// by an interrupt from a ring in RAM (SND-START, SND-PUT, SND-WAIT, SND-STOP).
 
 // LOUDNESS ( -- a ) the height of TONE's square wave: 0 .. 32767 (8000 at COLD)
 VARIABLE LOUDNESS  8000 LOUDNESS !
@@ -408,8 +408,8 @@ VARIABLE LOUDNESS  8000 LOUDNESS !
 1 CONSTANT SPEAKER
 // HDMI ( -- n ) for SOUND-TO: the HDMI cable (the TV or the monitor)
 2 CONSTANT HDMI
-// SOUND-OUT ( -- a ) where the sound goes: SPEAKER, HDMI or both (SPEAKER at COLD);
-// SOUND-TO sets it
+// SOUND-OUT ( -- a ) where the sound goes: SPEAKER, HDMI or both (at COLD HDMI, or
+// SPEAKER while S2 is held); SOUND-TO sets it
 VARIABLE SOUND-OUT  1 SOUND-OUT !
 // SOUND-TO ( n -- ) the sound to SPEAKER, HDMI, both (3) or none (0). HDMI sends the
 // picture as HDMI with the sound in it (from the next frame), at 48,000 samples a
@@ -459,6 +459,56 @@ VARIABLE SOUND-OUT  1 SOUND-OUT !
 // SAMPLE2 ( l r -- ) a stereo sample, left and right (-32768 .. 32767 each), into the
 // queue; waits while it is full (STEREO and SOUND-ON first)
 : SAMPLE2 ( l r -- )  16 LSHIFT SWAP $FFFF AND OR  SOUND-IO ! ;
+
+// ---- the banks: a long sound from a ring in RAM
+// SND-START gives the sound a ring of stereo samples (a cell each: the left sample in
+// bits 15..0, the right one in bits 31..16) and starts the sample memory's banks: the
+// kernel's handler (line 2, vector 18) fills every bank that has been played with the
+// next 512 samples from the ring, silence while it is empty. SND-PUT and SND-PUT2 fill
+// the ring and wait (PAUSE) while it is full; SND-WAIT waits until all of it has been
+// played, SND-STOP ends it. A ring of 64 KB holds 0.34 s at 48 kHz.
+
+// SND-VARS ( -- a ) the ring's state (SNDVARS): +0 its address, +4 its size - 1,
+// +8 its head (SND-PUT), +12 its tail (the handler), +16 the samples of silence
+$776630 CONSTANT SND-VARS
+// (SND-STEREO) ( -- a ) Variable: STEREO was on before SND-START (SND-STOP restores it)
+VARIABLE (SND-STEREO)
+// SND-ROOM ( -- n ) the samples the ring still takes
+: SND-ROOM ( -- n )
+    SND-VARS 12 + @  SND-VARS 8 + @ -  4 -  SND-VARS 4 + @ AND  2 RSHIFT ;
+// SND-EMPTY? ( -- f ) the ring is empty: the handler has taken all of it
+: SND-EMPTY? ( -- f )  SND-VARS 8 + @  SND-VARS 12 + @ = ;
+// SND-UNDER ( -- n ) the samples played as silence since SND-START: the ring was empty
+: SND-UNDER ( -- n )  SND-VARS 16 + @ ;
+// SND-STOP ( -- ) the banks stopped (PLAY, their interrupt off), MONO again if it was
+: SND-STOP ( -- )
+    SOUND-IO 8 + DUP @ 12 INVERT AND SWAP !  2 IRQ-OFF  $68 SOUND-IO 24 + !
+    (SND-STEREO) @ 0= IF MONO THEN ;
+// SND-START ( a u -- ) the ring at a (a cell boundary), u bytes (a power of 2, 4096 at
+// least), empty; the banks start, silent until the ring has samples (STEREO, BLEN 512,
+// SOUND-ON, their interrupt)
+: SND-START ( a u -- )
+    SND-STOP  1- SND-VARS 4 + !  SND-VARS !
+    0 SND-VARS 8 + !  0 SND-VARS 12 + !  0 SND-VARS 16 + !
+    STEREO? (SND-STEREO) !  STEREO  512 SOUND-IO 28 + !
+    SAMPLE-RAM $1000 + SAMPLE-RAM DO  0 I !  4 +LOOP
+    3 SOUND-IO 32 + !  SOUND-ON  2 IRQ-ON
+    SOUND-IO 8 + DUP @ 12 OR SWAP ! ;
+// SND-PUT ( x -- ) a stereo sample (left in bits 15..0, right in bits 31..16) into the
+// ring; waits while it is full
+: SND-PUT ( x -- )
+    BEGIN SND-ROOM 0= WHILE PAUSE REPEAT
+    SND-VARS 8 + @  DUP SND-VARS @ +  ROT SWAP !
+    4 +  SND-VARS 4 + @ AND  SND-VARS 8 + ! ;
+// SND-PUT2 ( l r -- ) a left and a right sample (-32768 .. 32767 each) into the ring
+: SND-PUT2 ( l r -- )  16 LSHIFT SWAP $FFFF AND OR  SND-PUT ;
+// SND-WAIT ( -- ) wait until the ring is empty and its last samples have been played
+: SND-WAIT ( -- )
+    BEGIN SND-EMPTY? 0= WHILE PAUSE REPEAT  1024000 SAMPLE-RATE / 1+ MS ;
+
+// At COLD: the sound goes to HDMI, or to the speaker while S2 is held (a monitor that
+// takes only DVI: hold S2 while the computer starts)
+BUTTONS@ 2 AND [IF] SPEAKER [ELSE] HDMI [THEN] SOUND-TO
 
 // ================================================================ the clock
 // The frame interrupt counts JIFFIES (one each vertical sync) and the clock: after

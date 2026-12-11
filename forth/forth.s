@@ -177,7 +177,7 @@ reset:  B       A, cold                 ; 0  reset
         .align  4
         B       A, irq_frame            ; 17 the display's frame interrupt
         .align  4
-        B       A, irq_other            ; 18 the sound (off)
+        B       A, irq_sound            ; 18 the sound: the banks (SND-START)
         .align  4
         B       A, irq_timer0           ; 19 timer 0: every millisecond
         .align  4
@@ -575,6 +575,92 @@ irq_uart1:
         IREST   r24
         POPF
         RTI
+
+; ---------------------------------------------------------------- 18: the sound's banks
+; The sample memory's two banks refilled from a ring of stereo samples in RAM (SNDVARS,
+; SND_...; SND-START in editor.fs sets it up, SND-PUT fills it). For each bank that has
+; been played (BSTATUS.DONE0, DONE1): BLEN samples from the ring into it (silence when
+; the ring is empty, counted in SND_UNDER), READY, its DONE cleared. Stereo: a sample
+; is a word, the bank at SAMPLE-RAM + $800 * bank.
+irq_sound:
+        PUSHF
+        ISAVE   r20
+        ISAVE   r21
+        ISAVE   r22
+        ISAVE   r23
+        ISAVE   r24
+        ISAVE   r25
+        ISAVE   r26
+        ISAVE   r27
+        ISAVE   r28
+        ISAVE   r29
+        LDA     r24, $FFFF0300          ; the sound
+        LDA     r29, SNDVARS
+        LDR3    r25, r24, 24            ; BSTATUS
+        MOVI2   r26, 32                 ; DONE0
+        AND3    r27, r25, r26
+        CMPI2   r27, 0
+        B       EQ, @b1
+        MOVI2   r28, 0
+        CALL    snd_fill
+@b1:    LDR3    r25, r24, 24
+        MOVI2   r26, 64                 ; DONE1
+        AND3    r27, r25, r26
+        CMPI2   r27, 0
+        B       EQ, @done
+        MOVI2   r28, 1
+        CALL    snd_fill
+@done:  LDR3    r24, r30, G_IRQC
+        STR3    r24, r24, 12            ; EOI
+        IREST   r29
+        IREST   r28
+        IREST   r27
+        IREST   r26
+        IREST   r25
+        IREST   r24
+        IREST   r23
+        IREST   r22
+        IREST   r21
+        IREST   r20
+        POPF
+        RTI
+
+; snd_fill: bank r28 (0, 1) from the ring; r24 the sound, r29 SNDVARS. Uses r20 .. r23,
+; r25 .. r27.
+snd_fill:
+        LDA     r20, $FFFF2000          ; SAMPLE-RAM
+        MOVI2   r21, 11
+        LSL3    r22, r28, r21           ; + $800 * bank
+        ADD2    r20, r22                ; r20: where the next sample goes
+        LDR3    r21, r24, 28            ; BLEN: the samples to write
+        LDR3    r22, r29, SND_BUF
+        LDR3    r23, r29, SND_TAIL      ; r23: the ring's next sample (a byte offset)
+        LDR3    r25, r29, SND_HEAD
+        LDR3    r26, r29, SND_MASK
+@w:     CMP2    r23, r25                ; empty?
+        B       EQ, @z
+        ADD3    r27, r22, r23
+        LDR     r27, r27                ; the sample: right 31..16, left 15..0
+        STR     r27, r20
+        ADDI2   r23, 4
+        AND2    r23, r26
+        B       A, @n
+@z:     MOVI2   r27, 0                  ; silence, counted
+        STR     r27, r20
+        LDR3    r27, r29, SND_UNDER
+        INCR    r27
+        STR3    r27, r29, SND_UNDER
+@n:     INCWR   r20
+        DECR    r21
+        B       NE, @w
+        STR3    r23, r29, SND_TAIL
+        MOVI2   r27, 1
+        LSL2    r27, r28
+        STR3    r27, r24, 32            ; READY: the bank is full
+        MOVI2   r27, 32
+        LSL2    r27, r28
+        STR3    r27, r24, 24            ; BSTATUS: its DONE cleared
+        RET
 
 ; inq_put: the byte in r29 into the input queue (lost if it is full), and the task
 ; waiting in KEY woken. Uses r26 .. r29.

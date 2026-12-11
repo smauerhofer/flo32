@@ -151,7 +151,7 @@ pins are the interrupt inputs).
 | the timers (COMPUTER) | `MILLIS MS CPU-HZ CYCLES T1-START T1-STOP T1? T1-WAIT` |
 | the second serial port (COMPUTER) | `UART1-OPEN UART1-CLOSE UART1-BAUD UART1-KEY? UART1-KEY UART1-EMIT UART1-TYPE UART1-CR UART1-FLUSH UART1-STATUS UART1-LOST UART1-TERM` (RX pin 20, TX pin 26; received on interrupt line 8, vector 24, into a 1 KB queue) |
 | buttons and interrupt inputs (COMPUTER) | `BUTTONS@ BUTTON? S1-BUTTON S1-RESET EXT@ EXT? EXT-MODE EXT-IRQ EXT-FILTER EXT-CTRL!` |
-| the sound (COMPUTER) | `SOUND-ON SOUND-OFF SOUND-TO SOUND-OUT SPEAKER HDMI STEREO MONO STEREO? LOUDNESS SAMPLE-RATE TONE TONE? NOTE BEEP SAMPLE SAMPLE2` |
+| the sound (COMPUTER) | `SOUND-ON SOUND-OFF SOUND-TO SOUND-OUT SPEAKER HDMI STEREO MONO STEREO? LOUDNESS SAMPLE-RATE TONE TONE? NOTE BEEP SAMPLE SAMPLE2`; the banks: `SND-START SND-STOP SND-PUT SND-PUT2 SND-WAIT SND-ROOM SND-EMPTY? SND-UNDER SND-VARS` |
 | the GUI (COMPUTER) | `GUI-CODE GUI-XT` (the GUI running now, 0 none; the xt that starts the GUI loaded last: `memory.md`, the globals) |
 | the device addresses (COMPUTER) | `TEXT-RAM PIXEL-RAM UART-IO UART1-IO SD-IO BOARD-IO SOUND-IO IRQC-IO FLASH-IO KBD-IO TIMER-IO FONT-RAM VIDEO-IO PALETTE MODE-RAM SAMPLE-RAM` |
 | dictionary | `HERE ALLOT ALIGN ALIGNED , C, UNUSED >BODY EXECUTE` |
@@ -393,8 +393,10 @@ reset until `S1-BUTTON` makes it a button; `S1-RESET` makes it the reset again.
 
 **The sound.** A speaker on the board's 2-pin header, the HDMI cable (the TV or the
 monitor's speakers), or both: `SPEAKER SOUND-TO`, `HDMI SOUND-TO`, `SPEAKER HDMI OR
-SOUND-TO` (`0 SOUND-TO`: none; `SOUND-OUT` holds it, SPEAKER at COLD). With HDMI the
-picture goes as HDMI instead of DVI, from the next frame. `TONE` ( hz ms -- ) plays a
+SOUND-TO` (`0 SOUND-TO`: none; `SOUND-OUT` holds it). COLD picks HDMI, or the speaker
+while S2 is held as the computer starts (a monitor that takes only DVI: hold S2; S2
+also skips the system and startup blocks). With HDMI the picture goes as HDMI instead
+of DVI, from the next frame. `TONE` ( hz ms -- ) plays a
 square wave made in the hardware and returns at once (`TONE?`: still sounding),
 `NOTE` ( hz ms -- ) plays it and waits (hz 0: a rest), `BEEP` a short one; `LOUDNESS`
 (0 .. 32767) is how loud. The sound is stereo (the speaker plays left and right
@@ -402,9 +404,21 @@ mixed). `SAMPLE` ( n -- ) puts one 16-bit sample for both channels into the queu
 (it waits while 64 are waiting); after `STEREO`, `SAMPLE2` ( l r -- ) a left and a
 right one (`MONO` back, as at COLD; `STEREO?`). At `SAMPLE-RATE` (46,875 a second,
 48,000 with HDMI); `SOUND-ON` first,
-`SOUND-OFF` stops it all. The sample banks (`SAMPLE-RAM`) are not used yet.
+`SOUND-OFF` stops it all.
 
     > 440 300 NOTE  0 100 NOTE  660 300 NOTE
+
+**Long sounds** go through the two sample banks (`SAMPLE-RAM`, 512 stereo samples
+each), which the kernel's handler (line 2, vector 18) refills from a ring in RAM:
+`SND-START` ( a u -- ) gives it the ring (u bytes at a, a power of 2) and starts the
+banks; `SND-PUT2` ( l r -- ) or `SND-PUT` ( x -- ) put samples into the ring and wait
+(`PAUSE`) while it is full; `SND-WAIT` waits until all of it has been played,
+`SND-STOP` ends it. While the ring is empty the banks play silence (`SND-UNDER` counts
+it); `SND-ROOM`, `SND-EMPTY?` and `SND-VARS` show its state.
+
+    > 65536 ALLOCATE THROW CONSTANT RING  RING 65536 SND-START
+    > : SWEEP  48000 0 DO  I 64 AND IF 8000 ELSE -8000 THEN  0 SND-PUT2  LOOP ;
+    > SWEEP SND-WAIT SND-STOP              // a second of a square wave, on the left
 
 **The date.** `DAYS` is the date as the days since 2020-01-01 (0 at COLD); when the
 clock goes from 23:59:59 to 00:00:00 the handler adds 1. `DATE@` ( -- day month year
@@ -483,9 +497,8 @@ height are the entry's (`320 200 SET-SIZE pic.pix`), the pixels go to the top le
 corner, where the screen shows graphics (`GRAPHIC`). `PLAY path` plays a PCM sound:
 16-bit samples, signed, the low byte first, at `SAMPLE-RATE`, stereo (left, right,
 left, ...) when the entry's second cell is 2 (`48000 2 SET-SIZE song.pcm`); a key
-stops it. It is
-silent for a moment between two blocks (reading the card) until the sample banks are
-used.
+stops it. It goes through a ring of 64 KB and the banks (`SND-START`), so there is no
+gap between the card's blocks.
 
 **Files from the PC.** `make file FILE=song.mp3 PORT=COM4` makes an image of any file
 (`build/song.mp3.img`) and starts the terminal; type `0 RECEIVE-FILE song.mp3` and the
