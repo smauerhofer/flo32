@@ -39,7 +39,7 @@ IO_LOC  "ext_in[3]" 18;
 IO_PORT "ext_in[3]" IO_TYPE=LVCMOS33 PULL_MODE=UP;
 // LED4 (pin 19) is the DS3231's SQW (an input, see below): the LED lights while SQW
 // is low, half of each second
-// LED5 (pin 20) is not used: its I/O cell is kept for the RTC (66 at most)
+// LED5 (pin 20) is the second serial port's RX (see below)
 IO_LOC  "tmds_clk_p" 33;
 IO_PORT "tmds_clk_p" IO_TYPE=LVDS25 PULL_MODE=NONE;
 IO_LOC  "tmds_clk_n" 34;
@@ -93,7 +93,8 @@ IO_PORT "kbd_tx" IO_TYPE=LVCMOS33;
 // ---- Ethernet: a LAN8720 module on RMII (../net/eth.v), 3.3 V, the header pins
 // REF_CLK on 77 (IOT30A/GCLKT_1: a clock pin; the module's 50 MHz). The others on
 // pins that go only to the (empty) LCD connector. Not used: 75 (100 nF to GND on the
-// board), 52 and 53 (2.2k to 5 V), 26 (5.1k to GND), 73, 74, 76, 86 (to the BL616).
+// board), 52 and 53 (2.2k to 5 V), 26 (5.1k to GND; now uart1_tx), 73, 74, 76, 86 (to
+// the BL616).
 // Keep the wires short (10 cm or less) and run a GND wire with them.
 IO_LOC  "eth_ref_clk" 77;
 IO_PORT "eth_ref_clk" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
@@ -113,6 +114,15 @@ IO_LOC  "eth_mdc" 72;
 IO_PORT "eth_mdc" IO_TYPE=LVCMOS33;
 IO_LOC  "eth_mdio" 25;
 IO_PORT "eth_mdio" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+// ---- the second serial port (../uart/uart.v again, uart1 in computer.v), 3.3 V TTL
+// (a MAX3232 for RS-232). RX on pin 20, LED5's: the LED lights while the line is low;
+// the weak pull-up keeps it idle (1) when nothing is connected. TX on pin 26: it has
+// 5.1k to GND on the board (too slow for RMII, harmless here), so the line is low
+// until the FPGA is configured: the other side may see a break then.
+IO_LOC  "uart1_rx" 20;
+IO_PORT "uart1_rx" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_LOC  "uart1_tx" 26;
+IO_PORT "uart1_tx" IO_TYPE=LVCMOS33 DRIVE=8;
 // ---- the real-time clock: a DS3231 module (with an AT24C32) on I2C, at 3.3 V. The
 // row of S2 from the USB-C end: hole 10 pin 48, hole 12 pin 49; SQW on pin 19 (LED4's,
 // the other row). Open drain: the module has 4.7 k pull-ups to its VCC (3V3, never

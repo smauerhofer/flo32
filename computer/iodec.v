@@ -23,9 +23,10 @@
 //                                 2  the sound
 //                                 3  timer 0, the fast one
 //                                 4  Ethernet
-//                                 5, 6  free (vectors 21, 22)
+//                                 5  free (vector 21)
+//                                 6  the serial port (USB-C)
 //                                 7  interrupt input 0 (pin 15, ../extint/extint.v)
-//                                 8  the serial port
+//                                 8  the second serial port (pins 20, 26)
 //                                 9  interrupt input 1 (pin 16)
 //                                 10 the keyboard and the mouse
 //                                 11 interrupt input 2 (pin 17)
@@ -51,6 +52,8 @@
 //                               +4 STATUS, +8 DIV, +12 SECS, +16 CTRL (SECIE)
 //   0xFFFF_0A00 - 0xFFFF_0AFF   the four interrupt inputs (../extint/extint.v): +0 PINS,
 //                               +4 FLAGS, +8 CTRL (per input: EN, LEVEL, POL, FILTER)
+//   0xFFFF_0B00 - 0xFFFF_0BFF   the second serial port (../uart/uart.v, uart1: RX pin
+//                               20, TX pin 26): +0 DATA, +4 STATUS, +8 DIV, +12 CTRL
 //   0xFFFF_4000 - 0xFFFF_BFFF   the video unit (../display/video.v), whose own
 //                               addresses (18 bits) are mapped so:
 //                               0xFFFF_4000 - 0x7FFF  sprite patterns video 0x34000 - 0x37FFF
@@ -128,6 +131,11 @@ module iodec #(
     input  wire [31:0] uart_rdata,
     input  wire        uart_ready,
 
+    // ---- the second serial port
+    output wire        uart1_sel,
+    input  wire [31:0] uart1_rdata,
+    input  wire        uart1_ready,
+
     // ---- the microSD card
     output wire        sd_sel,
     input  wire [31:0] sd_rdata,
@@ -191,6 +199,7 @@ module iodec #(
     reg  done;
     wire sel = io_sel & ~done;
     wire is_uart  = (io_addr[15:8] == 8'h00);
+    wire is_uart1 = (io_addr[15:8] == 8'h0B);
     wire is_sd    = (io_addr[15:8] == 8'h01);
     wire is_flash = (io_addr[15:8] == 8'h05);
     wire is_kbd   = (io_addr[15:8] == 8'h06);
@@ -210,9 +219,10 @@ module iodec #(
     wire is_vid   = is_font | is_regs | is_modes | is_spat;
     wire is_ewin  = (io_addr[15:12] == 4'hD);         // 0xD000 - 0xDFFF
     wire is_eth   = (io_addr[15:8] == 8'h08) | is_ewin;
-    wire is_none  = !(is_uart | is_sd | is_flash | is_kbd | is_timer | is_board | is_audio | is_vid | is_eth | is_i2c | is_ext);
+    wire is_none  = !(is_uart | is_uart1 | is_sd | is_flash | is_kbd | is_timer | is_board | is_audio | is_vid | is_eth | is_i2c | is_ext);
 
     assign uart_sel = sel & is_uart;
+    assign uart1_sel = sel & is_uart1;
     assign sd_sel   = sel & is_sd;
     assign flash_sel = sel & is_flash;
     assign kbd_sel  = sel & is_kbd;
@@ -311,6 +321,7 @@ module iodec #(
     reg         dev_ready;
     always @* begin
         if (is_uart)      begin dev_rdata = uart_rdata; dev_ready = uart_ready; end
+        else if (is_uart1) begin dev_rdata = uart1_rdata; dev_ready = uart1_ready; end
         else if (is_sd)   begin dev_rdata = sd_rdata;   dev_ready = sd_ready;   end
         else if (is_flash) begin dev_rdata = flash_rdata; dev_ready = flash_ready; end
         else if (is_kbd)  begin dev_rdata = kbd_rdata;  dev_ready = kbd_ready;  end

@@ -13,9 +13,11 @@
 //   LEDs           none left: LED0 .. LED3's pins (15 .. 18) are the four interrupt
 //                  inputs (../extint/extint.v; an LED lights while its input is low),
 //                  LED4's pin (19) is the RTC's SQW (LED4 lights while SQW is low),
-//                  LED5's pin (20) is not used: its I/O cell is kept. There is no
+//                  LED5's pin (20) is the second serial port's RX. There is no
 //                  LEDS register any more
 //   USB-C          the serial port to the PC (the BL616), 115,200 baud 8N1
+//   serial port 1  a second one, 3.3 V TTL on the header: RX on pin 20 (LED5's), TX on
+//                  pin 26; 115,200 baud 8N1 after reset (../uart/uart.v, uart1)
 //   HDMI           640 x 480 at 60 Hz
 //   microSD        in SPI mode
 //   SPI flash      the 8 MB flash that holds the bitstream; read by the boot loader
@@ -41,6 +43,8 @@ module top #(
     input  wire [3:0]  ext_in,              // the interrupt inputs on LED0 .. LED3's pins
     input  wire        uart_rx,
     output wire        uart_tx,
+    input  wire        uart1_rx,            // the second serial port: pin 20 (LED5's)
+    output wire        uart1_tx,            //   pin 26
     output wire        sd_clk,
     output wire        sd_mosi,
     input  wire        sd_miso,
@@ -92,7 +96,7 @@ module top #(
 
     // ================================================================ reset, buttons, serial ins
     // Each through two flip-flops on cpu_clk (they change when a finger decides).
-    reg [1:0] s1 = 2'b11, s2 = 2'b00, rx = 2'b11, krx = 2'b11;
+    reg [1:0] s1 = 2'b11, s2 = 2'b00, rx = 2'b11, rx1 = 2'b11, krx = 2'b11;
     reg [4:0] hold = 5'd0;
     reg       reset = 1'b1;
     wire      s1_reset;                     // from the computer: S1 is the reset
@@ -101,6 +105,7 @@ module top #(
         s1 <= {s1[0], btn1};
         s2 <= {s2[0], btn2};
         rx <= {rx[0], uart_rx};
+        rx1 <= {rx1[0], uart1_rx};
         krx <= {krx[0], kbd_rx};
         if (!locked | (s1[1] & s1_reset)) begin hold <= 5'd0; reset <= 1'b1; end
         else if (!hold[4])   begin hold <= hold + 5'd1; reset <= 1'b1; end
@@ -115,6 +120,7 @@ module top #(
         .clk(cpu_clk), .pixel_clk(pixel_clk), .reset(reset),
         .buttons({s2[1], s1[1]}), .s1_reset(s1_reset),
         .uart_rx(rx[1]), .uart_tx(uart_tx),
+        .uart1_rx(rx1[1]), .uart1_tx(uart1_tx),
         .sd_clk(sd_clk), .sd_mosi(sd_mosi), .sd_miso(sd_miso), .sd_cs_n(sd_cs_n),
         .flash_clk(flash_clk), .flash_mosi(flash_mosi), .flash_miso(flash_miso),
         .flash_cs_n(flash_cs_n),

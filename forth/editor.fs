@@ -206,6 +206,9 @@ $780000 CONSTANT TEXT-RAM
 $790000 CONSTANT PIXEL-RAM
 // UART-IO ( -- a ) the serial port: +0 DATA, +4 STATUS, +8 DIV, +12 CTRL
 $FFFF0000 CONSTANT UART-IO
+// UART1-IO ( -- a ) the second serial port (RX pin 20, TX pin 26): +0 DATA, +4 STATUS,
+// +8 DIV, +12 CTRL
+$FFFF0B00 CONSTANT UART1-IO
 // SD-IO ( -- a ) the microSD card: +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE
 $FFFF0100 CONSTANT SD-IO
 // BOARD-IO ( -- a ) the board: +4 BUTTONS (bit 0 S1, bit 1 S2), +8 TICKS, +12 CTRL
@@ -219,8 +222,8 @@ $FFFF0300 CONSTANT SOUND-IO
 $FFFF0400 CONSTANT IRQC-IO
 // IRQ-ON ( line -- ) let interrupt line 0 .. 15 interrupt (its MASK bit 1; the device
 // must enable its interrupt too). The lines: 0 display line, 1 frame, 2 sound, 3 timer
-// 0, 4 Ethernet, 7 input 0, 8 serial port, 9 input 1, 10 keyboard, 11 input 2, 12 timer
-// 1, 13 input 3, 14 buttons, 15 real-time clock
+// 0, 4 Ethernet, 6 serial port, 7 input 0, 8 second serial port, 9 input 1, 10
+// keyboard, 11 input 2, 12 timer 1, 13 input 3, 14 buttons, 15 real-time clock
 : IRQ-ON ( line -- )  1 SWAP 15 AND LSHIFT  IRQC-IO 4 + DUP >R @ OR  R> ! ;
 // IRQ-OFF ( line -- ) keep interrupt line 0 .. 15 from interrupting (its MASK bit 0);
 // the device still asks (PENDING)
@@ -285,6 +288,62 @@ $FFFFC000 CONSTANT SAMPLE-RAM
 // once, then T1-WAIT each round); the other tasks run meanwhile
 : T1-WAIT ( -- )  BEGIN PAUSE T1? UNTIL ;
 
+// ================================================================ the second serial port
+// A second serial port, 3.3 V TTL on the header: RX on pin 20 (LED5's), TX on pin 26
+// (UART1-IO; a MAX3232 in between for RS-232), 8N1. UART1-OPEN sets its speed and lets
+// it receive: the kernel's handler (vector 24, line 8) puts every byte into a queue of
+// 1 KB that UART1-KEY reads. UART1-EMIT sends without interrupts. The console (KEY,
+// EMIT) stays on the USB-C port.
+
+// (UART1-Q) ( -- a ) the receive queue: 1024 bytes in the system area (S1Q)
+$776C00 CONSTANT (UART1-Q)
+// (UART1-HEAD) ( -- a ) where the handler puts the next byte (S1VARS + 8)
+$776BE8 CONSTANT (UART1-HEAD)
+// (UART1-TAIL) ( -- a ) where UART1-KEY takes the next byte (S1VARS + 12)
+$776BEC CONSTANT (UART1-TAIL)
+// UART1-LOST ( -- a ) Variable: the bytes lost because the receive queue was full (0 at
+// COLD and at UART1-OPEN)
+$776BF0 CONSTANT UART1-LOST
+// UART1-STATUS ( -- x ) its STATUS: bit 0 RXA, 1 TXF, 2 TXE, 3 OVR, 4 FERR, bits 15..8
+// the bytes in the receiver's hardware queue, 23..16 in the transmitter's
+: UART1-STATUS ( -- x )  UART1-IO 4 + @ ;
+// UART1-FLUSH ( -- ) wait until everything is sent (TXE); the other tasks run meanwhile
+: UART1-FLUSH ( -- )  BEGIN UART1-STATUS 4 AND 0= WHILE PAUSE REPEAT ;
+// UART1-BAUD ( u -- ) its speed: u baud (DIV = CPU-HZ / u, rounded, 16 at least: up to
+// 2,625,000 baud); waits until everything is sent first
+: UART1-BAUD ( u -- )  UART1-FLUSH  CPU-HZ OVER 2/ +  SWAP /  16 MAX  UART1-IO 8 + ! ;
+// UART1-OPEN ( u -- ) at u baud: the receive queue empty, OVR and FERR cleared, UART1-LOST
+// 0, receiving (RXIE, interrupt line 8)
+: UART1-OPEN ( u -- )
+    0 UART1-IO 12 + !  UART1-BAUD
+    BEGIN UART1-IO @ $100 AND 0= UNTIL
+    $18 UART1-IO 4 + !  (UART1-HEAD) @ (UART1-TAIL) !  0 UART1-LOST !
+    8 IRQ-ON  1 UART1-IO 12 + ! ;
+// UART1-CLOSE ( -- ) no longer receiving (RXIE off); what is in the queue stays
+: UART1-CLOSE ( -- )  0 UART1-IO 12 + ! ;
+// UART1-KEY? ( -- f ) a byte waits in the receive queue
+: UART1-KEY? ( -- f )  (UART1-HEAD) @ (UART1-TAIL) @ <> ;
+// UART1-KEY ( -- c ) the next byte from the receive queue; waits for it, the other
+// tasks run meanwhile
+: UART1-KEY ( -- c )
+    BEGIN UART1-KEY? 0= WHILE PAUSE REPEAT
+    (UART1-TAIL) @  DUP (UART1-Q) + C@  SWAP 1+ 1023 AND (UART1-TAIL) ! ;
+// UART1-EMIT ( c -- ) send the byte c; while the transmitter's queue (16 bytes) is full
+// the other tasks run
+: UART1-EMIT ( c -- )  BEGIN UART1-STATUS 2 AND WHILE PAUSE REPEAT  UART1-IO ! ;
+// UART1-TYPE ( a u -- ) send the u bytes at a
+: UART1-TYPE ( a u -- )  0 ?DO COUNT UART1-EMIT LOOP DROP ;
+// UART1-CR ( -- ) send a CR and an LF
+: UART1-CR ( -- )  13 UART1-EMIT 10 UART1-EMIT ;
+// UART1-TERM ( -- ) a terminal on the second serial port (UART1-OPEN it first): what
+// comes is shown (EMIT), the keys typed are sent; Ctrl-X ends it
+: UART1-TERM ( -- )
+    BEGIN
+        UART1-KEY? IF UART1-KEY EMIT THEN
+        KEY? IF KEY DUP 24 = IF DROP EXIT THEN UART1-EMIT THEN
+        PAUSE
+    AGAIN ;
+
 // ================================================================ the interrupt inputs
 // Four inputs on LED0 .. LED3's pins (15 .. 18), 3.3 V, pulled up. CTRL holds 4 bits
 // for each input k, at bit 4k: EN, its flag interrupts; LEVEL, 0 an edge, 1 a level;
@@ -315,7 +374,7 @@ $FFFFC000 CONSTANT SAMPLE-RAM
 
 // ================================================================ the buttons
 // The board's two buttons (its LEDs are gone: LED0 .. LED3's pins are the interrupt
-// inputs, LED4's the real-time clock's SQW, LED5's is not used). S1 is the reset
+// inputs, LED4's the real-time clock's SQW, LED5's the second serial port's RX). S1 is the reset
 // unless S1-BUTTON makes it a button; S2 held at COLD skips the startup block. A press
 // is debounced and remembered until BUTTON? takes it.
 

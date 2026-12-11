@@ -6,7 +6,8 @@
 //                                boot loader, the cache, the SDRAM controller
 //   iodec.v                      the I/O decoder (the address map of the devices),
 //                                with the interrupt controller (../cpu/irqc.v)
-//   ../uart/uart.v               the serial port (to the PC, over the USB-C cable)
+//   ../uart/uart.v               the serial port (to the PC, over the USB-C cable),
+//                                and a second one (uart1: pins 20 and 26)
 //   ../sdcard/sdcard.v           the microSD card, and (a second one) the SPI flash
 //   ../audio/audio.v             the sound: I2S to the board's MAX98357A
 //   ../keyboard/keyboard.v       the keyboard and the mouse: a CH9350L module on a
@@ -41,6 +42,7 @@ module computer #(
     parameter        FONT_BITS    = 3,                // 2^3 = 8 fonts of 2 KB in the font RAM
     parameter        PALETTE_FILE = "palette.hex",
     parameter [15:0] UART_DIV     = 16'd365,       // 115,200 baud at 42 MHz
+    parameter [15:0] UART1_DIV    = 16'd365,       // the second serial port: the same
     parameter [7:0]  AUDIO_DIV    = 8'd7,          // 46,875 Hz at 42 MHz
     parameter [15:0] KBD_DIV      = 16'd365,       // the keyboard's module: 115,200 baud
     // when the SDRAM's read data is taken, see ../cache/sdram.v: RD_LAT = 3 (CAS + 1)
@@ -59,6 +61,8 @@ module computer #(
     output wire        s1_reset,        // 1: S1 is the reset (iodec.v, CTRL.S1INT = 0)
     input  wire        uart_rx,
     output wire        uart_tx,
+    input  wire        uart1_rx,        // the second serial port, already on clk
+    output wire        uart1_tx,
     output wire        sd_clk,
     output wire        sd_mosi,
     input  wire        sd_miso,
@@ -165,6 +169,8 @@ module computer #(
     wire        timer0_irq, timer1_irq; // the timers: the fast one, the slow one
     wire [12:0] audio_addr;
     wire        uart_irq;           // the serial port: a byte came, or room to send
+    wire        uart1_sel, uart1_ready, uart1_irq;  // the second serial port
+    wire [31:0] uart1_rdata;
     wire        audio_irq;          // the sound: the queue half empty, or a bank played
     wire        line_irq, frame_irq;    // the display: a line, the vertical blank
     wire [31:0] uart_rdata, sd_rdata, flash_rdata, vid_rdata, audio_rdata, kbd_rdata;
@@ -185,6 +191,7 @@ module computer #(
         .io_sel(io_sel), .io_we(io_we), .io_be(io_be), .io_addr(io_addr),
         .io_wdata(io_wdata), .io_rdata(io_rdata), .io_ready(io_ready),
         .uart_sel(uart_sel), .uart_rdata(uart_rdata), .uart_ready(uart_ready),
+        .uart1_sel(uart1_sel), .uart1_rdata(uart1_rdata), .uart1_ready(uart1_ready),
         .sd_sel(sd_sel), .sd_rdata(sd_rdata), .sd_ready(sd_ready),
         .flash_sel(flash_sel), .flash_rdata(flash_rdata), .flash_ready(flash_ready),
         .kbd_sel(kbd_sel), .kbd_rdata(kbd_rdata), .kbd_ready(kbd_ready),
@@ -195,10 +202,10 @@ module computer #(
         .vid_sel(vid_sel), .vid_addr(vid_addr), .vid_rdata(vid_rdata), .vid_ready(vid_ready),
         .eth_sel(eth_sel), .eth_addr(eth_addr), .eth_rdata(eth_rdata), .eth_ready(eth_ready),
         .buttons(buttons), .s1_reset(s1_reset),
-        // line 14, the buttons, is made in iodec.v; lines 5 and 6 are free
+        // line 14, the buttons, is made in iodec.v; line 5 is free
         .irq_lines({rtc_irq, 1'b0, ext_irq[3], timer1_irq, ext_irq[2], kbd_irq, ext_irq[1],
-                    uart_irq, ext_irq[0], 2'd0, eth_irq, timer0_irq, audio_irq, frame_irq,
-                    line_irq}),
+                    uart1_irq, ext_irq[0], uart_irq, 1'b0, eth_irq, timer0_irq, audio_irq,
+                    frame_irq, line_irq}),
         .irq(irq), .irq_num(irq_num), .irq_ack(irq_ack), .irq_ack_num(irq_ack_num)
     );
 
@@ -206,8 +213,17 @@ module computer #(
         .clk(clk), .reset(reset),
         .io_sel(uart_sel), .io_we(io_we), .io_be(io_be), .io_addr(io_addr[3:2]),
         .io_wdata(io_wdata), .io_rdata(uart_rdata), .io_ready(uart_ready),
-        .irq(uart_irq),                                    // line 8: vector 24
+        .irq(uart_irq),                                    // line 6: vector 22
         .uart_rx(uart_rx), .uart_tx(uart_tx)
+    );
+
+    // the second serial port: the same device, at 0xFFFF_0B00
+    uart #(.DIV_INIT(UART1_DIV)) uart1 (
+        .clk(clk), .reset(reset),
+        .io_sel(uart1_sel), .io_we(io_we), .io_be(io_be), .io_addr(io_addr[3:2]),
+        .io_wdata(io_wdata), .io_rdata(uart1_rdata), .io_ready(uart1_ready),
+        .irq(uart1_irq),                                   // line 8: vector 24
+        .uart_rx(uart1_rx), .uart_tx(uart1_tx)
     );
 
     sdcard card (

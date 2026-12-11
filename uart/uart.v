@@ -8,6 +8,8 @@
 //     uart_tx   69   to the BL616   (the PC receives)
 //
 //   See uart.cst. A USB serial adapter at 3.3 V on two other pins works the same.
+//   The computer has a second one (uart1 in ../computer/computer.v, at 0xFFFF_0B00):
+//   RX on pin 20 (LED5's), TX on pin 26, interrupt line 8.
 //
 //   The bytes go 8N1: a start bit, eight bits, no parity, one stop bit. The speed
 //   is set by DIV, the ticks of one bit: from reset DIV_INIT, 115,200 baud at 42 MHz.

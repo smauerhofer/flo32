@@ -19,7 +19,7 @@
 ;   - T and S are the top two of the parameter stack, R the top of the return stack.
 ;     The hardware checks both stacks (PSPL .. RSPH): an underflow or overflow is
 ;     THROW -4 / -3 / -6 / -5.
-;   - KEY takes from one input queue that the serial port (vector 24) and the
+;   - KEY takes from one input queue that the serial port (vector 22) and the
 ;     keyboard (vector 26) fill; EMIT writes to the screen and into the serial port's
 ;     output queue, which the serial port's TX interrupt empties. KEY with nothing to
 ;     read puts the task to sleep (PAUSE): with no task awake the processor WAITs.
@@ -64,8 +64,10 @@
 ;   17      the display's frame: counts FRAMES, the clock (only its jiffies when
 ;           CLOCK-RTC is set: vector 31 then counts the seconds); follows the mouse
 ;   19      timer 0: MILLIS, the keyboard's auto-repeat
-;   24      the serial port: received bytes into the input queue; the output queue
+;   22      the serial port: received bytes into the input queue; the output queue
 ;           to the transmitter
+;   24      the second serial port: received bytes into its own queue (S1Q), for
+;           UART1-KEY (editor.fs); it sends without interrupts (UART1-EMIT)
 ;   26      the keyboard: key codes to characters (US layout), into the input queue
 ;   31      the real-time clock: the DS3231's SQW fell; with CLOCK-RTC set, the
 ;           clock's second
@@ -181,13 +183,13 @@ reset:  B       A, cold                 ; 0  reset
         .align  4
         B       A, irq_other            ; 20 Ethernet (off: polled)
         .align  4
-        .rept   2
-        B       A, irq_other            ; 21, 22 (no device)
+        B       A, irq_other            ; 21 (no device)
         .align  4
-        .endr
+        B       A, irq_serial           ; 22 the serial port
+        .align  4
         B       A, irq_other            ; 23 interrupt input 0 (off: polled, EXT?)
         .align  4
-        B       A, irq_serial           ; 24 the serial port
+        B       A, irq_uart1            ; 24 the second serial port
         .align  4
         B       A, irq_other            ; 25 interrupt input 1 (off)
         .align  4
@@ -466,7 +468,7 @@ kbd_repeat:
         IREST   r1
         RET
 
-; ---------------------------------------------------------------- 19: the serial port
+; ---------------------------------------------------------------- 22: the serial port
 ; RX: every byte that came, into the input queue. TX (while TXIE is on): bytes from
 ; the output queue into the transmitter until it is full; with the queue empty, TXIE
 ; off. The tasks waiting in KEY / EMIT are woken.
@@ -516,6 +518,53 @@ irq_serial:
         B       A, @txl
 @empty: MOVI2   r25, 1                  ; CTRL = RXIE: no more TX interrupts
         STR3    r25, r24, 12
+@done:  LDR3    r24, r30, G_IRQC
+        STR3    r24, r24, 12            ; EOI
+        IREST   r29
+        IREST   r28
+        IREST   r27
+        IREST   r26
+        IREST   r25
+        IREST   r24
+        POPF
+        RTI
+
+; ---------------------------------------------------------------- 24: the second serial port
+; Every byte that came, into its own queue (S1Q; its state S1VARS, S1_...); with the
+; queue full it is lost and UART1-LOST counts it. Only RX interrupts (UART1-OPEN sets
+; RXIE): UART1-EMIT sends without them. UART1-KEY takes from the queue.
+irq_uart1:
+        PUSHF
+        ISAVE   r24
+        ISAVE   r25
+        ISAVE   r26
+        ISAVE   r27
+        ISAVE   r28
+        ISAVE   r29
+        LDR3    r29, r30, G_DRV
+        LDR3    r29, r29, D_S1          ; S1VARS
+        LDR3    r24, r29, S1_IO
+@rx:    LDR     r25, r24                ; DATA: bit 8 = a byte came
+        MOVI2   r27, 8
+        LSR3    r26, r25, r27
+        B       EQ, @done
+        LDR3    r26, r29, S1_HEAD
+        MOV2    r27, r26
+        INCR    r27
+        LDR3    r28, r30, G_QMASK       ; 1023: S1Q is as big as INQ
+        AND2    r27, r28
+        LDR3    r28, r29, S1_TAIL
+        CMP2    r27, r28
+        B       EQ, @full
+        LDR3    r28, r29, S1_QB
+        ADD2    r28, r26
+        STRB    r25, r28                ; the byte (bits 7..0)
+        STR3    r27, r29, S1_HEAD
+        B       A, @rx
+@full:  LDR3    r28, r29, S1_LOST      ; full: lost, and counted
+        INCR    r28
+        STR3    r28, r29, S1_LOST
+        B       A, @rx
 @done:  LDR3    r24, r30, G_IRQC
         STR3    r24, r24, 12            ; EOI
         IREST   r29
@@ -925,6 +974,15 @@ cold:   CLRE
         STR3    r1, r0, D_RKEY          ; no key repeating
         STR3    r1, r0, D_RCNT
         STR3    r1, r0, D_RMOD
+        LDA     r3, S1VARS              ; the second serial port: its queue empty
+        STR3    r3, r0, D_S1
+        STR3    r1, r3, S1_HEAD
+        STR3    r1, r3, S1_TAIL
+        STR3    r1, r3, S1_LOST
+        LIT     -$F500                  ; $FFFF_0B00
+        STR3    T, r3, S1_IO
+        LIT     S1Q
+        STR3    T, r3, S1_QB
         LDA     r2, 500                 ; KEY-DELAY: 500 ms before the first repeat
         STR3    r2, r0, D_RDELAY
         MOVI2   r2, 33                  ; KEY-RATE: then one every 33 ms (30 a second)
@@ -1059,8 +1117,10 @@ cold:   CLRE
         LDR3    r0, r30, G_T0ACK
         STR3    r0, r5, 0               ; T0CTRL: F, OVR cleared; EN, IE
         LDR3    r0, r30, G_IRQC
-        LDA     r1, %1000010100001010
-        STR3    r1, r0, 4               ; MASK: lines 1, 3, 8, 10, 15 (15: RTC-LOAD sets SECIE)
+        LDA     r1, %1000010101001010
+        STR3    r1, r0, 4               ; MASK: lines 1, 3, 6, 8, 10, 15 (8: the second
+                                        ; serial port, UART1-OPEN sets its RXIE; 15:
+                                        ; RTC-LOAD sets SECIE)
         SETE
 
         PUSHL   fsource                 ; the words written in FORTH (editor.fs)

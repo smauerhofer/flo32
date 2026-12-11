@@ -62,6 +62,7 @@ module forth_tb;
     computer #(.UART_DIV(DIV), .KBD_DIV(DIV), .BOOT("boot.hex")) dut (
         .clk(clk), .pixel_clk(pixel_clk), .reset(reset),
         .buttons(buttons), .uart_rx(rx), .uart_tx(tx), .ext_in(4'hF),
+        .uart1_rx(1'b1), .uart1_tx(),
         .sd_clk(c_clk), .sd_mosi(c_mosi), .sd_miso(c_miso), .sd_cs_n(c_cs_n),
         .flash_clk(f_clk), .flash_mosi(f_mosi), .flash_miso(f_miso), .flash_cs_n(f_cs_n),
         .hp_bck(), .hp_ws(), .hp_din(), .pa_en(),

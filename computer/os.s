@@ -30,7 +30,7 @@
 ;                      controller): off
 ;               17     the display's frame interrupt (line 1): counts the frames
 ;               18     the sound (line 2): off
-;               24     the serial port (line 8): the bytes into the ring buffer
+;               22     the serial port (line 6): the bytes into the ring buffer
 ;               others nothing expects them: says so and stops
 ;             The handlers keep the flags (PUSHF, POPF) and every register they use
 ;             (on the interrupts' parameter stack); no register is kept for them.
@@ -82,12 +82,16 @@ reset:  B       A, start                ; 0  $0000_0000: reset
         .align  4
         B       A, unexpected           ; 18 the sound (off)
         .align  4
-        .rept   5
-        B       A, unexpected           ; 19 timer 0, 20 Ethernet (off), 21 .. 23
+        .rept   3
+        B       A, unexpected           ; 19 timer 0, 20 Ethernet (off), 21
         .align  4
         .endr
-        B       A, serial               ; 24 the serial port
+        B       A, serial               ; 22 the serial port
         .align  4
+        .rept   2
+        B       A, unexpected           ; 23, 24 the second serial port (off)
+        .align  4
+        .endr
         .rept   231
         B       A, unexpected           ; 25 .. 255
         .align  4
@@ -105,7 +109,7 @@ halt:   MOVR    r6, T                   ; say so, and stop
         CALL    puts
 @stop:  B       A, @stop
 
-; ---------------------------------------------------------------- serial port: 19
+; ---------------------------------------------------------------- serial port: 22
 ; Every byte that came, into the ring buffer (the serial port's irq is 1 while its
 ; queue holds a byte, and reading DATA takes one). A full buffer loses the oldest.
 ; r24 .. r27 kept on the interrupts' parameter stack (with T and S: what is pushed is
@@ -218,10 +222,10 @@ start:  LEA     pstack_top              ; the stacks: in the SDRAM (BSS)
         STR3    r1, T, $2C              ; the display: IRQ_CTRL FIE
         STR3    r1, T, $30              ; (its FRAME flag cleared)
         LIT     IRQC
-        LIT     %100000010              ; (MOVI2 takes -128 .. 127 only)
+        LIT     %1000010                ; lines 1 and 6
         MOVR    r1, T
         DROP
-        STR3    r1, T, 4                ; the controller: MASK lines 1 and 8
+        STR3    r1, T, 4                ; the controller: MASK lines 1 and 6
         SETE
 
         LIT     TEXT + 8 * 320          ; the loader's lines stay: start at row 8,

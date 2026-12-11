@@ -77,7 +77,7 @@ pins are the interrupt inputs).
 - **The stacks**: T, S and R are registers; the hardware checks both stacks against
   their limits, so an underflow or overflow is an ordinary `THROW` (-4, -3, -6, -5),
   even in the middle of a word. OPERATOR has 4096 cells of each.
-- **Input**: one queue of 1 KB that the serial port's interrupt (vector 24) and the
+- **Input**: one queue of 1 KB that the serial port's interrupt (vector 22) and the
   keyboard's (vector 26: USB key codes to characters, the **US layout**, Shift, Caps
   Lock, Ctrl; Num Lock, Caps Lock and Scroll Lock light their LEDs, Num Lock on after
   COLD; the numeric keypad gives its digits with Num Lock on, else, or with Shift, the
@@ -149,10 +149,11 @@ pins are the interrupt inputs).
 | the system's variables (vocabulary SYSTEM) | `CONTEXT #ORDER CURRENT VOC-LINK DICT-LIMIT! LISP-LIMIT! FORTH-HEAP LISP-HEAP` |
 | the frames, the clock (COMPUTER) | `FRAMES JIFFIES CLOCK CLOCK-JIFFY VSYNC-RATE DAYS TIME@ TIME! .TIME DATE@ DATE! .DATE TIME&DATE DAYS>DATE DATE>DAYS .STAMP` |
 | the timers (COMPUTER) | `MILLIS MS CPU-HZ CYCLES T1-START T1-STOP T1? T1-WAIT` |
+| the second serial port (COMPUTER) | `UART1-OPEN UART1-CLOSE UART1-BAUD UART1-KEY? UART1-KEY UART1-EMIT UART1-TYPE UART1-CR UART1-FLUSH UART1-STATUS UART1-LOST UART1-TERM` (RX pin 20, TX pin 26; received on interrupt line 8, vector 24, into a 1 KB queue) |
 | buttons and interrupt inputs (COMPUTER) | `BUTTONS@ BUTTON? S1-BUTTON S1-RESET EXT@ EXT? EXT-MODE EXT-IRQ EXT-FILTER EXT-CTRL!` |
 | the sound (COMPUTER) | `SOUND-ON SOUND-OFF LOUDNESS SAMPLE-RATE TONE TONE? NOTE BEEP SAMPLE` |
 | the GUI (COMPUTER) | `GUI-CODE GUI-XT` (the GUI running now, 0 none; the xt that starts the GUI loaded last: `memory.md`, the globals) |
-| the device addresses (COMPUTER) | `TEXT-RAM PIXEL-RAM UART-IO SD-IO BOARD-IO SOUND-IO IRQC-IO FLASH-IO KBD-IO TIMER-IO FONT-RAM VIDEO-IO PALETTE MODE-RAM SAMPLE-RAM` |
+| the device addresses (COMPUTER) | `TEXT-RAM PIXEL-RAM UART-IO UART1-IO SD-IO BOARD-IO SOUND-IO IRQC-IO FLASH-IO KBD-IO TIMER-IO FONT-RAM VIDEO-IO PALETTE MODE-RAM SAMPLE-RAM` |
 | dictionary | `HERE ALLOT ALIGN ALIGNED , C, UNUSED >BODY EXECUTE` |
 | the FORTH heap | `ALLOCATE FREE RESIZE .MEMORY HEAP-STATS HEAP-CHECK LISP-USED NO-SCHEME` (`memory.md`, the free memory) |
 | tasks | `PAUSE STOP WAKE SLEEP UP@` (kernel); `TASK TERMINAL BUILD ACTIVATE HALT KILL TASK-NAME GET RELEASE HIS USER .TASKS .NAME OPERATOR STATUS LINK S0 R0 'LSP L0 'LSTACK` and the facilities `SCREEN SERIAL KEYS` (`tasks.md`) |
@@ -501,7 +502,7 @@ vocabulary goes in front, `PREVIOUS` takes the first out again (not the last one
 | vocabulary | what |
 |---|---|
 | **FORTH** | the kernel and everything else, the standard's variables too (`BASE STATE >IN BLK SCR`) |
-| **COMPUTER** | the words that use the hardware: the screen (text, graphics, the text window), the SD card, the fonts, the frame counter, the clock and the date, and the device addresses as constants (`TEXT-RAM PIXEL-RAM UART-IO SD-IO BOARD-IO SOUND-IO IRQC-IO FLASH-IO KBD-IO TIMER-IO FONT-RAM VIDEO-IO PALETTE MODE-RAM SAMPLE-RAM`); searched after FORTH (its word list: `COMPUTER-WORDLIST`, a chain of its own in `forth.s`) |
+| **COMPUTER** | the words that use the hardware: the screen (text, graphics, the text window), the SD card, the fonts, the frame counter, the clock and the date, and the device addresses as constants (`TEXT-RAM PIXEL-RAM UART-IO UART1-IO SD-IO BOARD-IO SOUND-IO IRQC-IO FLASH-IO KBD-IO TIMER-IO FONT-RAM VIDEO-IO PALETTE MODE-RAM SAMPLE-RAM`); searched after FORTH (its word list: `COMPUTER-WORDLIST`, a chain of its own in `forth.s`) |
 | **ROOT** | the search order's own words: `FORTH ONLY ALSO PREVIOUS DEFINITIONS ORDER WORDS GET-ORDER SET-ORDER FORTH-WORDLIST ROOT-WORDLIST`; always searched last, not part of `GET-ORDER` (`ORDER` shows it as `(ROOT)`) |
 | **SYSTEM** | the system's own variables: `CONTEXT #ORDER CURRENT VOC-LINK` (its word list: `SYSTEM-WORDLIST`, a chain of its own in `forth.s`) |
 | **EDITOR** | the block editor's own words, `ED-...` (`EDIT` itself is in FORTH) |

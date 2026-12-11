@@ -1,6 +1,6 @@
 # flo32 FORTH word reference
 
-Every word, 778 in all, by vocabulary: FORTH (369), COMPUTER (196), EDITOR (102), FILE (74), ROOT (11), SYSTEM (26).
+Every word, 794 in all, by vocabulary: FORTH (369), COMPUTER (212), EDITOR (102), FILE (74), ROOT (11), SYSTEM (26).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `editor.fs` and `source/file.fb` (the words written in
@@ -394,7 +394,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## COMPUTER
 
-196 words.
+212 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -412,6 +412,9 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `(S11)` | `( u -- n )` | F | the low 11 bits of u, signed |
 | `(SQW-WAIT)` | `( -- f )` | F | wait for the DS3231's next second (SQW falls), 1.25 s at most; false: no tick came (SQW not wired, or not a square wave) |
 | `(TIME!)` | `( sec min hour -- )` | F | set the clock only (TIME! sets the DS3231 too); the second starts now |
+| `(UART1-HEAD)` | `( -- a )` | F | where the handler puts the next byte (S1VARS + 8) |
+| `(UART1-Q)` | `( -- a )` | F | the receive queue: 1024 bytes in the system area (S1Q) |
+| `(UART1-TAIL)` | `( -- a )` | F | where UART1-KEY takes the next byte (S1VARS + 12) |
 | `-BLINK` | `( -- )` |  | What EMIT and T! write from now on does not blink. |
 | `.00` | `( u -- )` | F | u in two decimal digits (with a leading 0) |
 | `.0R` | `( u w -- )` | F | u in w decimal digits, with leading 0s |
@@ -478,7 +481,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `I2C-WRITE` | `( a n reg dev -- f )` | F | the n bytes at a into device dev's registers, from reg on; false: the device did not answer |
 | `I2C?` | `( dev -- f )` | F | device dev answers on the bus |
 | `IRQ-OFF` | `( line -- )` | F | keep interrupt line 0 .. 15 from interrupting (its MASK bit 0); the device still asks (PENDING) |
-| `IRQ-ON` | `( line -- )` | F | let interrupt line 0 .. 15 interrupt (its MASK bit 1; the device must enable its interrupt too). The lines: 0 display line, 1 frame, 2 sound, 3 timer 0, 4 Ethernet, 7 input 0, 8 serial port, 9 input 1, 10 keyboard, 11 input 2, 12 timer 1, 13 input 3, 14 buttons, 15 real-time clock |
+| `IRQ-ON` | `( line -- )` | F | let interrupt line 0 .. 15 interrupt (its MASK bit 1; the device must enable its interrupt too). The lines: 0 display line, 1 frame, 2 sound, 3 timer 0, 4 Ethernet, 6 serial port, 7 input 0, 8 second serial port, 9 input 1, 10 keyboard, 11 input 2, 12 timer 1, 13 input 3, 14 buttons, 15 real-time clock |
 | `IRQC-IO` | `( -- a )` | F | the interrupt controller: +0 PENDING, +4 MASK, +8 NUMBER, +12 ISR / EOI |
 | `JIFFIES` | `( -- a )` |  | Variable: the jiffies since COLD, one each vertical sync (the frame interrupt); the same as FRAMES. |
 | `KBD-IO` | `( -- a )` | F | the keyboard and the mouse: +0 STATUS, +4 KEYS0, +8 KEYS1, +12 MOUSE, +16 BUTTONS, +20 LEDS, +24 CTRL |
@@ -592,6 +595,19 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `TONE` | `( hz ms -- )` | F | a square wave of hz (0: silence) for ms milliseconds, at LOUDNESS; it goes on by itself (TONE? tells whether it still sounds) |
 | `TONE?` | `( -- f )` | F | a tone still sounds |
 | `UART-IO` | `( -- a )` | F | the serial port: +0 DATA, +4 STATUS, +8 DIV, +12 CTRL |
+| `UART1-BAUD` | `( u -- )` | F | its speed: u baud (DIV = CPU-HZ / u, rounded, 16 at least: up to 2,625,000 baud); waits until everything is sent first |
+| `UART1-CLOSE` | `( -- )` | F | no longer receiving (RXIE off); what is in the queue stays |
+| `UART1-CR` | `( -- )` | F | send a CR and an LF |
+| `UART1-EMIT` | `( c -- )` | F | send the byte c; while the transmitter's queue (16 bytes) is full the other tasks run |
+| `UART1-FLUSH` | `( -- )` | F | wait until everything is sent (TXE); the other tasks run meanwhile |
+| `UART1-IO` | `( -- a )` | F | the second serial port (RX pin 20, TX pin 26): +0 DATA, +4 STATUS, +8 DIV, +12 CTRL |
+| `UART1-KEY` | `( -- c )` | F | the next byte from the receive queue; waits for it, the other tasks run meanwhile |
+| `UART1-KEY?` | `( -- f )` | F | a byte waits in the receive queue |
+| `UART1-LOST` | `( -- a )` | F | Variable: the bytes lost because the receive queue was full (0 at COLD and at UART1-OPEN) |
+| `UART1-OPEN` | `( u -- )` | F | at u baud: the receive queue empty, OVR and FERR cleared, UART1-LOST 0, receiving (RXIE, interrupt line 8) |
+| `UART1-STATUS` | `( -- x )` | F | its STATUS: bit 0 RXA, 1 TXF, 2 TXE, 3 OVR, 4 FERR, bits 15..8 the bytes in the receiver's hardware queue, 23..16 in the transmitter's |
+| `UART1-TERM` | `( -- )` | F | a terminal on the second serial port (UART1-OPEN it first): what comes is shown (EMIT), the keys typed are sent; Ctrl-X ends it |
+| `UART1-TYPE` | `( a u -- )` | F | send the u bytes at a |
 | `VIDEO-IO` | `( -- a )` | F | the video registers: +$20 text_base, +$24 pixel_base, +$28 IRQ_LINE, +$2C IRQ_CTRL, +$30 IRQ_STATUS, +$34 LINE, +$38 SCROLL |
 | `VSYNC-RATE` | `( -- a )` |  | Variable: the vertical sync rate, the jiffies a second (60): the clock counts a second each VSYNC-RATE jiffies. |
 

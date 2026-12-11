@@ -51,7 +51,7 @@ come from `../toolchain/bin`.
 | `F000_0000 - F000_00BF` | its vector table (VEC after reset): entry n at `F000_0000 + 4n` (0 reset, 1 undefined opcode, the rest: "unexpected") |
 | `FFFF_0000` | serial port: +0 DATA, +4 STATUS, +8 DIV, +12 CTRL (`../uart/uart.v`) |
 | `FFFF_0100` | microSD: +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE (`../sdcard/sdcard.v`) |
-| `FFFF_0200` | the board: +0 reads 0 (no LEDS register: LED0 .. LED3's pins are the interrupt inputs, LED4's the RTC's SQW, LED5's is given up), +4 BUTTONS (bit 0 S1, bit 1 S2), +8 TICKS, +12 CTRL (the buttons: bit 0 S1INT, 1 S1IE, 2 S2IE, 8 S1F, 9 S2F; see below) |
+| `FFFF_0200` | the board: +0 reads 0 (no LEDS register: LED0 .. LED3's pins are the interrupt inputs, LED4's the RTC's SQW, LED5's the second serial port's RX), +4 BUTTONS (bit 0 S1, bit 1 S2), +8 TICKS, +12 CTRL (the buttons: bit 0 S1INT, 1 S1IE, 2 S2IE, 8 S1F, 9 S2F; see below) |
 | `FFFF_0300` | sound: +0 DATA, +4 STATUS, +8 CTRL, +12 DIV, +16 TONE, +20 LEN, +24 BSTATUS, +28 BLEN, +32 READY (`../audio/audio.v`) |
 | `FFFF_0400` | interrupt controller: +0 PENDING (read), +4 MASK, +8 NUMBER (read), +12 ISR (read) / EOI (write) (`../cpu/irqc.v`) |
 | `FFFF_0500` | SPI flash: +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE (`../sdcard/sdcard.v` again, 21 MHz) |
@@ -60,6 +60,7 @@ come from `../toolchain/bin`.
 | `FFFF_0800` | Ethernet: +0 CTRL, +4 STATUS, +8 RXNEXT, +12 TXGO, +16 MACHI, +20 MACLO, +24 MDIO, +28 RXDROP, +32 RXBAD (`../net/eth.v`) |
 | `FFFF_0900` | the real-time clock's I2C bus: +0 CMD, +4 STATUS (bit 0 SECF, 1 SQW, 2 BUSY, 3 NAK, 15..8 RX), +8 DIV, +12 SECS, +16 CTRL (bit 0 SECIE) (`../rtc/i2c.v`; see below) |
 | `FFFF_0A00` | the four interrupt inputs on LED0 .. LED3's pins: +0 PINS, +4 FLAGS, +8 CTRL (`../extint/extint.v`; see below) |
+| `FFFF_0B00` | the second serial port (RX pin 20, LED5's; TX pin 26; 3.3 V TTL): +0 DATA, +4 STATUS, +8 DIV, +12 CTRL (`../uart/uart.v` again, `uart1`) |
 | `FFFF_4000 - FFFF_7FFF` | the sprites' patterns: 64 of 16 x 16 bytes, pattern p row r column c at `FFFF_4000 + 256 p + 16 r + c` (write only; `../display/sprites.v`) |
 | `FFFF_8000 - FFFF_9FFF` | the video unit's font RAM, fonts 0 .. 3 (2 KB each), font f at `FFFF_8000 + 2048 f`; after reset: 0 Latin-1, 1 PETSCII, 2 PETSCII text, 3 the book's font |
 | `FFFF_A000 - FFFF_AFFF` | its registers: `A020` text_base, `A024` pixel_base, `A028` IRQ_LINE, `A02C` IRQ_CTRL, `A030` IRQ_STATUS, `A034` LINE, `A038` SCROLL (the text window: TOP, ROWS << 8, OFFSET << 16), `A03C` BLINK (RATE: frames shown, then hidden, 30 after reset, 0 no blinking; bit 8 HIDDEN, read only; a FLASH cell is inverted while HIDDEN is 0), `A040` SPR_CTRL, `A044` SPR_STATUS, `A048` SS_COLL, `A04C` SB_COLL (the sprites), `A400 - A7FF` palette, `A800 - A8FF` the sprite table (sprite n: POS at `A800 + 8n`, LOOK at `+4`) |
@@ -189,7 +190,7 @@ The operating system is FORTH now: `../forth` (`forth.s`, built there into
 this directory and then gives a terminal (`boot_serial.py --terminal`).
 
 
-The echo runs on interrupts: the serial port's handler (vector 24) puts every byte
+The echo runs on interrupts: the serial port's handler (vector 22) puts every byte
 that comes into a ring buffer of 256 bytes, the main loop takes them out. The
 display's frame interrupt (vector 17) counts the frames in the word `frames`.
 
@@ -205,9 +206,10 @@ vector 16 + k, and the lower the line, the higher its priority:
 | 2 | 18 | the sound | fill the bank, write READY, clear DONE |
 | 3 | 19 | timer 0, the fast one | write CTRL with F (bit 8, and OVR bit 9) set |
 | 4 | 20 | Ethernet | take the frames (read the window, RXNEXT) until RXAVAIL is 0 (RXIE); write 4 to STATUS (TXDONE, TXIE) |
-| 5, 6 | 21, 22 | free | |
+| 5 | 21 | free | |
+| 6 | 22 | the serial port (USB-C) | read the bytes (RXIE), or fill the queue (TXIE) |
 | 7 | 23 | interrupt input 0 (pin 15) | write 1 to FLAGS bit 0 |
-| 8 | 24 | the serial port | read the bytes (RXIE), or fill the queue (TXIE) |
+| 8 | 24 | the second serial port (pins 20, 26) | the same as line 6, its own registers |
 | 9 | 25 | interrupt input 1 (pin 16) | write 2 to FLAGS (bit 1) |
 | 10 | 26 | the keyboard and the mouse | read the reports (KIE: KEYS0, then KEYS1), or MOUSE (MIE) |
 | 11 | 27 | interrupt input 2 (pin 17) | write 4 to FLAGS (bit 2) |
@@ -218,8 +220,9 @@ vector 16 + k, and the lower the line, the higher its priority:
 
 The order follows how long each device can wait before something is lost: the line
 interrupt a few us (the horizontal blank), the sound 0.7 ms (half its queue at 47
-kHz), timer 0 1 ms, Ethernet about 1 ms (its 8 receive slots), the serial port 5.5 ms
-(64 bytes), the keyboard tens of ms, the buttons a human's 100 ms, the RTC a second.
+kHz), timer 0 1 ms, Ethernet about 1 ms (its 8 receive slots), the serial ports 5.5 ms
+(64 bytes; the USB-C one, the console, before the second), the keyboard tens of ms,
+the buttons a human's 100 ms, the RTC a second.
 
 A line asks while its device's irq is 1. Each line is enabled on its own by its bit in
 MASK (`FFFF_0404`; FORTH: `n IRQ-ON`, `n IRQ-OFF`), and each device has its own enable

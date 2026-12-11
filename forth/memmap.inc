@@ -35,7 +35,10 @@ NBUF        = 4
 BTAB        = SYSTEM + $6200    ; for each buffer: its block (-1: none), changed (8 bytes)
 CRC_TAB     = SYSTEM + $6220    ; the CRC-32's table (256 words), made by COLD
 PINS        = SYSTEM + $6620    ; for each buffer: the LOADs reading its text (a word)
-FREE0       = SYSTEM + $6630    ; free, 2.5 KB
+FREE0       = SYSTEM + $6630    ; free, 1.4 KB (up to S1VARS)
+S1VARS      = SYSTEM + $6BE0    ; the second serial port's state (S1_...), 32 bytes
+S1Q         = SYSTEM + $6C00    ; the second serial port's receive queue, 1024 bytes
+S1Q_SIZE    = 1024              ; (the same size as INQ: its index is round with G_QMASK)
 ; the interrupts' stacks (the second bank: iPSP, iRSP), 2 KB each; COLD sets them and
 ; their limits. A device's handler runs on them (I = 1), never on a task's stacks.
 I_RSTACK    = SYSTEM + $7000    ; the interrupts' return stack: 512 cells
@@ -49,6 +52,16 @@ D_LOCKS     = 8                 ; the lock keys, as LEDS: bit 0 Num Lock, 1 Caps
                                 ; 2 Scroll Lock (COLD: Num Lock on)
 
 D_NEW       = 48                ; the report just read (8 bytes)
+D_S1        = 56                ; S1VARS: the second serial port's state (below)
+                                ; DRIVERS + 60 .. 63: free
+
+; the second serial port's state (S1VARS, reached through D_S1; UART1-..., editor.fs):
+; irq_uart1 puts what comes into S1Q
+S1_IO       = 0                 ; $FFFF_0B00 its registers (UART1-IO)
+S1_QB       = 4                 ; S1Q: the queue's address
+S1_HEAD     = 8                 ; the handler writes here
+S1_TAIL     = 12                ; UART1-KEY reads here
+S1_LOST     = 16                ; UART1-LOST: the bytes lost, the queue full
 ; the mouse: followed by the frame interrupt while D_MOUSE is not 0 (editor.fs: MOUSE-ON)
 D_MOUSE     = 12                ; bit 0: followed, bit 1: sprite 0 is the pointer
 D_MX        = 16                ; MOUSE-X: 0 .. D_XMAX

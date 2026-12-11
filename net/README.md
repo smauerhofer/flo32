@@ -30,7 +30,7 @@ up is here (and in FORTH).
 Wires of 10 cm or less, a GND wire next to REF_CLK. If CRC errors show up (RXBAD
 counts), put 22 to 33 ohm in series with REF_CLK at the module. The module's reset pin
 (if it has one) stays open. Not usable on the board: 75 (100 nF to GND), 26 (5.1k to
-GND), 52 and 53 (pulled to 5 V), 73, 74, 76, 86 (the BL616).
+GND; the second serial port's TX now), 52 and 53 (pulled to 5 V), 73, 74, 76, 86 (the BL616).
 
 ## Addresses
 

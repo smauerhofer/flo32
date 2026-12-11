@@ -60,7 +60,7 @@ it, change `SYSTEM` in `memmap.inc`.
 | SYSTEM + | size | what |
 |---|---|---|
 | `0000 - 03FF` | 1 KB | the **globals** (GP): the queues' pointers, the cursor, the facilities, ... |
-| `0400 - 07FF` | 1 KB | the **input queue**: a ring of 1024 bytes. The serial port's handler (vector 24) and the keyboard's (vector 26, key codes to characters) put characters in, `KEY` takes them out |
+| `0400 - 07FF` | 1 KB | the **input queue**: a ring of 1024 bytes. The serial port's handler (vector 22) and the keyboard's (vector 26, key codes to characters) put characters in, `KEY` takes them out |
 | `0800 - 0BFF` | 1 KB | the serial port's **output queue**: `EMIT` puts in, the handler (TXIE) sends |
 | `0C00 - 0FFF` | 1 KB | the drivers' state: the keyboard (shift, caps, dead keys), the screen |
 | `1000 - 1FFF` | 4 KB | **OPERATOR's task area** (below) |
@@ -70,7 +70,9 @@ it, change `SYSTEM` in `memmap.inc`.
 | `6200 - 621F` | 32 B | `BTAB`: for each buffer its block (-1: none) and its state (bit 0 changed, 2: a damaged source block) |
 | `6220 - 661F` | 1 KB | `CRC_TAB`: the CRC-32 table (`crc_init` at `COLD`) |
 | `6620 - 662F` | 16 B | `PINS`: for each buffer the `LOAD`s reading its text (pinned: not taken for another block while not 0) |
-| `6630 - 6FFF` | 2.5 KB | free for now |
+| `6630 - 6BDF` | 1.4 KB | free for now |
+| `6BE0 - 6BFF` | 32 B | `S1VARS`: the second serial port's state: +0 its registers (`$FFFF_0B00`), +4 the queue's address, +8 head (the handler), +12 tail (`UART1-KEY`), +16 `UART1-LOST` |
+| `6C00 - 6FFF` | 1 KB | `S1Q`: the second serial port's **receive queue**, a ring of 1024 bytes: its handler (vector 24) puts in, `UART1-KEY` takes out |
 | `7000 - 77FF` | 2 KB | the **interrupts' return stack** (iRSP, 512 cells; `I_RSTACK`, empty at `I_R0`) |
 | `7800 - 7FFF` | 2 KB | the **interrupts' parameter stack** (iPSP, 512 cells; `I_PSTACK`, empty at `I_S0`) |
 | `8000 - BFFF` | 16 KB | OPERATOR's **return stack**: 4096 cells |
@@ -167,6 +169,8 @@ a new GUI takes the next free one.
 | `08` | Caps Lock: 0 or 1 |
 | `10 - 2F` | free (the keyboard's handler keeps its registers on the interrupts' stack) |
 | `30` | the report being looked at (8 bytes) |
+| `38` | `D_S1`: `S1VARS`, the second serial port's state (for its handler) |
+| `3C` | free |
 | `40 - 4F` | `SD_CSD`: the card's CSD (`SD-CSD`) |
 | `50 - 5F` | `SD_CID`: its CID (`SD-CID`) |
 | `60 - 6B` | `D_CLICKS`: the presses of each mouse button |
