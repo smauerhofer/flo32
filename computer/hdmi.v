@@ -25,7 +25,8 @@
 //
 //   The line, in pixels of the picture as it comes out (9 behind the raster: x - 9):
 //     0 .. 639     pixels
-//     640 .. 651   control                    (640: the samples are taken)
+//     640 .. 651   control                    (640 .. 643: the samples are taken,
+//                                              644: the packets chosen)
 //     652 .. 659   data island preamble
 //     660 .. 661   guard band
 //     662 ..       1 or 2 packets (32 each)
@@ -40,6 +41,12 @@
 //   start of the vertical blank, so a frame is all HDMI or all DVI.
 //
 //   Without hdmi_on the codes are exactly the book's: DVI.
+//
+//   Small on purpose (the chip is nearly full): the position along the line is a
+//   counter of its own and the stretches of the line are flags set and cleared at
+//   fixed pixels (equality, no comparators); a sample's channel status bits and its
+//   block-start flag are worked out when it arrives and wait with it in the queue; a
+//   packet goes out of shift registers, its BCH bytes made bit by bit as it goes.
 
 module hdmi #(
     parameter DELAY = 9                 // the video unit's delay behind the raster
@@ -65,9 +72,16 @@ module hdmi #(
     output wire [9:0]  code_red         // channel 2
 );
     // ================================================================ where we are
-    wire       wrap = (x < DELAY);
-    wire [9:0] px   = wrap ? x + (10'd800 - DELAY) : x - DELAY;
-    wire [9:0] py   = wrap ? ((y == 10'd0) ? 10'd524 : y - 10'd1) : y;
+    // px, py: the pixel of the picture as it comes out (the raster DELAY ticks back):
+    // px is 0 when x is DELAY, and counts on through the wrap.
+    reg [9:0] px = 0, py = 0;
+    always @(posedge clk) begin
+        if (x == DELAY - 1) begin
+            px <= 10'd0;
+            py <= y;
+        end else
+            px <= px + 10'd1;
+    end
 
     // ================================================================ HDMI or DVI
     reg [1:0] on_sync = 2'b00;
@@ -76,6 +90,34 @@ module hdmi #(
         on_sync <= {on_sync[0], hdmi_on};
         if (px == 10'd0 && py == 10'd480)
             mode <= on_sync[1];
+    end
+
+    // ================================================================ the stretches of the line
+    // Each flag is 1 while px is in its stretch: set in the tick before its first
+    // pixel, cleared in the tick before the pixel after it.
+    localparam T_NONE = 3'd0, T_AUDIO = 3'd1, T_ACR = 3'd2, T_AVI = 3'd3, T_AIF = 3'd4;
+
+    reg  [1:0] packets = 0;             // this line's island: 0, 1 or 2 packets
+    wire [9:0] data_last  = packets[1] ? 10'd725 : 10'd693;  // its last packet pixel
+    wire [9:0] trail_last = packets[1] ? 10'd727 : 10'd695;  // its last guard pixel
+
+    reg f_take = 0, f_choose = 0, f_ipre = 0, f_ilead = 0, f_data = 0, f_itrail = 0;
+    reg f_first = 0, f_load0 = 0, f_load1 = 0, f_vpre = 0, f_vguard = 0;
+    reg next_has_pixels = 0;            // the next line has pixels: the video preamble
+    always @(posedge clk) begin
+        if (px == 10'd639) f_take <= 1'b1; else if (px == 10'd643) f_take <= 1'b0;
+        f_choose <= (px == 10'd643);
+        if (px == 10'd651) f_ipre <= 1'b1; else if (px == 10'd659) f_ipre <= 1'b0;
+        if (px == 10'd659) f_ilead <= 1'b1; else if (px == 10'd661) f_ilead <= 1'b0;
+        f_load0  <= (px == 10'd660);
+        f_first  <= (px == 10'd661);
+        if (px == 10'd661) f_data <= 1'b1; else if (px == data_last) f_data <= 1'b0;
+        f_load1  <= (px == 10'd692);
+        if (px == data_last) f_itrail <= 1'b1;
+        else if (px == trail_last) f_itrail <= 1'b0;
+        if (px == 10'd789) f_vpre <= 1'b1; else if (px == 10'd797) f_vpre <= 1'b0;
+        if (px == 10'd797) f_vguard <= 1'b1; else if (px == 10'd799) f_vguard <= 1'b0;
+        if (px == 10'd0) next_has_pixels <= (py == 10'd524) | (py < 10'd479);
     end
 
     // ================================================================ the samples
@@ -88,21 +130,32 @@ module hdmi #(
             tick_count <= tick_count + 10'd1;
     end
 
+    // The channel status: bit f of the block for frame f (the rest 0)
+    //   byte 0  $04  consumer, PCM, no copyright asserted, no pre-emphasis
+    //   byte 2  $10  left: channel 1; $20 right: channel 2
+    //   byte 3  $02  48 kHz
+    //   byte 4  $02  16 bits (of at most 20)
+    localparam [63:0] STATUS_L = 64'h02_02_10_00_04;
+    localparam [63:0] STATUS_R = 64'h02_02_20_00_04;
+
+    // The queue: 8 samples, each with its frame's bits: {B, C right, C left, sample}.
+    // frame: the frame (0 .. 191) of the next sample put in.
     reg  [2:0]  new_sync = 3'b000;
     wire        arrived  = new_sync[2] ^ new_sync[1];
-    reg  [31:0] queue [0:7];
+    reg  [34:0] queue [0:7];
     reg  [2:0]  q_in = 0, q_out = 0;
     reg  [3:0]  used = 0;
+    reg  [7:0]  frame = 0;
 
-    wire        take_now = mode && (px == 10'd640);
-    wire [2:0]  takes    = !take_now ? 3'd0 : (used > 4'd4) ? 3'd4 : used[2:0];
-    wire        put      = arrived & mode & (used - takes != 4'd8);
-
-    // the samples of this line, and their frames in the IEC 60958 block of 192
-    reg  [31:0] smp [0:3];
+    // this line's samples, taken one a tick in 640 .. 643 (while there are any)
+    reg  [34:0] smp [0:3];
     reg  [3:0]  present = 0;
-    reg  [7:0]  frame0  = 0;            // the frame of smp[0]
-    reg  [7:0]  frame_next = 0;         // the frame of the next sample
+    wire [1:0]  k    = px[1:0];         // 640 .. 643: 0 .. 3
+    wire        pop  = mode & f_take & (used != 4'd0) & (k == 2'd0 | present[k - 2'd1]);
+    wire        put  = arrived & mode & (used != 4'd8);
+
+    wire        c_l  = (frame[7:6] == 2'b00) & STATUS_L[frame[5:0]];
+    wire        c_r  = (frame[7:6] == 2'b00) & STATUS_R[frame[5:0]];
 
     always @(posedge clk) begin
         new_sync <= {new_sync[1:0], sample_new};
@@ -110,43 +163,36 @@ module hdmi #(
             q_in  <= 0;
             q_out <= 0;
             used  <= 0;
+            frame <= 0;
         end else begin
             if (put) begin
-                queue[q_in] <= sample;
+                queue[q_in] <= {frame == 8'd0, c_r, c_l, sample};
                 q_in        <= q_in + 3'd1;
+                frame       <= (frame == 8'd191) ? 8'd0 : frame + 8'd1;
             end
-            q_out <= q_out + takes;
-            used  <= used + put - takes;
+            if (pop)
+                q_out <= q_out + 3'd1;
+            used <= used + put - pop;
         end
-        if (take_now) begin
-            smp[0] <= queue[q_out];
-            smp[1] <= queue[q_out + 3'd1];
-            smp[2] <= queue[q_out + 3'd2];
-            smp[3] <= queue[q_out + 3'd3];
-            present    <= (takes == 3'd0) ? 4'b0000 : (takes == 3'd1) ? 4'b0001 :
-                          (takes == 3'd2) ? 4'b0011 : (takes == 3'd3) ? 4'b0111 : 4'b1111;
-            frame0     <= frame_next;
-            frame_next <= (frame_next + takes >= 8'd192) ? frame_next + takes - 8'd192
-                                                         : frame_next + takes;
+        if (f_take) begin
+            smp[k]     <= queue[q_out];
+            present[k] <= pop;
         end
     end
 
     // ================================================================ the packets
-    localparam T_NONE = 3'd0, T_AUDIO = 3'd1, T_ACR = 3'd2, T_AVI = 3'd3, T_AIF = 3'd4;
-
-    // chosen at 640 for the line's island
+    // chosen at 644 for the line's island
     reg  [2:0] type0 = T_NONE, type1 = T_NONE;
-    reg  [1:0] packets = 0;             // 0, 1 or 2
     wire [2:0] other = (py[4:0] == 5'd0) ? T_ACR :
                        (py == 10'd500)   ? T_AVI :
                        (py == 10'd502)   ? T_AIF : T_NONE;
     always @(posedge clk) begin
-        if (px == 10'd640) begin
+        if (f_choose) begin
             if (!mode) begin
                 type0   <= T_NONE;
                 type1   <= T_NONE;
                 packets <= 0;
-            end else if (takes != 3'd0) begin
+            end else if (present[0]) begin
                 type0   <= T_AUDIO;
                 type1   <= other;
                 packets <= (other == T_NONE) ? 2'd1 : 2'd2;
@@ -158,41 +204,16 @@ module hdmi #(
         end
     end
 
-    // The channel status: bit f of the block for frame f (the rest 0)
-    //   byte 0  $04  consumer, PCM, no copyright asserted, no pre-emphasis
-    //   byte 2  $10  left: channel 1; $20 right: channel 2
-    //   byte 3  $02  48 kHz
-    //   byte 4  $02  16 bits (of at most 20)
-    localparam [39:0] STATUS_L = 40'h02_02_10_00_04;
-    localparam [39:0] STATUS_R = 40'h02_02_20_00_04;
-
-    function [7:0] frame_of(input [7:0] f0, input [1:0] j);
-        reg [8:0] f;
+    // one subpacket of the audio packet: s = {B, C right, C left, right, left}
+    function [55:0] audio_sub(input [34:0] s, input here);
+        reg pl, pr;
         begin
-            f = f0 + j;
-            frame_of = (f >= 9'd192) ? f - 9'd192 : f[7:0];
-        end
-    endfunction
-
-    // one subpacket of the audio packet: s = {right, left}
-    function [55:0] audio_sub(input [31:0] s, input [7:0] f, input here);
-        reg cl, cr, pl, pr;
-        begin
-            cl = (f < 8'd40) ? STATUS_L[f] : 1'b0;
-            cr = (f < 8'd40) ? STATUS_R[f] : 1'b0;
-            pl = ^s[15:0]  ^ cl;        // even parity over sample, V, U, C
-            pr = ^s[31:16] ^ cr;
-            audio_sub = here ? {pr, cr, 2'b00, pl, cl, 2'b00,
+            pl = ^s[15:0]  ^ s[32];     // even parity over sample, V, U, C
+            pr = ^s[31:16] ^ s[33];
+            audio_sub = here ? {pr, s[33], 2'b00, pl, s[32], 2'b00,
                                 s[31:16], 8'h00, s[15:0], 8'h00} : 56'd0;
         end
     endfunction
-
-    // the packet of a type: header (HB2, HB1, HB0) and the four subpackets
-    reg [23:0] hdr  [0:1];
-    reg [55:0] sub0 [0:1];
-    reg [55:0] sub1 [0:1];
-    reg [55:0] sub2 [0:1];
-    reg [55:0] sub3 [0:1];
 
     // ACR: SB0 0, SB1..3 CTS, SB4..6 N, each big-endian (the highest byte first)
     localparam [19:0] CTS = 20'd25200, N = 20'd6144;
@@ -205,100 +226,116 @@ module hdmi #(
     // 2 channels, the rest from the stream
     localparam [55:0] AIF_SUB0 = {8'h00, 8'h00, 8'h00, 8'h00, 8'h00, 8'h01, 8'h70};
 
-    integer k;
+    // ================================================================ the packet, bit by bit
+    // A packet is loaded into shift registers in the tick before its first pixel (661
+    // for the first, 693 for the second) and goes out from the lowest bits: each
+    // pixel one bit of the header and two of each subpacket. The BCH bytes are made
+    // as the bits go out (an LFSR each) and follow them: the header's in pixels
+    // 24 .. 31, the subpackets' in 28 .. 31.
+    wire       load0 = f_load0 & mode;
+    wire       load1 = f_load1 & mode;
+    wire [2:0] ltype = load0 ? type0 : type1;
+
+    // the packet of ltype: header (HB2, HB1, HB0) and the four subpackets
+    reg [23:0] l_hdr;
+    reg [55:0] l_s0, l_s1, l_s2, l_s3;
     always @* begin
-        for (k = 0; k < 2; k = k + 1) begin
-            hdr[k]  = 24'd0;
-            sub0[k] = 56'd0;
-            sub1[k] = 56'd0;
-            sub2[k] = 56'd0;
-            sub3[k] = 56'd0;
-            case (k == 0 ? type0 : type1)
-                T_AUDIO: begin
-                    // HB1: layout 0, the samples present; HB2: B (a block starts), flat 0
-                    hdr[k]  = {frame_of(frame0, 2'd3) == 8'd0 && present[3],
-                               frame_of(frame0, 2'd2) == 8'd0 && present[2],
-                               frame_of(frame0, 2'd1) == 8'd0 && present[1],
-                               frame_of(frame0, 2'd0) == 8'd0 && present[0],
-                               4'b0000, 4'b0000, present, 8'h02};
-                    sub0[k] = audio_sub(smp[0], frame_of(frame0, 2'd0), present[0]);
-                    sub1[k] = audio_sub(smp[1], frame_of(frame0, 2'd1), present[1]);
-                    sub2[k] = audio_sub(smp[2], frame_of(frame0, 2'd2), present[2]);
-                    sub3[k] = audio_sub(smp[3], frame_of(frame0, 2'd3), present[3]);
-                end
-                T_ACR: begin
-                    hdr[k]  = 24'h00_00_01;
-                    sub0[k] = ACR_SUB;
-                    sub1[k] = ACR_SUB;
-                    sub2[k] = ACR_SUB;
-                    sub3[k] = ACR_SUB;
-                end
-                T_AVI: begin
-                    hdr[k]  = 24'h0D_02_82;
-                    sub0[k] = AVI_SUB0;
-                end
-                T_AIF: begin
-                    hdr[k]  = 24'h0A_01_84;
-                    sub0[k] = AIF_SUB0;
-                end
-                default: ;
-            endcase
+        l_hdr = 24'd0;
+        l_s0  = 56'd0;
+        l_s1  = 56'd0;
+        l_s2  = 56'd0;
+        l_s3  = 56'd0;
+        case (ltype)
+            T_AUDIO: begin
+                // HB1: layout 0, the samples present; HB2: B (a block starts), flat 0
+                l_hdr = {smp[3][34] & present[3], smp[2][34] & present[2],
+                         smp[1][34] & present[1], smp[0][34] & present[0],
+                         4'b0000, 4'b0000, present, 8'h02};
+                l_s0  = audio_sub(smp[0], present[0]);
+                l_s1  = audio_sub(smp[1], present[1]);
+                l_s2  = audio_sub(smp[2], present[2]);
+                l_s3  = audio_sub(smp[3], present[3]);
+            end
+            T_ACR: begin
+                l_hdr = 24'h00_00_01;
+                l_s0  = ACR_SUB;
+                l_s1  = ACR_SUB;
+                l_s2  = ACR_SUB;
+                l_s3  = ACR_SUB;
+            end
+            T_AVI: begin
+                l_hdr = 24'h0D_02_82;
+                l_s0  = AVI_SUB0;
+            end
+            T_AIF: begin
+                l_hdr = 24'h0A_01_84;
+                l_s0  = AIF_SUB0;
+            end
+            default: ;
+        endcase
+    end
+
+    // BCH: one bit into the ECC byte (x^8 + x^7 + x^6 + 1, the bits the lowest first)
+    function [7:0] bch(input [7:0] e, input b);
+        bch = (e >> 1) ^ ((e[0] ^ b) ? 8'b1000_0011 : 8'd0);
+    endfunction
+
+    reg [23:0] h_sr = 0;                // the header's bits still to go
+    reg [55:0] s_sr [0:3];              // the subpackets'
+    reg [7:0]  h_ecc = 0;
+    reg [7:0]  s_ecc [0:3];
+    reg [4:0]  bit_n = 0;               // the pixel of the packet: 0 .. 31
+
+    wire       h_data = (bit_n < 5'd24);
+    wire       s_data = (bit_n < 5'd28);
+    wire       h_bit  = h_data ? h_sr[0] : h_ecc[0];
+    wire [3:0] s_even, s_odd;           // the two bits of each subpacket this pixel
+    genvar g;
+    generate
+        for (g = 0; g < 4; g = g + 1) begin : sub
+            assign s_even[g] = s_data ? s_sr[g][0] : s_ecc[g][0];
+            assign s_odd[g]  = s_data ? s_sr[g][1] : s_ecc[g][1];
+        end
+    endgenerate
+
+    integer j;
+    always @(posedge clk) begin
+        if (load0 | load1) begin
+            h_sr    <= l_hdr;
+            s_sr[0] <= l_s0;
+            s_sr[1] <= l_s1;
+            s_sr[2] <= l_s2;
+            s_sr[3] <= l_s3;
+            h_ecc   <= 8'd0;
+            for (j = 0; j < 4; j = j + 1)
+                s_ecc[j] <= 8'd0;
+            bit_n   <= 5'd0;
+        end else begin
+            bit_n <= bit_n + 5'd1;
+            if (h_data) begin
+                h_sr  <= h_sr >> 1;
+                h_ecc <= bch(h_ecc, h_sr[0]);
+            end else
+                h_ecc <= h_ecc >> 1;
+            for (j = 0; j < 4; j = j + 1)
+                if (s_data) begin
+                    s_sr[j]  <= s_sr[j] >> 2;
+                    s_ecc[j] <= bch(bch(s_ecc[j], s_sr[j][0]), s_sr[j][1]);
+                end else
+                    s_ecc[j] <= s_ecc[j] >> 2;
         end
     end
 
-    // ================================================================ BCH
-    // The ECC byte: the bits go in the lowest first.
-    function [7:0] ecc24(input [23:0] d);
-        integer b;
-        reg [7:0] e;
-        begin
-            e = 8'd0;
-            for (b = 0; b < 24; b = b + 1)
-                e = (e >> 1) ^ ((e[0] ^ d[b]) ? 8'b1000_0011 : 8'd0);
-            ecc24 = e;
-        end
-    endfunction
-
-    function [7:0] ecc56(input [55:0] d);
-        integer b;
-        reg [7:0] e;
-        begin
-            e = 8'd0;
-            for (b = 0; b < 56; b = b + 1)
-                e = (e >> 1) ^ ((e[0] ^ d[b]) ? 8'b1000_0011 : 8'd0);
-            ecc56 = e;
-        end
-    endfunction
-
-    // ================================================================ the island
-    wire [9:0] isl   = px - 10'd662;                 // pixels into the packets
-    wire       which = isl[5];                       // the first packet or the second
-    wire [4:0] bit_n = isl[4:0];                     // the pixel of the packet: 0 .. 31
-    wire [9:0] isl_end = 10'd662 + {packets, 5'd0};  // after the packets
-
-    wire island    = mode && packets != 2'd0;
-    wire isl_pre   = island && px >= 10'd652 && px < 10'd660;
-    wire isl_guard = island && (px == 10'd660 || px == 10'd661 ||
-                                px == isl_end || px == isl_end + 10'd1);
-    wire isl_data  = island && px >= 10'd662 && px < isl_end;
-
-    wire next_has_pixels = (py == 10'd524) || (py < 10'd479);
-    wire vid_pre   = mode && next_has_pixels && px >= 10'd790 && px < 10'd798;
-    wire vid_guard = mode && next_has_pixels && px >= 10'd798;
-
-    // the packet being sent, with its BCH bytes
-    wire [31:0] h_bits  = {ecc24(hdr[which]),  hdr[which]};
-    wire [63:0] s0_bits = {ecc56(sub0[which]), sub0[which]};
-    wire [63:0] s1_bits = {ecc56(sub1[which]), sub1[which]};
-    wire [63:0] s2_bits = {ecc56(sub2[which]), sub2[which]};
-    wire [63:0] s3_bits = {ecc56(sub3[which]), sub3[which]};
-    wire [5:0]  even    = {bit_n, 1'b0};
-    wire [5:0]  odd     = {bit_n, 1'b1};
-
-    wire first = (px == 10'd662);
-    wire [3:0] d0 = {~first, h_bits[bit_n], vsync, hsync};
-    wire [3:0] d1 = {s3_bits[even], s2_bits[even], s1_bits[even], s0_bits[even]};
-    wire [3:0] d2 = {s3_bits[odd],  s2_bits[odd],  s1_bits[odd],  s0_bits[odd]};
+    wire island    = mode & (packets != 2'd0);
+    wire isl_pre   = island & f_ipre;
+    wire isl_guard = island & (f_ilead | f_itrail);
+    wire isl_data  = island & f_data;
+    wire vid_pre   = mode & next_has_pixels & f_vpre;
+    wire vid_guard = mode & next_has_pixels & f_vguard;
+    wire first     = f_first;
+    wire [3:0] d0 = {~first, h_bit, vsync, hsync};
+    wire [3:0] d1 = s_even;
+    wire [3:0] d2 = s_odd;
 
     // TERC4: 4 bits in 10, bit 0 sent first
     function [9:0] terc4(input [3:0] d);
