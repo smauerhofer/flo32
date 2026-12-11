@@ -2,7 +2,7 @@
 
 A 32-bit computer of my own, in Verilog, for one small FPGA board: the Sipeed Tang Nano 20K.
 
-The processor is new: a pipelined 32-bit CPU with 1 to 4 byte opcodes, 32 registers and a stack machine's T, S and R, made for FORTH, C and LISP. Around it: the board's 8 MB SDRAM behind a cache, an HDMI picture of 640 x 480, a USB keyboard and mouse, sound, a serial port, the microSD card and the SPI flash. After the boot loader, the computer is a FORTH machine that takes its words from the keyboard or the serial port alike.
+The processor is new: a pipelined 32-bit CPU with 1 to 4 byte opcodes, 32 registers and a stack machine's T, S and R, made for FORTH, C and LISP. Around it: the board's 8 MB SDRAM behind a cache, an HDMI picture of 640 x 480, a USB keyboard and mouse, sound (the speaker, the HDMI cable or both), a serial port, the microSD card and the SPI flash. After the boot loader, the computer is a FORTH machine that takes its words from the keyboard or the serial port alike.
 
 It grew out of the book and video series *Our Own 6502, Gate by Gate* by Yves Robert, and reuses some of its code (below).
 
@@ -40,7 +40,7 @@ scheme> (map (lambda (n) (bit-count n)) '(7 255 1023))
 | `decode` | The instruction decoder |
 | `display` | The video unit: 80 x 60 cells, each 8 x 8 block text or 8-bit graphics, a 256-colour palette, eight fonts (four free), lines read from the SDRAM in bursts |
 | `keyboard` | USB keyboard and mouse through a CH9350 module, both ways (the LEDs go back to the keyboard) |
-| `audio` | Sound through the board's I2S amplifier: two banks of samples, an interrupt when one is played |
+| `audio` | Sound through the board's I2S amplifier and/or the HDMI cable (`computer/hdmi.v`): two banks of samples, an interrupt when one is played |
 | `uart` | The serial port |
 | `sdcard` | The microSD card, with a model of the card |
 | `timer` | Two timers, one for slow and one for fast events |

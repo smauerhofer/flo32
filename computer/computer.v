@@ -9,7 +9,7 @@
 //   ../uart/uart.v               the serial port (to the PC, over the USB-C cable),
 //                                and a second one (uart1: pins 20 and 26)
 //   ../sdcard/sdcard.v           the microSD card, and (a second one) the SPI flash
-//   ../audio/audio.v             the sound: I2S to the board's MAX98357A
+//   ../audio/audio.v             the sound: I2S to the board's MAX98357A, and HDMI
 //   ../keyboard/keyboard.v       the keyboard and the mouse: a CH9350L module on a
 //                                serial line both ways (reports in, the LEDs out)
 //   ../timer/timer.v             two timers: regular interrupts, fast and slow
@@ -19,6 +19,8 @@
 //   ../net/eth.v                 Ethernet: a MAC of our own for a LAN8720 module (RMII)
 //   ../display/video.v          the picture: text and graphics from the SDRAM
 //   raster.v, tmds.v             the raster and the HDMI encoders (the book's)
+//   hdmi.v                       HDMI around the encoders: the sound in the blanking
+//                                (with the sound's CTRL.HDMI; else DVI, as the book)
 //
 // Three clocks:
 //   clk        the processor's, 42 MHz (126 / 3). The memory system, the I/O devices
@@ -172,6 +174,8 @@ module computer #(
     wire        uart1_sel, uart1_ready, uart1_irq;  // the second serial port
     wire [31:0] uart1_rdata;
     wire        audio_irq;          // the sound: the queue half empty, or a bank played
+    wire        hdmi_on, hdmi_tick, hdmi_new;   // the sound to the HDMI (hdmi.v)
+    wire [15:0] hdmi_sample;
     wire        line_irq, frame_irq;    // the display: a line, the vertical blank
     wire [31:0] uart_rdata, sd_rdata, flash_rdata, vid_rdata, audio_rdata, kbd_rdata;
     wire [31:0] timer_rdata;
@@ -247,7 +251,9 @@ module computer #(
         .io_sel(audio_sel), .io_we(io_we), .io_be(io_be), .io_addr(audio_addr[12:2]),
         .io_wdata(io_wdata), .io_rdata(audio_rdata), .io_ready(audio_ready),
         .irq(audio_irq),                                   // line 2: vector 18
-        .hp_bck(hp_bck), .hp_ws(hp_ws), .hp_din(hp_din), .pa_en(pa_en)
+        .hp_bck(hp_bck), .hp_ws(hp_ws), .hp_din(hp_din), .pa_en(pa_en),
+        .hdmi_on(hdmi_on), .hdmi_tick(hdmi_tick),           // hdmi.v's, on pixel_clk
+        .hdmi_sample(hdmi_sample), .hdmi_new(hdmi_new)
     );
 
     keyboard #(.DIV(KBD_DIV)) keys (
@@ -326,16 +332,13 @@ module computer #(
     wire [7:0] green_o = dark ? 8'h00 : green;
     wire [7:0] blue_o  = dark ? 8'h00 : blue;
 
-    tmds blue_encoder (
-        .clk(pixel_clk), .data(blue_o), .control({vsync_d, hsync_d}), .visible(visible_d),
-        .code(tmds_blue)
-    );
-    tmds green_encoder (
-        .clk(pixel_clk), .data(green_o), .control(2'b00), .visible(visible_d),
-        .code(tmds_green)
-    );
-    tmds red_encoder (
-        .clk(pixel_clk), .data(red_o), .control(2'b00), .visible(visible_d),
-        .code(tmds_red)
+    // The three encoders, as HDMI with the sound (the sound's CTRL.HDMI) or as DVI.
+    hdmi #(.DELAY(9)) out (                         // 9: the video unit's delay
+        .clk(pixel_clk), .x(x), .y(y),
+        .red(red_o), .green(green_o), .blue(blue_o),
+        .visible(visible_d), .hsync(hsync_d), .vsync(vsync_d),
+        .hdmi_on(hdmi_on), .tick(hdmi_tick),
+        .sample(hdmi_sample), .sample_new(hdmi_new),
+        .code_blue(tmds_blue), .code_green(tmds_green), .code_red(tmds_red)
     );
 endmodule

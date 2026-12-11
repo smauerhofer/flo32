@@ -32,6 +32,7 @@ come from `../toolchain/bin`.
 |---|---|
 | `top.v` | the board: the clocks, reset, buttons, the interrupt inputs, the keyboard's wire, the HDMI serializers and pairs |
 | `pll.v` | 126 MHz (HDMI), 25.2 MHz (pixels), 42 MHz (processor; the rPLL's `CLKOUTD3`) |
+| `hdmi.v` | the three TMDS encoders as HDMI with the sound (preambles, guard bands, data islands with the audio, clock and InfoFrame packets), or as DVI |
 | `computer.v` | the computer: processor, memory system, I/O decoder, devices, picture |
 | `iodec.v` | the address map of the I/O devices, and the interrupt controller |
 | `boot.s`, `boot.cfg` | the boot loader (in the block RAM) and its linker configuration |
@@ -52,7 +53,7 @@ come from `../toolchain/bin`.
 | `FFFF_0000` | serial port: +0 DATA, +4 STATUS, +8 DIV, +12 CTRL (`../uart/uart.v`) |
 | `FFFF_0100` | microSD: +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE (`../sdcard/sdcard.v`) |
 | `FFFF_0200` | the board: +0 reads 0 (no LEDS register: LED0 .. LED3's pins are the interrupt inputs, LED4's the RTC's SQW, LED5's the second serial port's RX), +4 BUTTONS (bit 0 S1, bit 1 S2), +8 TICKS, +12 CTRL (the buttons: bit 0 S1INT, 1 S1IE, 2 S2IE, 8 S1F, 9 S2F; see below) |
-| `FFFF_0300` | sound: +0 DATA, +4 STATUS, +8 CTRL, +12 DIV, +16 TONE, +20 LEN, +24 BSTATUS, +28 BLEN, +32 READY (`../audio/audio.v`) |
+| `FFFF_0300` | sound: +0 DATA, +4 STATUS, +8 CTRL (bit 0 speaker, bit 4 HDMI), +12 DIV, +16 TONE, +20 LEN, +24 BSTATUS, +28 BLEN, +32 READY (`../audio/audio.v`) |
 | `FFFF_0400` | interrupt controller: +0 PENDING (read), +4 MASK, +8 NUMBER (read), +12 ISR (read) / EOI (write) (`../cpu/irqc.v`) |
 | `FFFF_0500` | SPI flash: +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE (`../sdcard/sdcard.v` again, 21 MHz) |
 | `FFFF_0600` | keyboard and mouse: +0 STATUS, +4 KEYS0, +8 KEYS1, +12 MOUSE, +16 BUTTONS, +20 LEDS, +24 CTRL (`../keyboard/keyboard.v`) |
@@ -288,6 +289,30 @@ CTRL bit 0 switches the amplifier on, bit 2 plays the banks. When a bank has bee
 played to its end, its DONE bit in BSTATUS goes to 1 and, with CTRL bit 3 (BIE), the
 sound's irq: the handler fills that bank, writes READY and clears DONE. The irq is
 line 2 of the interrupt controller: vector 18. All the registers are described in `audio.v`.
+
+### Sound over HDMI
+
+CTRL bit 4 (HDMI) sends the sound down the HDMI cable too, to the TV or the
+monitor's speakers; CTRL bit 0 (ON) is still the board's speaker. So the sound goes to
+the speaker, to HDMI, to both or to none (FORTH: `SPEAKER`, `HDMI`, `SOUND-TO`).
+
+With HDMI, `hdmi.v` sends the picture as HDMI instead of DVI, from the next vertical
+blank: a video preamble and guard band before each line of pixels, and in each
+horizontal blank a data island (TERC4 codes) with one or two packets:
+
+| packet | when | what |
+|---|---|---|
+| audio sample | every line with samples | up to 4 stereo samples (the same on both channels), IEC 60958, 16 bits, channel status 48 kHz |
+| audio clock regeneration | every 32nd line | N = 6144, CTS = 25,200: 48 kHz from the 25.2 MHz pixel clock |
+| AVI InfoFrame | line 500 | RGB, full range, 4:3, VIC 1 (640 x 480 at 60 Hz) |
+| audio InfoFrame | line 502 | PCM, 2 channels |
+
+HDMI wants a standard rate exactly, so with HDMI a sample is due 48,000 times a second,
+by `hdmi.v`'s tick (25.2 MHz / 525), not by the I2S frame: 800 samples a frame. The
+speaker keeps its own 46,875 Hz frames and plays the newest sample in each (one in
+44 is left out; the pitch stays right). A DVI-only monitor (or an HDMI-to-DVI
+adapter) shows the picture and ignores the sound; without bit 4 the picture is the
+book's DVI.
 
 ## The timers
 

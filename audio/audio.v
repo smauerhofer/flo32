@@ -18,7 +18,7 @@
 //   delay (I2S: the sample starts one BCLK after LRCLK changes), the rest 0.
 //
 //   BCLK is the processor's clock divided by 2 * DIV, so the sample rate is
-//   clk / (128 * DIV). At 42 MHz:
+//   clk / (128 * DIV) (with CTRL.HDMI = 0; see "two outputs"). At 42 MHz:
 //
 //       DIV    sample rate   the chip's rate
 //        7     46,875 Hz     48 kHz  (-2.3 %)   from reset
@@ -30,6 +30,22 @@
 //
 //   The speaker is one: every sample goes to both slots, so whichever channel the
 //   board's SD_MODE picks (left, or left and right mixed) plays it.
+//
+// ---------------------------------------------------------------- two outputs
+//   The sound goes to the speaker (CTRL.ON: the amplifier on), to the HDMI cable
+//   (CTRL.HDMI), to both or to none. With HDMI the picture is sent as HDMI, not DVI,
+//   and the samples ride along in its blanking (../computer/hdmi.v): the TV or the
+//   monitor plays them, on both its channels.
+//
+//   HDMI wants one of its rates exactly, so with CTRL.HDMI = 1 a sample is due
+//   48,000 times a second, by hdmi.v's tick (every 525 pixels of 25.2 MHz), not by
+//   the I2S frame; DIV goes on making the speaker's BCLK, and the speaker plays the
+//   newest sample in each of its frames (at DIV 7 one in 44 is left out: the pitch
+//   stays right). With CTRL.HDMI = 0 all is as before: a sample each I2S frame.
+//
+//   To hdmi.v (on the pixel clock): hdmi_on, and each new sample in hdmi_sample with
+//   a toggle of hdmi_new; from it the toggle hdmi_tick. Both sides hold their values
+//   for hundreds of ticks, so two flip-flops take them over.
 //
 // ---------------------------------------------------------------- three sources
 //   Each sample played is the sum of three, held at -32768 .. 32767:
@@ -84,12 +100,15 @@
 //                         bits 15..8        how many samples the queue holds
 //                  write: a 1 in bit 3 clears UNDER
 //
-//     +8   CTRL    bit 0 ON:   the amplifier on (pa_en)
+//     +8   CTRL    bit 0 ON:   the amplifier on (pa_en): the speaker
 //                  bit 1 IE:   irq while the queue is at most half full
 //                  bit 2 PLAY: play the banks. 0: they are silent, and the next
 //                              PLAY starts again at bank 0, sample 0 (FULL stays)
 //                  bit 3 BIE:  irq while DONE0 or DONE1 is 1: a bank has been played
-//                  after reset 0: silent, no irq
+//                  bit 4 HDMI: the sound on the HDMI cable too (the picture as HDMI),
+//                              48,000 samples a second (see above). hdmi.v takes it
+//                              at the next frame
+//                  after reset 0: silent, no irq, DVI
 //
 //     +12  DIV     bits 7..0: ticks of half a BCLK, at least 2 (see above). Take a new
 //                  DIV from one of the chip's rates; it applies from the next tick.
@@ -153,7 +172,13 @@ module audio #(
     output reg         hp_bck,
     output reg         hp_ws,
     output reg         hp_din,
-    output wire        pa_en
+    output wire        pa_en,
+
+    // ---- to the HDMI (../computer/hdmi.v, on the pixel clock)
+    output wire        hdmi_on,         // CTRL.HDMI
+    input  wire        hdmi_tick,       // toggles 48,000 times a second: a sample is due
+    output reg  [15:0] hdmi_sample,     // the newest sample
+    output reg         hdmi_new         // toggles with each new hdmi_sample
 );
     localparam R_DATA = 4'd0, R_STATUS = 4'd1, R_CTRL = 4'd2, R_DIV = 4'd3,
                R_TONE = 4'd4, R_LEN = 4'd5, R_BSTATUS = 4'd6, R_BLEN = 4'd7,
@@ -165,7 +190,7 @@ module audio #(
     wire [3:0] reg_no = io_addr[5:2];
 
     // ================================================================ the registers
-    reg        on, ie, play, bie, under, bunder;
+    reg        on, ie, play, bie, under, bunder, hdmi;
     reg [7:0]  div;
     reg [15:0] tone_half;
     reg [14:0] tone_height;
@@ -250,10 +275,19 @@ module audio #(
     // 1 .. 16 and 33 .. 48. The next sample is made in the fall of slot 63 and
     // goes out from slot 1 on.
     reg  [5:0]  slot;
-    reg  [15:0] now;                    // the sample going out
+    reg  [15:0] now;                    // the newest sample
+    reg  [15:0] word;                   // the sample of this frame, going out
     wire [5:0]  next_slot = slot + 6'd1;
     wire [4:0]  in_half   = next_slot[4:0];
-    wire        due       = fall & (slot == 6'd62);   // next_slot is 63
+    wire        frame_due = fall & (slot == 6'd62);   // next_slot is 63
+
+    // HDMI's tick, from the pixel clock: two flip-flops, then its edges
+    reg  [2:0]  tick_sync;
+    always @(posedge clk) tick_sync <= {tick_sync[1:0], hdmi_tick};
+    wire        tick_due  = tick_sync[2] ^ tick_sync[1];
+
+    // a sample is due: each I2S frame, or with HDMI each of its ticks
+    wire        due       = hdmi ? tick_due : frame_due;
 
     always @(posedge clk) begin
         if (reset) begin
@@ -263,7 +297,7 @@ module audio #(
         end else if (fall) begin
             slot   <= next_slot;
             hp_ws  <= next_slot[5];
-            hp_din <= (in_half >= 5'd1 && in_half <= 5'd16) ? now[5'd16 - in_half] : 1'b0;
+            hp_din <= (in_half >= 5'd1 && in_half <= 5'd16) ? word[5'd16 - in_half] : 1'b0;
         end
     end
 
@@ -308,7 +342,7 @@ module audio #(
             else case (reg_no)
                 R_STATUS:  io_rdata <= {16'd0, count,
                                         3'd0, sounds, under, q_half, q_full, ~q_ready};
-                R_CTRL:    io_rdata <= {28'd0, bie, play, ie, on};
+                R_CTRL:    io_rdata <= {27'd0, hdmi, bie, play, ie, on};
                 R_DIV:     io_rdata <= {24'd0, div};
                 R_TONE:    io_rdata <= {1'b0, tone_height, tone_half};
                 R_LEN:     io_rdata <= {8'd0, len};
@@ -340,9 +374,20 @@ module audio #(
             high        <= 1;
             from_queue  <= 0;
             now         <= 0;
+            word        <= 0;
+            hdmi        <= 0;
+            hdmi_sample <= 0;
+            hdmi_new    <= 0;
         end else begin
+            // the speaker's frame takes the newest sample (made in this tick, or before)
+            if (frame_due)
+                word <= due ? held : now;
             if (due) begin
                 now        <= held;
+                if (hdmi) begin
+                    hdmi_sample <= held;
+                    hdmi_new    <= ~hdmi_new;
+                end
                 from_queue <= q_ready;
                 if (!q_ready & from_queue)
                     under <= 1;
@@ -385,6 +430,7 @@ module audio #(
                                ie   <= io_wdata[1];
                                play <= io_wdata[2];
                                bie  <= io_wdata[3];
+                               hdmi <= io_wdata[4];
                            end
                 R_DIV:     div <= (io_wdata[7:0] < 8'd2) ? 8'd2 : io_wdata[7:0];
                 R_TONE:    begin tone_half <= io_wdata[15:0]; tone_height <= io_wdata[30:16]; end
@@ -397,6 +443,7 @@ module audio #(
         end
     end
 
-    assign pa_en = on;
+    assign pa_en   = on;
+    assign hdmi_on = hdmi;
     assign irq   = (ie & q_half) | (bie & (done != 2'b00));
 endmodule

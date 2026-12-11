@@ -1,6 +1,6 @@
 # flo32 FORTH word reference
 
-Every word, 794 in all, by vocabulary: FORTH (369), COMPUTER (212), EDITOR (102), FILE (74), ROOT (11), SYSTEM (26).
+Every word, 798 in all, by vocabulary: FORTH (369), COMPUTER (216), EDITOR (102), FILE (74), ROOT (11), SYSTEM (26).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `editor.fs` and `source/file.fb` (the words written in
@@ -394,7 +394,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## COMPUTER
 
-212 words.
+216 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -470,6 +470,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `GRAPHIC` | `( -- )` |  | Make the whole screen show graphics (every block). |
 | `GUI-CODE` | `( -- a )` |  | Variable: the GUI running now, by its code: 0 none, 1 LCARS (another GUI takes a code of its own). A GUI sets it when it starts and sets it to 0 when it ends (0 at COLD). |
 | `GUI-XT` | `( -- a )` |  | Variable: the xt that starts the GUI loaded last, 0 none (at COLD). A GUI sets it when it is loaded; GUI-XT @ ?DUP IF EXECUTE THEN starts it. |
+| `HDMI` | `( -- n )` | F | for SOUND-TO: the HDMI cable (the TV or the monitor) |
 | `I2C-GET` | `( -- b )` | F | a byte from the device, and another one wanted (ACK) |
 | `I2C-IO` | `( -- a )` | F | the real-time clock's I2C bus: +0 CMD, +4 STATUS (bit 0 SECF, 1 SQW, 2 BUSY, 3 NAK, 15..8 the byte read), +8 DIV, +12 SECS, +16 CTRL (bit 0 SECIE: SECF interrupts, line 15) |
 | `I2C-LAST` | `( -- b )` | F | the last byte from the device (NACK), then a STOP |
@@ -543,8 +544,8 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `S1-BUTTON` | `( -- )` | F | S1 a button for BUTTON?, no longer the reset (S1-RESET: the reset again; until then only a new bitstream or power brings the reset back) |
 | `S1-RESET` | `( -- )` | F | S1 the reset again (held: the whole computer starts again) |
 | `SAMPLE` | `( n -- )` | F | one sample, -32768 .. 32767, into the sound's queue; waits while the queue is full (SOUND-ON first) |
-| `SAMPLE-RAM` | `( a long sound played by an interrupt )` | F | are not used here yet. |
-| `SAMPLE-RATE` | `( -- u )` | F | the samples a second: CPU-HZ / (128 DIV), 46,875 (DIV 7) |
+| `SAMPLE-RAM` | `( -- a )` | F | the sound's sample memory (write only): bank 0 at +0, bank 1 at +$800, 1024 samples each, two to a cell |
+| `SAMPLE-RATE` | `( -- u )` | F | the samples a second: 48,000 with HDMI, else CPU-HZ / (128 DIV), 46,875 (DIV 7) |
 | `SCREEN-RESTORE` | `( a -- )` |  | Put a screen saved by SCREEN-SAVE back, exactly as it was. |
 | `SCREEN-SAVE` | `( a -- )` |  | The whole screen into 19,944 bytes at a: the text (60 rows of 80 cells), the mode RAM, the text window and its scroll, the cursor, the colours. |
 | `SD-BLOCKS` | `( -- u )` |  | The card's capacity in 512-byte blocks (0: no card). |
@@ -555,9 +556,12 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `SD-IO` | `( -- a )` | F | the microSD card: +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE |
 | `SD-READ` | `( addr lba -- ior )` |  | Read the card's 512-byte block lba to addr; ior 0 if it worked. |
 | `SD-WRITE` | `( addr lba -- ior )` |  | Write 512 bytes from addr to the card's block lba. |
-| `SOUND-IO` | `( -- a )` | F | the sound: +0 DATA, +4 STATUS, +8 CTRL, +12 DIV, +16 TONE, +20 LEN, +24 BSTATUS, +28 BLEN, +32 READY |
-| `SOUND-OFF` | `( -- )` | F | the tone stopped, the amplifier off |
-| `SOUND-ON` | `( -- )` | F | the amplifier on (TONE, NOTE do it) |
+| `SOUND-IO` | `( -- a )` | F | the sound: +0 DATA, +4 STATUS, +8 CTRL (bit 0 the speaker, bit 4 HDMI), +12 DIV, +16 TONE, +20 LEN, +24 BSTATUS, +28 BLEN, +32 READY |
+| `SOUND-OFF` | `( -- )` | F | the tone stopped, the amplifier off (HDMI stays: silent) |
+| `SOUND-ON` | `( -- )` | F | the sound on, where SOUND-OUT says: the amplifier for SPEAKER, the sound in the picture for HDMI (TONE, NOTE do it) |
+| `SOUND-OUT` | `( -- a )` | F | where the sound goes: SPEAKER, HDMI or both (SPEAKER at COLD); SOUND-TO sets it |
+| `SOUND-TO` | `( n -- )` | F | the sound to SPEAKER, HDMI, both (3) or none (0). HDMI sends the picture as HDMI with the sound in it (from the next frame), at 48,000 samples a second; without it the picture is DVI, as before. The speaker's amplifier stays on if it was and SPEAKER is in n |
+| `SPEAKER` | `( -- n )` | F | for SOUND-TO: the board's speaker |
 | `SPRITE` | `( x y p n -- )` | F | sprite n shows pattern p at x y: on, not flipped, not enlarged |
 | `SPRITE-CLEAR` | `( x n -- )` | F | the bits x of sprite n's LOOK cleared |
 | `SPRITE-IO` | `( -- a )` | F | the sprites' registers: +0 SPR_CTRL (bit 0 HOLD, 1 SSIE, 2 SBIE), +4 SPR_STATUS (bit 0 SS, 1 SB, 2 OVER), +8 SS_COLL, +12 SB_COLL |

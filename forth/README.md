@@ -151,7 +151,7 @@ pins are the interrupt inputs).
 | the timers (COMPUTER) | `MILLIS MS CPU-HZ CYCLES T1-START T1-STOP T1? T1-WAIT` |
 | the second serial port (COMPUTER) | `UART1-OPEN UART1-CLOSE UART1-BAUD UART1-KEY? UART1-KEY UART1-EMIT UART1-TYPE UART1-CR UART1-FLUSH UART1-STATUS UART1-LOST UART1-TERM` (RX pin 20, TX pin 26; received on interrupt line 8, vector 24, into a 1 KB queue) |
 | buttons and interrupt inputs (COMPUTER) | `BUTTONS@ BUTTON? S1-BUTTON S1-RESET EXT@ EXT? EXT-MODE EXT-IRQ EXT-FILTER EXT-CTRL!` |
-| the sound (COMPUTER) | `SOUND-ON SOUND-OFF LOUDNESS SAMPLE-RATE TONE TONE? NOTE BEEP SAMPLE` |
+| the sound (COMPUTER) | `SOUND-ON SOUND-OFF SOUND-TO SOUND-OUT SPEAKER HDMI LOUDNESS SAMPLE-RATE TONE TONE? NOTE BEEP SAMPLE` |
 | the GUI (COMPUTER) | `GUI-CODE GUI-XT` (the GUI running now, 0 none; the xt that starts the GUI loaded last: `memory.md`, the globals) |
 | the device addresses (COMPUTER) | `TEXT-RAM PIXEL-RAM UART-IO UART1-IO SD-IO BOARD-IO SOUND-IO IRQC-IO FLASH-IO KBD-IO TIMER-IO FONT-RAM VIDEO-IO PALETTE MODE-RAM SAMPLE-RAM` |
 | dictionary | `HERE ALLOT ALIGN ALIGNED , C, UNUSED >BODY EXECUTE` |
@@ -391,11 +391,15 @@ as they are (bit 0 S1, bit 1 S2), `BUTTON?` ( n -- f ) whether button n (1, 2) w
 pressed since it last asked (debounced, remembered by the hardware). S1 is the board's
 reset until `S1-BUTTON` makes it a button; `S1-RESET` makes it the reset again.
 
-**The sound.** A speaker on the board's 2-pin header. `TONE` ( hz ms -- ) plays a
+**The sound.** A speaker on the board's 2-pin header, the HDMI cable (the TV or the
+monitor's speakers), or both: `SPEAKER SOUND-TO`, `HDMI SOUND-TO`, `SPEAKER HDMI OR
+SOUND-TO` (`0 SOUND-TO`: none; `SOUND-OUT` holds it, SPEAKER at COLD). With HDMI the
+picture goes as HDMI instead of DVI, from the next frame. `TONE` ( hz ms -- ) plays a
 square wave made in the hardware and returns at once (`TONE?`: still sounding),
 `NOTE` ( hz ms -- ) plays it and waits (hz 0: a rest), `BEEP` a short one; `LOUDNESS`
 (0 .. 32767) is how loud. `SAMPLE` ( n -- ) puts one 16-bit sample into the queue
-(it waits while 64 are waiting), at `SAMPLE-RATE` (46,875 a second); `SOUND-ON` first,
+(it waits while 64 are waiting), at `SAMPLE-RATE` (46,875 a second, 48,000 with
+HDMI); `SOUND-ON` first,
 `SOUND-OFF` stops it all. The sample banks (`SAMPLE-RAM`) are not used yet.
 
     > 440 300 NOTE  0 100 NOTE  660 300 NOTE

@@ -18,7 +18,7 @@
 //   USB-C          the serial port to the PC (the BL616), 115,200 baud 8N1
 //   serial port 1  a second one, 3.3 V TTL on the header: RX on pin 20 (LED5's), TX on
 //                  pin 26; 115,200 baud 8N1 after reset (../uart/uart.v, uart1)
-//   HDMI           640 x 480 at 60 Hz
+//   HDMI           640 x 480 at 60 Hz: DVI, or HDMI with the sound (hdmi.v, CTRL.HDMI)
 //   microSD        in SPI mode
 //   SPI flash      the 8 MB flash that holds the bitstream; read by the boot loader
 //                  (pins 59 .. 62; gowin_pack --mspi_as_gpio makes them ours)

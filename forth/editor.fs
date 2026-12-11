@@ -214,8 +214,8 @@ $FFFF0100 CONSTANT SD-IO
 // BOARD-IO ( -- a ) the board: +4 BUTTONS (bit 0 S1, bit 1 S2), +8 TICKS, +12 CTRL
 // (the buttons' interrupts)
 $FFFF0200 CONSTANT BOARD-IO
-// SOUND-IO ( -- a ) the sound: +0 DATA, +4 STATUS, +8 CTRL, +12 DIV, +16 TONE, +20 LEN,
-// +24 BSTATUS, +28 BLEN, +32 READY
+// SOUND-IO ( -- a ) the sound: +0 DATA, +4 STATUS, +8 CTRL (bit 0 the speaker, bit 4
+// HDMI), +12 DIV, +16 TONE, +20 LEN, +24 BSTATUS, +28 BLEN, +32 READY
 $FFFF0300 CONSTANT SOUND-IO
 // IRQC-IO ( -- a ) the interrupt controller: +0 PENDING, +4 MASK, +8 NUMBER, +12 ISR /
 // EOI
@@ -393,19 +393,42 @@ $776BF0 CONSTANT UART1-LOST
 : S1-RESET ( -- )  BOARD-IO 12 + @ 4 AND  BOARD-IO 12 + ! ;
 
 // ================================================================ the sound
-// The board's amplifier and speaker (SOUND-IO). TONE plays a square wave made in the
-// hardware, for a time, while the program goes on; NOTE plays it and waits. SAMPLE
-// puts one sample into the hardware's queue (64 wait) at SAMPLE-RATE. The banks of
-// SAMPLE-RAM (a long sound played by an interrupt) are not used here yet.
+// The board's amplifier and speaker, and the HDMI cable (SOUND-IO). SOUND-TO picks
+// where the sound goes: SPEAKER, HDMI, both (SPEAKER HDMI OR) or none. TONE plays a
+// square wave made in the hardware, for a time, while the program goes on; NOTE plays
+// it and waits. SAMPLE puts one sample into the hardware's queue (64 wait) at
+// SAMPLE-RATE. The two banks of the sample memory, for a long sound played by an
+// interrupt, are not used here yet.
 
 // LOUDNESS ( -- a ) the height of TONE's square wave: 0 .. 32767 (8000 at COLD)
 VARIABLE LOUDNESS  8000 LOUDNESS !
-// SOUND-ON ( -- ) the amplifier on (TONE, NOTE do it)
-: SOUND-ON ( -- )  SOUND-IO 8 + DUP @ 1 OR SWAP ! ;
-// SOUND-OFF ( -- ) the tone stopped, the amplifier off
+// SPEAKER ( -- n ) for SOUND-TO: the board's speaker
+1 CONSTANT SPEAKER
+// HDMI ( -- n ) for SOUND-TO: the HDMI cable (the TV or the monitor)
+2 CONSTANT HDMI
+// SOUND-OUT ( -- a ) where the sound goes: SPEAKER, HDMI or both (SPEAKER at COLD);
+// SOUND-TO sets it
+VARIABLE SOUND-OUT  1 SOUND-OUT !
+// SOUND-TO ( n -- ) the sound to SPEAKER, HDMI, both (3) or none (0). HDMI sends the
+// picture as HDMI with the sound in it (from the next frame), at 48,000 samples a
+// second; without it the picture is DVI, as before. The speaker's amplifier stays on
+// if it was and SPEAKER is in n
+: SOUND-TO ( n -- )
+    3 AND DUP SOUND-OUT !
+    SOUND-IO 8 + @ $11 INVERT AND  OVER 2 AND 3 LSHIFT OR
+    SWAP 1 AND  SOUND-IO 8 + @ AND  OR  SOUND-IO 8 + ! ;
+// SOUND-ON ( -- ) the sound on, where SOUND-OUT says: the amplifier for SPEAKER, the
+// sound in the picture for HDMI (TONE, NOTE do it)
+: SOUND-ON ( -- )
+    SOUND-IO 8 + @ $11 INVERT AND
+    SOUND-OUT @ DUP 1 AND  SWAP 2 AND 3 LSHIFT  OR OR  SOUND-IO 8 + ! ;
+// SOUND-OFF ( -- ) the tone stopped, the amplifier off (HDMI stays: silent)
 : SOUND-OFF ( -- )  0 SOUND-IO 20 + !  SOUND-IO 8 + DUP @ -2 AND SWAP ! ;
-// SAMPLE-RATE ( -- u ) the samples a second: CPU-HZ / (128 DIV), 46,875 (DIV 7)
-: SAMPLE-RATE ( -- u )  CPU-HZ  SOUND-IO 12 + @ 255 AND 128 * / ;
+// SAMPLE-RATE ( -- u ) the samples a second: 48,000 with HDMI, else CPU-HZ / (128
+// DIV), 46,875 (DIV 7)
+: SAMPLE-RATE ( -- u )
+    SOUND-IO 8 + @ 16 AND IF 48000 EXIT THEN
+    CPU-HZ  SOUND-IO 12 + @ 255 AND 128 * / ;
 // TONE ( hz ms -- ) a square wave of hz (0: silence) for ms milliseconds, at LOUDNESS;
 // it goes on by itself (TONE? tells whether it still sounds)
 : TONE ( hz ms -- )
