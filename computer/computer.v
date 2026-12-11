@@ -169,7 +169,7 @@ module computer #(
     wire        kbd_irq;            // the keyboard: a report waits, or the mouse moved
     wire        timer_sel, timer_ready;
     wire        timer0_irq, timer1_irq; // the timers: the fast one, the slow one
-    wire [12:0] audio_addr;
+    wire [13:0] audio_addr;
     wire        uart_irq;           // the serial port: a byte came, or room to send
     wire        uart1_sel, uart1_ready, uart1_irq;  // the second serial port
     wire [31:0] uart1_rdata;
@@ -221,7 +221,7 @@ module computer #(
         .uart_rx(uart_rx), .uart_tx(uart_tx)
     );
 
-    // the second serial port: the same device, at 0xFFFF_0B00
+    // the second serial port: the same device, at 0xFFFF_0100 (next to the first)
     uart #(.DIV_INIT(UART1_DIV)) uart1 (
         .clk(clk), .reset(reset),
         .io_sel(uart1_sel), .io_we(io_we), .io_be(io_be), .io_addr(io_addr[3:2]),
@@ -248,7 +248,7 @@ module computer #(
 
     audio #(.DIV_INIT(AUDIO_DIV)) sound (
         .clk(clk), .reset(reset),
-        .io_sel(audio_sel), .io_we(io_we), .io_be(io_be), .io_addr(audio_addr[12:2]),
+        .io_sel(audio_sel), .io_we(io_we), .io_be(io_be), .io_addr(audio_addr[13:2]),
         .io_wdata(io_wdata), .io_rdata(audio_rdata), .io_ready(audio_ready),
         .irq(audio_irq),                                   // line 2: vector 18
         .hp_bck(hp_bck), .hp_ws(hp_ws), .hp_din(hp_din), .pa_en(pa_en),

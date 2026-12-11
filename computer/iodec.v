@@ -2,10 +2,19 @@
 // (stage4/memsys.v: io_*, the range 0xFFFF_0000 - 0xFFFF_FFFF, io_addr = bits 15..0)
 // goes to the device its address picks:
 //
+// The map (2026-12-11, untangled: every memory in one piece, no banks):
+//
+//   0xFFFF_0000 - 0xFFFF_0FFF   the devices' registers, 256 bytes each
+//   0xFFFF_1000 - 0xFFFF_1FFF   Ethernet's two windows
+//   0xFFFF_2000 - 0xFFFF_3FFF   the sound's sample memory (8 KB, both banks)
+//   0xFFFF_4000 - 0xFFFF_DFFF   the video unit: sprite patterns, fonts 0 .. 7,
+//                               registers, mode RAM
+//   0xFFFF_E000 - 0xFFFF_FFFF   free
+//
 //   0xFFFF_0000 - 0xFFFF_00FF   the serial port (../uart/uart.v): +0 DATA, +4 STATUS,
 //                               +8 DIV, +12 CTRL
-//   0xFFFF_0100 - 0xFFFF_01FF   the microSD card (../sdcard/sdcard.v): +0 DATA,
-//                               +4 DATA32, +8 CTRL, +12 DATA32LE
+//   0xFFFF_0100 - 0xFFFF_01FF   the second serial port (../uart/uart.v, uart1: RX pin
+//                               20, TX pin 26): +0 DATA, +4 STATUS, +8 DIV, +12 CTRL
 //   0xFFFF_0200 - 0xFFFF_02FF   the board, here:
 //                               +0          reads 0 (the LEDs' register is gone)
 //                               +4 BUTTONS  read: bit 0 S1, bit 1 S2 (1 = pressed)
@@ -14,7 +23,7 @@
 //                               +12 CTRL    what the buttons do (see "the buttons" below)
 //   0xFFFF_0300 - 0xFFFF_03FF   the sound (../audio/audio.v): +0 DATA, +4 STATUS,
 //                               +8 CTRL, +12 DIV, +16 TONE, +20 LEN, +24 BSTATUS,
-//                               +28 BLEN, +32 READY, +36 WBANK
+//                               +28 BLEN, +32 READY
 //   0xFFFF_0400 - 0xFFFF_04FF   the interrupt controller (../cpu/irqc.v): +0 PENDING,
 //                               +4 MASK, +8 NUMBER, +12 ISR / EOI. Its lines (line k
 //                               is vector 16 + k; the lower, the more urgent):
@@ -52,25 +61,25 @@
 //                               +4 STATUS, +8 DIV, +12 SECS, +16 CTRL (SECIE)
 //   0xFFFF_0A00 - 0xFFFF_0AFF   the four interrupt inputs (../extint/extint.v): +0 PINS,
 //                               +4 FLAGS, +8 CTRL (per input: EN, LEVEL, POL, FILTER)
-//   0xFFFF_0B00 - 0xFFFF_0BFF   the second serial port (../uart/uart.v, uart1: RX pin
-//                               20, TX pin 26): +0 DATA, +4 STATUS, +8 DIV, +12 CTRL
-//   0xFFFF_4000 - 0xFFFF_BFFF   the video unit (../display/video.v), whose own
+//   0xFFFF_0B00 - 0xFFFF_0BFF   the microSD card (../sdcard/sdcard.v): +0 DATA,
+//                               +4 DATA32, +8 CTRL, +12 DATA32LE
+//   0xFFFF_1000 - 0xFFFF_17FF   Ethernet's receive window: the oldest frame kept
+//   0xFFFF_1800 - 0xFFFF_1FFF   Ethernet's send window: the frame to send next
+//   0xFFFF_2000 - 0xFFFF_3FFF   the sound's sample memory (../audio/audio.v), write
+//                               only: stereo one pair a word, bank 0 at 0x2000,
+//                               bank 1 at 0x3000; mono two samples a word, bank 0
+//                               at 0x2000, bank 1 at 0x2800
+//   0xFFFF_4000 - 0xFFFF_DFFF   the video unit (../display/video.v), whose own
 //                               addresses (18 bits) are mapped so:
 //                               0xFFFF_4000 - 0x7FFF  sprite patterns video 0x34000 - 0x37FFF
-//                               0xFFFF_8000 - 0x9FFF  fonts 0 .. 3  video 0x20000 - 0x21FFF
-//                               0xFFFF_A000 - 0xAFFF  registers     video 0x30000 - 0x30FFF
-//                                   (0xA020 text_base, 0xA024 pixel_base,
-//                                    0xA040 - 0xA04F the sprites' registers,
-//                                    0xA400 - 0xA7FF the palette,
-//                                    0xA800 - 0xA8FF the sprite table)
-//                               0xFFFF_B000 - 0xBFFF  mode RAM      video 0x31000 - 0x31FFF
-//   0xFFFF_C000 - 0xFFFF_CFFF   the sound's sample memory: two banks of 1024 samples;
-//                               mono two to a word (bank 0 at C000, bank 1 at C800),
-//                               stereo one pair a word, the bank WBANK picks
-//   0xFFFF_D000 - 0xFFFF_D7FF   Ethernet's receive window: the oldest frame kept
-//   0xFFFF_D800 - 0xFFFF_DFFF   Ethernet's send window: the frame to send next
-//   0xFFFF_E000 - 0xFFFF_FFFF   the video unit's fonts 4 .. 7: video 0x22000 - 0x23FFF
-//                               (font f at 0xFFFF_8000 + 2048 f + 0x4000 * (f >> 2))
+//                               0xFFFF_8000 - 0xBFFF  fonts 0 .. 7  video 0x20000 - 0x23FFF
+//                                   (font f at 0xFFFF_8000 + 2048 f)
+//                               0xFFFF_C000 - 0xCFFF  registers     video 0x30000 - 0x30FFF
+//                                   (0xC020 text_base, 0xC024 pixel_base,
+//                                    0xC040 - 0xC04F the sprites' registers,
+//                                    0xC400 - 0xC7FF the palette,
+//                                    0xC800 - 0xC8FF the sprite table)
+//                               0xFFFF_D000 - 0xDFFF  mode RAM      video 0x31000 - 0x31FFF
 //   anything else               reads 0, writes are ignored
 //
 // The handshake is the cache's (see stage4/membus.v): io_sel and the rest are held
@@ -169,7 +178,7 @@ module iodec #(
 
     // ---- the sound
     output wire        audio_sel,
-    output wire [12:0] audio_addr,     // bit 12: the sample memory
+    output wire [13:0] audio_addr,     // bit 13: the sample memory
     input  wire [31:0] audio_rdata,
     input  wire        audio_ready,
 
@@ -200,8 +209,8 @@ module iodec #(
     reg  done;
     wire sel = io_sel & ~done;
     wire is_uart  = (io_addr[15:8] == 8'h00);
-    wire is_uart1 = (io_addr[15:8] == 8'h0B);
-    wire is_sd    = (io_addr[15:8] == 8'h01);
+    wire is_uart1 = (io_addr[15:8] == 8'h01);
+    wire is_sd    = (io_addr[15:8] == 8'h0B);
     wire is_flash = (io_addr[15:8] == 8'h05);
     wire is_kbd   = (io_addr[15:8] == 8'h06);
     wire is_timer = (io_addr[15:8] == 8'h07);
@@ -209,16 +218,14 @@ module iodec #(
     wire is_ext   = (io_addr[15:8] == 8'h0A);
     wire is_irqc  = (io_addr[15:8] == 8'h04);
     wire is_board = (io_addr[15:8] == 8'h02) | is_irqc;   // answered here
-    wire is_amem  = (io_addr[15:12] == 4'hC);         // 0xC000 - 0xCFFF
+    wire is_amem  = (io_addr[15:13] == 3'b001);       // 0x2000 - 0x3FFF
     wire is_audio = (io_addr[15:8] == 8'h03) | is_amem;
-    wire is_font0 = (io_addr[15:13] == 3'b100);       // 0x8000 - 0x9FFF: fonts 0 .. 3
-    wire is_font1 = (io_addr[15:13] == 3'b111);       // 0xE000 - 0xFFFF: fonts 4 .. 7
-    wire is_font  = is_font0 | is_font1;
-    wire is_regs  = (io_addr[15:12] == 4'hA);
-    wire is_modes = (io_addr[15:12] == 4'hB);
+    wire is_font  = (io_addr[15:14] == 2'b10);        // 0x8000 - 0xBFFF: fonts 0 .. 7
+    wire is_regs  = (io_addr[15:12] == 4'hC);
+    wire is_modes = (io_addr[15:12] == 4'hD);
     wire is_spat  = (io_addr[15:14] == 2'b01);        // 0x4000 - 0x7FFF
     wire is_vid   = is_font | is_regs | is_modes | is_spat;
-    wire is_ewin  = (io_addr[15:12] == 4'hD);         // 0xD000 - 0xDFFF
+    wire is_ewin  = (io_addr[15:12] == 4'h1);         // 0x1000 - 0x1FFF
     wire is_eth   = (io_addr[15:8] == 8'h08) | is_ewin;
     wire is_none  = !(is_uart | is_uart1 | is_sd | is_flash | is_kbd | is_timer | is_board | is_audio | is_vid | is_eth | is_i2c | is_ext);
 
@@ -231,11 +238,11 @@ module iodec #(
     assign i2c_sel  = sel & is_i2c;
     assign ext_sel  = sel & is_ext;
     assign audio_sel = sel & is_audio;
-    assign audio_addr = is_amem ? {1'b1, io_addr[11:0]} : {5'b00000, io_addr[7:0]};
+    assign audio_addr = is_amem ? {1'b1, io_addr[12:0]} : {6'b000000, io_addr[7:0]};
     assign eth_sel  = sel & is_eth;
     assign eth_addr = is_ewin ? {1'b1, io_addr[11:0]} : {5'b00000, io_addr[7:0]};
     assign vid_sel  = sel & is_vid;
-    assign vid_addr = is_font ? {4'b1000, is_font1, io_addr[12:0]} :
+    assign vid_addr = is_font ? {4'b1000, io_addr[13:0]} :
                       is_regs ? {6'b110000, io_addr[11:0]} :
                       is_spat ? {4'b1101,   io_addr[13:0]} :
                                 {6'b110001, io_addr[11:0]};

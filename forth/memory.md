@@ -71,7 +71,7 @@ it, change `SYSTEM` in `memmap.inc`.
 | `6220 - 661F` | 1 KB | `CRC_TAB`: the CRC-32 table (`crc_init` at `COLD`) |
 | `6620 - 662F` | 16 B | `PINS`: for each buffer the `LOAD`s reading its text (pinned: not taken for another block while not 0) |
 | `6630 - 6BDF` | 1.4 KB | free for now |
-| `6BE0 - 6BFF` | 32 B | `S1VARS`: the second serial port's state: +0 its registers (`$FFFF_0B00`), +4 the queue's address, +8 head (the handler), +12 tail (`UART1-KEY`), +16 `UART1-LOST` |
+| `6BE0 - 6BFF` | 32 B | `S1VARS`: the second serial port's state: +0 its registers (`$FFFF_0100`), +4 the queue's address, +8 head (the handler), +12 tail (`UART1-KEY`), +16 `UART1-LOST` |
 | `6C00 - 6FFF` | 1 KB | `S1Q`: the second serial port's **receive queue**, a ring of 1024 bytes: its handler (vector 24) puts in, `UART1-KEY` takes out |
 | `7000 - 77FF` | 2 KB | the **interrupts' return stack** (iRSP, 512 cells; `I_RSTACK`, empty at `I_R0`) |
 | `7800 - 7FFF` | 2 KB | the **interrupts' parameter stack** (iPSP, 512 cells; `I_PSTACK`, empty at `I_S0`) |
@@ -102,7 +102,7 @@ it, change `SYSTEM` in `memmap.inc`.
 | `0044` | -60 | `KEYS` | facility: the input |
 | `0048` | -56 | `G_UART` | `$FFFF_0000`: the device addresses and constants, put here by COLD, so a handler gets one with one `LDR3` (it may not use T for a `LIT`) |
 | `004C` | -52 | `G_IRQC` | `$FFFF_0400` |
-| `0050` | -48 | `G_VIDEO` | `$FFFF_A000` |
+| `0050` | -48 | `G_VIDEO` | `$FFFF_C000` |
 | `0054` | -44 | `G_KBD` | `$FFFF_0600` |
 | `0058` | -40 | `G_INQB` | the input queue's address |
 | `005C` | -36 | `G_OUTQB` | the output queue's |
@@ -119,7 +119,7 @@ it, change `SYSTEM` in `memmap.inc`.
 | `0094` | 20 | `G_EXCPC` | an exception: where it happened |
 | `0098` | 24 | `G_BOARD` | `$FFFF_0200` (the board: BUTTONS, TICKS, CTRL) |
 | `009C` | 28 | `G_KTAB` | the keyboard's table |
-| `00A0` | 32 | `G_SD` | `$FFFF_0100`: the SD card |
+| `00A0` | 32 | `G_SD` | `$FFFF_0B00`: the SD card |
 | `00A4` | 36 | `G_SDHC` | the card: -1 not started yet, 0 byte addresses (SDSC), 1 block addresses |
 | `00A8` | 40 | `G_BNEXT` | the buffer taken next (in turn) |
 | `00AC` | 44 | `G_BCUR` | the buffer of the last `BLOCK` / `BUFFER` (`UPDATE`) |
@@ -416,8 +416,7 @@ loads one from the card over any of the 8:
 
     FONT ( n f -- )      font n of the card into font f of the font RAM
                          (card sectors 8 * FONTS + 4n .. + 3 to FONT-ADDR f)
-    FONT-ADDR ( f -- a ) where font f is: $FFFF_8000 + 2048 f for 0 .. 3,
-                         $FFFF_E000 + 2048 (f - 4) for 4 .. 7
+    FONT-ADDR ( f -- a ) where font f is: $FFFF_8000 + 2048 f (0 .. 7)
 
     1 1 FONT            // bold (the card's font 1) into font 1
     0 0 FONT            // the old normal font instead of Latin-1
@@ -427,7 +426,7 @@ The fonts go onto the card once: `256 RECEIVE` at the terminal, then the PC send
 ../computer/build/fonts.bin`).
 
 A cell shows font f with f in its byte 1 (`COLOURS`, the globals). Bit 7 of byte 1
-(`$8000` of the cell) makes it blink: the video unit's BLINK register (`$FFFFA03C`)
+(`$8000` of the cell) makes it blink: the video unit's BLINK register (`$FFFFC03C`)
 holds RATE, the frames it is shown and then hidden (30 after reset, once a second;
 0: no blinking). With the bit in `COLOURS`, everything `EMIT` and `T!` write blinks.
 Bit 6 of byte 1 (`$4000`), FLASH, swaps the cell's ink and paper while blinking

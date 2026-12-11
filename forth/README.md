@@ -224,7 +224,7 @@ registers (16 bytes each, as the card sends them, the highest bits first), `SD-I
 `SD-READ` and `SD-WRITE` ( addr lba -- ior ) move one 512-byte block of the card;
 ior is 0 when it went well. `FONT` ( n f -- ) puts the card's font n (from the range
 `FONTS`) into font f (0 .. 7) of the font RAM: `1 1 FONT`, then a cell with 1 in its
-byte 1 shows bold. `FONT-ADDR` ( f -- a ) is where font f is (4 .. 7: from $FFFFE000).
+byte 1 shows bold. `FONT-ADDR` ( f -- a ) is where font f is ($FFFF8000 + 2048 f).
 
 **Source blocks.** A block of 4,096 bytes that holds FORTH text is a source block:
 

@@ -40,8 +40,8 @@
 ;   $FFFF_0000  UART: +0 DATA (write: send; read: bit 8 = a byte came, bits 7..0 the byte)
 ;   $FFFF_0300  sound: +8 CTRL (bit 0 the amplifier on), +16 TONE, +20 LEN
 ;   $FFFF_0400  the interrupt controller (cpu/irqc.v): +4 MASK, +12 EOI
-;   $FFFF_A000  video registers ($FFFF_A020 text_base, $FFFF_A024 pixel_base,
-;               $FFFF_A02C IRQ_CTRL, $FFFF_A030 IRQ_STATUS)
+;   $FFFF_C000  video registers ($FFFF_C020 text_base, $FFFF_C024 pixel_base,
+;               $FFFF_C02C IRQ_CTRL, $FFFF_C030 IRQ_STATUS)
 ;   $0078_0000  the screen's text: 60 rows of 80 words (code, font, paper, ink); the
 ;               code is the character itself, Latin-1 (font 0,
 ;               ../display/tools/make_startfonts.py)
@@ -58,7 +58,7 @@ HEAP     = $100000                      ; the LISP heap: 1 MB .. 7.5 MB of the S
 HEAP_END = $780000
 SOUND    = -$FD00                       ; $FFFF_0300: the sound (../audio/audio.v)
 IRQC     = -$FC00                       ; $FFFF_0400: the interrupt controller
-VIDEO    = -$6000                       ; $FFFF_A000: the video registers
+VIDEO    = -$4000                       ; $FFFF_C000: the video registers
 
         .code
 ; ---------------------------------------------------------------- the vector table

@@ -45,9 +45,9 @@ GND; the second serial port's TX now), 52 and 53 (pulled to 5 V), 73, 74, 76, 86
 | `FFFF_0818` | MDIO, the pins for the program: bit 0 MDC, bit 1 MDIO out, bit 2 MDIO driven, bit 3 MDIO in (read) |
 | `FFFF_081C` | RXDROP: frames lost, all slots full (16 bits; write: clear) |
 | `FFFF_0820` | RXBAD: frames with a bad CRC, too short or too long (16 bits; write: clear) |
-| `FFFF_D000` | the receive window: status word (bit 31 1, 17 multicast, 16 broadcast, 10..0 length without FCS) |
-| `FFFF_D004 - D7FF` | the frame: destination, source, type, data, FCS; first byte in bits 7..0 |
-| `FFFF_D800 - DFFF` | the send window: the frame from its destination on, no FCS, no padding (write only) |
+| `FFFF_1000` | the receive window: status word (bit 31 1, 17 multicast, 16 broadcast, 10..0 length without FCS) |
+| `FFFF_1004 - 17FF` | the frame: destination, source, type, data, FCS; first byte in bits 7..0 |
+| `FFFF_1800 - 1FFF` | the send window: the frame from its destination on, no FCS, no padding (write only) |
 
 Interrupt line 4, vector 20: `(RXIE & RXAVAIL) | (TXIE & TXDONE)`, a level.
 

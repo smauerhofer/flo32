@@ -26,9 +26,9 @@
 //   side writes the frames into it (rmii_rx.v: the slot's layout, which frames are
 //   kept); the processor reads the oldest frame through a window of 2 KB:
 //
-//     $FFFF_D000            the status word: bit 31 1, bit 17 multicast,
+//     $FFFF_1000            the status word: bit 31 1, bit 17 multicast,
 //                           bit 16 broadcast, bits 10..0 the length (no FCS)
-//     $FFFF_D004 ..         the frame: destination, source, type, data, FCS;
+//     $FFFF_1004 ..         the frame: destination, source, type, data, FCS;
 //                           4 bytes to a word, the first byte in bits 7..0
 //
 //   Read only, 32-bit or narrower loads (a byte load gives its byte lane). Valid
@@ -39,7 +39,7 @@
 //   frame into the one the window shows, then TXGO sends it and the window moves
 //   to the other slot, which the processor may fill while the first one goes:
 //
-//     $FFFF_D800 - $FFFF_DFFF   the frame from its destination on, without the FCS
+//     $FFFF_1800 - $FFFF_1FFF   the frame from its destination on, without the FCS
 //                               (made here) and without padding (made here, up to 60
 //                               bytes); 4 bytes to a word, the first in bits 7..0
 //

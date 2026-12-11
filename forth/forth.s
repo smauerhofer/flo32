@@ -908,7 +908,7 @@ cold:   CLRE
         STR3    T, r30, G_UART
         LIT     -$FC00                  ; $FFFF_0400
         STR3    T, r30, G_IRQC
-        LIT     -$6000                  ; $FFFF_A000
+        LIT     -$4000                  ; $FFFF_C000
         STR3    T, r30, G_VIDEO
         CALL    win_init                ; the text window, as the video unit has it
         LIT     -$FA00                  ; $FFFF_0600
@@ -959,7 +959,7 @@ cold:   CLRE
         STR3    T, r30, G_ROOTWL
         LIT     LEAVES
         STR3    T, r30, G_LSP
-        LIT     -$FF00                  ; $FFFF_0100: the SD card, not started yet
+        LIT     -$F500                  ; $FFFF_0B00: the SD card, not started yet
         STR3    T, r30, G_SD
         MOVI2   r0, -1
         STR3    r0, r30, G_SDHC
@@ -979,7 +979,7 @@ cold:   CLRE
         STR3    r1, r3, S1_HEAD
         STR3    r1, r3, S1_TAIL
         STR3    r1, r3, S1_LOST
-        LIT     -$F500                  ; $FFFF_0B00
+        LIT     -$FF00                  ; $FFFF_0100
         STR3    T, r3, S1_IO
         LIT     S1Q
         STR3    T, r3, S1_QB
@@ -6017,12 +6017,7 @@ digit_emit:
         MOVI2   r1, 7                   ; f: 0 .. 7
         AND2    r18, r1
         MOVI2   r1, 11
-        LSL3    r20, r18, r1            ; 2048 f
-        MOVI2   r1, 4                   ; fonts 4 .. 7 are $4000 higher
-        AND3    r2, r18, r1             ; ($FFFF_E000 on: FONTRAM_HI)
-        MOVI2   r1, 12
-        LSL2    r2, r1
-        ADD2    r20, r2
+        LSL3    r20, r18, r1            ; 2048 f (fonts 0 .. 7 in one piece)
         LDA     r1, FONTRAM
         ADD2    r20, r1
         MOVI2   r21, 3

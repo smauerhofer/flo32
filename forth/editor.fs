@@ -208,15 +208,14 @@ $790000 CONSTANT PIXEL-RAM
 $FFFF0000 CONSTANT UART-IO
 // UART1-IO ( -- a ) the second serial port (RX pin 20, TX pin 26): +0 DATA, +4 STATUS,
 // +8 DIV, +12 CTRL
-$FFFF0B00 CONSTANT UART1-IO
+$FFFF0100 CONSTANT UART1-IO
 // SD-IO ( -- a ) the microSD card: +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE
-$FFFF0100 CONSTANT SD-IO
+$FFFF0B00 CONSTANT SD-IO
 // BOARD-IO ( -- a ) the board: +4 BUTTONS (bit 0 S1, bit 1 S2), +8 TICKS, +12 CTRL
 // (the buttons' interrupts)
 $FFFF0200 CONSTANT BOARD-IO
 // SOUND-IO ( -- a ) the sound: +0 DATA, +4 STATUS, +8 CTRL (bit 0 the speaker, bit 4
-// HDMI, bit 5 stereo), +12 DIV, +16 TONE, +20 LEN, +24 BSTATUS, +28 BLEN, +32 READY,
-// +36 WBANK
+// HDMI, bit 5 stereo), +12 DIV, +16 TONE, +20 LEN, +24 BSTATUS, +28 BLEN, +32 READY
 $FFFF0300 CONSTANT SOUND-IO
 // IRQC-IO ( -- a ) the interrupt controller: +0 PENDING, +4 MASK, +8 NUMBER, +12 ISR /
 // EOI
@@ -246,24 +245,23 @@ $770C7C CONSTANT KEY-RATE
 // TIMER-IO ( -- a ) the two timers: +0 T0CTRL, +4 T0PERIOD, +8 T0COUNT, +16 T1CTRL,
 // +20 T1PERIOD, +24 T1COUNT, +32 FREQ
 $FFFF0700 CONSTANT TIMER-IO
-// FONT-RAM ( -- a ) the font RAM's fonts 0 .. 3, 2 KB each, font f at FONT-RAM + 2048 f;
-// fonts 4 .. 7 are at $FFFFE000 (FONT-ADDR)
+// FONT-RAM ( -- a ) the font RAM: fonts 0 .. 7, 2 KB each, font f at FONT-RAM + 2048 f
+// (4 .. 7 blank at the start, free for programs)
 $FFFF8000 CONSTANT FONT-RAM
-// FONT-ADDR ( f -- a ) the address of font f (0 .. 7) in the font RAM: 0 .. 3 from
-// FONT-RAM, 4 .. 7 (blank at the start, free for programs) from $FFFFE000
-: FONT-ADDR ( f -- a )  7 AND  DUP 11 LSHIFT  SWAP 4 AND 12 LSHIFT +  FONT-RAM + ;
+// FONT-ADDR ( f -- a ) the address of font f (0 .. 7) in the font RAM: FONT-RAM + 2048 f
+: FONT-ADDR ( f -- a )  7 AND 11 LSHIFT  FONT-RAM + ;
 // VIDEO-IO ( -- a ) the video registers: +$20 text_base, +$24 pixel_base, +$28
 // IRQ_LINE, +$2C IRQ_CTRL, +$30 IRQ_STATUS, +$34 LINE, +$38 SCROLL
-$FFFFA000 CONSTANT VIDEO-IO
+$FFFFC000 CONSTANT VIDEO-IO
 // PALETTE ( -- a ) the palette: 256 colours, a cell each
-$FFFFA400 CONSTANT PALETTE
+$FFFFC400 CONSTANT PALETTE
 // MODE-RAM ( -- a ) the mode RAM: 3 cells a text row, bit c mod 32 of cell 3 r + c / 32
 // is 1: the 8 x 8 block at row r, column c shows pixels
-$FFFFB000 CONSTANT MODE-RAM
+$FFFFD000 CONSTANT MODE-RAM
 // SAMPLE-RAM ( -- a ) the sound's sample memory (write only), 1024 samples a bank:
-// mono, bank 0 at +0, bank 1 at +$800, two samples to a cell; STEREO, the bank WBANK
-// picks, one stereo sample a cell
-$FFFFC000 CONSTANT SAMPLE-RAM
+// STEREO, bank 0 at +0, bank 1 at +$1000, one stereo sample a cell; mono, bank 0 at +0,
+// bank 1 at +$800, two samples to a cell
+$FFFF2000 CONSTANT SAMPLE-RAM
 
 // ================================================================ the timers
 // Timer 0 interrupts every millisecond and counts MILLIS (the kernel's handler,
@@ -739,10 +737,10 @@ VARIABLE RTC-FOUND
 
 // SPRITE-RAM ( -- a ) the sprite table: sprite n's POS at SPRITE-RAM + 8 n (x bits
 // 10..0, y bits 26..16, both signed), its LOOK at + 4 (bits 5..0 the pattern, S-ON ..)
-$FFFFA800 CONSTANT SPRITE-RAM
+$FFFFC800 CONSTANT SPRITE-RAM
 // SPRITE-IO ( -- a ) the sprites' registers: +0 SPR_CTRL (bit 0 HOLD, 1 SSIE, 2 SBIE),
 // +4 SPR_STATUS (bit 0 SS, 1 SB, 2 OVER), +8 SS_COLL, +12 SB_COLL
-$FFFFA040 CONSTANT SPRITE-IO
+$FFFFC040 CONSTANT SPRITE-IO
 // PATTERN-RAM ( -- a ) the sprites' 64 patterns of 16 x 16 bytes (write only): pattern
 // p, row r, column c at PATTERN-RAM + 256 p + 16 r + c
 $FFFF4000 CONSTANT PATTERN-RAM

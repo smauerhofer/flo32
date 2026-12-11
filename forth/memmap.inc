@@ -57,7 +57,7 @@ D_S1        = 56                ; S1VARS: the second serial port's state (below)
 
 ; the second serial port's state (S1VARS, reached through D_S1; UART1-..., editor.fs):
 ; irq_uart1 puts what comes into S1Q
-S1_IO       = 0                 ; $FFFF_0B00 its registers (UART1-IO)
+S1_IO       = 0                 ; $FFFF_0100 its registers (UART1-IO)
 S1_QB       = 4                 ; S1Q: the queue's address
 S1_HEAD     = 8                 ; the handler writes here
 S1_TAIL     = 12                ; UART1-KEY reads here
@@ -163,9 +163,8 @@ V_SCROLL    = $38               ; the video unit's SCROLL: TOP, ROWS << 8, OFFSE
 V_BLINK     = $3C               ; the video unit's BLINK: RATE (frames shown, then hidden), bit 8 HIDDEN
 BLINK       = $8000             ; a text cell's (and COLOURS') bit 15: the character blinks
 FLASH       = $4000             ; bit 14: ink and paper swap while blinking characters are shown (the cursor)
-MODES       = $FFFFB000         ; the mode RAM: 3 words a row, bit c%32 of word r*3 + c/32: 1 graphics
-FONTRAM     = $FFFF8000         ; fonts 0 .. 3 at FONTRAM + 2048 * f; 0 Latin-1, 1 .. 2 PETSCII, 3 the book's
-FONTRAM_HI  = $FFFFE000         ; fonts 4 .. 7 (blank, free) at FONTRAM_HI + 2048 * (f - 4)
+MODES       = $FFFFD000         ; the mode RAM: 3 words a row, bit c%32 of word r*3 + c/32: 1 graphics
+FONTRAM     = $FFFF8000         ; fonts 0 .. 7 at FONTRAM + 2048 * f; 0 Latin-1, 1 .. 2 PETSCII, 3 the book's, 4 .. 7 blank, free
 INK_GREEN   = 82                ; $5FFF00, the PET's green
 PAPER_BLACK = 0
 
@@ -192,7 +191,7 @@ G_KEYS      = $44 - $80         ; facility: the input
 ; S as they are: no LIT)
 G_UART      = $48 - $80         ; $FFFF_0000 the serial port
 G_IRQC      = $4C - $80         ; $FFFF_0400 the interrupt controller
-G_VIDEO     = $50 - $80         ; $FFFF_A000 the video registers
+G_VIDEO     = $50 - $80         ; $FFFF_C000 the video registers
 G_KBD       = $54 - $80         ; $FFFF_0600 the keyboard and the mouse
 G_INQB      = $58 - $80         ; INQ: the input queue's address
 G_OUTQB     = $5C - $80         ; OUTQ
@@ -215,7 +214,7 @@ G_EXCPC     = $94 - $80         ; an exception: where it happened
 G_BOARD     = $98 - $80         ; $FFFF_0200 the board: BUTTONS, TICKS, CTRL
 G_KTAB      = $9C - $80         ; the keyboard's table (key codes to characters)
 ; the SD card and the blocks
-G_SD        = $A0 - $80         ; $FFFF_0100 the card
+G_SD        = $A0 - $80         ; $FFFF_0B00 the card
 G_SDHC      = $A4 - $80         ; the card: -1 not started, 0 byte addresses (SDSC), 1 blocks
 G_BNEXT     = $A8 - $80         ; the buffer to be taken next (round)
 G_BCUR      = $AC - $80         ; the buffer of the last BLOCK / BUFFER (UPDATE)

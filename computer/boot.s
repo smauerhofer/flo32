@@ -57,10 +57,12 @@
 ; The I/O (see iodec.v):
 ;   $FFFF_0000  UART: +0 DATA (write: send; read: bit 8 = a byte came, bits 7..0 the
 ;               byte), +4 STATUS (bit 2 TXE: all sent)
-;   $FFFF_0100  microSD (../sdcard/sdcard.v): +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE
 ;   $FFFF_0200  the board: +4 BUTTONS (bit 1 S2), +8 TICKS: the processor's clock, 42 MHz
 ;   $FFFF_0300  the sound (../audio/audio.v): +8 CTRL (bit 0 ON), +16 TONE, +20 LEN
 ;   $FFFF_0500  SPI flash: as the microSD
+;   $FFFF_0B00  microSD (../sdcard/sdcard.v): +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE
+;   $FFFF_C000  the video unit's registers ($C400 the palette, $C800 the sprite
+;               table), $FFFF_D000 its mode RAM
 ;   $0078_0000  the screen's text: 60 rows of 80 words (code, font, paper, ink); the
 ;               code is the character itself, Latin-1 (font 0,
 ;               ../display/tools/make_startfonts.py)
@@ -84,7 +86,7 @@ RAM_END     = $780000                   ; an image must end here (the screen)
 FLASH_IMAGE = $400000                   ; where the image is in the flash
 SD_LBA      = 8                         ; the card's block where the image begins: FORTH's
                                         ; block 1 (block 0 is FORTH's volume block)
-SD          = -$FF00                    ; $FFFF_0100: the microSD card
+SD          = -$F500                    ; $FFFF_0B00: the microSD card
 FLASH       = -$FB00                    ; $FFFF_0500: the SPI flash
 SOUND       = -$FD00                    ; $FFFF_0300: the sound
 SD_SLOW     = 52 << 8                   ; CTRL: DIV 52, 396 kHz (the card's start)
@@ -859,7 +861,7 @@ puthex: MOVI2   r5, 8
 ; SPR_CTRL 0), the palette of palette.hex again. The fonts stay as they are.
 ; Uses r1 .. r5.
 video_init:
-        LIT     -$6000                  ; $FFFF_A000: the video unit
+        LIT     -$4000                  ; $FFFF_C000: the video unit
         MOVR    r1, T
         LIT     TEXT
         MOVR    r2, T
@@ -880,7 +882,7 @@ video_init:
         STR3    r31, r1, $40            ; SPR_CTRL: no HOLD, no interrupts
         MOVI2   r2, 7
         STR3    r2, r1, $44             ; SPR_STATUS: OVER cleared
-        LIT     -$5000                  ; $FFFF_B000: the mode RAM, 180 words
+        LIT     -$3000                  ; $FFFF_D000: the mode RAM, 180 words
         MOVR    r3, T
         LIT     180
         MOVR    r4, T
@@ -890,7 +892,7 @@ video_init:
         INCWR   r3
         DECR    r4
         B       NE, @mode
-        LIT     -$5800                  ; $FFFF_A800: the sprite table, 32 x (POS,
+        LIT     -$3800                  ; $FFFF_C800: the sprite table, 32 x (POS,
         MOVR    r3, T                   ; LOOK): all 0, hidden
         LIT     64
         MOVR    r4, T
@@ -900,9 +902,9 @@ video_init:
         INCWR   r3
         DECR    r4
         B       NE, @spr
-        LEA     palette0                ; $FFFF_A400: the palette, 256 words
+        LEA     palette0                ; $FFFF_C400: the palette, 256 words
         MOVR    r2, T
-        LIT     -$5C00
+        LIT     -$3C00
         MOVR    r3, T
         LIT     256
         MOVR    r4, T

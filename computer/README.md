@@ -50,10 +50,15 @@ come from `../toolchain/bin`.
 | `0079_0000` | the screen's pixels: 480 lines of 640 bytes |
 | `F000_0000 - F000_1FFF` | block RAM, 8 KB: the boot loader (loaded with the FPGA) |
 | `F000_0000 - F000_00BF` | its vector table (VEC after reset): entry n at `F000_0000 + 4n` (0 reset, 1 undefined opcode, the rest: "unexpected") |
+| `FFFF_0000 - FFFF_0FFF` | the devices' registers, 256 bytes each (below) |
+| `FFFF_1000 - FFFF_1FFF` | Ethernet's two windows |
+| `FFFF_2000 - FFFF_3FFF` | the sound's sample memory, both banks (8 KB) |
+| `FFFF_4000 - FFFF_DFFF` | the video unit: sprite patterns, fonts 0 .. 7, registers, mode RAM |
+| `FFFF_E000 - FFFF_FFFF` | free (reads 0) |
 | `FFFF_0000` | serial port: +0 DATA, +4 STATUS, +8 DIV, +12 CTRL (`../uart/uart.v`) |
-| `FFFF_0100` | microSD: +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE (`../sdcard/sdcard.v`) |
+| `FFFF_0100` | the second serial port (RX pin 20, LED5's; TX pin 26; 3.3 V TTL): +0 DATA, +4 STATUS, +8 DIV, +12 CTRL (`../uart/uart.v` again, `uart1`) |
 | `FFFF_0200` | the board: +0 reads 0 (no LEDS register: LED0 .. LED3's pins are the interrupt inputs, LED4's the RTC's SQW, LED5's the second serial port's RX), +4 BUTTONS (bit 0 S1, bit 1 S2), +8 TICKS, +12 CTRL (the buttons: bit 0 S1INT, 1 S1IE, 2 S2IE, 8 S1F, 9 S2F; see below) |
-| `FFFF_0300` | sound: +0 DATA, +4 STATUS, +8 CTRL (bit 0 speaker, bit 4 HDMI, bit 5 stereo), +12 DIV, +16 TONE, +20 LEN, +24 BSTATUS, +28 BLEN, +32 READY, +36 WBANK (`../audio/audio.v`) |
+| `FFFF_0300` | sound: +0 DATA, +4 STATUS, +8 CTRL (bit 0 speaker, bit 4 HDMI, bit 5 stereo), +12 DIV, +16 TONE, +20 LEN, +24 BSTATUS, +28 BLEN, +32 READY (`../audio/audio.v`) |
 | `FFFF_0400` | interrupt controller: +0 PENDING (read), +4 MASK, +8 NUMBER (read), +12 ISR (read) / EOI (write) (`../cpu/irqc.v`) |
 | `FFFF_0500` | SPI flash: +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE (`../sdcard/sdcard.v` again, 21 MHz) |
 | `FFFF_0600` | keyboard and mouse: +0 STATUS, +4 KEYS0, +8 KEYS1, +12 MOUSE, +16 BUTTONS, +20 LEDS, +24 CTRL (`../keyboard/keyboard.v`) |
@@ -61,15 +66,14 @@ come from `../toolchain/bin`.
 | `FFFF_0800` | Ethernet: +0 CTRL, +4 STATUS, +8 RXNEXT, +12 TXGO, +16 MACHI, +20 MACLO, +24 MDIO, +28 RXDROP, +32 RXBAD (`../net/eth.v`) |
 | `FFFF_0900` | the real-time clock's I2C bus: +0 CMD, +4 STATUS (bit 0 SECF, 1 SQW, 2 BUSY, 3 NAK, 15..8 RX), +8 DIV, +12 SECS, +16 CTRL (bit 0 SECIE) (`../rtc/i2c.v`; see below) |
 | `FFFF_0A00` | the four interrupt inputs on LED0 .. LED3's pins: +0 PINS, +4 FLAGS, +8 CTRL (`../extint/extint.v`; see below) |
-| `FFFF_0B00` | the second serial port (RX pin 20, LED5's; TX pin 26; 3.3 V TTL): +0 DATA, +4 STATUS, +8 DIV, +12 CTRL (`../uart/uart.v` again, `uart1`) |
+| `FFFF_0B00` | microSD: +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE (`../sdcard/sdcard.v`) |
+| `FFFF_1000 - FFFF_17FF` | Ethernet's receive window: the oldest frame kept, its status word at `1000`, the frame from `1004` (read only) |
+| `FFFF_1800 - FFFF_1FFF` | Ethernet's send window: the frame to send next (write only) |
+| `FFFF_2000 - FFFF_3FFF` | the sound's sample memory (write only), 1024 samples a bank: stereo, bank 0 at `2000`, bank 1 at `3000`, a stereo sample a word; mono, bank 0 at `2000`, bank 1 at `2800`, two to a word |
 | `FFFF_4000 - FFFF_7FFF` | the sprites' patterns: 64 of 16 x 16 bytes, pattern p row r column c at `FFFF_4000 + 256 p + 16 r + c` (write only; `../display/sprites.v`) |
-| `FFFF_8000 - FFFF_9FFF` | the video unit's font RAM, fonts 0 .. 3 (2 KB each), font f at `FFFF_8000 + 2048 f`; after reset: 0 Latin-1, 1 PETSCII, 2 PETSCII text, 3 the book's font |
-| `FFFF_A000 - FFFF_AFFF` | its registers: `A020` text_base, `A024` pixel_base, `A028` IRQ_LINE, `A02C` IRQ_CTRL, `A030` IRQ_STATUS, `A034` LINE, `A038` SCROLL (the text window: TOP, ROWS << 8, OFFSET << 16), `A03C` BLINK (RATE: frames shown, then hidden, 30 after reset, 0 no blinking; bit 8 HIDDEN, read only; a FLASH cell is inverted while HIDDEN is 0), `A040` SPR_CTRL, `A044` SPR_STATUS, `A048` SS_COLL, `A04C` SB_COLL (the sprites), `A400 - A7FF` palette, `A800 - A8FF` the sprite table (sprite n: POS at `A800 + 8n`, LOOK at `+4`) |
-| `FFFF_B000 - FFFF_BFFF` | its mode RAM (which blocks are graphics) |
-| `FFFF_C000 - FFFF_CFFF` | the sound's sample memory (write only), 1024 samples a bank: mono, bank 0 at `C000`, bank 1 at `C800`, two to a word; stereo, the bank WBANK picks, a stereo sample a word |
-| `FFFF_D000 - FFFF_D7FF` | Ethernet's receive window: the oldest frame kept, its status word at `D000`, the frame from `D004` (read only) |
-| `FFFF_D800 - FFFF_DFFF` | Ethernet's send window: the frame to send next (write only) |
-| `FFFF_E000 - FFFF_FFFF` | the font RAM's fonts 4 .. 7, font f at `FFFF_E000 + 2048 (f - 4)`: blank after reset, free for programs |
+| `FFFF_8000 - FFFF_BFFF` | the video unit's font RAM, fonts 0 .. 7 (2 KB each), font f at `FFFF_8000 + 2048 f`; after reset: 0 Latin-1, 1 PETSCII, 2 PETSCII text, 3 the book's font, 4 .. 7 blank, free for programs |
+| `FFFF_C000 - FFFF_CFFF` | its registers: `C020` text_base, `C024` pixel_base, `C028` IRQ_LINE, `C02C` IRQ_CTRL, `C030` IRQ_STATUS, `C034` LINE, `C038` SCROLL (the text window: TOP, ROWS << 8, OFFSET << 16), `C03C` BLINK (RATE: frames shown, then hidden, 30 after reset, 0 no blinking; bit 8 HIDDEN, read only; a FLASH cell is inverted while HIDDEN is 0), `C040` SPR_CTRL, `C044` SPR_STATUS, `C048` SS_COLL, `C04C` SB_COLL (the sprites), `C400 - C7FF` palette, `C800 - C8FF` the sprite table (sprite n: POS at `C800 + 8n`, LOOK at `+4`) |
+| `FFFF_D000 - FFFF_DFFF` | its mode RAM (which blocks are graphics) |
 
 ## The boot loader
 
@@ -291,9 +295,9 @@ Three sources, added, each channel on its own:
 
 CTRL bit 5 (STEREO) says what a program writes. 0 (after reset), mono as before: DATA
 bits 15..0 a sample for both channels; the sample memory two samples a word, bank 0 at
-`C000`, bank 1 at `C800`. 1, stereo: DATA a left sample in bits 15..0 and a right one
-in bits 31..16; the sample memory one such pair a word, the whole 4 KB window
-(`C000 - CFFF`) one bank, the one WBANK (+36, bit 0) picks.
+`FFFF_2000`, bank 1 at `FFFF_2800`. 1, stereo: DATA a left sample in bits 15..0 and a
+right one in bits 31..16; the sample memory one such pair a word, bank 0 at
+`FFFF_2000`, bank 1 at `FFFF_3000`: all 8 KB in the address space, no banking.
 
 The sample memory takes the computer's last two block RAMs: all 46 are used.
 
@@ -419,7 +423,7 @@ A cell's byte 1 picks the font (bits 2..0):
 | 1 | PETSCII, the PET's graphics set: capitals and the 64 graphics characters | a PET screen code |
 | 2 | PETSCII, the PET's text set: small letters and capitals | a PET screen code |
 | 3 | the book's font (`../display/font.hex`): ASCII, `$80 - $FF` the same inverted | the character |
-| 4 .. 7 | blank: not assigned, free for programs (a game's own characters); at `FFFF_E000 + 2048 (f - 4)` | as the program wants |
+| 4 .. 7 | blank: not assigned, free for programs (a game's own characters); at `FFFF_8000 + 2048 f` like the others | as the program wants |
 
 The PET's screen codes (fonts 1 and 2):
 

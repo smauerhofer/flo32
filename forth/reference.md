@@ -458,8 +458,8 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `EXT@` | `( -- x )` | F | the inputs now: bits 3..0 (1 high) |
 | `FLASH-IO` | `( -- a )` | F | the SPI flash: +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE |
 | `FONT` | `( n f -- )` |  | Load font n from the card (the range FONTS) into font f (0 .. 7) of the font RAM. |
-| `FONT-ADDR` | `( f -- a )` | F | the address of font f (0 .. 7) in the font RAM: 0 .. 3 from FONT-RAM, 4 .. 7 (blank at the start, free for programs) from $FFFFE000 |
-| `FONT-RAM` | `( -- a )` | F | the font RAM's fonts 0 .. 3, 2 KB each, font f at FONT-RAM + 2048 f; fonts 4 .. 7 are at $FFFFE000 (FONT-ADDR) |
+| `FONT-ADDR` | `( f -- a )` | F | the address of font f (0 .. 7) in the font RAM: FONT-RAM + 2048 f |
+| `FONT-RAM` | `( -- a )` | F | the font RAM: fonts 0 .. 7, 2 KB each, font f at FONT-RAM + 2048 f (4 .. 7 blank at the start, free for programs) |
 | `FRAME-WAIT` | `( -- )` | F | wait for the next frame interrupt (FRAMES + 1: the vertical blank starts); the other tasks run meanwhile |
 | `FRAMES` | `( -- a )` |  | Variable: the number of video frames since COLD (counted by the frame interrupt, VSYNC-RATE per second); JIFFIES is the same. |
 | `G-COL` | `( col -- )` |  | Make a column of blocks show graphics. |
@@ -545,7 +545,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `S1-BUTTON` | `( -- )` | F | S1 a button for BUTTON?, no longer the reset (S1-RESET: the reset again; until then only a new bitstream or power brings the reset back) |
 | `S1-RESET` | `( -- )` | F | S1 the reset again (held: the whole computer starts again) |
 | `SAMPLE` | `( n -- )` | F | one sample, -32768 .. 32767, into the sound's queue, for left and right, in MONO or STEREO; waits while the queue is full (SOUND-ON first) |
-| `SAMPLE-RAM` | `( -- a )` | F | the sound's sample memory (write only), 1024 samples a bank: mono, bank 0 at +0, bank 1 at +$800, two samples to a cell; STEREO, the bank WBANK picks, one stereo sample a cell |
+| `SAMPLE-RAM` | `( -- a )` | F | the sound's sample memory (write only), 1024 samples a bank: STEREO, bank 0 at +0, bank 1 at +$1000, one stereo sample a cell; mono, bank 0 at +0, bank 1 at +$800, two samples to a cell |
 | `SAMPLE-RATE` | `( -- u )` | F | the samples a second: 48,000 with HDMI, else CPU-HZ / (128 DIV), 46,875 (DIV 7) |
 | `SAMPLE2` | `( l r -- )` | F | a stereo sample, left and right (-32768 .. 32767 each), into the queue; waits while it is full (STEREO and SOUND-ON first) |
 | `SCREEN-RESTORE` | `( a -- )` |  | Put a screen saved by SCREEN-SAVE back, exactly as it was. |
@@ -558,7 +558,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `SD-IO` | `( -- a )` | F | the microSD card: +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE |
 | `SD-READ` | `( addr lba -- ior )` |  | Read the card's 512-byte block lba to addr; ior 0 if it worked. |
 | `SD-WRITE` | `( addr lba -- ior )` |  | Write 512 bytes from addr to the card's block lba. |
-| `SOUND-IO` | `( -- a )` | F | the sound: +0 DATA, +4 STATUS, +8 CTRL (bit 0 the speaker, bit 4 HDMI, bit 5 stereo), +12 DIV, +16 TONE, +20 LEN, +24 BSTATUS, +28 BLEN, +32 READY, +36 WBANK |
+| `SOUND-IO` | `( -- a )` | F | the sound: +0 DATA, +4 STATUS, +8 CTRL (bit 0 the speaker, bit 4 HDMI, bit 5 stereo), +12 DIV, +16 TONE, +20 LEN, +24 BSTATUS, +28 BLEN, +32 READY |
 | `SOUND-OFF` | `( -- )` | F | the tone stopped, the amplifier off (HDMI stays: silent) |
 | `SOUND-ON` | `( -- )` | F | the sound on, where SOUND-OUT says: the amplifier for SPEAKER, the sound in the picture for HDMI (TONE, NOTE do it) |
 | `SOUND-OUT` | `( -- a )` | F | where the sound goes: SPEAKER, HDMI or both (SPEAKER at COLD); SOUND-TO sets it |
