@@ -151,7 +151,7 @@ pins are the interrupt inputs).
 | the timers (COMPUTER) | `MILLIS MS CPU-HZ CYCLES T1-START T1-STOP T1? T1-WAIT` |
 | the second serial port (COMPUTER) | `UART1-OPEN UART1-CLOSE UART1-BAUD UART1-KEY? UART1-KEY UART1-EMIT UART1-TYPE UART1-CR UART1-FLUSH UART1-STATUS UART1-LOST UART1-TERM` (RX pin 20, TX pin 26; received on interrupt line 8, vector 24, into a 1 KB queue) |
 | buttons and interrupt inputs (COMPUTER) | `BUTTONS@ BUTTON? S1-BUTTON S1-RESET EXT@ EXT? EXT-MODE EXT-IRQ EXT-FILTER EXT-CTRL!` |
-| the sound (COMPUTER) | `SOUND-ON SOUND-OFF SOUND-TO SOUND-OUT SPEAKER HDMI LOUDNESS SAMPLE-RATE TONE TONE? NOTE BEEP SAMPLE` |
+| the sound (COMPUTER) | `SOUND-ON SOUND-OFF SOUND-TO SOUND-OUT SPEAKER HDMI STEREO MONO STEREO? LOUDNESS SAMPLE-RATE TONE TONE? NOTE BEEP SAMPLE SAMPLE2` |
 | the GUI (COMPUTER) | `GUI-CODE GUI-XT` (the GUI running now, 0 none; the xt that starts the GUI loaded last: `memory.md`, the globals) |
 | the device addresses (COMPUTER) | `TEXT-RAM PIXEL-RAM UART-IO UART1-IO SD-IO BOARD-IO SOUND-IO IRQC-IO FLASH-IO KBD-IO TIMER-IO FONT-RAM VIDEO-IO PALETTE MODE-RAM SAMPLE-RAM` |
 | dictionary | `HERE ALLOT ALIGN ALIGNED , C, UNUSED >BODY EXECUTE` |
@@ -397,9 +397,11 @@ SOUND-TO` (`0 SOUND-TO`: none; `SOUND-OUT` holds it, SPEAKER at COLD). With HDMI
 picture goes as HDMI instead of DVI, from the next frame. `TONE` ( hz ms -- ) plays a
 square wave made in the hardware and returns at once (`TONE?`: still sounding),
 `NOTE` ( hz ms -- ) plays it and waits (hz 0: a rest), `BEEP` a short one; `LOUDNESS`
-(0 .. 32767) is how loud. `SAMPLE` ( n -- ) puts one 16-bit sample into the queue
-(it waits while 64 are waiting), at `SAMPLE-RATE` (46,875 a second, 48,000 with
-HDMI); `SOUND-ON` first,
+(0 .. 32767) is how loud. The sound is stereo (the speaker plays left and right
+mixed). `SAMPLE` ( n -- ) puts one 16-bit sample for both channels into the queue
+(it waits while 64 are waiting); after `STEREO`, `SAMPLE2` ( l r -- ) a left and a
+right one (`MONO` back, as at COLD; `STEREO?`). At `SAMPLE-RATE` (46,875 a second,
+48,000 with HDMI); `SOUND-ON` first,
 `SOUND-OFF` stops it all. The sample banks (`SAMPLE-RAM`) are not used yet.
 
     > 440 300 NOTE  0 100 NOTE  660 300 NOTE
@@ -479,7 +481,9 @@ decodes an MP3 or a PNG yet). `SHOW path` shows a PIX picture: 1,024 bytes of pa
 (256 colours, as `PALETTE`), then the pixels, a byte each, row after row; its width and
 height are the entry's (`320 200 SET-SIZE pic.pix`), the pixels go to the top left
 corner, where the screen shows graphics (`GRAPHIC`). `PLAY path` plays a PCM sound:
-16-bit samples, signed, the low byte first, at `SAMPLE-RATE`; a key stops it. It is
+16-bit samples, signed, the low byte first, at `SAMPLE-RATE`, stereo (left, right,
+left, ...) when the entry's second cell is 2 (`48000 2 SET-SIZE song.pcm`); a key
+stops it. It is
 silent for a moment between two blocks (reading the card) until the sample banks are
 used.
 

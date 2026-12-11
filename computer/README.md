@@ -53,7 +53,7 @@ come from `../toolchain/bin`.
 | `FFFF_0000` | serial port: +0 DATA, +4 STATUS, +8 DIV, +12 CTRL (`../uart/uart.v`) |
 | `FFFF_0100` | microSD: +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE (`../sdcard/sdcard.v`) |
 | `FFFF_0200` | the board: +0 reads 0 (no LEDS register: LED0 .. LED3's pins are the interrupt inputs, LED4's the RTC's SQW, LED5's the second serial port's RX), +4 BUTTONS (bit 0 S1, bit 1 S2), +8 TICKS, +12 CTRL (the buttons: bit 0 S1INT, 1 S1IE, 2 S2IE, 8 S1F, 9 S2F; see below) |
-| `FFFF_0300` | sound: +0 DATA, +4 STATUS, +8 CTRL (bit 0 speaker, bit 4 HDMI), +12 DIV, +16 TONE, +20 LEN, +24 BSTATUS, +28 BLEN, +32 READY (`../audio/audio.v`) |
+| `FFFF_0300` | sound: +0 DATA, +4 STATUS, +8 CTRL (bit 0 speaker, bit 4 HDMI, bit 5 stereo), +12 DIV, +16 TONE, +20 LEN, +24 BSTATUS, +28 BLEN, +32 READY, +36 WBANK (`../audio/audio.v`) |
 | `FFFF_0400` | interrupt controller: +0 PENDING (read), +4 MASK, +8 NUMBER (read), +12 ISR (read) / EOI (write) (`../cpu/irqc.v`) |
 | `FFFF_0500` | SPI flash: +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE (`../sdcard/sdcard.v` again, 21 MHz) |
 | `FFFF_0600` | keyboard and mouse: +0 STATUS, +4 KEYS0, +8 KEYS1, +12 MOUSE, +16 BUTTONS, +20 LEDS, +24 CTRL (`../keyboard/keyboard.v`) |
@@ -66,7 +66,7 @@ come from `../toolchain/bin`.
 | `FFFF_8000 - FFFF_9FFF` | the video unit's font RAM, fonts 0 .. 3 (2 KB each), font f at `FFFF_8000 + 2048 f`; after reset: 0 Latin-1, 1 PETSCII, 2 PETSCII text, 3 the book's font |
 | `FFFF_A000 - FFFF_AFFF` | its registers: `A020` text_base, `A024` pixel_base, `A028` IRQ_LINE, `A02C` IRQ_CTRL, `A030` IRQ_STATUS, `A034` LINE, `A038` SCROLL (the text window: TOP, ROWS << 8, OFFSET << 16), `A03C` BLINK (RATE: frames shown, then hidden, 30 after reset, 0 no blinking; bit 8 HIDDEN, read only; a FLASH cell is inverted while HIDDEN is 0), `A040` SPR_CTRL, `A044` SPR_STATUS, `A048` SS_COLL, `A04C` SB_COLL (the sprites), `A400 - A7FF` palette, `A800 - A8FF` the sprite table (sprite n: POS at `A800 + 8n`, LOOK at `+4`) |
 | `FFFF_B000 - FFFF_BFFF` | its mode RAM (which blocks are graphics) |
-| `FFFF_C000 - FFFF_CFFF` | the sound's sample memory: bank 0 at `C000`, bank 1 at `C800`, 1024 samples each, two to a word (write only) |
+| `FFFF_C000 - FFFF_CFFF` | the sound's sample memory (write only), 1024 samples a bank: mono, bank 0 at `C000`, bank 1 at `C800`, two to a word; stereo, the bank WBANK picks, a stereo sample a word |
 | `FFFF_D000 - FFFF_D7FF` | Ethernet's receive window: the oldest frame kept, its status word at `D000`, the frame from `D004` (read only) |
 | `FFFF_D800 - FFFF_DFFF` | Ethernet's send window: the frame to send next (write only) |
 | `FFFF_E000 - FFFF_FFFF` | the font RAM's fonts 4 .. 7, font f at `FFFF_E000 + 2048 (f - 4)`: blank after reset, free for programs |
@@ -277,13 +277,25 @@ a new bitstream) brings S1 back as the reset, unless the program writes S1INT = 
 The board's MAX98357A: a DAC and a 3 W amplifier for a 4 or 8 ohm speaker on its
 2-pin header, fed with I2S (pins 51 `pa_en`, 54 `hp_din`, 55 `hp_ws`, 56 `hp_bck`).
 `../audio/audio.v` sends it 16-bit samples at 46,875 Hz (the chip's 48 kHz; the
-processor's 42 MHz / 896), the same sample on both channels. Three sources, added:
+processor's 42 MHz / 896). The sound is stereo (left and right, 16 bits each); the
+speaker gets the two mixed, (L + R) / 2, on both slots; HDMI gets them as they are.
+Three sources, added, each channel on its own:
 
 - the queue: samples written to DATA one by one (64 wait; the write waits while it is full)
-- the sample memory: two banks of block RAM, 1024 samples each. The sound plays a
+- the sample memory: two banks of block RAM, 1024 stereo samples each (four block RAMs
+  of 1024 x 16: the even and the odd samples, left and right). The sound plays a
   bank to its end (BLEN samples), then the other one by itself, while the program
   fills the one not playing and marks it READY. A bank lasts 21.8 ms.
-- the tone: a square wave from TONE and LEN, made in the hardware (the boot beep)
+- the tone: a square wave from TONE and LEN, made in the hardware (the boot beep), on
+  both channels
+
+CTRL bit 5 (STEREO) says what a program writes. 0 (after reset), mono as before: DATA
+bits 15..0 a sample for both channels; the sample memory two samples a word, bank 0 at
+`C000`, bank 1 at `C800`. 1, stereo: DATA a left sample in bits 15..0 and a right one
+in bits 31..16; the sample memory one such pair a word, the whole 4 KB window
+(`C000 - CFFF`) one bank, the one WBANK (+36, bit 0) picks.
+
+The sample memory takes the computer's last two block RAMs: all 46 are used.
 
 CTRL bit 0 switches the amplifier on, bit 2 plays the banks. When a bank has been
 played to its end, its DONE bit in BSTATUS goes to 1 and, with CTRL bit 3 (BIE), the
@@ -302,7 +314,7 @@ horizontal blank a data island (TERC4 codes) with one or two packets:
 
 | packet | when | what |
 |---|---|---|
-| audio sample | every line with samples | up to 4 stereo samples (the same on both channels), IEC 60958, 16 bits, channel status 48 kHz |
+| audio sample | every line with samples | up to 4 stereo samples (left, right), IEC 60958, 16 bits, channel status 48 kHz, channels 1 and 2 |
 | audio clock regeneration | every 32nd line | N = 6144, CTS = 25,200: 48 kHz from the 25.2 MHz pixel clock |
 | AVI InfoFrame | line 500 | RGB, full range, 4:3, VIC 1 (640 x 480 at 60 Hz) |
 | audio InfoFrame | line 502 | PCM, 2 channels |

@@ -175,7 +175,7 @@ module computer #(
     wire [31:0] uart1_rdata;
     wire        audio_irq;          // the sound: the queue half empty, or a bank played
     wire        hdmi_on, hdmi_tick, hdmi_new;   // the sound to the HDMI (hdmi.v)
-    wire [15:0] hdmi_sample;
+    wire [31:0] hdmi_sample;            // right 31..16, left 15..0
     wire        line_irq, frame_irq;    // the display: a line, the vertical blank
     wire [31:0] uart_rdata, sd_rdata, flash_rdata, vid_rdata, audio_rdata, kbd_rdata;
     wire [31:0] timer_rdata;

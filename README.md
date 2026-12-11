@@ -40,7 +40,7 @@ scheme> (map (lambda (n) (bit-count n)) '(7 255 1023))
 | `decode` | The instruction decoder |
 | `display` | The video unit: 80 x 60 cells, each 8 x 8 block text or 8-bit graphics, a 256-colour palette, eight fonts (four free), lines read from the SDRAM in bursts |
 | `keyboard` | USB keyboard and mouse through a CH9350 module, both ways (the LEDs go back to the keyboard) |
-| `audio` | Sound through the board's I2S amplifier and/or the HDMI cable (`computer/hdmi.v`): two banks of samples, an interrupt when one is played |
+| `audio` | Stereo sound through the board's I2S amplifier (mixed to mono) and/or the HDMI cable (`computer/hdmi.v`): two banks of 1024 stereo samples, an interrupt when one is played |
 | `uart` | The serial port |
 | `sdcard` | The microSD card, with a model of the card |
 | `timer` | Two timers, one for slow and one for fast events |

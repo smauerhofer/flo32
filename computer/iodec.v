@@ -14,7 +14,7 @@
 //                               +12 CTRL    what the buttons do (see "the buttons" below)
 //   0xFFFF_0300 - 0xFFFF_03FF   the sound (../audio/audio.v): +0 DATA, +4 STATUS,
 //                               +8 CTRL, +12 DIV, +16 TONE, +20 LEN, +24 BSTATUS,
-//                               +28 BLEN, +32 READY
+//                               +28 BLEN, +32 READY, +36 WBANK
 //   0xFFFF_0400 - 0xFFFF_04FF   the interrupt controller (../cpu/irqc.v): +0 PENDING,
 //                               +4 MASK, +8 NUMBER, +12 ISR / EOI. Its lines (line k
 //                               is vector 16 + k; the lower, the more urgent):
@@ -64,8 +64,9 @@
 //                                    0xA400 - 0xA7FF the palette,
 //                                    0xA800 - 0xA8FF the sprite table)
 //                               0xFFFF_B000 - 0xBFFF  mode RAM      video 0x31000 - 0x31FFF
-//   0xFFFF_C000 - 0xFFFF_CFFF   the sound's sample memory: two banks of 1024 samples,
-//                               two to a word (bank 0 at C000, bank 1 at C800)
+//   0xFFFF_C000 - 0xFFFF_CFFF   the sound's sample memory: two banks of 1024 samples;
+//                               mono two to a word (bank 0 at C000, bank 1 at C800),
+//                               stereo one pair a word, the bank WBANK picks
 //   0xFFFF_D000 - 0xFFFF_D7FF   Ethernet's receive window: the oldest frame kept
 //   0xFFFF_D800 - 0xFFFF_DFFF   Ethernet's send window: the frame to send next
 //   0xFFFF_E000 - 0xFFFF_FFFF   the video unit's fonts 4 .. 7: video 0x22000 - 0x23FFF

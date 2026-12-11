@@ -1,6 +1,6 @@
 # flo32 FORTH word reference
 
-Every word, 798 in all, by vocabulary: FORTH (369), COMPUTER (216), EDITOR (102), FILE (74), ROOT (11), SYSTEM (26).
+Every word, 802 in all, by vocabulary: FORTH (369), COMPUTER (220), EDITOR (102), FILE (74), ROOT (11), SYSTEM (26).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `editor.fs` and `source/file.fb` (the words written in
@@ -288,7 +288,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `PAUSE` | `( -- )` |  | Let the other tasks run (round robin); returns when this task's turn comes again. With no task awake the CPU WAITs for an interrupt. |
 | `PCNT` | `( x -- n )` |  | The number of 1 bits in x, 0 .. 32 (population count). |
 | `PICK` | `( xu .. x0 u -- xu .. x0 xu )` |  | Copy the u-th item (0 PICK = DUP). |
-| `PLAY` | `( "path" -- )` | F | a sound of the flo32's own format (sound, PCM: 16-bit samples, signed, the low byte first, at SAMPLE-RATE); a key stops it. Between two blocks it is silent for a moment (the card). |
+| `PLAY` | `( "path" -- )` | F | a sound of the flo32's own format (sound, PCM: 16-bit samples, signed, the low byte first, at SAMPLE-RATE; stereo when its second cell is 2 (SET-SIZE): left, right, left, ...); a key stops it. Between two blocks it is silent for a moment. |
 | `POSTPONE` | `( "name" -- )` | I C | Compile the compilation behaviour of name. |
 | `PWD` | `( -- )` | F | the current directory's path |
 | `QUIT` | `( -- )` |  | The interpreter loop: empty the return stack, prompt '> ', read a line, interpret it under CATCH, ' ok'. |
@@ -323,7 +323,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `SERIAL` | `( -- a )` | F | Facility: the serial port's output |
 | `SET-CURRENT` | `( wid -- )` | F | new definitions go into the word list wid |
 | `SET-RANGE` | `( u n "name" -- )` |  | Add or change a range of the volume. |
-| `SET-SIZE` | `( w h "path" -- )` | F | a file's two cells for its kind: a picture's width and height for SHOW, a sound's samples a second, 0 |
+| `SET-SIZE` | `( w h "path" -- )` | F | a file's two cells for its kind: a picture's width, height (SHOW); a sound's rate, channels (2 stereo) |
 | `SHADOW` | `( u -- )` |  | Block u documents block SCR (0: none). |
 | `SHOW` | `( "path" -- )` | F | a picture of the flo32's own format (image, PIX: 1,024 bytes of PALETTE, then width x height pixels, a byte each; SET-SIZE) from the top left corner, cut at 640 x 480; it shows where the screen shows graphics (GRAPHIC) |
 | `SIGN` | `( n -- )` |  | Add a '-' if n is negative. |
@@ -394,7 +394,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## COMPUTER
 
-216 words.
+220 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -491,6 +491,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `LOUDNESS` | `( -- a )` | F | the height of TONE's square wave: 0 .. 32767 (8000 at COLD) |
 | `MILLIS` | `( -- a )` |  | Variable: the milliseconds since COLD, counted by timer 0's interrupt (vector 19); MS waits on it. |
 | `MODE-RAM` | `( -- a )` | F | the mode RAM: 3 cells a text row, bit c mod 32 of cell 3 r + c / 32 is 1: the 8 x 8 block at row r, column c shows pixels |
+| `MONO` | `( -- )` | F | the queue and the sample memory take mono samples, each for left and right: as at COLD |
 | `MOUSE-ARROW` | `( p -- )` | F | an arrow into pattern p: white with a black edge, its tip at column 0, row 0 (the hot spot 0 0) |
 | `MOUSE-BUTTON?` | `( n -- f )` | F | button n (0 left, 1 right, 2 middle) is held down now |
 | `MOUSE-BUTTONS` | `( -- a )` | F | Variable: the buttons held now: bit 0 left, 1 right, 2 middle |
@@ -543,9 +544,10 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `S-Y2` | `( -- x )` | F | a bit of a sprite's LOOK: twice as high (each pixel 2 high: 32 lines) |
 | `S1-BUTTON` | `( -- )` | F | S1 a button for BUTTON?, no longer the reset (S1-RESET: the reset again; until then only a new bitstream or power brings the reset back) |
 | `S1-RESET` | `( -- )` | F | S1 the reset again (held: the whole computer starts again) |
-| `SAMPLE` | `( n -- )` | F | one sample, -32768 .. 32767, into the sound's queue; waits while the queue is full (SOUND-ON first) |
-| `SAMPLE-RAM` | `( -- a )` | F | the sound's sample memory (write only): bank 0 at +0, bank 1 at +$800, 1024 samples each, two to a cell |
+| `SAMPLE` | `( n -- )` | F | one sample, -32768 .. 32767, into the sound's queue, for left and right, in MONO or STEREO; waits while the queue is full (SOUND-ON first) |
+| `SAMPLE-RAM` | `( -- a )` | F | the sound's sample memory (write only), 1024 samples a bank: mono, bank 0 at +0, bank 1 at +$800, two samples to a cell; STEREO, the bank WBANK picks, one stereo sample a cell |
 | `SAMPLE-RATE` | `( -- u )` | F | the samples a second: 48,000 with HDMI, else CPU-HZ / (128 DIV), 46,875 (DIV 7) |
+| `SAMPLE2` | `( l r -- )` | F | a stereo sample, left and right (-32768 .. 32767 each), into the queue; waits while it is full (STEREO and SOUND-ON first) |
 | `SCREEN-RESTORE` | `( a -- )` |  | Put a screen saved by SCREEN-SAVE back, exactly as it was. |
 | `SCREEN-SAVE` | `( a -- )` |  | The whole screen into 19,944 bytes at a: the text (60 rows of 80 cells), the mode RAM, the text window and its scroll, the cursor, the colours. |
 | `SD-BLOCKS` | `( -- u )` |  | The card's capacity in 512-byte blocks (0: no card). |
@@ -556,7 +558,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `SD-IO` | `( -- a )` | F | the microSD card: +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE |
 | `SD-READ` | `( addr lba -- ior )` |  | Read the card's 512-byte block lba to addr; ior 0 if it worked. |
 | `SD-WRITE` | `( addr lba -- ior )` |  | Write 512 bytes from addr to the card's block lba. |
-| `SOUND-IO` | `( -- a )` | F | the sound: +0 DATA, +4 STATUS, +8 CTRL (bit 0 the speaker, bit 4 HDMI), +12 DIV, +16 TONE, +20 LEN, +24 BSTATUS, +28 BLEN, +32 READY |
+| `SOUND-IO` | `( -- a )` | F | the sound: +0 DATA, +4 STATUS, +8 CTRL (bit 0 the speaker, bit 4 HDMI, bit 5 stereo), +12 DIV, +16 TONE, +20 LEN, +24 BSTATUS, +28 BLEN, +32 READY, +36 WBANK |
 | `SOUND-OFF` | `( -- )` | F | the tone stopped, the amplifier off (HDMI stays: silent) |
 | `SOUND-ON` | `( -- )` | F | the sound on, where SOUND-OUT says: the amplifier for SPEAKER, the sound in the picture for HDMI (TONE, NOTE do it) |
 | `SOUND-OUT` | `( -- a )` | F | where the sound goes: SPEAKER, HDMI or both (SPEAKER at COLD); SOUND-TO sets it |
@@ -579,6 +581,8 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `SPRITES-OFF` | `( -- )` | F | hide all 32 sprites (the mouse's pointer too) |
 | `SPRITES-OVER?` | `( -- f )` | F | since the last SPRITES-OVER? a line had more sprites than the hardware had time for (more than 22 wide ones, S-X2): some were left out on it |
 | `SPRITES-SHOW` | `( -- )` | F | the sprite table shows again, all changes since SPRITES-HOLD at once, from the next frame |
+| `STEREO` | `( -- )` | F | the queue and the sample memory take stereo samples: a cell the left sample in bits 15..0, the right one in bits 31..16 (SAMPLE2) |
+| `STEREO?` | `( -- f )` | F | STEREO is on |
 | `T!` | `( c row col ink paper -- )` |  | Put character c at row, col in the colours ink (foreground) and paper (background), in the current font. The row is the screen row, as with AT-XY. |
 | `T-COL` | `( col -- )` |  | Make a column of blocks (all 60 rows) show text. |
 | `T-ROW` | `( row -- )` |  | Make a row of 8x8 blocks show text. |
@@ -762,7 +766,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `E-COUNT` | `( e -- a )` | F | an entry's number of blocks |
 | `E-FIRST` | `( e -- a )` | F | an entry's first block |
 | `E-FORMAT` | `( e -- a )` | F | an entry's format (a byte) |
-| `E-H` | `( e -- a )` | F | an entry's second cell for its kind: a picture's height |
+| `E-H` | `( e -- a )` | F | an entry's second cell for its kind: a picture's height, a sound's channels (2 stereo, else mono) |
 | `E-KIND` | `( e -- a )` | F | an entry's kind (a byte) |
 | `E-LEN` | `( e -- a )` | F | an entry's length in bytes |
 | `E-TIME` | `( e -- a )` | F | when an entry was added: seconds since 2020-01-01 |

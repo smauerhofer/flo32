@@ -41,7 +41,7 @@ $900DF11E CONSTANT DIR-MAGIC
 // width, a sound's samples a second
 : E-W ( e -- a )  52 + ;
 // E-H ( e -- a ) an entry's second cell for its kind: a picture's
-// height
+// height, a sound's channels (2 stereo, else mono)
 : E-H ( e -- a )  56 + ;
 // UPC ( c -- c' ) a small letter a .. z as a capital
 : UPC ( c -- c' )  DUP [CHAR] a [CHAR] z 1+ WITHIN IF 32 - THEN ;
@@ -67,9 +67,9 @@ bytes: +0 the name (32 characters, spaces after; first byte 0: free),
 +32 the first block, +36 how many blocks, +40 the length in bytes, +44
 when it was added (seconds since 2020-01-01), +48 the kind, +49 the
 format, +50 the flags, +52 and +56 two cells for the kind (a picture's
-width and height, a sound's samples a second), +60 free. The volume
-block's +12 is the root directory's block (0: none yet; the first word
-that needs it makes it).
+width and height, a sound's samples a second and channels), +60 free.
+The volume block's +12 is the root directory's block (0: none yet; the
+first word that needs it makes it).
 
 Paths: names with / between them, from the current directory or,
 starting with /, from the root; .. is the directory above. Names are
@@ -487,7 +487,7 @@ VARIABLE S-FORMAT
     2>R >R  DUP S-LAST OVER - 1+                   ( u n )
     DUP 4096 *  R> S-FORMAT @ 2R> HERE-DIR (ADD)  SAVE-BUFFERS ;
 // SET-SIZE ( w h "path" -- ) a file's two cells for its kind: a
-// picture's width and height for SHOW, a sound's samples a second, 0
+// picture's width, height (SHOW); a sound's rate, channels (2 stereo)
 : SET-SIZE ( w h "path" -- )
     PARSE-NAME (OPEN) TUCK E-H ! E-W ! UPDATE  SAVE-BUFFERS ;
 // DELETE ( "path" -- ) a file's entry away (its blocks stay as they
@@ -531,19 +531,20 @@ VARIABLE S-FORMAT
     LOOP DROP ;
 @block title="FILE: the words 3" type=part
 // PLAY ( "path" -- ) a sound of the flo32's own format (sound, PCM:
-// 16-bit samples, signed, the low byte first, at SAMPLE-RATE); a key
-// stops it. Between two blocks it is silent for a moment (the card).
+// 16-bit samples, signed, the low byte first, at SAMPLE-RATE; stereo
+// when its second cell is 2 (SET-SIZE): left, right, left, ...); a
+// key stops it. Between two blocks it is silent for a moment.
 : PLAY ( "path" -- )
     PARSE-NAME (OPEN) 18 1 ?FORMAT
-    DUP E-FIRST @ SWAP E-LEN @                     ( u len )
-    SOUND-ON
+    DUP E-H @ 2 = >R  DUP E-FIRST @ SWAP E-LEN @   ( u len )
+    STEREO? R@ IF STEREO THEN SOUND-ON  -ROT
     BEGIN DUP 0> KEY? 0= AND WHILE
         OVER BLOCK OVER 4096 MIN
-        0 ?DO
-            DUP I + DUP C@ SWAP 1+ C@ 8 LSHIFT OR S16 SAMPLE
-        2 +LOOP DROP
+        R@ IF 0 ?DO DUP I + @ SOUND-IO ! 4 +LOOP ELSE
+        0 ?DO DUP I + DUP C@ SWAP 1+ C@ 8 LSHIFT OR S16 SAMPLE
+        2 +LOOP THEN DROP
         4096 - SWAP 1+ SWAP
-    REPEAT 2DROP ;
+    REPEAT 2DROP  R> DROP  0= IF MONO THEN ;
 // LS ( "path" -- ) the names in a directory, in columns, a directory's
 // with / after it, then a new line (no path: the current directory;
 // not a directory: -266)

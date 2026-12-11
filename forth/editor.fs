@@ -215,7 +215,8 @@ $FFFF0100 CONSTANT SD-IO
 // (the buttons' interrupts)
 $FFFF0200 CONSTANT BOARD-IO
 // SOUND-IO ( -- a ) the sound: +0 DATA, +4 STATUS, +8 CTRL (bit 0 the speaker, bit 4
-// HDMI), +12 DIV, +16 TONE, +20 LEN, +24 BSTATUS, +28 BLEN, +32 READY
+// HDMI, bit 5 stereo), +12 DIV, +16 TONE, +20 LEN, +24 BSTATUS, +28 BLEN, +32 READY,
+// +36 WBANK
 $FFFF0300 CONSTANT SOUND-IO
 // IRQC-IO ( -- a ) the interrupt controller: +0 PENDING, +4 MASK, +8 NUMBER, +12 ISR /
 // EOI
@@ -259,8 +260,9 @@ $FFFFA400 CONSTANT PALETTE
 // MODE-RAM ( -- a ) the mode RAM: 3 cells a text row, bit c mod 32 of cell 3 r + c / 32
 // is 1: the 8 x 8 block at row r, column c shows pixels
 $FFFFB000 CONSTANT MODE-RAM
-// SAMPLE-RAM ( -- a ) the sound's sample memory (write only): bank 0 at +0, bank 1 at
-// +$800, 1024 samples each, two to a cell
+// SAMPLE-RAM ( -- a ) the sound's sample memory (write only), 1024 samples a bank:
+// mono, bank 0 at +0, bank 1 at +$800, two samples to a cell; STEREO, the bank WBANK
+// picks, one stereo sample a cell
 $FFFFC000 CONSTANT SAMPLE-RAM
 
 // ================================================================ the timers
@@ -394,7 +396,9 @@ $776BF0 CONSTANT UART1-LOST
 
 // ================================================================ the sound
 // The board's amplifier and speaker, and the HDMI cable (SOUND-IO). SOUND-TO picks
-// where the sound goes: SPEAKER, HDMI, both (SPEAKER HDMI OR) or none. TONE plays a
+// where the sound goes: SPEAKER, HDMI, both (SPEAKER HDMI OR) or none. The sound is
+// stereo: SAMPLE2 a left and a right sample (after STEREO), SAMPLE one for both
+// channels; the speaker plays left and right mixed. TONE plays a
 // square wave made in the hardware, for a time, while the program goes on; NOTE plays
 // it and waits. SAMPLE puts one sample into the hardware's queue (64 wait) at
 // SAMPLE-RATE. The two banks of the sample memory, for a long sound played by an
@@ -443,9 +447,20 @@ VARIABLE SOUND-OUT  1 SOUND-OUT !
 : NOTE ( hz ms -- )  DUP >R TONE R> MS ;
 // BEEP ( -- ) a short beep: 880 Hz, 100 ms (the program goes on)
 : BEEP ( -- )  880 100 TONE ;
-// SAMPLE ( n -- ) one sample, -32768 .. 32767, into the sound's queue; waits while the
-// queue is full (SOUND-ON first)
-: SAMPLE ( n -- )  SOUND-IO ! ;
+// STEREO ( -- ) the queue and the sample memory take stereo samples: a cell the left
+// sample in bits 15..0, the right one in bits 31..16 (SAMPLE2)
+: STEREO ( -- )  SOUND-IO 8 + DUP @ 32 OR SWAP ! ;
+// MONO ( -- ) the queue and the sample memory take mono samples, each for left and
+// right: as at COLD
+: MONO ( -- )  SOUND-IO 8 + DUP @ -33 AND SWAP ! ;
+// STEREO? ( -- f ) STEREO is on
+: STEREO? ( -- f )  SOUND-IO 8 + @ 32 AND 0<> ;
+// SAMPLE ( n -- ) one sample, -32768 .. 32767, into the sound's queue, for left and
+// right, in MONO or STEREO; waits while the queue is full (SOUND-ON first)
+: SAMPLE ( n -- )  $FFFF AND DUP 16 LSHIFT OR  SOUND-IO ! ;
+// SAMPLE2 ( l r -- ) a stereo sample, left and right (-32768 .. 32767 each), into the
+// queue; waits while it is full (STEREO and SOUND-ON first)
+: SAMPLE2 ( l r -- )  16 LSHIFT SWAP $FFFF AND OR  SOUND-IO ! ;
 
 // ================================================================ the clock
 // The frame interrupt counts JIFFIES (one each vertical sync) and the clock: after

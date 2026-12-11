@@ -28,14 +28,21 @@
 //
 //   A divider, not a fractional one: the chip wants less than 0.5 ns of jitter.
 //
-//   The speaker is one: every sample goes to both slots, so whichever channel the
-//   board's SD_MODE picks (left, or left and right mixed) plays it.
+//   The speaker is one: it gets the left and right channel mixed, (L + R) / 2, in
+//   both slots, so whichever channel the board's SD_MODE picks plays all of it.
+//
+// ---------------------------------------------------------------- stereo
+//   The sound is stereo: every sample is a left and a right one, 16 bits each, and
+//   HDMI gets both. With CTRL.STEREO = 0 (after reset) a program writes mono samples,
+//   as before: each goes to both channels. With CTRL.STEREO = 1 it writes pairs, one
+//   32-bit word each: the left sample in bits 15..0, the right one in bits 31..16 (a
+//   16-bit stereo PCM file, the low byte first, as it is).
 //
 // ---------------------------------------------------------------- two outputs
 //   The sound goes to the speaker (CTRL.ON: the amplifier on), to the HDMI cable
 //   (CTRL.HDMI), to both or to none. With HDMI the picture is sent as HDMI, not DVI,
 //   and the samples ride along in its blanking (../computer/hdmi.v): the TV or the
-//   monitor plays them, on both its channels.
+//   monitor plays them, left and right.
 //
 //   HDMI wants one of its rates exactly, so with CTRL.HDMI = 1 a sample is due
 //   48,000 times a second, by hdmi.v's tick (every 525 pixels of 25.2 MHz), not by
@@ -43,7 +50,7 @@
 //   newest sample in each of its frames (at DIV 7 one in 44 is left out: the pitch
 //   stays right). With CTRL.HDMI = 0 all is as before: a sample each I2S frame.
 //
-//   To hdmi.v (on the pixel clock): hdmi_on, and each new sample in hdmi_sample with
+//   To hdmi.v (on the pixel clock): hdmi_on, and each new pair in hdmi_sample with
 //   a toggle of hdmi_new; from it the toggle hdmi_tick. Both sides hold their values
 //   for hundreds of ticks, so two flip-flops take them over.
 //
@@ -51,21 +58,33 @@
 //   Each sample played is the sum of three, held at -32768 .. 32767:
 //
 //   the queue   samples the processor writes to DATA, one by one (64 of them wait)
-//   the banks   the sample memory: two banks of block RAM, 1024 samples each. The
+//   the banks   the sample memory: two banks of block RAM, 1024 stereo samples each
+//               (four block RAMs of 1024 x 16: the even and the odd samples, left
+//               and right). The
 //               sound plays one bank from start to end, then switches to the other
 //               by itself, while the processor fills the one not playing. A program
 //               fills a bank, says so (READY), and fills the other while that plays.
-//   the tone    a square wave, made here, for a beep without a program
+//   the tone    a square wave, made here, for a beep without a program (both channels)
 //
 // ---------------------------------------------------------------- the sample memory
-//   At io_addr[12] = 1 (the I/O decoder maps it to $FFFF_C000 - $FFFF_CFFF), two
-//   samples in each 32-bit word, the first in bits 15..0, the next in bits 31..16:
+//   At io_addr[12] = 1 the I/O decoder maps it to $FFFF_C000 - $FFFF_CFFF: 4 KB, a
+//   window onto the 8 KB of the two banks. Write only (reads give 0); a write never
+//   waits. What a word is depends on CTRL.STEREO:
+//
+//   STEREO = 0, mono, as before: two samples in each word, the first in bits 15..0,
+//   the next in bits 31..16, each for both channels:
 //
 //     $FFFF_C000 - $FFFF_C7FF   bank 0: samples 0 .. 1023
 //     $FFFF_C800 - $FFFF_CFFF   bank 1: samples 0 .. 1023
 //
-//   Write only (reads give 0); a write never waits. A 16-bit store writes its one
-//   sample (by io_be), a 32-bit store two.
+//   A 16-bit store writes its one sample (by io_be), a 32-bit store two.
+//
+//   STEREO = 1: one stereo sample in each word (left in bits 15..0, right in bits
+//   31..16), the whole window one bank, the one WBANK picks:
+//
+//     $FFFF_C000 - $FFFF_CFFF   bank WBANK: samples 0 .. 1023
+//
+//   A 16-bit store writes one channel (by io_be: the left at +0, the right at +2).
 //
 //   A bank is FULL when the program says so (READY); the sound plays it, from sample
 //   0 to sample BLEN - 1, and then it is empty again: the program may fill it. The
@@ -74,6 +93,7 @@
 //
 //       bank = 0
 //       loop: wait until FULL<bank> is 0     (BSTATUS, or DONE<bank> and its irq)
+//             (stereo: write WBANK = bank)
 //             write BLEN samples into the bank
 //             write READY = 1 << bank
 //             bank = 1 - bank
@@ -82,10 +102,11 @@
 //   other one. A smaller BLEN plays shorter banks (less delay, less time).
 //
 // ---------------------------------------------------------------- the registers
-//   At io_addr[12] = 0, ten 32-bit registers, picked by io_addr[5:2]:
+//   At io_addr[12] = 0, eleven 32-bit registers, picked by io_addr[5:2]:
 //
-//     +0   DATA    write: put the sample in bits 15..0 (signed, -32768 .. 32767) in
-//                         the queue. While the queue is full the write waits (io_ready
+//     +0   DATA    write: put a sample in the queue (signed, -32768 .. 32767): with
+//                         STEREO = 0 bits 15..0, for both channels; with STEREO = 1
+//                         the left one in bits 15..0, the right one in bits 31..16. While the queue is full the write waits (io_ready
 //                         stays 0): a program can write samples in a row, at its own
 //                         speed, and the queue paces it.
 //                  read:  0
@@ -108,7 +129,9 @@
 //                  bit 4 HDMI: the sound on the HDMI cable too (the picture as HDMI),
 //                              48,000 samples a second (see above). hdmi.v takes it
 //                              at the next frame
-//                  after reset 0: silent, no irq, DVI
+//                  bit 5 STEREO: DATA and the sample memory take stereo samples (see
+//                              there); 0: mono, each sample for both channels
+//                  after reset 0: silent, no irq, DVI, mono
 //
 //     +12  DIV     bits 7..0: ticks of half a BCLK, at least 2 (see above). Take a new
 //                  DIV from one of the chip's rates; it applies from the next tick.
@@ -144,6 +167,9 @@
 //
 //     +32  READY   write: a 1 in bit 0 makes bank 0 FULL, in bit 1 bank 1. read: 0
 //
+//     +36  WBANK   bit 0: the bank the sample memory's window writes with STEREO = 1
+//                  (0 after reset)
+//
 // ---------------------------------------------------------------- handshake
 //   The cache's handshake (see membus.v), as in uart.v: io_sel and the rest are held
 //   until io_ready is 1; that tick ends the access, and io_rdata is valid in it.
@@ -177,12 +203,12 @@ module audio #(
     // ---- to the HDMI (../computer/hdmi.v, on the pixel clock)
     output wire        hdmi_on,         // CTRL.HDMI
     input  wire        hdmi_tick,       // toggles 48,000 times a second: a sample is due
-    output reg  [15:0] hdmi_sample,     // the newest sample
+    output reg  [31:0] hdmi_sample,     // the newest sample: right 31..16, left 15..0
     output reg         hdmi_new         // toggles with each new hdmi_sample
 );
     localparam R_DATA = 4'd0, R_STATUS = 4'd1, R_CTRL = 4'd2, R_DIV = 4'd3,
                R_TONE = 4'd4, R_LEN = 4'd5, R_BSTATUS = 4'd6, R_BLEN = 4'd7,
-               R_READY = 4'd8;
+               R_READY = 4'd8, R_WBANK = 4'd9;
     localparam SIZE    = 1 << BITS;
     localparam FOREVER = 24'hFF_FFFF;
 
@@ -190,7 +216,7 @@ module audio #(
     wire [3:0] reg_no = io_addr[5:2];
 
     // ================================================================ the registers
-    reg        on, ie, play, bie, under, bunder, hdmi;
+    reg        on, ie, play, bie, under, bunder, hdmi, stereo, wbank;
     reg [7:0]  div;
     reg [15:0] tone_half;
     reg [14:0] tone_height;
@@ -200,20 +226,22 @@ module audio #(
     reg [1:0]  done;                    // DONE1, DONE0: the bank has been played
 
     // ================================================================ the queue
-    // As uart/fifo.v, 16 bits wide: LUT RAM, the first sample shown at once.
-    reg  [15:0]     samples [0:SIZE-1];
+    // As uart/fifo.v, 32 bits wide (right, left): LUT RAM, the first sample shown at
+    // once. A mono sample goes in twice.
+    (* ram_style = "distributed" *)          // LUT RAM: the block RAMs are all taken
+    reg  [31:0]     samples [0:SIZE-1];
     reg  [BITS-1:0] q_in, q_out;
     reg  [BITS:0]   used;
 
     wire        q_ready = (used != 0);
     wire        q_full  = (used == SIZE);
     wire        q_half  = (used <= SIZE / 2);
-    wire [15:0] q_head  = samples[q_out];
+    wire [31:0] q_head  = samples[q_out];
     wire        q_put, q_take;
 
     always @(posedge clk) begin
         if (q_put)
-            samples[q_in] <= io_wdata[15:0];
+            samples[q_in] <= stereo ? io_wdata : {io_wdata[15:0], io_wdata[15:0]};
         if (reset) begin
             q_in  <= 0;
             q_out <= 0;
@@ -226,28 +254,44 @@ module audio #(
     end
 
     // ================================================================ the sample memory
-    // Two block RAMs of 1024 x 16: the samples in bits 15..0 of the words (the even
-    // ones) and those in bits 31..16 (the odd ones). Address: {bank, word}. The
-    // processor writes; the sound reads, every tick, the word of the next sample, so
-    // it is there long before it is due.
-    reg  [15:0] even_mem [0:1023];
-    reg  [15:0] odd_mem  [0:1023];
-    reg  [15:0] even_out, odd_out;
+    // Four block RAMs of 1024 x 16: the even samples' left and right channel, the odd
+    // samples' left and right. Address: {bank, sample / 2}. The processor writes; the
+    // sound reads, every tick, the pair of the next sample, so it is there long before
+    // it is due.
+    //   mono (STEREO = 0): window word w = bank w[9], samples 2 w[8:0] (bits 15..0:
+    //       into both even RAMs) and 2 w[8:0] + 1 (bits 31..16: both odd RAMs)
+    //   stereo: window word w = sample w of bank WBANK: even or odd by w[0], the left
+    //       channel from bits 15..0, the right one from bits 31..16
+    reg  [15:0] even_l [0:1023];
+    reg  [15:0] even_r [0:1023];
+    reg  [15:0] odd_l  [0:1023];
+    reg  [15:0] odd_r  [0:1023];
+    reg  [15:0] even_l_out, even_r_out, odd_l_out, odd_r_out;
 
     reg         bank;                   // the bank playing, or waited for
     reg  [9:0]  pos;                    // its sample played next
     wire [9:0]  mem_rd   = {bank, pos[9:1]};
-    wire [9:0]  mem_wr   = io_addr[11:2];
+    wire [9:0]  w        = io_addr[11:2];
+    wire [9:0]  mem_wr   = stereo ? {wbank, w[9:1]} : w;
     wire        mem_put  = io_sel & io_ready & io_we & is_mem;
+    wire        be_lo    = io_be[0] | io_be[1];
+    wire        be_hi    = io_be[2] | io_be[3];
+    wire [15:0] w_lo     = io_wdata[15:0];
+    wire [15:0] w_hi     = io_wdata[31:16];
 
     always @(posedge clk) begin
-        if (mem_put & (io_be[0] | io_be[1])) even_mem[mem_wr] <= io_wdata[15:0];
-        if (mem_put & (io_be[2] | io_be[3])) odd_mem[mem_wr]  <= io_wdata[31:16];
-        even_out <= even_mem[mem_rd];
-        odd_out  <= odd_mem[mem_rd];
+        if (mem_put & (stereo ? ~w[0] & be_lo : be_lo)) even_l[mem_wr] <= w_lo;
+        if (mem_put & (stereo ? ~w[0] & be_hi : be_lo)) even_r[mem_wr] <= stereo ? w_hi : w_lo;
+        if (mem_put & (stereo ?  w[0] & be_lo : be_hi)) odd_l[mem_wr]  <= stereo ? w_lo : w_hi;
+        if (mem_put & (stereo ?  w[0] & be_hi : be_hi)) odd_r[mem_wr]  <= w_hi;
+        even_l_out <= even_l[mem_rd];
+        even_r_out <= even_r[mem_rd];
+        odd_l_out  <= odd_l[mem_rd];
+        odd_r_out  <= odd_r[mem_rd];
     end
 
-    wire [15:0] b_sample = pos[0] ? odd_out : even_out;
+    wire [15:0] b_left   = pos[0] ? odd_l_out : even_l_out;
+    wire [15:0] b_right  = pos[0] ? odd_r_out : even_r_out;
     wire        b_plays  = play & full[bank];
 
     // ================================================================ the bit clock
@@ -275,7 +319,7 @@ module audio #(
     // 1 .. 16 and 33 .. 48. The next sample is made in the fall of slot 63 and
     // goes out from slot 1 on.
     reg  [5:0]  slot;
-    reg  [15:0] now;                    // the newest sample
+    reg  [15:0] now;                    // the newest sample, mixed to mono
     reg  [15:0] word;                   // the sample of this frame, going out
     wire [5:0]  next_slot = slot + 6'd1;
     wire [4:0]  in_half   = next_slot[4:0];
@@ -303,20 +347,30 @@ module audio #(
 
     // ================================================================ the next sample
     // In the tick of due: the queue's next sample, the bank's and the tone, added and
-    // held to 16 bits, into now; the queue gives its sample; the bank, the tone and
+    // held to 16 bits, each channel on its own; the pair to hdmi.v, the mono mix of it
+    // into now (for the speaker); the queue gives its sample; the bank, the tone and
     // LEN go on.
     reg  [15:0] phase;                  // samples into the tone's half period
     reg         high;                   // the tone's half: 1 = +height
     reg         from_queue;             // the last sample came from the queue
 
     wire        sounds = (len != 0) & (tone_half != 0);
-    wire signed [17:0] q_value = q_ready ? {{2{q_head[15]}}, q_head} : 18'sd0;
-    wire signed [17:0] b_value = b_plays ? {{2{b_sample[15]}}, b_sample} : 18'sd0;
+    function [15:0] mix(input [15:0] q, input qin, input [15:0] b, input bin,
+                        input signed [17:0] t);
+        reg signed [17:0] sum;
+        begin
+            sum = (qin ? {{2{q[15]}}, q} : 18'sd0) + (bin ? {{2{b[15]}}, b} : 18'sd0) + t;
+            mix = (sum >  18'sd32767) ? 16'h7FFF :
+                  (sum < -18'sd32768) ? 16'h8000 : sum[15:0];
+        end
+    endfunction
+
     wire signed [17:0] t_value = !sounds ? 18'sd0 :
                                  high    ? {3'b000, tone_height} : -{3'b000, tone_height};
-    wire signed [17:0] sum     = q_value + b_value + t_value;
-    wire        [15:0] held    = (sum >  18'sd32767) ? 16'h7FFF :
-                                 (sum < -18'sd32768) ? 16'h8000 : sum[15:0];
+    wire        [15:0] held_l  = mix(q_head[15:0],  q_ready, b_left,  b_plays, t_value);
+    wire        [15:0] held_r  = mix(q_head[31:16], q_ready, b_right, b_plays, t_value);
+    wire        [16:0] both    = {held_l[15], held_l} + {held_r[15], held_r};
+    wire        [15:0] held    = both[16:1];             // (L + R) / 2, for the speaker
 
     assign q_take = due & q_ready;
 
@@ -342,12 +396,13 @@ module audio #(
             else case (reg_no)
                 R_STATUS:  io_rdata <= {16'd0, count,
                                         3'd0, sounds, under, q_half, q_full, ~q_ready};
-                R_CTRL:    io_rdata <= {27'd0, hdmi, bie, play, ie, on};
+                R_CTRL:    io_rdata <= {26'd0, stereo, hdmi, bie, play, ie, on};
                 R_DIV:     io_rdata <= {24'd0, div};
                 R_TONE:    io_rdata <= {1'b0, tone_height, tone_half};
                 R_LEN:     io_rdata <= {8'd0, len};
                 R_BSTATUS: io_rdata <= {6'd0, pos, 9'd0, done, b_plays, bunder, bank, full};
                 R_BLEN:    io_rdata <= {21'd0, blen};
+                R_WBANK:   io_rdata <= {31'd0, wbank};
                 default:   io_rdata <= 32'd0;
             endcase
         end
@@ -376,6 +431,8 @@ module audio #(
             now         <= 0;
             word        <= 0;
             hdmi        <= 0;
+            stereo      <= 0;
+            wbank       <= 0;
             hdmi_sample <= 0;
             hdmi_new    <= 0;
         end else begin
@@ -385,7 +442,7 @@ module audio #(
             if (due) begin
                 now        <= held;
                 if (hdmi) begin
-                    hdmi_sample <= held;
+                    hdmi_sample <= {held_r, held_l};
                     hdmi_new    <= ~hdmi_new;
                 end
                 from_queue <= q_ready;
@@ -430,7 +487,8 @@ module audio #(
                                ie   <= io_wdata[1];
                                play <= io_wdata[2];
                                bie  <= io_wdata[3];
-                               hdmi <= io_wdata[4];
+                               hdmi   <= io_wdata[4];
+                               stereo <= io_wdata[5];
                            end
                 R_DIV:     div <= (io_wdata[7:0] < 8'd2) ? 8'd2 : io_wdata[7:0];
                 R_TONE:    begin tone_half <= io_wdata[15:0]; tone_height <= io_wdata[30:16]; end
@@ -438,6 +496,7 @@ module audio #(
                 R_BSTATUS: if (io_wdata[3]) bunder <= 0;
                 R_BLEN:    blen <= (io_wdata[10:0] == 11'd0 || io_wdata[10:0] > 11'd1024)
                                    ? 11'd1024 : io_wdata[10:0];
+                R_WBANK:   wbank <= io_wdata[0];
                 default:   ;
             endcase
         end

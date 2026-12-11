@@ -15,9 +15,9 @@
 //   A packet: a header of 3 bytes and 4 subpackets of 7 bytes, each with a BCH byte
 //   (x^8 + x^7 + x^6 + 1), the bits sent the lowest first. The packets sent:
 //
-//     audio sample    every line that has samples: up to 4, stereo (the same sample on
-//                     both), 16 bits in the top of 24, IEC 60958 with its channel
-//                     status (48 kHz, 16 bits)
+//     audio sample    every line that has samples: up to 4, stereo (left and right),
+//                     16 bits in the top of 24, IEC 60958 with its channel status
+//                     (48 kHz, 16 bits, channel 1 left, 2 right)
 //     clock (ACR)     every 32nd line (984 a second): N = 6144, CTS = 25,200, so the
 //                     sink makes 128 * 48 kHz from the 25.2 MHz pixel clock
 //     AVI InfoFrame   line 500 of each frame: RGB, full range, 4:3, VIC 1 (640 x 480)
@@ -34,7 +34,8 @@
 //     798 .. 799   video guard band
 //
 //   The samples: hdmi.v toggles tick 48,000 times a second (every 525 pixels: 25.2 MHz
-//   / 48 kHz exactly); audio.v makes a sample for each and toggles sample_new with it.
+//   / 48 kHz exactly); audio.v makes a stereo sample for each (right in bits 31..16,
+//   left in 15..0) and toggles sample_new with it.
 //   They wait here in a queue of 8 until their line's blank. hdmi_on is taken at the
 //   start of the vertical blank, so a frame is all HDMI or all DVI.
 //
@@ -56,7 +57,7 @@ module hdmi #(
     // ---- the sound (../audio/audio.v, on the processor's clock)
     input  wire        hdmi_on,         // CTRL.HDMI
     output reg         tick = 0,        // toggles: a sample is due
-    input  wire [15:0] sample,
+    input  wire [31:0] sample,          // right 31..16, left 15..0
     input  wire        sample_new,      // toggles with each new sample
 
     output wire [9:0]  code_blue,       // channel 0
@@ -89,7 +90,7 @@ module hdmi #(
 
     reg  [2:0]  new_sync = 3'b000;
     wire        arrived  = new_sync[2] ^ new_sync[1];
-    reg  [15:0] queue [0:7];
+    reg  [31:0] queue [0:7];
     reg  [2:0]  q_in = 0, q_out = 0;
     reg  [3:0]  used = 0;
 
@@ -98,7 +99,7 @@ module hdmi #(
     wire        put      = arrived & mode & (used - takes != 4'd8);
 
     // the samples of this line, and their frames in the IEC 60958 block of 192
-    reg  [15:0] smp [0:3];
+    reg  [31:0] smp [0:3];
     reg  [3:0]  present = 0;
     reg  [7:0]  frame0  = 0;            // the frame of smp[0]
     reg  [7:0]  frame_next = 0;         // the frame of the next sample
@@ -159,9 +160,11 @@ module hdmi #(
 
     // The channel status: bit f of the block for frame f (the rest 0)
     //   byte 0  $04  consumer, PCM, no copyright asserted, no pre-emphasis
+    //   byte 2  $10  left: channel 1; $20 right: channel 2
     //   byte 3  $02  48 kHz
     //   byte 4  $02  16 bits (of at most 20)
-    localparam [39:0] STATUS = 40'h02_02_00_00_04;
+    localparam [39:0] STATUS_L = 40'h02_02_10_00_04;
+    localparam [39:0] STATUS_R = 40'h02_02_20_00_04;
 
     function [7:0] frame_of(input [7:0] f0, input [1:0] j);
         reg [8:0] f;
@@ -171,13 +174,16 @@ module hdmi #(
         end
     endfunction
 
-    // one subpacket of the audio packet: left and right the same
-    function [55:0] audio_sub(input [15:0] s, input [7:0] f, input here);
-        reg c, p;
+    // one subpacket of the audio packet: s = {right, left}
+    function [55:0] audio_sub(input [31:0] s, input [7:0] f, input here);
+        reg cl, cr, pl, pr;
         begin
-            c = (f < 8'd40) ? STATUS[f] : 1'b0;
-            p = ^s ^ c;                 // even parity over sample, V, U, C
-            audio_sub = here ? {p, c, 2'b00, p, c, 2'b00, s, 8'h00, s, 8'h00} : 56'd0;
+            cl = (f < 8'd40) ? STATUS_L[f] : 1'b0;
+            cr = (f < 8'd40) ? STATUS_R[f] : 1'b0;
+            pl = ^s[15:0]  ^ cl;        // even parity over sample, V, U, C
+            pr = ^s[31:16] ^ cr;
+            audio_sub = here ? {pr, cr, 2'b00, pl, cl, 2'b00,
+                                s[31:16], 8'h00, s[15:0], 8'h00} : 56'd0;
         end
     endfunction
 
