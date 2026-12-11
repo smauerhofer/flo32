@@ -729,9 +729,16 @@ Measured with yosys 0.71 / nextpnr-himbaechel (YoWASP), the same sources, defaul
 seed: `cpu_clk` **50.38 -> 66.92 MHz** (the pixel clock 82.7 -> 127.7 MHz). The
 critical path is now execute's own: forwarding -> the ALU's adder -> the condition
 (`cnd`) -> the jump. Tests: irq_tb (8,231 INTR taken, 147 turned down, 3,990 nested),
-execute_tb, lisp_tb, lith_tb, loop_tb, iodec_tb pass. 42 MHz now has about 37 % to
-spare; 63 MHz is within reach of the computer as a whole (to be confirmed with the
-Windows nextpnr, whose numbers run lower).
+execute_tb, lisp_tb, lith_tb, loop_tb, iodec_tb pass.
+
+With the Windows OSS CAD Suite (`make board`, the routed numbers, the last of the two
+"Max frequency" blocks in pnr.log; the first is only the estimate after placement):
+`cpu_clk` **51.07 -> 54.53 MHz** (the pixel clock 63.6 -> 67.3 MHz), so 42 MHz has
+about 30 % to spare. Its critical path (18.3 ns, 8.8 of it routing) is now the stall
+network: the cache's tag RAM -> hit / `through` -> the memory bus's owner ->
+`mem_stall` / `advance` -> execute's holds (`irq_q`, `e_wait`) -> fetch -> decode's
+next step. The interrupt controller and the stack limits are off it. 63 MHz would
+need `mem_stall` from a register (see below).
 
 **Earlier** (`timing/core.v`: the five stages with two 8 KB block RAMs, `make timing` in
 `timing`; yosys 0.71, nextpnr-himbaechel, three seeds): 54.6 .. 56.8 MHz after the
