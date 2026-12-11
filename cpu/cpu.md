@@ -753,7 +753,15 @@ half random), membus_tb, memsys_tb, computer_tb pass; in computer_tb 107 of 37,3
 cache accesses had a wrong guess (0.3 %). YoWASP, default seed, routed: 79.35 -> 68.46
 MHz, the critical path in execute (the stack registers -> forwarding -> the
 condition, 14.6 ns), not the memory path: with one seed that is within the placer's
-spread. The Windows build decides (before: 54.53 MHz, the stall path critical).
+spread. The Windows OSS CAD Suite (`make board`, routed): **54.53 -> 58.63 MHz**
+(the pixel clock 67.3 -> 67.1 MHz), so 42 MHz has about 40 % to spare.
+
+Its critical path now (17.1 ns, 9.3 of it routing) is the stack check: the I flag
+(`in_r`, which bank of PSP / RSP and of the limits is in use) -> the banked pointers and
+limits -> the comparisons (`ovf_p` .. `unf_l`, 30-bit) -> `sn` / `strap` -> `act` -> the
+enables of the registers of stage 3 (here LSP), with fetch's exception number
+(`exc_n`) in between. A way to shorten it: work the comparisons out a tick early (the
+pointers and limits are registers), or let the stack exception come a tick later.
 
 **Earlier** (`timing/core.v`: the five stages with two 8 KB block RAMs, `make timing` in
 `timing`; yosys 0.71, nextpnr-himbaechel, three seeds): 54.6 .. 56.8 MHz after the
