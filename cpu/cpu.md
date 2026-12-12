@@ -831,7 +831,9 @@ steps (the ALU's compare-and-select and negate gone). With the store buffer and
 without the counters (`PERF` = 0, now the default): LUT4 17,675 (85 %), ALU 2,814,
 RAM16SDP4 77, BSRAM 46; YoWASP's nextpnr places and routes it: `cpu_clk` 68.91 MHz
 (placement estimate 53.29), the pixel clock 89.5 MHz. With the counters (`make board
-PERF=1`): 18,074 LUT4 (87 %), no placement. Around 17,800 LUT4 is where the placer
+PERF=1`): 18,074 LUT4 (87 %), no placement. On the board (Stefan's Windows build, routed): `cpu_clk`
+52.78 MHz (58.63 before the store buffer and the trims; placement estimate 41.0), so
+42 MHz still has about 25 % to spare; it boots from the card, FORTH runs. Around 17,800 LUT4 is where the placer
 starts to fail. Tests: `regfile_tb.v` (new: 200,000 random ticks, the selectors of
 the next tick, writes at the edge of the read), `minmax_tb.v` (new: ABS, MIN .. MAXU
 through the whole pipeline, minmax.s by hand), alu_tb, execute_tb, lisp_tb, lith_tb,
