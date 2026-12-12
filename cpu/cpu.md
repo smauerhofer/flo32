@@ -960,6 +960,17 @@ critical path is from TMPL / the stack pointers through the ALU's adder to
 
 ## Open points
 
+- A LUT reserve, measured 2026-12-12 (YoWASP, PERF = 0): the 8 registers of stage 3
+  that are seldom written (the four limits, HLIM, VEC, LSPL, LSPH) could be read from
+  spare entries of the register file's block RAM (written to both places, read only
+  from the file), so they leave the stage-3 read multiplexer (16 -> 8 inputs) and the
+  rule "at most one operand of stage 3". A hack that only removed them from the
+  multiplexer: 17,720 -> 17,372 LUT4 (-348); routed cpu_clk 77.59 MHz (today, seed 1)
+  against 75.48 MHz (hack, seed 2; seed 1 crashed nextpnr): no gain in speed, within
+  the seed noise. The real change would keep perhaps 200 .. 250 of those LUTs (the
+  register-file writes and the decoder's mapping cost some). Kept for when a new
+  feature needs the room; the busy ones (PSP, RSP, LSP, ST, TMPL, TMPH, FP) stay in
+  stage 3 (moving them would add to the forward path or need an undo on a flush).
 - Prefetch the next line into a second buffer, so moving into the next line costs
   no fill.
 - Function of R beyond the return stack's top. (L is the allocation pointer of LISP.)
