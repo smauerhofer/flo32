@@ -53,10 +53,28 @@
 //     DIV = 1    10.5 MHz
 //
 // ---------------------------------------------------------------- the SPI mode
-//   Mode 0: SCLK rests at 0, MOSI changes after a falling edge, MISO is taken on the
-//   rising edge. A transfer starts with SCLK at 0 and MOSI already showing the first
-//   bit; it ends DIV+1 ticks after the last falling edge. MOSI rests at 1 (the card
-//   wants 0xFF while it is not being sent anything).
+//   Mode 0: SCLK rests at 0, MOSI changes after a falling edge, the card changes MISO
+//   after a falling edge too. A transfer starts with SCLK at 0 and MOSI already showing
+//   the first bit; it ends DIV+1 ticks after the last falling edge. MOSI rests at 1 (the
+//   card wants 0xFF while it is not being sent anything).
+//
+// ---------------------------------------------------------------- the pins are registers
+//   (2026-12-12) Every pin comes straight from a flip-flop or goes straight into one:
+//   SCLK, MOSI and CS from registers (sd_clk, mosi, cs_n), MISO into miso_q first. So
+//   what the card sees and what we take from it does not depend on where the placer
+//   puts the rest of the module, nor on a LUT between a register and the pin. (With
+//   one placement, nearly 85 % of the chip full, the shifter read 0 for every byte and
+//   ran some 150 times too slowly, while the boot loader still read the card: see
+//   ../cpu/cpu.md, Timing.)
+//
+//   MISO is taken late, at the falling edge, which is still in time:
+//     tick of the falling edge E:  miso_q holds MISO as it was in the tick before E,
+//                                  in SCLK's high half: the bit of this clock
+//     one tick after E (take):     rx takes miso_q
+//   The card changes MISO only after it sees edge E on its pin, so miso_q at E is
+//   still this bit; it has been stable since the falling edge before (at DIV = 0 two
+//   ticks, 47 ns, against the card's 14 ns output delay). rx is complete in the tick
+//   busy goes to 0, as before.
 //
 // ---------------------------------------------------------------- handshake
 //   The cache's handshake (see membus.v): io_sel and the rest are held until io_ready
@@ -80,9 +98,9 @@ module sdcard #(
 
     // ---- the card
     output reg         sd_clk,
-    output wire        sd_mosi,
+    output reg         sd_mosi,
     input  wire        sd_miso,
-    output wire        sd_cs_n
+    output reg         sd_cs_n
 );
     localparam R_DATA = 2'd0, R_DATA32 = 2'd1, R_CTRL = 2'd2, R_DATA32LE = 2'd3;
 
@@ -97,8 +115,12 @@ module sdcard #(
     reg [31:0] tx;                     // the bit going out is tx[31]
     reg [31:0] rx;                     // bits come in at rx[0]
 
-    assign sd_mosi = busy ? tx[31] : 1'b1;
-    assign sd_cs_n = ~cs;
+    // the pins (see the pins are registers): sd_clk, sd_mosi, sd_cs_n are registers
+    reg        miso_q;                 // MISO, taken every tick
+    reg        take;                   // a falling edge was in the last tick: rx takes miso_q
+
+    always @(posedge clk)
+        miso_q <= sd_miso;
 
     // ================================================================ the bus
     // An access has to wait while a transfer runs, except a read of CTRL.
@@ -124,11 +146,13 @@ module sdcard #(
 
     always @(posedge clk) begin
         if (reset) begin
-            cs  <= 0;
-            div <= DIV_INIT;
+            cs      <= 0;
+            sd_cs_n <= 1;
+            div     <= DIV_INIT;
         end else if (commit & io_we & io_addr == R_CTRL) begin
-            cs  <= io_wdata[0];
-            div <= io_wdata[15:8];
+            cs      <= io_wdata[0];
+            sd_cs_n <= ~io_wdata[0];
+            div     <= io_wdata[15:8];
         end
     end
 
@@ -137,40 +161,52 @@ module sdcard #(
     // transfer never starts while another runs.
     always @(posedge clk) begin
         if (reset) begin
-            busy   <= 0;
-            sd_clk <= 0;
-            bits   <= 0;
-            count  <= 0;
-            tx     <= 32'hFFFF_FFFF;
-            rx     <= 0;
-        end else if (start) begin
-            busy   <= 1;
-            sd_clk <= 0;
-            count  <= 0;
-            if (io_addr == R_DATA) begin
-                bits <= 6'd8;
-                tx   <= {io_wdata[7:0], 24'hFF_FFFF};
-            end else if (io_addr == R_DATA32) begin
-                bits <= 6'd32;
-                tx   <= io_wdata;
-            end else begin                         // DATA32LE: bits 7..0 first
-                bits <= 6'd32;
-                tx   <= {io_wdata[7:0], io_wdata[15:8], io_wdata[23:16], io_wdata[31:24]};
-            end
-        end else if (busy) begin
-            if (count != div)
-                count <= count + 8'd1;
-            else begin
-                count <= 0;
-                if (bits == 0)                     // the last low half is over
-                    busy <= 0;
-                else if (!sd_clk) begin            // rising edge: take MISO in
-                    sd_clk <= 1;
-                    rx     <= {rx[30:0], sd_miso};
-                end else begin                     // falling edge: next bit out
-                    sd_clk <= 0;
-                    tx     <= {tx[30:0], 1'b1};
-                    bits   <= bits - 6'd1;
+            busy    <= 0;
+            sd_clk  <= 0;
+            sd_mosi <= 1;
+            bits    <= 0;
+            count   <= 0;
+            tx      <= 32'hFFFF_FFFF;
+            rx      <= 0;
+            take    <= 0;
+        end else begin
+            take <= 0;
+            if (take)                              // the bit of the last falling edge
+                rx <= {rx[30:0], miso_q};
+            if (start) begin
+                busy   <= 1;
+                sd_clk <= 0;
+                count  <= 0;
+                if (io_addr == R_DATA) begin
+                    bits    <= 6'd8;
+                    tx      <= {io_wdata[7:0], 24'hFF_FFFF};
+                    sd_mosi <= io_wdata[7];
+                end else if (io_addr == R_DATA32) begin
+                    bits    <= 6'd32;
+                    tx      <= io_wdata;
+                    sd_mosi <= io_wdata[31];
+                end else begin                     // DATA32LE: bits 7..0 first
+                    bits    <= 6'd32;
+                    tx      <= {io_wdata[7:0], io_wdata[15:8], io_wdata[23:16], io_wdata[31:24]};
+                    sd_mosi <= io_wdata[7];
+                end
+            end else if (busy) begin
+                if (count != div)
+                    count <= count + 8'd1;
+                else begin
+                    count <= 0;
+                    if (bits == 0) begin           // the last low half is over
+                        busy    <= 0;
+                        sd_mosi <= 1;
+                    end else if (!sd_clk)          // rising edge
+                        sd_clk <= 1;
+                    else begin                     // falling edge: MISO taken (miso_q,
+                        sd_clk  <= 0;              // next tick), the next bit out
+                        take    <= 1;
+                        tx      <= {tx[30:0], 1'b1};
+                        sd_mosi <= tx[30];
+                        bits    <= bits - 6'd1;
+                    end
                 end
             end
         end

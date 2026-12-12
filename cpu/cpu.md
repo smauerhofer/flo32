@@ -849,6 +849,22 @@ loop_tb, irq_tb pass. (`decode_tb` and `sequencer_tb` fail with the same counts,
 and 954, on the sources before these changes too: they have been out of date since
 earlier opcodes.)
 
+**2026-12-12, a placement that broke the SD card** (`../sdcard/sdcard.v`). The
+bitstream of 11:40 (nextpnr PASS, `cpu_clk` 58.00 MHz routed) booted from the card
+(the boot loader read it), but FORTH found no card: every byte read from it was 0
+(with the card deselected, MISO pulled up, too), and a transfer took some 150 times
+as long as its DIV says. The CTRL register read back right. The same sources placed
+with `make seeds` (best: seed 3, 58.34 MHz) worked again. Both logs say `Failed to
+route net 'clocks.cpu_clk' ... using dedicated routing` (to one sink near the SD
+pins), so that warning alone does not tell a bad placement; nextpnr checks setup
+only, not hold, so PASS does not guarantee a placement works either. With the chip at
+about 85 % the placer moves the card's shifter around from seed to seed. Since then
+every pin of the card comes straight from a register or goes straight into one
+(SCLK, MOSI, CS registers; MISO into `miso_q`, taken one tick after the falling
+edge): in `sdcard_tb` with the card's MISO 30 ns late it still passes, the old
+shifter failed (495 errors). After each new bitstream: `SD-INFO` and `512 LIST` at
+the prompt before trusting it.
+
 **Earlier** (`timing/core.v`: the five stages with two 8 KB block RAMs, `make timing` in
 `timing`; yosys 0.71, nextpnr-himbaechel, three seeds): 54.6 .. 56.8 MHz after the
 LISP opcodes and the short result path of execute (49 .. 52 MHz before that, the
