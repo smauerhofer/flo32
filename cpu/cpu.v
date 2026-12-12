@@ -47,6 +47,7 @@ module cpu #(
     output wire         data_we,
     output wire [3:0]   data_be,
     output wire [31:0]  data_addr,
+    output reg  [8:0]   perf,           // events for the performance counters (perf.v), a tick late
     output wire         data_next,      // a load or store comes next (a guess, for the cache) ...
     output wire [31:0]  data_next_addr, // ... at this address
     output wire [31:0]  data_wdata,
@@ -100,6 +101,13 @@ module cpu #(
 
     // ---------------------------------------------------------------- stage 2
     wire        advance, ex_redirect;
+    wire        p_load, p_store, p_fwd, p_sbwait, p_go, p_lu, p_empty;   // the counters' events
+    // the next data access, a guess for the cache's early tag: the one in stage 4 that
+    // waits behind the store buffer, else the load or store in execute
+    wire        q_wait, n_mem;
+    wire [31:0] q_addr, n_addr;
+    assign data_next      = q_wait | n_mem;
+    assign data_next_addr = q_wait ? q_addr : n_addr;
     wire [31:0] ex_redirect_pc;
     wire        ex_redirect_exc;
     wire [7:0]  ex_redirect_exc_n;
@@ -171,9 +179,9 @@ module cpu #(
         .d_vec(d_vec), .d_hw(d_hw), .d_ie(d_ie), .d_vec_we(d_vec_we), .d_rti(d_rti), .d_ralt(d_ralt), .d_walt(d_walt),
         .d_lim_we(d_lim_we), .d_chk(d_chk), .d_wait(d_wait), .d_pc(d_pc),
         .irq(irq), .irq_num(irq_num), .irq_live(irq_live),
-        .advance(advance), .mem_stall(mem_stall),
+        .advance(advance), .p_go(p_go), .p_lu(p_lu), .p_empty(p_empty), .mem_stall(mem_stall),
         .x_valid(x_valid), .x_load(x_load), .x_store(x_store), .x_size(x_size),
-        .x_signed(x_signed), .x_addr(x_addr), .n_mem(data_next), .n_addr(data_next_addr),
+        .x_signed(x_signed), .x_addr(x_addr), .n_mem(n_mem), .n_addr(n_addr),
         .x_wdata(x_wdata), .x_wen(x_wen),
         .x_rd(x_rd), .x_result(x_result), .x2_wen(x2_wen), .x2_sel(x2_sel), .x2_data(x2_data),
         .w_en(w_en), .w_sel(w_sel), .w_data(w_data),
@@ -199,8 +207,21 @@ module cpu #(
         .d_sel(data_sel), .d_we(data_we), .d_be(data_be), .d_addr(data_addr),
         .d_wdata(data_wdata), .d_rdata(data_rdata), .d_ready(data_ready),
         .m_valid(m_valid), .m_wen(m_wen), .m_rd(m_rd), .m_data(m_data),
-        .m2_wen(m2_wen), .m2_sel(m2_sel), .m2_data(m2_data)
+        .m2_wen(m2_wen), .m2_sel(m2_sel), .m2_data(m2_data),
+        .p_load(p_load), .p_store(p_store), .p_fwd(p_fwd), .p_sbwait(p_sbwait),
+        .q_wait(q_wait), .q_addr(q_addr)
     );
+
+    // ---------------------------------------------------------------- the counters' events
+    // each tick is one of: an instruction step goes on (0), stage 4 holds (1), a
+    // load-use or WAIT hold (2), execute empty (3); and events: a redirect from execute
+    // (4: a jump taken, CALL, RET, INTR, EXC, ...), a load (5), a store (6), a load
+    // forwarded from the store buffer (7), a tick waiting for the store buffer (8).
+    // Through a register, so the counters add nothing to the pipeline's paths.
+    always @(posedge clk)
+        perf <= reset ? 9'h0 :
+                {p_sbwait, p_fwd, p_store, p_load, ex_redirect,
+                 !mem_stall & p_empty, !mem_stall & p_lu, mem_stall, p_go};
 
     // ---------------------------------------------------------------- stage 5
     writeback wb (

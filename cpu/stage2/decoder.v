@@ -88,7 +88,7 @@ module decoder (
     localparam [1:0] X2_T = 0, X2_S = 1, X2_L = 3;
     // d_res
     localparam [3:0] RES_Y = 0, RES_A = 1, RES_B = 2, RES_S3 = 3, RES_TMP = 4, RES_DIVS = 5,
-                     RES_FLAGS = 6, RES_IMM = 7, RES_SET = 8;
+                     RES_FLAGS = 6, RES_IMM = 7, RES_SET = 8, RES_SEL = 9, RES_ABS = 10;
     // d_x2
     localparam [1:0] X2_Y = 0, X2_Y2 = 1, X2_A = 2, X2_B = 3;
     // d_cin
@@ -182,8 +182,11 @@ module decoder (
             3'd0: sh_op = A_LSL;  3'd1: sh_op = A_LSR;  3'd2: sh_op = A_ASR;
             3'd3: sh_op = A_ROL;  default: sh_op = A_ROR;
         endcase
-    wire [5:0] mm_op = (op[1:0] == 2'd0) ? A_MIN : (op[1:0] == 2'd1) ? A_MAX :
-                       (op[1:0] == 2'd2) ? A_MINU : A_MAXU;
+    // MIN .. MAXU, step 1: the condition after CMP first, second under which the second
+    // operand is the answer: MIN GT, MAX LT, MINU HI, MAXU CC (cond.v). (2026-12-12, as
+    // flo64: two steps, a compare and a select, no longer an op of the ALU.)
+    wire [3:0] mm_cond = (op[1:0] == 2'd0) ? 4'b1100 : (op[1:0] == 2'd1) ? 4'b1011 :
+                         (op[1:0] == 2'd2) ? 4'b1000 : 4'b0011;
 
     // ADDI2 / CMPI2 (0x8A): byte 1 = opx (7..6: 00 ADDI2, 01 CMPI2) and the register: one
     // of the register file or of stage 3 (not PC); byte 2 = a signed 8-bit constant.
@@ -617,11 +620,16 @@ module decoder (
                end
         // ---------------------------------------------------- ABS, CLZ, PCNT
         8'h89: if (un_ok) begin
-                   ra(src2); d_cin = CIN_C; rd_(dst2, RES_Y);
+                   ra(src2);
                    case (b1[7:6])
-                       2'b00:   begin d_alu_op = A_ABS;  d_fmask = 4'b1110; end   // V N Z
-                       2'b01:   begin d_alu_op = A_CLZ;  d_fmask = 4'b0110; end   // N Z
-                       default: begin d_alu_op = A_PCNT; d_fmask = 4'b0110; end
+                       2'b00: if (!d_step) begin                                   // ABS, step 0: CMP src, 0
+                                  b_const = 0; d_alu_op = A_SUB; d_cin = CIN_1; d_fmask = 4'b1111;
+                              end else begin                                       // step 1: dst = MI ? 0 - src : src
+                                  b_const = 0; d_alu_op = A_RSB; d_cin = CIN_1;
+                                  d_cond = 4'b0100; rd_(dst2, RES_ABS);
+                              end
+                       2'b01:   begin d_cin = CIN_C; rd_(dst2, RES_Y); d_alu_op = A_CLZ;  d_fmask = 4'b0110; end   // N Z
+                       default: begin d_cin = CIN_C; rd_(dst2, RES_Y); d_alu_op = A_PCNT; d_fmask = 4'b0110; end
                    endcase
                end
         // ---------------------------------------------------- LSL2 .. ROR2, LSL3 .. ROR3
@@ -637,15 +645,18 @@ module decoder (
                    rd_(d3, RES_Y);
                end
         // ---------------------------------------------------- MIN2 .. MAXU2, MIN3 .. MAXU3
+        // Two steps (2026-12-12, as flo64): step 0 compares (CMP: the flags of the first -
+        // the second), step 1 writes the second operand (on A) if mm_cond holds, else the
+        // first (on B). The flags are the compare's.
         8'hA0, 8'hA1, 8'hA2, 8'hA3:
                if (f2_ok) begin
-                   ra(dst2); rb(src2); d_alu_op = mm_op; d_cin = CIN_C; d_fmask = 4'b0110;
-                   rd_(dst2, RES_Y);
+                   if (!d_step) begin ra(dst2); rb(src2); d_alu_op = A_SUB; d_cin = CIN_1; d_fmask = 4'b1111; end
+                   else         begin ra(src2); rb(dst2); d_cond = mm_cond; rd_(dst2, RES_SEL); end
                end
         8'hE0, 8'hE1, 8'hE2, 8'hE3:
                if (f3_ok) begin
-                   ra(s13); rb(s23); d_alu_op = mm_op; d_cin = CIN_C; d_fmask = 4'b0110;
-                   rd_(d3, RES_Y);
+                   if (!d_step) begin ra(s13); rb(s23); d_alu_op = A_SUB; d_cin = CIN_1; d_fmask = 4'b1111; end
+                   else         begin ra(s23); rb(s13); d_cond = mm_cond; rd_(d3, RES_SEL); end
                end
         // ---------------------------------------------------- MOVR
         8'h4C: if (b1[7]) ;                                                        // bit 7 must be 0

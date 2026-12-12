@@ -1,8 +1,11 @@
 // decode.v: stage 2 of the flo32 pipeline, decode.
 //
+// The register file is in block RAM (2026-12-12, as flo64): its read address is the
+// pre-decode's selector for the next tick (a_nsel, b_nsel below).
+//
 //   It takes the instruction from fetch (f_*), reads its registers from the register
 //   file (regfile.v), and gives execute (stage 3) the two operands and the control
-//   word (see stage3/execute.v). ROT, DROT, LPUSH and LPOP go out as two steps, CONS as four
+//   word (see stage3/execute.v). ROT, DROT, LPUSH, LPOP, ABS and MIN .. MAXU go out as two steps, CONS as four
 //   (sequencer.v).
 //
 // ---------------------------------------------------------------- the operands
@@ -164,7 +167,7 @@ module decode (
     wire       d_last;
     sequencer seq (
         .clk(clk), .reset(reset), .redirect(redirect),
-        .f_valid(f_valid), .f_opcode(f_instr[7:0]), .hold(!advance),
+        .f_valid(f_valid), .f_opcode(f_instr[7:0]), .f_byte1(f_instr[15:8]), .hold(!advance),
         .d_step(d_step), .d_last(d_last), .stall(stall)
     );
 
@@ -252,11 +255,17 @@ module decode (
         end
 `endif
 
+    // what d_a_sel, d_b_sel will be after the next edge: the block RAM of the register
+    // file reads there at that edge (2026-12-12, as flo64)
+    wire [5:0] a_nsel = f_load ? l_a_sel : (f_valid & advance) ? s_a_sel : d_a_sel;
+    wire [5:0] b_nsel = f_load ? l_b_sel : (f_valid & advance) ? s_b_sel : d_b_sel;
+
     // ================================================================ the register file
     wire [31:0] a_reg, b_reg;
     regfile regs (
         .clk(clk), .reset(reset),
-        .a_sel(d_a_sel), .a_data(a_reg), .b_sel(d_b_sel), .b_data(b_reg),
+        .a_sel(d_a_sel), .a_nsel(a_nsel), .a_data(a_reg),
+        .b_sel(d_b_sel), .b_nsel(b_nsel), .b_data(b_reg),
         .w_en(w_en), .w_sel(w_sel), .w_data(w_data),
         .w2_en(w2_en), .w2_sel(w2_sel), .w2_data(w2_data),
         .t(t), .s(s), .r(r), .l(l)

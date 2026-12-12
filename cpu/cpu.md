@@ -132,8 +132,11 @@ The block RAM's base and size are parameters of `stage4/membus.v`.
   instruction per tick (or an INTR / EXC it makes itself: an interrupt, an exception).
 - **Decode:** splits the instruction into its fields and reads the registers. Most
   instructions are one pass through the pipeline; ROT and DROT are issued as two
-  steps, CONS as four, by the sequencer (`stage2/sequencer.v`). It holds the register file and T,
-  S, R, L (`stage2/regfile.v`):
+  steps, CONS as four, by the sequencer (`stage2/sequencer.v`); since 2026-12-12 also
+  ABS and MIN .. MAXU as two (a compare, then a select in execute: `RES_SEL`,
+  `RES_ABS`, as flo64; isa.md). It holds the register file and T, S, R, L
+  (`stage2/regfile.v`; r0 .. r31 in block RAM since 2026-12-12, as flo64: two copies,
+  one for each read port, the 2 block RAMs the chip had left):
   - A register is selected with 6 bits: bit 5 = 0 for r0 .. r31 (bits 4..0), 1 for
     a special register (bits 4..0, all 5 counting: 00000 T, 00001 S, 00010 R,
     00011 L here; the others, in stage 3, are not in the register file: never
@@ -252,7 +255,10 @@ control word of execute (see execute.v).
   operands read (`d_a_use`, `d_a_sel`, `d_b_use`, `d_b_sel`), worked out a tick early
   and kept in registers: on fetch's next instruction (`f_next_instr`, step 0) and on
   this one at its next step; `f_load` and `advance` pick one at the end. So the
-  register file reads from a register, not from the end of the decoder. With
+  register file reads from a register, not from the end of the decoder. Its block RAM
+  reads at the edge: decode gives it the selector of the next tick too (`a_nsel`,
+  `b_nsel`: what `d_a_sel`, `d_b_sel` will be), and the file passes through a write
+  made at the edge of the read (`byp_a`, `byp_b`) and one made in the tick. With
   `FLO32_SIM` decode checks every tick that they are what the decoder makes of the
   instruction in `f_*`.
 - **LISP (0x2C .. 0x33, 0x47, 0x87):** CAR, CDR load into T from T - 1, T + 3 (the
@@ -297,7 +303,8 @@ control word of execute (see execute.v).
   3), and none at step 3; LPUSH bit 1 at step 0 (its DROP's pop of PSP), LPOP bit 2 at
   step 0 (its pop of LSP). `d_pc` = `f_pc`: execute sends a failed check back to it.
 - Size: about 1,170 LUTs, 130 flip-flops and 16 RAM16SDP4 (r0 .. r31 with two read
-  ports) (`make size` in `stage2`). The opcodes of 2026-11 (WAIT, PUSHF, POPF, SET,
+  ports) (`make size` in `stage2`) until 2026-12-12; now r0 .. r31 are in 2 block RAMs
+  instead of the RAM16SDP4, which the chip builds of its LUTs. The opcodes of 2026-11 (WAIT, PUSHF, POPF, SET,
   ADDI2, ABS .. PCNT, the register shifts, MIN .. MAXU, the stack check) added about
   280 LUTs and 50 ALU by yosys 0.33.
 
@@ -492,7 +499,8 @@ PENDING, +4 MASK, +8 NUMBER, +12 ISR / EOI. A write must reach it once per acces
 - `advance` tells decode that stage 3 takes its instruction.
 - Size: about 2,300 LUTs, 510 flip-flops and the MULT36X36 (`make size-execute`).
 
-Test: `stage3/execute_tb.v`: the real register file, execute, memory access and
+Test: `stage3/execute_tb.v`: the register file (as it was before the block RAM: its own
+copy, `regfile_async`, since this test bench plays decode tick by tick), execute, memory access and
 writeback, with a memory of 1..4 ticks latency, on a random program of 20,000
 instructions of the instruction set: all the stack ops (ROT, DROT as their two
 steps), the ALU ops, LIT, MOVR and ADDR with the register file and with PSP, RSP,
@@ -651,8 +659,21 @@ against a reference running one instruction at a time.
   a byte or halfword load), `x_addr`, `x_wdata`, `x_wen`, `x_rd`, `x_result` for the
   register write, and `x2_wen`, `x2_sel`, `x2_data` for the second write (a special
   register, passed straight on). It drives the memory bus (`d_sel`, `d_we`, `d_be`, `d_addr`
-  (32 bits), `d_wdata`, `d_rdata`, `d_ready`, the cache's handshake) straight from
-  `x_*`, and holds stage 3 with `stall` until `d_ready`.
+  (32 bits), `d_wdata`, `d_rdata`, `d_ready`, the cache's handshake) from `x_*` or
+  the store buffer, and holds stage 3 with `stall` while a load waits.
+- **The store buffer** (2026-12-12), one entry (`sb_addr`, `sb_be`, `sb_wdata`): a
+  store to memory (SDRAM or block RAM, not the I/O) does not wait for the bus.
+  Stage 4 takes it into the buffer and goes on at once; the bus sees it from `x_*`
+  in its own tick and from the buffer after that (the same values, so the access
+  starts at once and is held until `d_ready`, and no slave answers in an access's
+  first tick). A store while the buffer is full waits for it. A load of a word the
+  buffer holds, all of whose bytes the buffer has, takes them from it (forwarded: no
+  bus, no wait). Every other load, and a store to the I/O, waits until the buffer is
+  empty: memory sees the accesses in program order. Stage 4 (the buffer too) has the
+  bus before fetch, so a line fetched after a store reads it. `stall` stays
+  `early | (wants_bus & ~d_ready)`: d_ready enters only at the end, as before.
+  An access waiting behind the buffer is the bus's guess for the cache's early tag
+  (`q_wait`, `q_addr`, ahead of execute's `n_mem`).
 - A store puts the byte or halfword in every lane and picks the lanes with `d_be`;
   a load takes its lane out of the word. Halfwords ignore address bit 0, words bits
   1..0: they are set to 0 on `d_addr`, so the bus sees an aligned address.
@@ -667,9 +688,10 @@ against a reference running one instruction at a time.
 - `bram.v`: the mapped block RAM, one line (128 bits) wide with byte enables, so
   fetch can run a program from it. 8 KB = 4 block RAMs. Answers 1 tick after sel.
   It can be loaded with the FPGA from a `$readmemh` file (parameter `BRAM_INIT`).
-- A cache hit or a block RAM access takes 2 ticks, so every load or store stalls at
-  least 1 tick. The cache's tag is read a tick early, for the access the bus guesses
-  comes next (`c_hint`); a wrong guess adds 2 ticks (see Timing).
+- A cache hit or a block RAM access takes 2 ticks, so every load stalls at least 1
+  tick; a store does not stall while the buffer is free. The cache's tag is read a
+  tick early, for the access the bus guesses comes next (`c_hint`); a wrong guess
+  adds 2 ticks (see Timing).
 
 - `memsys.v` is the memory system that stage 4 and fetch reach: the bus (with the
   block RAM) and the cache with the SDRAM controller under it, on the SDRAM range;
@@ -682,7 +704,8 @@ against a reference running one instruction at a time.
   phase-shifted clock on `clk_sdram` and `RD_LAT` to go with it, found on the board.)
 
 Tests, run with `make test` in `stage4`:
-- `memaccess_tb.v`: the bus played by a model with 1..8 ticks latency.
+- `memaccess_tb.v`: the bus played by a model with 1..8 ticks latency (with the
+  store buffer: stores go on at once, loads read them back, forwarded or not).
 - `membus_tb.v`: both masters at once against a cache model, an I/O model and the
   real block RAM; checks every read, the priority, and that no access is broken off.
 - `memsys_tb.v`: the memory system with the real cache and SDRAM controller and the
@@ -693,6 +716,25 @@ Tests, run with `make test` in `stage4`:
   model checks the SDRAM's timing and refresh.
 
 `make size` in `stage4` shows what the bus and block RAM take on the chip.
+
+### The performance counters (`perf.v`)
+
+Ten 32-bit counters, at 0xFFFF_0C00 (in the I/O decoder, `../computer/iodec.v`):
++0 CTRL (bit 0 RUN, 1 after reset; a write with bit 1 = 1 clears them all), +4
+TICKS, +8 STEPS, +12 MEMWAIT, +16 LUWAIT, +20 EMPTY, +24 JUMPS, +28 LOADS, +32
+STORES, +36 FORWARDS, +40 SBWAIT. Every tick counted is exactly one of STEPS (an
+instruction, or a step of one, goes from execute to stage 4), MEMWAIT (stage 4
+holds), LUWAIT (load-use or WAIT) and EMPTY (execute has nothing), so they add up to
+TICKS. The events come from cpu.v (`perf`, 9 bits) through a register: the counters
+add nothing to the pipeline's paths.
+
+Small on the chip: 5-bit pre-counters, emptied one a tick in turn by one 32-bit adder
+into totals in distributed RAM (RAM16SDP4): about 105 carry cells and 180 LUTs
+instead of 330 and 350. A read gives the total without its pre (up to about 10 events
+behind): stop (CTRL = 0), then read, and every count is exact. FORTH: `PERF-START`,
+`PERF-STOP`, `PERF@`, `.PERF`, `PERF` (`xt PERF` runs a word and shows the counts;
+editor.fs). Test: `perf_tb.v` (`make test-perf` in cpu) against ten plain counters,
+with reads, a clear and a stop. `make board PERF=0` (in computer) leaves them out.
 
 ### Stage 5: writeback (`stage5/writeback.v`)
 
@@ -762,6 +804,40 @@ limits -> the comparisons (`ovf_p` .. `unf_l`, 30-bit) -> `sn` / `strap` -> `act
 enables of the registers of stage 3 (here LSP), with fetch's exception number
 (`exc_n`) in between. A way to shorten it: work the comparisons out a tick early (the
 pointers and limits are registers), or let the stack exception come a tick later.
+
+**2026-12-12, the store buffer and the performance counters** (stage 4, `perf.v`).
+Measured in simulation, the same programs: `execute_tb` (20,000 instructions)
+46,792 -> 39,941 ticks (-15 %), its memory stalls 17,700 -> 10,849; `irq_tb`
+1,370,495 -> 1,238,317 ticks (-9.6 %). Two fixes to the cache's early tag came with
+it: the tag RAM reads the access's own line until the access ends (not only in
+S_IDLE: a store waiting for a flush of the pending line got a wrong guess), and a tag
+written at the edge where the same line is read is taken from the write (`wd_q`:
+store after store to one line). In `computer_tb` the wrong guesses went from 107 to 0
+of 37,331.
+
+The chip is nearly full. LUT4 (YoWASP's nextpnr): 17,888 (86 %) before, 18,041 (87 %)
+with the store buffer (+150), 18,467 (89 %) with the counters too (+430, the 8
+RAM16SDP4 of their totals included). That nextpnr found no placement at 87 % or 89 %
+(three seeds; at 86 % it did); the Windows build decides. `make board PERF=0` (in
+computer) leaves the counters out (`computer.v` parameter `PERF`, `chparam`). Where
+the LUTs are (yosys, not flattened): execute 1,800, the ALU 1,630, the decoder 1,480,
+video 1,090, audio 970, the stack registers 940, the register file 920, sprites 810,
+the cache 730, keyboard 570, HDMI 570, iodec 520, forwarding 510, the bus 490.
+
+Neither placed on Stefan's Windows build either. So, the same day, two trims taken
+over from flo64 made room: r0 .. r31 in block RAM (2 BSRAM, now 46 of 46; frees 32
+RAM16SDP4, which the chip builds of its LUTs) and ABS, MIN .. MAXU as two sequencer
+steps (the ALU's compare-and-select and negate gone). With the store buffer and
+without the counters (`PERF` = 0, now the default): LUT4 17,675 (85 %), ALU 2,814,
+RAM16SDP4 77, BSRAM 46; YoWASP's nextpnr places and routes it: `cpu_clk` 68.91 MHz
+(placement estimate 53.29), the pixel clock 89.5 MHz. With the counters (`make board
+PERF=1`): 18,074 LUT4 (87 %), no placement. Around 17,800 LUT4 is where the placer
+starts to fail. Tests: `regfile_tb.v` (new: 200,000 random ticks, the selectors of
+the next tick, writes at the edge of the read), `minmax_tb.v` (new: ABS, MIN .. MAXU
+through the whole pipeline, minmax.s by hand), alu_tb, execute_tb, lisp_tb, lith_tb,
+loop_tb, irq_tb pass. (`decode_tb` and `sequencer_tb` fail with the same counts, 56,028
+and 954, on the sources before these changes too: they have been out of date since
+earlier opcodes.)
 
 **Earlier** (`timing/core.v`: the five stages with two 8 KB block RAMs, `make timing` in
 `timing`; yosys 0.71, nextpnr-himbaechel, three seeds): 54.6 .. 56.8 MHz after the

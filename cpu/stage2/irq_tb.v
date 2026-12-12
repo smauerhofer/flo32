@@ -87,10 +87,10 @@ module irq_tb;
 
         // ---- the same in both
         for (k = 0; k < 16; k = k + 1)
-            if (quiet.processor.dec.regs.regs[k] !== busy.processor.dec.regs.regs[k]) begin
+            if (quiet.processor.dec.regs.regs_a[k] !== busy.processor.dec.regs.regs_a[k]) begin
                 errors = errors + 1;
-                $display("r%0d: quiet %h, busy %h", k, quiet.processor.dec.regs.regs[k],
-                         busy.processor.dec.regs.regs[k]);
+                $display("r%0d: quiet %h, busy %h", k, quiet.processor.dec.regs.regs_a[k],
+                         busy.processor.dec.regs.regs_a[k]);
             end
         expect("T",     busy.t,     quiet.t);
         expect("S",     busy.s,     quiet.s);
@@ -116,48 +116,48 @@ module irq_tb;
 
         for (k = 16; k < 32; k = k + 1)                                     // the main program's
             if ((k < 20 || k >= 30) &&                                       // (not the handlers')
-                quiet.processor.dec.regs.regs[k] !== busy.processor.dec.regs.regs[k]) begin
+                quiet.processor.dec.regs.regs_a[k] !== busy.processor.dec.regs.regs_a[k]) begin
                 errors = errors + 1;
-                $display("r%0d: quiet %h, busy %h", k, quiet.processor.dec.regs.regs[k],
-                         busy.processor.dec.regs.regs[k]);
+                $display("r%0d: quiet %h, busy %h", k, quiet.processor.dec.regs.regs_a[k],
+                         busy.processor.dec.regs.regs_a[k]);
             end
 
         // ---- the results of the program
-        expect("r16: PSP overflow",      quiet.processor.dec.regs.regs[16], 32'd1);
-        expect("r17: PSP underflow",     quiet.processor.dec.regs.regs[17], 32'd1);
-        expect("r30: RSP overflow",      quiet.processor.dec.regs.regs[30], 32'd2);
-        expect("r31: RSP underflow",     quiet.processor.dec.regs.regs[31], 32'd1);
-        expect("r18: device 2 (WAIT)",   quiet.processor.dec.regs.regs[18], 32'd2);
+        expect("r16: PSP overflow",      quiet.processor.dec.regs.regs_a[16], 32'd1);
+        expect("r17: PSP underflow",     quiet.processor.dec.regs.regs_a[17], 32'd1);
+        expect("r30: RSP overflow",      quiet.processor.dec.regs.regs_a[30], 32'd2);
+        expect("r31: RSP underflow",     quiet.processor.dec.regs.regs_a[31], 32'd1);
+        expect("r18: device 2 (WAIT)",   quiet.processor.dec.regs.regs_a[18], 32'd2);
         expect("limits off at the end",  quiet.processor.ex.pspl | quiet.processor.ex.psph |
                                          quiet.processor.ex.rspl | quiet.processor.ex.rsph, 32'h0);
-        expect("r10: undefined opcodes", quiet.processor.dec.regs.regs[10], 32'd19);
-        expect("r11: EXC 3",             quiet.processor.dec.regs.regs[11], 32'd19);
-        expect("r12: VEC read back",     quiet.processor.dec.regs.regs[12], 32'h400);
-        expect("r13: system calls",      quiet.processor.dec.regs.regs[13], 32'd4510);
+        expect("r10: undefined opcodes", quiet.processor.dec.regs.regs_a[10], 32'd19);
+        expect("r11: EXC 3",             quiet.processor.dec.regs.regs_a[11], 32'd19);
+        expect("r12: VEC read back",     quiet.processor.dec.regs.regs_a[12], 32'h400);
+        expect("r13: system calls",      quiet.processor.dec.regs.regs_a[13], 32'd4510);
         expect("E at the end",           quiet.ie, 1'b1);
 
         // ---- the interrupts
         expect("quiet: error store",     quiet_error, 1'b0);
         expect("busy: error store",      busy_error, 1'b0);
-        expect("quiet: r20",             quiet.processor.dec.regs.regs[20], 32'd0);
+        expect("quiet: r20",             quiet.processor.dec.regs.regs_a[20], 32'd0);
         expect("busy: device 0 done",    busy_acked0, busy_raised0);
         expect("busy: device 1 done",    busy_acked1, busy_raised1);
-        expect("busy: r20 (device 0)",   busy.processor.dec.regs.regs[20], busy_raised0);
-        expect("busy: r24 (device 1)",   busy.processor.dec.regs.regs[24], busy_raised1);
+        expect("busy: r20 (device 0)",   busy.processor.dec.regs.regs_a[20], busy_raised0);
+        expect("busy: r24 (device 1)",   busy.processor.dec.regs.regs_a[24], busy_raised1);
         expect("busy: INTR taken",       busy_taken, busy_raised0 + busy_raised1 + 2);   // + device 2
         expect("busy: in service at the end", busy.irq_ctrl.isr, 8'h00);
         expect("busy: MASK",             busy.irq_ctrl.mask, 8'h07);
         expect("quiet: device 2 done",   quiet.acked2, 32'd2);
         expect("busy: device 2 done",    busy.acked2, 32'd2);
-        if (busy.processor.dec.regs.regs[23] < 20) begin
+        if (busy.processor.dec.regs.regs_a[23] < 20) begin
             errors = errors + 1;
             $display("busy: device 0 interrupted device 1's handler only %0d times",
-                     busy.processor.dec.regs.regs[23]);
+                     busy.processor.dec.regs.regs_a[23]);
         end
 
         $display("busy: %0d + %0d interrupts, %0d INTR taken, %0d turned down, %0d nested; %0d ticks",
                  busy_raised0, busy_raised1, busy_taken, busy_refused,
-                 busy.processor.dec.regs.regs[23], ticks);
+                 busy.processor.dec.regs.regs_a[23], ticks);
         if (busy_raised0 + busy_raised1 < 200 || busy_refused < 2) begin
             errors = errors + 1;
             $display("too few interrupts, or none turned down");

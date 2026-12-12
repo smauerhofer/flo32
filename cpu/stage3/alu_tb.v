@@ -16,8 +16,8 @@
 // TADD and TSUB are checked as ADD and SUB with V also set by a tag that is not 00;
 // TTAG against (a & mask) == (value & mask) on every low byte with many masks; HIB
 // (LITH) against the top byte of b over a.
-// CLZ and PCNT against a bit-by-bit count, ABS against a signed negate (V only for
-// 0x80000000), MIN, MAX, MINU, MAXU against signed and unsigned integer compares.
+// CLZ and PCNT against a bit-by-bit count. (ABS, MIN, MAX, MINU, MAXU left the ALU on
+// 2026-12-12: two sequencer steps now, tested with the processor; the model keeps them.)
 // Then the flags register: random masks, en and reset against a model.
 
 `timescale 1ns/1ps
@@ -33,7 +33,7 @@ module alu_tb;
                      RSB = 6'd26, RSC = 6'd27, TADD = 6'd28, TSUB = 6'd29, TTAG = 6'd30, HIB = 6'd31,
                      CLZ = 6'd32, PCNT = 6'd33, ABS = 6'd34,
                      MIN = 6'd35, MAX = 6'd36, MINU = 6'd37, MAXU = 6'd38;
-    localparam       NOPS = 39;           // ops 0 .. 38
+    localparam       NOPS = 34;           // ops 0 .. 33 (34 .. 38 are free now)
 
     reg  [5:0]  op = 0;
     reg  [31:0] a = 0, b = 0;
@@ -242,7 +242,7 @@ module alu_tb;
             for (j = 0; j < 50; j = j + 1) begin
                 a = (i == 32) ? 32'h0 : ((32'h1 << i) | ($random(seed) & ((32'h1 << i) - 1)));
                 b = $random(seed); cin = $random(seed);
-                op = CLZ; check; op = PCNT; check; op = ABS; check;
+                op = CLZ; check; op = PCNT; check;
             end
         // ---- TTAG: Z is the tag test, (a & mask) == (value & mask); every low byte
         for (i = 0; i < 256; i = i + 1)

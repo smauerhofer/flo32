@@ -7,7 +7,8 @@
 #                         program, loop.s) or lith (LITH and LIT of 32 bits in a
 #                         real program, lith.s) or irq (interrupts and exceptions
 #                         through the whole processor, cpu.v, in a real program,
-#                         irq.s)
+#                         irq.s) or minmax (ABS, MIN .. MAXU, two steps since
+#                         2026-12-12, in a program: minmax.s, assembled by hand)
 #   make size             what decode takes on the chip
 #   make clean            throw away what the build made
 BUILD ?= build
@@ -23,7 +24,7 @@ OTHERS = ../cpu.v ../irqc.v ../stage1/fetch.v ../stage1/pc.v ../stage1/irq_seque
          ../stage3/scratch.v ../stage3/tmplh.v \
          ../stage4/memaccess.v ../stage5/writeback.v
 
-test: test-regfile test-sequencer test-decode test-lisp test-loop test-lith test-irq
+test: test-regfile test-sequencer test-decode test-lisp test-loop test-lith test-irq test-minmax
 
 # Simulation: iverilog compiles a test bench, vvp runs it. FLO32_SIM: mul.v uses its
 # simulation model instead of the chip's multiplier.

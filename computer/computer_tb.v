@@ -476,7 +476,18 @@ module computer_tb;
         $display("%0d bytes on the serial port, %0d video fetches, SDRAM: %0d reads, %0d writes, %0d refreshes",
                  n_got, fetches, chip.reads, chip.writes, chip.refreshes);
         $display("simulated %0.2f ms", $time / 1.0e6);
+        force dut.io.counters.run = 1'b0;           // stop the counters, let them settle
+        repeat (30) @(posedge clk);
         $display("cache: %0d answered, %0d with a wrong early tag (tried again)", c_ready_n, c_retry_n);
+        $display("perf: ticks %0d = steps %0d + memwait %0d + luwait %0d + empty %0d (%0s); jumps %0d, loads %0d, stores %0d, forwards %0d, sbwait %0d",
+                 dut.io.counters.tot[0], dut.io.counters.tot[1], dut.io.counters.tot[2],
+                 dut.io.counters.tot[3], dut.io.counters.tot[4],
+                 (dut.io.counters.tot[0] == dut.io.counters.tot[1] + dut.io.counters.tot[2] +
+                  dut.io.counters.tot[3] + dut.io.counters.tot[4]) ? "adds up" : "DOES NOT ADD UP",
+                 dut.io.counters.tot[5], dut.io.counters.tot[6], dut.io.counters.tot[7],
+                 dut.io.counters.tot[8], dut.io.counters.tot[9]);
+        if (dut.io.counters.tot[0] != dut.io.counters.tot[1] + dut.io.counters.tot[2] +
+            dut.io.counters.tot[3] + dut.io.counters.tot[4]) errors = errors + 1;
         if (errors == 0) $display("PASS");
         else             $display("FAIL: %0d errors", errors);
         $finish;

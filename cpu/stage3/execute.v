@@ -237,6 +237,9 @@ module execute #(
     input  wire [15:0] irq_live,       // the controller's lines now: line k = INTR 16 + k
 
     output wire        advance,        // stage 3 takes decode's instruction at the edge
+    output wire        p_go,           // for the performance counters: an instruction (step) goes on,
+    output wire        p_lu,           // ... one waits for a load (or WAIT),
+    output wire        p_empty,        // ... execute holds none
 
     // ---- stage 4
     input  wire        mem_stall,      // stage 4 cannot take x_*
@@ -360,6 +363,9 @@ module execute #(
 
     // the instruction in execute takes effect at this edge
     wire go = e_valid & advance;
+    assign p_go    = go;
+    assign p_lu    = load_use;          // (load_use is 0 without e_valid)
+    assign p_empty = !e_valid;
 
     // CONS step 0: exception 4 when the ALU borrows on HLIM - L (wired below)
     wire trap;
@@ -594,6 +600,8 @@ module execute #(
             4'd7: r = e_hw ? {in_r, e_imm[30:0]} : e_imm;  // a return address (CONS's trap, INTR,
                                                         // EXC; a device's: the old I in bit 31)
             4'd8: r = take ? e_a : 32'h0;               // SET, SET2
+            4'd9: r = take ? e_a : e_b;                 // MIN .. MAXU, step 1 (2026-12-12)
+            4'd10: r = take ? ya : e_a;                 // ABS, step 1 (RSB: 0 - A)
             default: r = {y[31:1], y[0] | tmpl[31]};   // DIVS
         endcase
 

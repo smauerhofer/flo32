@@ -64,6 +64,10 @@
 //                               +4 FLAGS, +8 CTRL (per input: EN, LEVEL, POL, FILTER)
 //   0xFFFF_0B00 - 0xFFFF_0BFF   the microSD card (../sdcard/sdcard.v): +0 DATA,
 //                               +4 DATA32, +8 CTRL, +12 DATA32LE
+//   0xFFFF_0C00 - 0xFFFF_0CFF   the performance counters (../cpu/perf.v, here):
+//                               +0 CTRL (RUN, CLEAR), +4 TICKS, +8 STEPS, +12 MEMWAIT,
+//                               +16 LUWAIT, +20 EMPTY, +24 JUMPS, +28 LOADS,
+//                               +32 STORES, +36 FORWARDS, +40 SBWAIT
 //   0xFFFF_1000 - 0xFFFF_17FF   Ethernet's receive window: the oldest frame kept
 //   0xFFFF_1800 - 0xFFFF_1FFF   Ethernet's send window: the frame to send next
 //   0xFFFF_2000 - 0xFFFF_2FFF   the sound's sample memory (../audio/audio.v), write
@@ -123,7 +127,9 @@
 //   The handler reads CTRL, writes back a 1 for each flag it served, then EOI.
 
 module iodec #(
-    parameter DEBOUNCE = 19            // a press: 2^DEBOUNCE ticks down (12.5 ms at 42 MHz)
+    parameter DEBOUNCE = 19,           // a press: 2^DEBOUNCE ticks down (12.5 ms at 42 MHz)
+    parameter PERF     = 1             // 1: the performance counters (../cpu/perf.v); 0: none
+                                       // (their registers read 0: about 300 LUTs fewer)
 ) (
     input  wire        clk,
     input  wire        reset,          // synchronous, active high
@@ -197,6 +203,7 @@ module iodec #(
 
     // ---- the board
     input  wire [1:0]  buttons,        // 1 = pressed (already on clk)
+    input  wire [8:0]  perf_ev,        // the processor's events, for the counters (cpu.v: perf)
     output wire        s1_reset,       // 1: S1 is the reset (CTRL.S1INT = 0), to top.v
     // ---- the interrupt controller
     input  wire [15:0] irq_lines,      // the devices' irq (see above); line 14 is ours
@@ -219,7 +226,8 @@ module iodec #(
     wire is_i2c   = (io_addr[15:8] == 8'h09);
     wire is_ext   = (io_addr[15:8] == 8'h0A);
     wire is_irqc  = (io_addr[15:8] == 8'h04);
-    wire is_board = (io_addr[15:8] == 8'h02) | is_irqc;   // answered here
+    wire is_perf  = (io_addr[15:8] == 8'h0C);
+    wire is_board = (io_addr[15:8] == 8'h02) | is_irqc | is_perf;   // answered here
     wire is_amem  = (io_addr[15:12] == 4'h2);         // 0x2000 - 0x2FFF
     wire is_audio = (io_addr[15:8] == 8'h03) | is_amem;
     wire is_font  = (io_addr[15:14] == 2'b10);        // 0x8000 - 0xBFFF: fonts 0 .. 7
@@ -314,10 +322,26 @@ module iodec #(
         end
     end
 
+    // ================================================================ the performance counters
+    wire [31:0] perf_rdata;
+    generate
+        if (PERF) begin : with_perf
+            perf counters (
+                .clk(clk), .reset(reset), .ev(perf_ev),
+                .io_rd(here_sel & is_perf), .io_we(here_sel & !here_ready & io_we & is_perf),
+                .io_word(io_addr[7:2]),
+                .io_wdata(io_wdata), .io_rdata(perf_rdata)
+            );
+        end else begin : no_perf
+            assign perf_rdata = 32'h0;
+        end
+    endgenerate
+
     reg [31:0] here_rdata;
     always @*
         if (!is_board)                 here_rdata = 32'h0;
         else if (is_irqc)              here_rdata = (io_addr[7:4] == 4'h0) ? irqc_rdata : 32'h0;
+        else if (is_perf)              here_rdata = perf_rdata;
         else case (io_addr[7:2])
             6'd1:    here_rdata = {30'h0, buttons};
             6'd2:    here_rdata = ticks;

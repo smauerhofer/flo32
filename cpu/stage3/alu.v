@@ -79,12 +79,10 @@
 //  100000  CLZ     the number of leading 0 bits    0        cin
 //                  of a (32 when a = 0)
 //  100001  PCNT    the number of 1 bits in a       0        cin
-//  100010  ABS     |a| (0x8000_0000 stays,         0        cin
-//                  V = 1)
-//  100011  MIN     the smaller of a, b (signed)    0        cin
-//  100100  MAX     the larger of a, b (signed)     0        cin
-//  100101  MINU    the smaller of a, b (unsigned)  0        cin
-//  100110  MAXU    the larger of a, b (unsigned)   0        cin
+//  100010 .. 100110  free: ABS, MIN, MAX, MINU, MAXU were here until 2026-12-12; they
+//                  are now two steps of the sequencer, a compare and a select in
+//                  execute (as flo64: ../stage2/decoder.v, execute.v RES_SEL, RES_ABS),
+//                  which saves the ALU their compare-and-select and negate logic
 //   others: as ADD
 //
 // RSB and RSC are SUB and SBC with a and b the other way round: the adder inverts a
@@ -126,14 +124,9 @@
 // and N are those of y (what is kept); V is the overflow of the subtraction when it
 // is taken, 0 when not.
 //
-// CLZ, PCNT and ABS work on a alone. CLZ counts the 0 bits above the highest 1 (32 for
-// 0), PCNT the 1 bits. ABS is a for a >= 0 and 0 - a for a < 0; |0x8000_0000| does not
-// fit, so it stays 0x8000_0000 and V = 1 (V = 0 for all others). Z and N are those of y,
-// C is cin.
-//
-// MIN, MAX, MINU, MAXU pick a or b. They compare with the adder (a - b, its borrow and
-// its signed "less than", N != V), so they take b, not bo; a tie gives a. Z and N are
-// those of y, C is cin, V is 0.
+// CLZ and PCNT work on a alone. CLZ counts the 0 bits above the highest 1 (32 for 0),
+// PCNT the 1 bits. Z and N are those of y, C is cin, V is 0. (ABS and MIN .. MAXU:
+// see the ops, 34 .. 38.)
 //
 // For the 64-bit shifts a is the low word and b the high word; they shift by one bit,
 // through the carry for ROL64 / ROR64, so a 64-bit value can be shifted one bit per
@@ -160,14 +153,12 @@ module alu (
                      MUL = 6'd19, SMUL = 6'd20, ASL = 6'd21,
                      ROL = 6'd22, ROLC = 6'd23, RORC = 6'd24, MULS = 6'd25,
                      RSB = 6'd26, RSC = 6'd27, TADD = 6'd28, TSUB = 6'd29, TTAG = 6'd30, HIB = 6'd31,
-                     CLZ = 6'd32, PCNT = 6'd33, ABS = 6'd34,
-                     MIN = 6'd35, MAX = 6'd36, MINU = 6'd37, MAXU = 6'd38;
+                     CLZ = 6'd32, PCNT = 6'd33;     // 34 .. 38: free (ABS, MIN .. MAXU)
 
     // ---- the adder: a' + b' + c', for add and subtract. a - b = a + ~b + 1 inverts b;
     // the reverse subtract b - a = ~a + b + 1 (RSB, RSC) inverts a instead.
     wire        rev   = (op == RSB) | (op == RSC);
-    wire        mm    = (op == MIN) | (op == MAX) | (op == MINU) | (op == MAXU);
-    wire        sub   = (op == SUB) | (op == SBC) | (op == CSUB) | (op == TSUB) | mm;
+    wire        sub   = (op == SUB) | (op == SBC) | (op == CSUB) | (op == TSUB);
     wire [31:0] a_in  = rev ? ~a : a;
     wire [31:0] b_in  = sub ? ~b : b;
     wire        c_in  = (op == ADC) | (op == SBC) | (op == RSC) ? cin : sub | rev;
@@ -221,11 +212,7 @@ module alu (
     wire [31:0] lsl_top = ~(32'hFFFF_FFFF >> n);
     wire        lsl_v   = |(lsl_dif & lsl_top);
 
-    // ---- MIN, MAX, MINU, MAXU: a - b on the adder; a < b signed: N != V, unsigned: borrow
-    wire        lt_s  = sum[31] ^ ovf;
-    wire        lt_u  = !sum[32];
-
-    // ---- CLZ, PCNT, ABS. CLZ and PCNT as trees, 5 levels deep (a loop over the 32 bits
+    // ---- CLZ, PCNT. As trees, 5 levels deep (a loop over the 32 bits
     // would make a chain of 32: the long result path of the ALU)
     //
     // CLZ: each half says whether it is all 0s and how many 0s lead it; the upper half
@@ -273,9 +260,8 @@ module alu (
         end
     endgenerate
     wire [5:0]  pcnt_n = {1'b0, p4[4:0]} + {1'b0, p4[9:5]};                            // 0 .. 32
-    wire [31:0] neg_a = ~a + 32'd1;
 
-    // The result in two parts: y_old for the ops 0 .. 31, y_new for CLZ .. MAXU (op[5]),
+    // The result in two parts: y_old for the ops 0 .. 31, y_new for CLZ, PCNT (op[5]),
     // put together at the end. The flags of the new ops are worked out from their inputs
     // (flags_new), not from y: so they stay off the path through all the ops' results
     // into Z and N, the long path into the flags register.
@@ -311,19 +297,11 @@ module alu (
     end
 
     // the new ops and their flags {V, N, Z}: Z and N of the result, from the inputs
-    wire        a_zero = (a == 32'h0), b_zero = (b == 32'h0);
+    wire        a_zero = (a == 32'h0);
     reg  [2:0]  f_new;
     always @*
-        case (op)
-            CLZ:     begin y_new = {26'h0, clz_n};  f_new = {2'b00, a[31]};  end   // 0 only for a 1 on top
-            PCNT:    begin y_new = {26'h0, pcnt_n}; f_new = {2'b00, a_zero}; end
-            ABS:     begin y_new = a[31] ? neg_a : a;                              // N: only 0x8000_0000
-                           f_new = {a == 32'h8000_0000, a == 32'h8000_0000, a_zero}; end
-            MIN:     begin y_new = lt_s ? a : b; f_new = lt_s ? {1'b0, a[31], a_zero} : {1'b0, b[31], b_zero}; end
-            MAX:     begin y_new = lt_s ? b : a; f_new = lt_s ? {1'b0, b[31], b_zero} : {1'b0, a[31], a_zero}; end
-            MINU:    begin y_new = lt_u ? a : b; f_new = lt_u ? {1'b0, a[31], a_zero} : {1'b0, b[31], b_zero}; end
-            default: begin y_new = lt_u ? b : a; f_new = lt_u ? {1'b0, b[31], b_zero} : {1'b0, a[31], a_zero}; end  // MAXU
-        endcase
+        if (op == CLZ) begin y_new = {26'h0, clz_n};  f_new = {2'b00, a[31]};  end   // 0 only for a 1 on top
+        else           begin y_new = {26'h0, pcnt_n}; f_new = {2'b00, a_zero}; end   // PCNT
 
     always @* y = op[5] ? y_new : y_old;
 

@@ -52,7 +52,8 @@ module computer #(
     // 2 1/2 ticks (at 3 every word came one late, at 2 the bits flickered)
     parameter        RD_LAT       = 3,
     parameter        RD_NEG       = 0,
-    parameter        ETH_SLOTS    = 3              // Ethernet: 2 ** 3 receive slots of 2 KB
+    parameter        ETH_SLOTS    = 3,             // Ethernet: 2 ** 3 receive slots of 2 KB
+    parameter        PERF         = 0              // the performance counters (iodec.v): 1 = in (the chip is nearly full)
 ) (
     input  wire        clk,
     input  wire        pixel_clk,
@@ -124,6 +125,7 @@ module computer #(
     wire [7:0]   irq_num, irq_ack_num;
     wire [15:0]  irq_live;          // the lines now: execute checks the one it takes
 
+    wire [8:0]   perf;              // the processor's events, for the counters (in iodec.v)
     wire         data_next;         // the next load or store (a guess, for the cache)
     wire [31:0]  data_next_addr;
     cpu #(.RESET_PC(32'hF000_0000), .VEC_RESET(32'hF000_0000)) processor (
@@ -133,7 +135,7 @@ module computer #(
         .line_ready(line_ready),
         .data_sel(data_sel), .data_we(data_we), .data_be(data_be), .data_addr(data_addr),
         .data_wdata(data_wdata), .data_rdata(data_rdata), .data_ready(data_ready),
-        .data_next(data_next), .data_next_addr(data_next_addr),
+        .data_next(data_next), .data_next_addr(data_next_addr), .perf(perf),
         .pc(pc), .t(), .s(), .r(), .l(), .psp(), .rsp(), .fp(), .flags(), .ie()
     );
 
@@ -195,7 +197,7 @@ module computer #(
     wire [12:0] eth_addr;
     wire [31:0] eth_rdata;
 
-    iodec io (
+    iodec #(.PERF(PERF)) io (
         .clk(clk), .reset(reset),
         .io_sel(io_sel), .io_we(io_we), .io_be(io_be), .io_addr(io_addr),
         .io_wdata(io_wdata), .io_rdata(io_rdata), .io_ready(io_ready),
@@ -210,7 +212,7 @@ module computer #(
         .audio_sel(audio_sel), .audio_addr(audio_addr), .audio_rdata(audio_rdata), .audio_ready(audio_ready),
         .vid_sel(vid_sel), .vid_addr(vid_addr), .vid_rdata(vid_rdata), .vid_ready(vid_ready),
         .eth_sel(eth_sel), .eth_addr(eth_addr), .eth_rdata(eth_rdata), .eth_ready(eth_ready),
-        .buttons(buttons), .s1_reset(s1_reset),
+        .buttons(buttons), .perf_ev(perf), .s1_reset(s1_reset),
         // line 14, the buttons, is made in iodec.v; line 5 is free
         .irq_lines({rtc_irq, 1'b0, ext_irq[3], timer1_irq, ext_irq[2], kbd_irq, ext_irq[1],
                     uart1_irq, ext_irq[0], uart_irq, 1'b0, eth_irq, timer0_irq, audio_irq,

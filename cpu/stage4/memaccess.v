@@ -25,10 +25,10 @@
 // d_addr, so the bus, the cache and the I/O always see an aligned address.
 //
 // ---------------------------------------------------------------- the memory bus
-// d_sel is 1 while a load or store is in x_*. The handshake is the cache's: the inputs
-// are held until d_ready is 1; that tick ends the access and, for a load, d_rdata is
-// valid in it. Stage 4 holds stage 3 with stall = d_sel & ~d_ready, so x_* (and so
-// the bus's inputs) stay put. d_addr is the whole 32-bit address: the bus decodes it.
+// d_sel is 1 while a load or store is in x_* (or the store buffer holds one, below).
+// The handshake is the cache's: the inputs are held until d_ready is 1; that tick ends
+// the access and, for a load, d_rdata is valid in it. While a load waits, stage 4 holds
+// stage 3 (stall), so x_* (and so the bus's inputs) stay put. d_addr is the whole 32-bit address: the bus decodes it.
 // Stage 4 has priority over stage 1 on the bus.
 //
 // A store puts the byte or halfword in every lane of d_wdata and picks the lanes
@@ -44,8 +44,28 @@
 //
 // ---------------------------------------------------------------- timing
 // A cache hit or a block RAM access takes 2 ticks (d_ready 1 tick after d_sel), so
-// each load or store stalls the pipeline for at least 1 tick; a cache miss for the
-// burst(s) as well, the I/O for as long as it takes, a fetch going on for its line.
+// each load stalls the pipeline for at least 1 tick; a cache miss for the burst(s)
+// as well, the I/O for as long as it takes, a fetch going on for its line.
+//
+// ---------------------------------------------------------------- the store buffer
+// (2026-12-11) A store to memory (the SDRAM or the block RAM: not to the I/O, whose
+// order with loads matters) does not wait for the bus: stage 4 takes it into the
+// store buffer (one entry: sb_addr, sb_be, sb_wdata) and goes on at once. The buffer
+// writes it on the bus by itself. In the store's own tick the bus already sees it
+// (from x_*), from the next tick on from the buffer, the same values: so the access
+// starts at once and is held until d_ready, as the handshake wants (no slave answers
+// in the first tick of an access, so the store never ends in its own tick).
+//   - a store while the buffer is full waits for it (it is written in a tick or so)
+//   - a load of a word the buffer holds, all of whose bytes the buffer has: it takes
+//     them from the buffer (forwarded), no bus, no wait
+//   - any other load, and a store to the I/O, waits until the buffer is empty, then
+//     goes to the bus as before: so memory sees the accesses in program order
+// Fetch: stage 4 (the buffer too) has the bus before fetch, so a line fetch asked for
+// after a store reads it. Nothing after stage 4 can take a store back, so a store in
+// the buffer always happens.
+//
+// stall comes from registers (x_*, sb_valid, the forward compare) and d_ready, which
+// only enters at the end as before: stall = early | (wants_bus & ~d_ready).
 
 module memaccess (
     input  wire        clk,
@@ -76,6 +96,17 @@ module memaccess (
     input  wire [31:0] d_rdata,
     input  wire        d_ready,
 
+    // for the performance counters (../perf.v): in this tick
+    output wire        p_load,         // a load ends (or is forwarded)
+    output wire        p_store,        // a store ends here (into the buffer, or to the I/O)
+    output wire        p_fwd,          // a load forwarded from the store buffer
+    output wire        p_sbwait,       // stage 4 waits for the store buffer
+
+    // for the cache's early tag: the access in x_* that waits behind the store buffer
+    // (it goes to the bus next)
+    output wire        q_wait,
+    output wire [31:0] q_addr,
+
     // to stage 5, writeback
     output reg         m_valid,
     output reg         m_wen,
@@ -87,40 +118,89 @@ module memaccess (
 );
     localparam [1:0] BYTE = 2'b00, HALF = 2'b01;
 
-    assign d_sel  = x_valid & (x_load | x_store);
-    assign d_we   = x_store;
-    assign d_addr = (x_size == BYTE) ? x_addr :
-                    (x_size == HALF) ? {x_addr[31:1], 1'b0} : {x_addr[31:2], 2'b00};
-    assign stall    = d_sel & ~d_ready;
-
-    // ================================================================ the store lanes
+    // ================================================================ the access in x_*
+    wire [31:0] a_addr = (x_size == BYTE) ? x_addr :
+                         (x_size == HALF) ? {x_addr[31:1], 1'b0} : {x_addr[31:2], 2'b00};
+    reg  [31:0] a_wdata;
+    reg  [3:0]  a_be;                   // the bytes: of a store, and of a load (to forward)
     always @* begin
         case (x_size)
         BYTE: begin
-            d_wdata = {4{x_wdata[7:0]}};
-            d_be    = 4'b0001 << x_addr[1:0];
+            a_wdata = {4{x_wdata[7:0]}};
+            a_be    = 4'b0001 << x_addr[1:0];
         end
         HALF: begin
-            d_wdata = {2{x_wdata[15:0]}};
-            d_be    = x_addr[1] ? 4'b1100 : 4'b0011;
+            a_wdata = {2{x_wdata[15:0]}};
+            a_be    = x_addr[1] ? 4'b1100 : 4'b0011;
         end
         default: begin
-            d_wdata = x_wdata;
-            d_be    = 4'b1111;
+            a_wdata = x_wdata;
+            a_be    = 4'b1111;
         end
         endcase
     end
 
+    // ================================================================ the store buffer
+    reg         sb_valid;
+    reg  [31:0] sb_addr;                // aligned, as d_addr
+    reg  [3:0]  sb_be;
+    reg  [31:0] sb_wdata;               // in its lanes, as d_wdata
+
+    wire to_io   = (x_addr[31:16] == 16'hFFFF);
+    wire st_buf  = x_valid & x_store & ~to_io;                 // a store for the buffer
+    wire ld      = x_valid & x_load;
+    wire st_io   = x_valid & x_store &  to_io;
+    // a load the buffer can answer: the same word, every byte it reads in the buffer
+    wire fwd     = ld & sb_valid & (sb_addr[31:2] == x_addr[31:2]) & ((a_be & ~sb_be) == 4'h0);
+    // an access of x_* that goes to the bus itself: a load not forwarded, a store to the I/O
+    wire on_bus  = (ld & ~fwd) | st_io;
+
+    // the bus: the buffer's store while it has one, else the access in x_*
+    assign d_sel   = sb_valid | (x_valid & (x_load | x_store));
+    assign d_we    = sb_valid | x_store;
+    assign d_addr  = sb_valid ? sb_addr : a_addr;
+    always @* begin
+        d_wdata = sb_valid ? sb_wdata : a_wdata;
+        d_be    = sb_valid ? sb_be    : a_be;
+    end
+
+    // stage 4 holds x_*: a store while the buffer is full; a load or I/O store while the
+    // buffer is full, or until its own access ends
+    assign stall = (st_buf & sb_valid) | (on_bus & (sb_valid | ~d_ready));
+
+    always @(posedge clk)
+        if (reset)
+            sb_valid <= 1'b0;
+        else if (sb_valid) begin
+            if (d_ready) sb_valid <= 1'b0;                     // written
+        end else if (st_buf) begin                             // taken, the access begun
+            sb_valid <= 1'b1;
+            sb_addr  <= a_addr;
+            sb_be    <= a_be;
+            sb_wdata <= a_wdata;
+        end
+
+    assign q_wait   = sb_valid & (st_buf | on_bus);
+    assign q_addr   = a_addr;
+
+    assign p_load   = ld & ~stall;
+    assign p_store  = x_valid & x_store & ~stall;
+    assign p_fwd    = fwd;
+    assign p_sbwait = stall & sb_valid;
+
     // ================================================================ the load lane
-    wire [7:0]  lbyte = d_rdata >> {x_addr[1:0], 3'b000};
-    wire [15:0] lhalf = x_addr[1] ? d_rdata[31:16] : d_rdata[15:0];
+    // the word read: from the bus, or forwarded from the store buffer (the lanes the
+    // load reads hold its bytes: fwd asks for all of them)
+    wire [31:0] rword = fwd ? sb_wdata : d_rdata;
+    wire [7:0]  lbyte = rword >> {x_addr[1:0], 3'b000};
+    wire [15:0] lhalf = x_addr[1] ? rword[31:16] : rword[15:0];
 
     reg [31:0] loaded;
     always @* begin
         case (x_size)
         BYTE:    loaded = {{24{x_signed & lbyte[7]}},  lbyte};
         HALF:    loaded = {{16{x_signed & lhalf[15]}}, lhalf};
-        default: loaded = d_rdata;
+        default: loaded = rword;
         endcase
     end
 

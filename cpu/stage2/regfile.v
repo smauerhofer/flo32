@@ -3,6 +3,11 @@
 //   r0 .. r31   32 general registers of 32 bits; r0 is a normal register
 //   T, S, R, L  4 special registers of 32 bits, used by special opcodes only
 //
+// r0 .. r31 are in block RAM (2026-12-12, taken over from flo64), no longer in LUT
+// memory (32 RAM16SDP4, which the chip builds of its LUTs: room for the store buffer).
+// The selectors, the ports and what a read returns are as before; only the timing of
+// the read address changes (below).
+//
 // ---------------------------------------------------------------- register selectors
 // A register is selected with 6 bits:
 //
@@ -10,50 +15,54 @@
 //   bits 4..0  the register, 0 .. 31       the special register, all 5 bits:
 //                                            00000 T, 00001 S, 00010 R, 00011 L
 //                                            (here, in the register file);
-//                                            00100 PSP, 00101 RSP, 00110 FP,
-//                                            00111 PC, 01000 TMPL, 01001 TMPH,
-//                                            01010 ST
-//                                            (in stage 3 and fetch, not here)
+//                                            the others are in stage 3 and fetch
 //
-// So two selectors name the same register exactly when they are equal. A special
-// selector with bits 4..2 not 000 is not a register of this file: it is never written
-// here and reads as 0 (decode does not use it for a read: stage 3 has the register).
+// A special selector with bits 4..2 not 000 is not a register of this file: it is never
+// written here and reads as 0.
 //
 // ---------------------------------------------------------------- the ports
-// Two read ports, A and B, for decode: give a selector, the value comes back in the
-// same tick (a read without a clock). Two write ports for writeback, written at the
-// rising edge:
+// Two read ports, A and B, for decode, and two write ports for writeback, written at
+// the rising edge:
 //
 //   W    any register (6-bit selector), when w_en is 1
-//   W2   a special register only (w2_sel: 00 = T, 01 = S, 10 = R, 11 = L), when
-//        w2_en is 1: the second register of an instruction that writes two, such as
-//        DROP (S from memory on W, T on W2)
+//   W2   a special register only (w2_sel: 00 = T, 01 = S, 10 = R, 11 = L), when w2_en
 //
-// When W and W2 write the same register in the same tick, W wins (an instruction
-// should not do that).
+// When W and W2 write the same register in the same tick, W wins.
 //
-// When writeback writes a register in the same tick decode reads it, decode gets the
-// new value (w_data, or w2_data), not the old one: the instruction in decode must see the result
-// of the one leaving writeback.
+// ---------------------------------------------------------------- block RAM
+// A block RAM reads at the clock edge: the address goes in at the edge, the word comes
+// out after it. Decode already works the read selectors out a tick early (its
+// pre-decode) and keeps them in registers, d_a_sel and d_b_sel. So decode gives this
+// file both: a_sel / b_sel, the selector of the instruction in decode now (d_a_sel),
+// and a_nsel / b_nsel, the one d_a_sel will take at the next edge. The block RAM reads
+// a_nsel at the edge, and in the tick after it a_sel is that selector and the word is
+// there. A block RAM is read every tick, also while decode holds (then a_nsel = a_sel).
 //
-// T, S, R and L are also always on the outputs t, s, r and l (with the same rule:
-// while one is written, its output shows the new value), for the parts of the
-// processor that use them directly.
+// What the block RAM gives is the register as it was at the edge. Two writes are not in
+// it yet, and are passed through instead:
 //
-// On the GW2AR r0 .. r31 become LUT memory (shadow RAM): one copy for each read port,
-// both written together. They are not cleared by reset; they start at 0 when the FPGA
-// is loaded. reset clears T, S, R and L to 0.
+//   - a write in this tick (w_data): as in flo32, decode sees the value being written;
+//   - a write at the edge of the read itself (the block RAM reads the old word then):
+//     at that edge byp_a notes that w_sel was a_nsel, and w_q keeps w_data.
+//
+// Each read port has its own copy of r0 .. r31 (two block RAMs of 32 x 32 bits each,
+// written together): 2 BSRAM blocks in all (each 512 x 32; only 32 words used). They
+// start at 0 when the FPGA is loaded, and reset does not clear them. reset clears T,
+// S, R and L. T, S, R, L stay in flip-flops: they are also always on the outputs t, s,
+// r, l.
 
 module regfile (
     input  wire        clk,
     input  wire        reset,          // synchronous, active high: T, S, R, L to 0
 
-    // read port A
+    // read port A: a_sel now, a_nsel at the next edge (the block RAM's address)
     input  wire [5:0]  a_sel,
+    input  wire [5:0]  a_nsel,
     output wire [31:0] a_data,
 
     // read port B
     input  wire [5:0]  b_sel,
+    input  wire [5:0]  b_nsel,
     output wire [31:0] b_data,
 
     // write port W
@@ -77,21 +86,39 @@ module regfile (
         here = !sel[5] | (sel[4:2] == 3'b000);
     endfunction
 
-    // a write on port W that this file takes
     wire w_here = w_en && here(w_sel);
+    wire w_file = w_en && !w_sel[5];                   // a write to r0 .. r31
 
     // ================================================================ r0 .. r31
-    reg [31:0] regs [0:31];
+    // two copies, one for each read port: a read and a write port each
+    (* ram_style = "block" *) reg [31:0] regs_a [0:31];
+    (* ram_style = "block" *) reg [31:0] regs_b [0:31];
 
     integer i;
-    initial for (i = 0; i < 32; i = i + 1) regs[i] = 32'h0;
+    initial for (i = 0; i < 32; i = i + 1) begin regs_a[i] = 32'h0; regs_b[i] = 32'h0; end
 
-    always @(posedge clk)
-        if (w_en && !w_sel[5]) regs[w_sel[4:0]] <= w_data;
+    reg [31:0] ram_a, ram_b;                           // the words read at the edge
+    always @(posedge clk) begin
+        if (w_file) regs_a[w_sel[4:0]] <= w_data;
+        ram_a <= regs_a[a_nsel[4:0]];
+    end
+    always @(posedge clk) begin
+        if (w_file) regs_b[w_sel[4:0]] <= w_data;
+        ram_b <= regs_b[b_nsel[4:0]];
+    end
+
+    // the write at the edge of the read, which the block RAM does not show yet
+    reg        byp_a, byp_b;
+    reg [31:0] w_q;
+    always @(posedge clk) begin
+        byp_a <= w_file && (w_sel[4:0] == a_nsel[4:0]);
+        byp_b <= w_file && (w_sel[4:0] == b_nsel[4:0]);
+        w_q   <= w_data;
+    end
+    wire [31:0] file_a = byp_a ? w_q : ram_a;
+    wire [31:0] file_b = byp_b ? w_q : ram_b;
 
     // ================================================================ T, S, R, L
-    // four registers (an array of registers would be a memory to yosys, which it then
-    // has to take apart again: a warning)
     wire [31:0] special [0:3];         // 0 = T, 1 = S, 2 = R, 3 = L
 
     // W2 first, then W: W wins when both write the same one
@@ -109,10 +136,9 @@ module regfile (
 
     // ================================================================ reading
     // what is stored, then the value being written passed through (W before W2)
-    // (0 for a special selector that is not here)
-    wire [31:0] a_stored = !a_sel[5] ? regs[a_sel[4:0]] :
+    wire [31:0] a_stored = !a_sel[5] ? file_a :
                            here(a_sel) ? special[a_sel[1:0]] : 32'h0;
-    wire [31:0] b_stored = !b_sel[5] ? regs[b_sel[4:0]] :
+    wire [31:0] b_stored = !b_sel[5] ? file_b :
                            here(b_sel) ? special[b_sel[1:0]] : 32'h0;
 
     wire [5:0] w2_full = {1'b1, 3'b000, w2_sel};   // W2's selector as 6 bits

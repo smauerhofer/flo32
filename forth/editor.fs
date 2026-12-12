@@ -3,6 +3,7 @@
 //
 //   VOCABULARY ALSO ONLY ORDER ...   word lists and the search order (FORTH 2012)
 //   [IF] [ELSE] [THEN] [DEFINED] [UNDEFINED]   conditional text (FORTH 2012)
+//   PERF-START PERF-STOP PERF@ .PERF PERF   the processor's performance counters
 //   TIME@ TIME! .TIME   the time of day clock (CLOCK, counted by the frame interrupt)
 //   DATE@ DATE! .DATE TIME&DATE   the date (DAYS, + 1 at midnight)
 //   RTC-LOAD RTC@ RTC! .RTC I2C-...   the real-time clock (a DS3231 on I2C) that keeps
@@ -287,6 +288,51 @@ $FFFF2000 CONSTANT SAMPLE-RAM
 // T1-WAIT ( -- ) wait until a period of timer 1 has passed (a steady loop: T1-START
 // once, then T1-WAIT each round); the other tasks run meanwhile
 : T1-WAIT ( -- )  BEGIN PAUSE T1? UNTIL ;
+
+// ================================================================ the performance counters
+// The processor counts its ticks and what the pipeline does in them (../cpu/perf.v).
+// Each tick is one of: STEPS, an instruction goes on; MEMWAIT, stage 4 holds (a load,
+// the I/O, the store buffer); LUWAIT, an instruction waits for a load before it; and
+// EMPTY, execute has nothing (after a jump, while fetch reads a line). PERF runs a word
+// and shows where its ticks went. It counts the whole machine: the interrupts and the
+// other tasks too.
+
+// PERF-IO ( -- a ) the performance counters: +0 CTRL (bit 0 RUN; write bit 1 = 1:
+// clear), +4 TICKS, +8 STEPS, +12 MEMWAIT, +16 LUWAIT, +20 EMPTY, +24 JUMPS, +28 LOADS,
+// +32 STORES, +36 FORWARDS, +40 SBWAIT
+$FFFF0C00 CONSTANT PERF-IO
+// PERF-START ( -- ) every counter to 0, and counting
+: PERF-START ( -- )  3 PERF-IO ! ;
+// PERF-STOP ( -- ) stop counting; the counts stay (PERF@, .PERF)
+: PERF-STOP ( -- )  0 PERF-IO ! ;
+// PERF@ ( n -- u ) counter n: 1 TICKS, 2 STEPS, 3 MEMWAIT, 4 LUWAIT, 5 EMPTY, 6 JUMPS,
+// 7 LOADS, 8 STORES, 9 FORWARDS (loads answered by the store buffer), 10 SBWAIT (ticks
+// of MEMWAIT spent waiting for the store buffer)
+: PERF@ ( n -- u )  CELLS PERF-IO + @ ;
+// (PERF.) ( n -- ) counter n, right-aligned in 12 columns
+: (PERF.) ( n -- )  PERF@ 12 U.R ;
+// (PERF%) ( n -- ) counter n as a share of TICKS: "  12.3 %"
+: (PERF%) ( n -- )
+    PERF@ 1000 UM*  1 PERF@ 1 MAX  UM/MOD NIP
+    10 /MOD 6 U.R  [CHAR] . EMIT  [CHAR] 0 + EMIT  ."  %" ;
+// .PERF ( -- ) the counts, the waits as shares of the ticks, and the ticks a step
+: .PERF ( -- )
+    CR ." TICKS    " 1 (PERF.)
+    CR ." STEPS    " 2 (PERF.) 2 (PERF%)
+    ."    " 1 PERF@ 100 UM*  2 PERF@ 1 MAX  UM/MOD NIP
+    100 /MOD 0 U.R  [CHAR] . EMIT  10 /MOD [CHAR] 0 + EMIT [CHAR] 0 + EMIT
+    ."  ticks a step"
+    CR ." MEMWAIT  " 3 (PERF.) 3 (PERF%)
+    CR ."  SBWAIT  " 10 (PERF.) 10 (PERF%) ."   (of MEMWAIT: the store buffer)"
+    CR ." LUWAIT   " 4 (PERF.) 4 (PERF%)
+    CR ." EMPTY    " 5 (PERF.) 5 (PERF%)
+    CR ." JUMPS    " 6 (PERF.)
+    CR ." LOADS    " 7 (PERF.)
+    CR ." FORWARDS " 9 (PERF.) ."   (loads from the store buffer)"
+    CR ." STORES   " 8 (PERF.) ;
+// PERF ( i*x xt -- j*x ) run xt with the counters, then show them (.PERF): e.g.
+// ' WORDS PERF, or 1300 ' LOAD PERF
+: PERF ( i*x xt -- j*x )  PERF-START EXECUTE PERF-STOP .PERF ;
 
 // ================================================================ the second serial port
 // A second serial port, 3.3 V TTL on the header: RX on pin 20 (LED5's), TX on pin 26

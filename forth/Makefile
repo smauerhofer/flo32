@@ -67,7 +67,7 @@ WAIT    ?= 30
 COMP     = ../computer
 OS_FLASH = 0x400000
 
-CPU = ../cpu/cpu.v ../cpu/irqc.v \
+CPU = ../cpu/cpu.v ../cpu/irqc.v ../cpu/perf.v \
       ../cpu/stage1/fetch.v ../cpu/stage1/pc.v ../cpu/stage1/irq_sequence.v \
       ../cpu/stage2/decode.v ../cpu/stage2/decoder.v ../cpu/stage2/regfile.v \
       ../cpu/stage2/sequencer.v \

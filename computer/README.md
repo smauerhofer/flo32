@@ -68,6 +68,7 @@ come from `../toolchain/bin`.
 | `FFFF_0900` | the real-time clock's I2C bus: +0 CMD, +4 STATUS (bit 0 SECF, 1 SQW, 2 BUSY, 3 NAK, 15..8 RX), +8 DIV, +12 SECS, +16 CTRL (bit 0 SECIE) (`../rtc/i2c.v`; see below) |
 | `FFFF_0A00` | the four interrupt inputs on LED0 .. LED3's pins: +0 PINS, +4 FLAGS, +8 CTRL (`../extint/extint.v`; see below) |
 | `FFFF_0B00` | microSD: +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE (`../sdcard/sdcard.v`) |
+| `FFFF_0C00` | performance counters: +0 CTRL (bit 0 RUN, write bit 1 = clear), +4 TICKS, +8 STEPS, +12 MEMWAIT, +16 LUWAIT, +20 EMPTY, +24 JUMPS, +28 LOADS, +32 STORES, +36 FORWARDS, +40 SBWAIT (`../cpu/perf.v`, in `iodec.v`) |
 | `FFFF_1000 - FFFF_17FF` | Ethernet's receive window: the oldest frame kept, its status word at `1000`, the frame from `1004` (read only) |
 | `FFFF_1800 - FFFF_1FFF` | Ethernet's send window: the frame to send next (write only) |
 | `FFFF_2000 - FFFF_2FFF` | the sound's sample memory (write only), 512 samples a bank: stereo, bank 0 at `2000`, bank 1 at `2800`, a stereo sample a word (32-bit stores); mono, bank 0 at `2000`, bank 1 at `2400`, two to a word |

@@ -5,6 +5,11 @@
 #   make test-iodec the I/O decoder's board registers and the buttons (iodec_tb.v)
 #   make boot       only the boot loader: build/boot.hex (and boot.lst, boot.map)
 #   make board      synthesize, place and route, pack: build/top.fs
+#   make board PERF=1
+#                   the same with the performance counters (../cpu/perf.v: about 300
+#                   LUTs, which the nearly full chip may not have; without them, the
+#                   default, their registers read 0). Make clean first when switching,
+#                   so it is synthesized again
 #   make flash      send it to the board (into its SRAM: gone after power-off)
 #   make burn       write it into the board's flash (stays)
 #   make os-burn    write the operating system (OS_IMG: FORTH, ../forth/build/forth.img,
@@ -38,6 +43,7 @@ BUILD   ?= build
 DEVICE   = GW2AR-LV18QN88C8/I7
 FAMILY   = GW2A-18C
 FREQ     = 42
+PERF    ?= 0
 TOOLS   ?= ../toolchain/bin
 AS       = $(TOOLS)/flo32as
 LD       = $(TOOLS)/flo32ld
@@ -54,7 +60,7 @@ PYTHON  ?= python
 # boot-serial: how long to wait for the boot loader to ask for the image (s)
 WAIT    ?= 30
 
-CPU = ../cpu/cpu.v ../cpu/irqc.v \
+CPU = ../cpu/cpu.v ../cpu/irqc.v ../cpu/perf.v \
       ../cpu/stage1/fetch.v ../cpu/stage1/pc.v ../cpu/stage1/irq_sequence.v \
       ../cpu/stage2/decode.v ../cpu/stage2/decoder.v ../cpu/stage2/regfile.v \
       ../cpu/stage2/sequencer.v \
@@ -109,7 +115,7 @@ $(BUILD)/computer_tb.vvp: computer_tb.v $(COMPUTER) $(MODELS)
 test-iodec: $(BUILD)/iodec_tb.vvp
 	cd $(BUILD) && vvp iodec_tb.vvp
 
-$(BUILD)/iodec_tb.vvp: iodec_tb.v iodec.v ../cpu/irqc.v
+$(BUILD)/iodec_tb.vvp: iodec_tb.v iodec.v ../cpu/irqc.v ../cpu/perf.v
 	mkdir -p $(BUILD)
 	iverilog -g2005 -s iodec_tb -o $@ $^
 
@@ -121,6 +127,7 @@ board: $(BUILD)/top.fs
 # find legal placement"). Without them: 77 % of the LUTs, and it places and routes.
 $(BUILD)/top.json: $(BOARD) $(DATA)
 	cd $(BUILD) && yosys -q -l synth.log -p "read_verilog $(addprefix ../,$(BOARD)); \
+		chparam -set PERF $(PERF) computer; \
 		synth_gowin -top top -nowidelut -json top.json"
 
 $(BUILD)/top_pnr.json: $(BUILD)/top.json top.cst

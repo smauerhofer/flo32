@@ -3,7 +3,7 @@
 //
 //   make test-iodec
 // or by hand:
-//   iverilog -g2005 -s iodec_tb -o iodec_tb.vvp iodec_tb.v iodec.v ../cpu/irqc.v
+//   iverilog -g2005 -s iodec_tb -o iodec_tb.vvp iodec_tb.v iodec.v ../cpu/irqc.v ../cpu/perf.v
 //   vvp iodec_tb.vvp
 //
 // DEBOUNCE is 4 here (16 ticks), so a press takes a few ticks, not 12.5 ms.
@@ -34,6 +34,7 @@ module iodec_tb;
     wire [7:0]  irq_num;
 
     iodec #(.DEBOUNCE(DB)) dut (
+        .perf_ev(9'h0),
         .clk(clk), .reset(reset),
         .io_sel(io_sel), .io_we(io_we), .io_be(io_be), .io_addr(io_addr),
         .io_wdata(io_wdata), .io_rdata(io_rdata), .io_ready(io_ready),

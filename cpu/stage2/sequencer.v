@@ -2,7 +2,10 @@
 //
 //   Most instructions are one pass through the pipeline. A few are issued by decode
 //   as several steps, one after the other, each one pass: ROT (0x0E), DROT (0x0F),
-//   LPUSH (0x34) and LPOP (0x35) as two, CONS (0x31) as four. The sequencer counts the steps: d_step = 0 for the
+//   LPUSH (0x34) and LPOP (0x35) as two, CONS (0x31) as four; since 2026-12-12 (as
+//   flo64) also ABS (0x89 with byte 1 bits 7..6 = 00), MIN2 .. MAXU2 (0xA0 .. 0xA3)
+//   and MIN3 .. MAXU3 (0xE0 .. 0xE3) as two: a compare, then a select (../isa.md).
+//   The sequencer counts the steps: d_step = 0 for the
 //   first, 1 for the second, and so on.
 //
 // ---------------------------------------------------------------- how
@@ -39,6 +42,7 @@ module sequencer (
     // from fetch
     input  wire        f_valid,
     input  wire [7:0]  f_opcode,       // the first byte of f_instr
+    input  wire [7:0]  f_byte1,        // its second byte (ABS is 0x89 with bits 7..6 = 00)
 
     input  wire        hold,           // stage 3 does not take an instruction now
 
@@ -49,8 +53,12 @@ module sequencer (
     localparam [7:0] ROT = 8'h0E, DROT = 8'h0F, CONS = 8'h31, LPUSH = 8'h34, LPOP = 8'h35;
 
     // the number of the last step of the instruction in f_*
+    // ABS (0x89, byte 1 bits 7..6 = 00), MIN2 .. MAXU2 (0xA0 .. 0xA3), MIN3 .. MAXU3
+    // (0xE0 .. 0xE3): a compare, then a select (2026-12-12, as flo64)
+    wire two_sel = ((f_opcode == 8'h89) & (f_byte1[7:6] == 2'b00)) |
+                   ((f_opcode & 8'hFC) == 8'hA0) | ((f_opcode & 8'hFC) == 8'hE0);
     wire [1:0] last = (f_opcode == ROT) | (f_opcode == DROT) |
-                      (f_opcode == LPUSH) | (f_opcode == LPOP)  ? 2'd1 :
+                      (f_opcode == LPUSH) | (f_opcode == LPOP) | two_sel ? 2'd1 :
                       (f_opcode == CONS)                     ? 2'd3 : 2'd0;
 
     assign d_last = (d_step == last);

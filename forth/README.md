@@ -149,6 +149,7 @@ pins are the interrupt inputs).
 | the system's variables (vocabulary SYSTEM) | `CONTEXT #ORDER CURRENT VOC-LINK DICT-LIMIT! LISP-LIMIT! FORTH-HEAP LISP-HEAP` |
 | the frames, the clock (COMPUTER) | `FRAMES JIFFIES CLOCK CLOCK-JIFFY VSYNC-RATE DAYS TIME@ TIME! .TIME DATE@ DATE! .DATE TIME&DATE DAYS>DATE DATE>DAYS .STAMP` |
 | the timers (COMPUTER) | `MILLIS MS CPU-HZ CYCLES T1-START T1-STOP T1? T1-WAIT` |
+| the performance counters (COMPUTER) | `PERF PERF-START PERF-STOP PERF@ .PERF PERF-IO` |
 | the second serial port (COMPUTER) | `UART1-OPEN UART1-CLOSE UART1-BAUD UART1-KEY? UART1-KEY UART1-EMIT UART1-TYPE UART1-CR UART1-FLUSH UART1-STATUS UART1-LOST UART1-TERM` (RX pin 20, TX pin 26; received on interrupt line 8, vector 24, into a 1 KB queue) |
 | buttons and interrupt inputs (COMPUTER) | `BUTTONS@ BUTTON? S1-BUTTON S1-RESET EXT@ EXT? EXT-MODE EXT-IRQ EXT-FILTER EXT-CTRL!` |
 | the sound (COMPUTER) | `SOUND-ON SOUND-OFF SOUND-TO SOUND-OUT SPEAKER HDMI STEREO MONO STEREO? LOUDNESS SAMPLE-RATE TONE TONE? NOTE BEEP SAMPLE SAMPLE2`; the banks: `SND-START SND-STOP SND-PUT SND-PUT2 SND-WAIT SND-ROOM SND-EMPTY? SND-UNDER SND-VARS` |
@@ -384,6 +385,18 @@ one has passed since it last asked, `T1-WAIT` waits for the next one (a loop tha
 runs at a steady rate), `T1-STOP`.
 
     > 500000 T1-START  : TICK 10 0 DO [CHAR] . EMIT T1-WAIT LOOP ;  TICK
+
+**The performance counters** (`../cpu/perf.v`). The processor counts its ticks and
+where they go: `STEPS` (an instruction went on), `MEMWAIT` (stage 4 held: a load, the
+I/O, the store buffer; `SBWAIT` the part for the store buffer), `LUWAIT` (waiting for
+a load just before), `EMPTY` (execute had nothing: after a jump, while fetch reads a
+line), which add up to `TICKS`; and `JUMPS`, `LOADS`, `STORES`, `FORWARDS` (loads
+answered by the store buffer). `PERF` ( xt -- ) runs a word and shows them, with the
+ticks a step; `PERF-START`, `PERF-STOP`, `n PERF@`, `.PERF` by hand. They count the
+whole machine, interrupts and other tasks too.
+
+    > ' WORDS PERF
+    > PERF-START 1300 LOAD PERF-STOP .PERF
 
 **Buttons.** (The board's LEDs are gone: their pins are the interrupt inputs, `EXT@`
 `EXT?` `EXT-MODE` `EXT-IRQ` `EXT-FILTER` `EXT-CTRL!`.) `BUTTONS@` the buttons

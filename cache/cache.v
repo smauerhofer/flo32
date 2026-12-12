@@ -87,12 +87,14 @@
 // before S_CHECK, and cpu_ready comes from registers (hit_q, wtw_q): the tag RAM's
 // slow output (2.3 ns) and the compare are off the processor's critical path, and a
 // hit still takes 2 ticks. For that the tag RAM must have read the access's line at
-// the edge where cpu_sel came: before the access was there. So while the cache is
-// not starting an access (anything but S_IDLE with cpu_sel), the tag RAM reads the
+// the edge where cpu_sel came: before the access was there. So while no access is
+// going on, or the one going on ends in this tick (cpu_ready), the tag RAM reads the
 // line of the access that comes next, as the bus guesses it (hint_addr: stage 3's
-// load or store, or what fetch will ask for: see membus.v). In S_IDLE with cpu_sel
+// load or store, or what fetch will ask for: see membus.v); while an access is still
+// going on (S_IDLE, a miss, a flush of the pending line, ...) it reads that one's. In S_IDLE with cpu_sel
 // the tag that came out is used only if it is the access's line (rd_q, the index the
-// RAM read, is the access's index) and was not written at that edge (rd_wr_q).
+// RAM read, is the access's index); if that line's tag was written at that edge
+// (rd_wr_q: a write hit just before), the value written (wd_q) is used instead.
 // If the guess was wrong, S_CHECK answers nothing and goes back to S_IDLE (the tag
 // RAM reads the access's own line meanwhile), and the next S_IDLE gets it right: 2
 // ticks more for that access. After a miss the line comes in with S_FILL, which marks
@@ -256,17 +258,26 @@ module cache #(
 
     // ---- the hit a tick early (see timing): worked out in S_IDLE with cpu_sel
     reg [INDEX_BITS-1:0] rd_q;             // the index the tag RAM read at the last edge
-    reg                  rd_wr_q;          // ... and it was written at that edge
+    reg                  rd_wr_q;          // ... and it was written at that edge,
+    reg  [TAG_BITS+1:0]  wd_q;             // ... with this (then it is the tag, not tag_q)
     reg                  filled_q;         // S_FILL has just brought the access's line in
     reg                  hit_q, wtw_q;     // in S_CHECK: the hit, the write-through wait
-    wire [TAG_BITS-1:0]  e_tag  = tag_q[TAG_BITS-1:0];
-    wire                 e_ok   = (rd_q == index) & ~rd_wr_q;
-    wire                 e_hit  = filled_q | (e_ok & tag_q[TAG_BITS+1] & (e_tag == tag));
+    // a write hit rewrites its line's tag in S_CHECK, at the edge where the tag RAM
+    // reads the next access's line: the same line when the next store goes there too.
+    // What the RAM gives then is not sure, so the tag is the one written (wd_q).
+    wire [TAG_BITS+1:0]  e_word = rd_wr_q ? wd_q : tag_q;
+    wire [TAG_BITS-1:0]  e_tag  = e_word[TAG_BITS-1:0];
+    wire                 e_ok   = (rd_q == index);
+    wire                 e_hit  = filled_q | (e_ok & e_word[TAG_BITS+1] & (e_tag == tag));
     wire                 e_wtw  = cpu_we & through_now & wc_valid & (wc_addr != cpu_addr[22:4]);
     wire                 start  = (state == S_IDLE) & cpu_sel & ~wc_due;   // S_CHECK next
     // S_CHECK with the hit not known early: go back to S_IDLE, read the own line
     wire                 retry  = (state == S_CHECK) & cpu_sel & ~hit_q;
-    assign own_line = ((state == S_IDLE) & cpu_sel) | retry;
+    // The tag RAM reads the access's own line as long as there is one that does not
+    // end in this tick (S_IDLE, a retry, a write that waits, a miss with its flush,
+    // eviction and fill): it comes back to S_IDLE and needs its tag there. Only when
+    // no access is going on, or it ends now (cpu_ready, from registers), the guess.
+    assign own_line = cpu_sel & ~cpu_ready;
 
     // In S_CHECK, hit_q = 1 means hit = 1 (the same tag, read at the same index, not
     // written since); hit_q = 0 with hit = 1 is a guess that went wrong: try again.
@@ -319,6 +330,7 @@ module cache #(
     always @(posedge clk) begin
         rd_q     <= rd_index;
         rd_wr_q  <= tag_we & (tag_wa == rd_index);
+        wd_q     <= tag_wd;
         hit_q    <= start & e_hit;
         wtw_q    <= start & e_wtw;
         filled_q <= (state == S_FILL) & mem_ack;

@@ -1,6 +1,6 @@
 # flo32 FORTH word reference
 
-Every word, 812 in all, by vocabulary: FORTH (369), COMPUTER (230), EDITOR (102), FILE (74), ROOT (11), SYSTEM (26).
+Every word, 820 in all, by vocabulary: FORTH (369), COMPUTER (238), EDITOR (102), FILE (74), ROOT (11), SYSTEM (26).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `editor.fs` and `source/file.fb` (the words written in
@@ -394,7 +394,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## COMPUTER
 
-230 words.
+238 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -406,6 +406,8 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `(EXT-CTRL)` | `( x mask k -- )` | F | the bits of mask in input k's 4 bits of CTRL to x's |
 | `(HOUR>)` | `( x -- hour )` | F | the DS3231's hours register as 0 .. 23 (24-hour mode, or 12-hour with AM / PM) |
 | `(I2C)` | `( cmd -- status )` | F | a command to the I2C bus (CMD); waits until it is done |
+| `(PERF%)` | `( n -- )` | F | counter n as a share of TICKS: "  12.3 %" |
+| `(PERF.)` | `( n -- )` | F | counter n, right-aligned in 12 columns |
 | `(PMASK)` | `( mask colour row p -- )` | F | the pixels of a row of pattern p in the colour: those whose bit is 1 in mask, bit 15 the column 0 |
 | `(PROW)` | `( a n row p -- )` | F | a row of pattern p from the string a n: # white (1), + black (16), anything else left as it is |
 | `(RTC-BUF!)` | `( sec min hour day month year -- )` | F | a time and a date into RTC-BUF, as the DS3231's registers 0 .. 6 (24-hour mode; the day of the week 1 Monday .. 7 Sunday; the years 2000 .. 2199) |
@@ -420,6 +422,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `.00` | `( u -- )` | F | u in two decimal digits (with a leading 0) |
 | `.0R` | `( u w -- )` | F | u in w decimal digits, with leading 0s |
 | `.DATE` | `( -- )` | F | the date: yyyy-mm-dd |
+| `.PERF` | `( -- )` | F | the counts, the waits as shares of the ticks, and the ticks a step |
 | `.RTC` | `( -- )` | F | the DS3231's date, time and temperature: yyyy-mm-dd hh:mm:ss tt C |
 | `.STAMP` | `( secs -- )` | F | a time stamp (the seconds since 2020-01-01): yyyy-mm-dd hh:mm |
 | `.TIME` | `( -- )` | F | the time of day: hh:mm:ss |
@@ -526,6 +529,11 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `PATTERN-FILL` | `( colour p -- )` | F | every pixel of pattern p the colour (0: all transparent) |
 | `PATTERN-PIXEL!` | `( colour c r p -- )` | F | the pixel at column c, row r (0 .. 15) of pattern p |
 | `PATTERN-RAM` | `( -- a )` | F | the sprites' 64 patterns of 16 x 16 bytes (write only): pattern p, row r, column c at PATTERN-RAM + 256 p + 16 r + c |
+| `PERF` | `( i*x xt -- j*x )` | F | run xt with the counters, then show them (.PERF): e.g. ' WORDS PERF, or 1300 ' LOAD PERF |
+| `PERF-IO` | `( -- a )` | F | the performance counters: +0 CTRL (bit 0 RUN; write bit 1 = 1: clear), +4 TICKS, +8 STEPS, +12 MEMWAIT, +16 LUWAIT, +20 EMPTY, +24 JUMPS, +28 LOADS, +32 STORES, +36 FORWARDS, +40 SBWAIT |
+| `PERF-START` | `( -- )` | F | every counter to 0, and counting |
+| `PERF-STOP` | `( -- )` | F | stop counting; the counts stay (PERF@, .PERF) |
+| `PERF@` | `( n -- u )` | F | counter n: 1 TICKS, 2 STEPS, 3 MEMWAIT, 4 LUWAIT, 5 EMPTY, 6 JUMPS, 7 LOADS, 8 STORES, 9 FORWARDS (loads answered by the store buffer), 10 SBWAIT (ticks of MEMWAIT spent waiting for the store buffer) |
 | `PIXEL-RAM` | `( -- a )` | F | the pixels: 480 lines of 640 bytes, x y at PIXEL-RAM + 640 y + x |
 | `RTC!` | `( sec min hour day month year -- f )` | F | set the DS3231 (not the clock: TIME! and DATE! set both), and clear its OSF; its second starts now: SQW ticks a second later; false: it did not answer |
 | `RTC-ADDR` | `( -- dev )` | F | the DS3231's I2C address |

@@ -186,7 +186,7 @@ PSPH, RSPL, RSPH, LSP, LSPL, LSPH and the i-names (iPSP .. iRSPH).
 | 0x86   | 3      | ENTER2   | ENTER with a 16-bit unsigned n words (bytes 1, 2) |
 | 0x87   | 3      | TTAG     | Z = ((T & mask) == value), mask byte 1, value byte 2 (the low 8 bits of T); only Z changes |
 | 0x88   | 3      | NEXT2    | if reg != 0 (byte 1): reg = reg - 1 and jump to the next instruction + an 8-bit signed offset (byte 2); else for R drop R; no flags |
-| 0x89   | 3      | ABS      | byte 1 = 00 dst: dst = \|src\| (byte 2); flags Z N V (V: 0x8000_0000), C unchanged |
+| 0x89   | 3      | ABS      | byte 1 = 00 dst: dst = \|src\| (byte 2); two steps; flags C Z N V of CMP src, 0 |
 | 0x89   | 3      | CLZ      | byte 1 = 01 dst: dst = the number of leading 0 bits of src (32 for 0); flags Z N |
 | 0x89   | 3      | PCNT     | byte 1 = 10 dst: dst = the number of 1 bits of src; flags Z N |
 | 0x8A   | 3      | ADDI2    | byte 1 = 00 reg: reg = reg + a signed 8-bit constant (byte 2); flags C Z N V |
@@ -208,10 +208,10 @@ PSPH, RSPL, RSPH, LSP, LSPL, LSPH and the i-names (iPSP .. iRSPH).
 | 0x9A   | 3      | ASR2     | dst = dst >> src[4:0], the sign kept; flags as ASRI |
 | 0x9B   | 3      | ROL2     | dst rotated left by src[4:0]; flags as ROLI |
 | 0x9C   | 3      | ROR2     | dst rotated right by src[4:0]; flags as RORI |
-| 0xA0   | 3      | MIN2     | dst = the smaller of dst, src (signed); flags Z N |
-| 0xA1   | 3      | MAX2     | dst = the larger of dst, src (signed); flags Z N |
-| 0xA2   | 3      | MINU2    | dst = the smaller of dst, src (unsigned); flags Z N |
-| 0xA3   | 3      | MAXU2    | dst = the larger of dst, src (unsigned); flags Z N |
+| 0xA0   | 3      | MIN2     | dst = the smaller of dst, src (signed); two steps; flags C Z N V of the compare |
+| 0xA1   | 3      | MAX2     | dst = the larger of dst, src (signed); two steps; flags C Z N V of the compare |
+| 0xA2   | 3      | MINU2    | dst = the smaller of dst, src (unsigned); two steps; flags C Z N V of the compare |
+| 0xA3   | 3      | MAXU2    | dst = the larger of dst, src (unsigned); two steps; flags C Z N V of the compare |
 | 0xC0   | 4      | LIT24    | T = a 24-bit signed constant (bytes 1 .. 3) |
 | 0xC1   | 4      | CBRL     | if the condition (byte 1 bits 7..4) holds: jump to the next instruction + a 20-bit signed offset |
 | 0xC2   | 4      | JSRL     | call, as JSRS, with a 24-bit signed offset |
@@ -233,10 +233,10 @@ PSPH, RSPL, RSPH, LSP, LSPL, LSPH and the i-names (iPSP .. iRSPH).
 | 0xDA   | 4      | ASR3     | dst = src1 >> src2[4:0], the sign kept |
 | 0xDB   | 4      | ROL3     | dst = src1 rotated left by src2[4:0] |
 | 0xDC   | 4      | ROR3     | dst = src1 rotated right by src2[4:0] |
-| 0xE0   | 4      | MIN3     | dst = the smaller of src1, src2 (signed); flags Z N |
-| 0xE1   | 4      | MAX3     | dst = the larger of src1, src2 (signed); flags Z N |
-| 0xE2   | 4      | MINU3    | dst = the smaller of src1, src2 (unsigned); flags Z N |
-| 0xE3   | 4      | MAXU3    | dst = the larger of src1, src2 (unsigned); flags Z N |
+| 0xE0   | 4      | MIN3     | dst = the smaller of src1, src2 (signed); two steps; flags C Z N V of the compare |
+| 0xE1   | 4      | MAX3     | dst = the larger of src1, src2 (signed); two steps; flags C Z N V of the compare |
+| 0xE2   | 4      | MINU3    | dst = the smaller of src1, src2 (unsigned); two steps; flags C Z N V of the compare |
+| 0xE3   | 4      | MAXU3    | dst = the larger of src1, src2 (unsigned); two steps; flags C Z N V of the compare |
 
 ### ABS, CLZ, PCNT (0x89)
 
@@ -245,8 +245,8 @@ PSPH, RSPL, RSPH, LSP, LSPL, LSPH and the i-names (iPSP .. iRSPH).
              bits 5..0: the destination (r0 .. r31, T, S, R, L)
     byte 2   bits 5..0: the source (r0 .. r31, T, S, R, L)
 
-    ABS  dst, src   ; dst = |src|; flags Z N V: V = 1 for src = 0x8000_0000, which stays
-                    ; (-2^31 has no positive value); C unchanged
+    ABS  dst, src   ; dst = |src| (0x8000_0000 stays: -2^31 has no positive value);
+                    ; flags C Z N V of CMP src, 0 (since 2026-12-12, see below)
     CLZ  dst, src   ; dst = the number of 0 bits above the highest 1 of src, 0 .. 32
                     ; (32 for src = 0); flags Z N, C and V unchanged
     PCNT dst, src   ; dst = the number of 1 bits in src, 0 .. 32; flags Z N
@@ -260,8 +260,13 @@ The assembler takes one register for both (`CLZ r4` = `CLZ r4, r4`) and none for
 
 | stage           | what they do |
 |-----------------|--------------|
-| 2 decode        | the source on operand A; ALU `ABS`, `CLZ` or `PCNT` (alu.v); flags mask 1110 (ABS) or 0110 |
-| 3 execute       | the long part of the ALU (`y`), into the destination |
+| 2 decode        | CLZ, PCNT: the source on operand A; ALU `CLZ` or `PCNT` (alu.v); flags mask 0110. ABS: two steps (the sequencer): step 0 `CMP src, 0` (all four flags), step 1 `RSB` (0 - src) with the condition MI |
+| 3 execute       | CLZ, PCNT: the long part of the ALU (`y`), into the destination. ABS step 1: 0 - src if MI held after step 0, else src (`RES_ABS`) |
+
+**ABS is two steps** (2026-12-12, as flo64, to save LUTs: the ALU no longer negates
+and picks): a compare with 0, then a select. It takes a tick more, and its flags are
+those of the compare (`CMP src, 0`: N = src < 0, Z = src = 0, C = 1, V = 0), no
+longer Z N V of the result. Nothing in the kernel used them.
 
 ### ADC (0x11)
 
@@ -1575,8 +1580,8 @@ on port B, so nothing new is needed in the ALU.
     byte 2, 3  bits 5..0: the two values
 
 The smaller or larger of two registers, signed (MIN, MAX) or unsigned (MINU, MAXU).
-All registers are r0 .. r31, T, S, R, L. Flags: Z and N of the result; C and V
-unchanged.
+All registers are r0 .. r31, T, S, R, L. Flags: C Z N V of the compare of the first
+value with the second (`CMP`: first - second), since 2026-12-12.
 
     MIN2  dst, src        ; dst = min(dst, src), signed
     MAXU3 dst, a, b       ; dst = max(a, b), unsigned
@@ -1585,13 +1590,16 @@ unchanged.
     MAX3    T, S, T       ; MAX
     MAXU2   r1, r2        ; then MINU2 r1, r3: r1 clamped to r2 .. r3 (unsigned)
 
-The ALU compares with its adder (a - b: the borrow for unsigned, N != V for signed)
-and picks one of the two; on a tie the first.
+**Two steps** (2026-12-12, as flo64, to save LUTs: the ALU no longer compares and
+picks): step 0 compares (`CMP` first, second: all four flags), step 1 writes the
+second value if the condition holds (MIN GT, MAX LT, MINU HI, MAXU CC), else the
+first: on a tie the first. A tick more than before; the flags are the compare's, no
+longer Z and N of the result (nothing in the kernel used them).
 
 | stage           | what they do |
 |-----------------|--------------|
-| 2 decode        | the first value on operand A, the second on B; ALU `MIN`, `MAX`, `MINU`, `MAXU`; flags mask 0110 |
-| 3 execute       | the picked value into the destination |
+| 2 decode        | step 0: the first value on A, the second on B, ALU `SUB`, flags mask 1111; step 1: the second on A, the first on B, the condition, `RES_SEL` |
+| 3 execute       | step 1: A if the condition holds, else B, into the destination |
 
 **Why only r0 .. r31, T, S, R, L** for the register shifts, MIN .. MAXU, ABS, CLZ,
 PCNT and SET2: their results come from the long part of the ALU (`y`), which does not
