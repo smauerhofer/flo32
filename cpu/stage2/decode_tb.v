@@ -1074,6 +1074,9 @@ module decode_tb;
                         if (errors <= 20) $display("   store %0d: got [%h] = %h, expected [%h] = %h",
                                                    g_st, b_addr, b_wdata, e_st_a[g_st], e_st_d[g_st]);
                     end
+`ifdef TRACE
+                    $fdisplay(trace_f, "%0d S %h %h %h", ticks, b_addr, b_wdata, b_be);
+`endif
                     g_st = g_st + 1;
                 end else if (b_addr[31:16] == 16'h0040)                      // the code
                     b_rdata <= {cmem[{b_addr[15:2], 2'd3}], cmem[{b_addr[15:2], 2'd2}],
@@ -1104,9 +1107,15 @@ module decode_tb;
                                  cmem[e_wpc[g_rec][15:0] + 1], cmem[e_wpc[g_rec][15:0] + 2], cmem[e_wpc[g_rec][15:0] + 3]);
                 end
             end
+`ifdef TRACE
+            $fdisplay(trace_f, "%0d W %b %0d %h %b %0d %h", ticks, w_en, ix(w_sel), w_data, w2_en, w2_sel, w2_data);
+`endif
             g_rec = g_rec + 1;
         end
         if (redirect) begin
+`ifdef TRACE
+            $fdisplay(trace_f, "%0d J %h", ticks, redirect_pc);
+`endif
             if (g_jmp < n_jmp && redirect_pc !== e_jump[g_jmp]) begin
                 fail("jump");
                 if (errors <= 20) $display("   jump %0d: got %h, expected %h",
@@ -1117,6 +1126,13 @@ module decode_tb;
     end
 
     integer k, n_kinds, n_traps;
+`ifdef TRACE
+    // -DTRACE: everything the pipeline does, tick by tick (register writes, stores,
+    // jumps) into decode_trace.txt, to compare two versions of the decoder: a change
+    // that must not change what the processor does must give the same file
+    integer trace_f;
+    initial trace_f = $fopen("decode_trace.txt", "w");
+`endif
     reg [7:0] skip_code [0:14];
     initial begin
         skip_code[0]  = 8'hC0; skip_code[1]  = 8'h00; skip_code[2]  = 8'h00; skip_code[3] = 8'h40; // LIT24 $400000 (the code)

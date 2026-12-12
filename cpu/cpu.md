@@ -254,7 +254,10 @@ control word of execute (see execute.v).
   control word of the instruction in `f_*`, and twice more for the registers the
   operands read (`d_a_use`, `d_a_sel`, `d_b_use`, `d_b_sel`), worked out a tick early
   and kept in registers: on fetch's next instruction (`f_next_instr`, step 0) and on
-  this one at its next step; `f_load` and `advance` pick one at the end. So the
+  this one at its next step; `f_load` and `advance` pick one at the end. The next
+  step's are a small table since 2026-12-12 (only ROT, DROT, CONS, LPUSH, LPOP, ABS
+  and MIN .. MAXU have later steps), no longer a third copy of the decoder: decode
+  2,751 -> 2,511 LUTs. So the
   register file reads from a register, not from the end of the decoder. Its block RAM
   reads at the edge: decode gives it the selector of the next tick too (`a_nsel`,
   `b_nsel`: what `d_a_sel`, `d_b_sel` will be), and the file passes through a write
@@ -316,6 +319,11 @@ of 1 .. 8 ticks and a data memory of 1 .. 4 ticks. A byte-level reference runs t
 same code from PC 0, following every jump, for 40,000 instructions; every register
 write, every store and every jump of the pipeline must be the reference's, in
 order.
+With `-DTRACE` decode_tb also writes every register write, store and jump, tick
+by tick, to `decode_trace.txt`: a change that must not change what the processor
+does (a decoder clean-up, a timing fix) must give the same file before and after.
+The operand rule the decoder follows (by length, and stage 3 only on B) is in
+isa.md, "Which byte feeds which ALU input".
 
 ### Stage 2: the sequencer (`stage2/sequencer.v`)
 

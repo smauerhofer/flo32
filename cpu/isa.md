@@ -49,6 +49,42 @@ has no opx bits, and byte 0 alone is its opcode. LIT8, LIT16 and LIT24 (0x40, 0x
 
 *Still open: bits 7..6 of bytes 2 and 3.*
 
+### Which byte feeds which ALU input
+
+The decoder reads the register operands by the instruction's length, so most
+instructions need no table of their own:
+
+| length | ALU input A          | ALU input B          | example        |
+|--------|----------------------|----------------------|----------------|
+| 1      | S                    | T                    | ADD, AND, CMP  |
+| 2      | T                    | byte 1               | ADDR, CMPR     |
+| 3      | byte 1               | byte 2               | ADD2, MIN2     |
+| 4      | byte 2 (source 1)    | byte 3 (source 2)    | ADD3, LDR3     |
+
+(For length 3 byte 1 is often the destination that is also the first source, e.g.
+MIN2 d, s: d on A, s on B.) Immediates and PC come in as constants instead of a
+register; their place is given with each opcode.
+
+**The one exception: registers of stage 3 come in only on input B.** PSP, RSP, FP,
+TMPL, TMPH, ST, the limits, HLIM, VEC, LSP and the i-names live in execute, not in the
+register file. Feeding them to both ALU inputs would put one more multiplexer on the
+slowest path of the processor, so they reach the ALU only on B. When the first
+operand is such a register, the decoder swaps the two inputs, and a subtraction
+becomes the reverse one (`RSB`, `RSC`: B - A). That is why at most one operand of an
+instruction may be a register of stage 3.
+
+Two smaller exceptions, kept on purpose:
+
+- **ADDI2, CMPI2, INCR .. DECWR, NEXT2, NEXT3**: the register (or the loop counter)
+  is on B, so that it can be a register of stage 3; the constant is on A.
+- **Two-step instructions** (ROT, DROT, CONS, LPUSH, ABS, MIN2 .. MAXU2, MIN3 ..
+  MAXU3): the second step takes its operands from a small table in decode (the
+  "next step" table, see cpu.md), not from this rule.
+
+The rule was checked against the decoder in December 2026; re-encoding the
+exceptions (NEXT3 among them) was judged not worth a change of the assembler, the
+FORTH compiler and the kernel on the SD card.
+
 ### The status register ST
 
 ST (special register 01010, selector 0x2A) holds the flags in its low four bits,

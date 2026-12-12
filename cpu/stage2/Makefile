@@ -9,6 +9,9 @@
 #                         through the whole processor, cpu.v, in a real program,
 #                         irq.s) or minmax (ABS, MIN .. MAXU, two steps since
 #                         2026-12-12, in a program: minmax.s, assembled by hand)
+#   make trace-decode     decode with -DTRACE: writes build/decode_trace.txt (every
+#                         register write, store and jump, tick by tick), to compare
+#                         two versions of the decoder
 #   make size             what decode takes on the chip
 #   make clean            throw away what the build made
 BUILD ?= build
@@ -35,11 +38,20 @@ $(BUILD)/%_tb.vvp: %_tb.v $(BLOCKS) $(OTHERS)
 test-%: $(BUILD)/%_tb.vvp
 	cd $(BUILD) && vvp $*_tb.vvp
 
+# The same test bench with the trace on: compare build/decode_trace.txt before and
+# after a change that must not change what the processor does.
+$(BUILD)/decode_trace_tb.vvp: decode_tb.v $(BLOCKS) $(OTHERS)
+	mkdir -p $(BUILD)
+	iverilog -g2005 -DFLO32_SIM -DTRACE -s decode_tb -o $@ $^
+
+trace-decode: $(BUILD)/decode_trace_tb.vvp
+	cd $(BUILD) && vvp decode_trace_tb.vvp
+
 size: decode.v decoder.v regfile.v sequencer.v
 	yosys -p "read_verilog $^; synth_gowin -top decode -nowidelut; stat"
 
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: test size clean
+.PHONY: test trace-decode size clean
 .PRECIOUS: $(BUILD)/%_tb.vvp
