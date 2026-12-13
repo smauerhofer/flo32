@@ -807,7 +807,7 @@ STEP      by the stage; the balls of fire burn on in each:
     M-NONE S-NONE EX-NONE  FALSE B-ON !
     HUD SCENE  S" CITY DEFENSE" 16 229 BIG-MSG
     S" on the flo32" 20 250 SAY
-    CROSS-P 7 7 MOUSE-POINTER ;
+    MOUSE-ON  CROSS-P 7 7 MOUSE-POINTER ;
 : (DEFENSE) ( -- )  SETUP  BEGIN ATTRACT WHILE GAME REPEAT ;
 : END-GAME ( -- )
     SPRITES-OFF SOUND-OFF DRAIN  EXPL-OLD EXPL-C PAL!
@@ -830,8 +830,10 @@ NEW-GAME  the score 0, all cities standing, wave 1
 GAME      frames until the game is over (or ESC)
 ATTRACT   ( -- f ) "PRESS SPACE OR CLICK TO PLAY" over the picture
 SETUP     the screen: graphics, rows 0 and 59 text, font 4, the
-          patterns, the panel, the scene with the title; the cross hair
-          is the mouse's pointer (MOUSE-POINTER: shown, followed)
+          patterns, the panel, the scene with the title; MOUSE-ON
+          first (it sets how far MOUSE-X and MOUSE-Y go, 639 and 479:
+          COLD leaves them 0, the pointer would stay at 0 0), then the
+          cross hair is the pointer (MOUSE-POINTER: shown, followed)
 END-GAME  no sprites, no sound, the palette entry back, the arrow
           the pointer again (hidden), the screen all text, blank
 DEFENSE   in FORTH: the game, round and round; whatever happens (an
