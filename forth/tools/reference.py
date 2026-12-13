@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """reference.py: the word reference of the flo32 FORTH, every word in alphabetical order.
 
-  python tools/reference.py forth.s editor.fs asm.fs source/file.fb reference.md
+  python tools/reference.py forth.s wordlists.fs asm.fs editor.fs source/file.fb reference.md
 
 The kernel's words (HEAD, USERV, GLOBV in forth.s) are described in KERNEL below; the
-words written in FORTH (editor.fs, asm.fs, source/file.fb: as many as given) by the
-comment line in front of each of them:
+words written in FORTH (wordlists.fs, asm.fs, editor.fs, source/file.fb: as many as
+given) by the comment line in front of each of them:
 
     // NAME ( stack ) what it does
     // (more lines of it)
@@ -327,7 +327,7 @@ KERNEL = {
 
 HEAD_RE = re.compile(r'\s*(HEAD|USERV|GLOBV)\s+\w+,\s*\w+,\s*"((?:[^"\\]|\\.)*)",\s*\d+,\s*([^,;]+)')
 DOC_RE = re.compile(r'^//\s+(\S+)\s+\(\s*(.*?)\s*\)\s*(.*)$')
-DEF_RE = re.compile(r'^\s*(?::\s+(\S+)|CREATE\s+(\S+)|VARIABLE\s+(\S+)|\S+\s+CONSTANT\s+(\S+)|\S+\s+\(USER\)\s+(\S+)|VOCABULARY\s+(\S+))')
+DEF_RE = re.compile(r'^\s*(?::\s+(\S+)|CODE\s+(\S+)|CREATE\s+(\S+)|VARIABLE\s+(\S+)|\S+\s+CONSTANT\s+(\S+)|\S+\s+\(USER\)\s+(\S+)|VOCABULARY\s+(\S+))')
 # a word made by a defining word of the assembler (asm.fs) whose name ends in ':', at
 # column 0: "$02 OP1: DUP,", "$84 $80 $00 LD: LDR,", "5 REG: R5"
 DEFINER_RE = re.compile(r'^(?:\S+\s+){0,4}[A-Z][A-Z0-9-]*:\s+(\S+)')
@@ -426,10 +426,10 @@ def main():
              + ", ".join(f"{v} ({count[v]})" for v in vocs) + ".",
              "In each, the words are in alphabetical order (ASCII: symbols, then digits, then",
              "letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`",
-             "(the kernel's words), `editor.fs`, `asm.fs` and `source/file.fb` (the words",
-             "written in FORTH: COLD compiles `editor.fs` and `asm.fs`, the vocabulary",
-             "ASSEMBLER, and loads `file.fb` from the card, the vocabulary FILE: marked",
-             "**F**). After COLD FORTH is searched, then COMPUTER (the",
+             "(the kernel's words), `wordlists.fs`, `asm.fs`, `editor.fs` and `source/file.fb`",
+             "(the words written in FORTH: COLD compiles `wordlists.fs`, `asm.fs`, the",
+             "vocabulary ASSEMBLER, and `editor.fs`, and loads `file.fb` from the card, the",
+             "vocabulary FILE: marked **F**). After COLD FORTH is searched, then COMPUTER (the",
              "hardware's words), and after every search order ROOT (the search order's own",
              "words); the words of another vocabulary are found after `ALSO name` (e.g.",
              "`ALSO EDITOR`); `CODE` and `[ASM` put ASSEMBLER first (`assembler.md`).", "",

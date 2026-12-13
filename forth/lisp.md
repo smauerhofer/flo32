@@ -454,12 +454,14 @@ with `scheme` for a Scheme block. In a directory (`source/file.fb`) a Scheme pro
 ## The words (SCHEMEV)
 
 The Scheme's words are in the vocabulary SCHEMEV (`ALSO SCHEMEV` finds them); only
-`SCHEME` is in FORTH. The opcodes are words of their own laid down with `C,` and then
-`INLINE`d: one or a few bytes in every word that uses them, no call.
+`SCHEME` is in FORTH. The opcodes are words of their own written with the kernel's
+assembler, `CODE ... END-INLINE` (`assembler.md`): one or a few bytes in every word
+that uses them, no call. So the Scheme needs a kernel with the assembler: block 5002
+refuses an older one (`Scheme needs CODE: newer kernel`).
 
 | block | words |
 |---|---|
-| 5002 primitives | `INLINE ( n -- )` (the newest word's INL, `dictionary.md`); `CAR CDR CONS SET-CAR! SET-CDR!`; `HP@ HP!` (L, the allocation pointer); `HLIM@ HLIM!`; `TAG UNTAG`; the immediates `NIL #F #T UNSPEC EOF-OBJ UNBOUND`; `FIXNUM? PAIR? OBJ? PTR? CHAR? >CHAR CHAR> TRUTH` |
+| 5002 primitives | `INLINE ( n -- )` (the newest word's INL, `dictionary.md`; `LVAR` uses it); `CAR CDR CONS SET-CAR! SET-CDR!`; `HP@ HP!` (L, the allocation pointer); `HLIM@ HLIM!`; `TAG UNTAG`; the immediates `NIL #F #T UNSPEC EOF-OBJ UNBOUND`; `FIXNUM? PAIR? OBJ? PTR? CHAR? >CHAR CHAR> TRUTH` |
 | 5004 objects, roots | `T-SYMBOL T-VECTOR T-STRING`; `HDR@ TYPE@ LEN@ PAYLOAD OBJ-BYTES TYPE? SYMBOL? STRING? VECTOR?`; `LVAR`; `ERROR ( a n -- ) ERROR-WITH ( x a n -- )`; the Lisp stack: `>L L> L@ LDROP LSP@ LSP! LSPL! LSPH! L-STACK L-EMPTY`, `LSTACK`; `ERR-A ERR-N ERR-OBJ` (USER) |
 | 5006 heap, GC | `SPACE-SIZE`; `GC GC-TRAP ROOM ALLOC ( len type -- obj ) HEAP-INIT HOOK-GC`; `#GC` |
 | 5008 strings, symbols | `MAKE-STRING STR S=`; `LENGTH LIST>VECTOR`; `MAKE-SYMBOL SYM-NAME SYM-VALUE INTERN ( a n -- sym ) FIND-SYMBOL`; `OBARRAY`; `S-QUOTE S-QUASI S-UNQUOTE S-SPLICE` |
@@ -473,7 +475,7 @@ The Scheme's words are in the vocabulary SCHEMEV (`ALSO SCHEMEV` finds them); on
 | 5024 primitives 1 | `ARG1 ARG2 NUM (T+) (T-) P+ P- P* FIX* P-QUOTIENT P-REMAINDER P-MODULO COMPARE P= P< P> P<= P>= EQUAL?` |
 | 5026 primitives 2 | `P-CAR ... P-GC`, `DONE?`; `DEFPRIM PRIM-LINK` and the table of the primitives |
 | 5028 primitives 3 | numbers: `FOLD FOLD1 ABS-T GCD-T LCM-T`, `P-ABS ... P-EXPT` |
-| 5030 primitives 4 | bits: `P-BIT-AND ... P-BIT-SET? BITS`; `PCNT CLZ ARSHIFT` made here for a kernel without them |
+| 5030 primitives 4 | bits: `P-BIT-AND ... P-BIT-SET? BITS`; `PCNT CLZ ARSHIFT` are the kernel's |
 | 5032 primitives 5 | lists: `CHECK-LIST LIST-REVERSE LIST-APPEND (APPEND) TAIL MEM ASS`, `P-APPEND ... P-FOR-EACH` |
 | 5034 primitives 6 | vectors, characters, strings: `CHECK-VEC CHECK-STR CHECK-INDEX`, `P-VECTOR? ... P-STRING=?` |
 | 5036 printer | `WRITE ( x -- ) DISPLAY ( x -- ) PRINT` |

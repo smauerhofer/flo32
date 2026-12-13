@@ -1,9 +1,9 @@
 # The assembler of the flo32 FORTH
 
 The kernel has an assembler: the vocabulary **ASSEMBLER**, written in FORTH
-(`asm.fs`). `forth.s` holds it as text right after `editor.fs` (`.incbin`), and COLD
-compiles both before the banner, so it is there after every start, with no block to
-load. Its instructions are those of `../cpu/isa.md`, the same as the C# assembler's
+(`asm.fs`). `forth.s` holds it as text between `wordlists.fs` and `editor.fs`
+(`.incbin`), and COLD compiles all three before the banner, so it is there after every
+start, with no block to load, and `editor.fs` can use it (`(CONS-L)` is a code word). Its instructions are those of `../cpu/isa.md`, the same as the C# assembler's
 (`../toolchain`), written the FORTH way: the operands first, then the mnemonic.
 
 | word | what |

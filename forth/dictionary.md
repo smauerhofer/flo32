@@ -78,10 +78,10 @@ one load and a compare. Names are kept in capitals and compared without case: `d
 `DUP` are the same word.
 
 The search order (`CONTEXT`, `#ORDER`) and `CURRENT` are in the user area; FORTH
-2012's word lists (`WORDLIST`, `SET-ORDER`, `VOCABULARY`, ...) are in `editor.fs`. A
+2012's word lists (`WORDLIST`, `SET-ORDER`, `VOCABULARY`, ...) are in `wordlists.fs`. A
 `WORDLIST` is a cell at HERE; a `VOCABULARY`'s body is its word list's cell, then a
 link to the vocabulary before (`VOC-LINK`), then its name (for `ORDER`). The kernel's
-words and `editor.fs` are in FORTH, the words that use the hardware (the screen, the
+words and those of `wordlists.fs` and `editor.fs` are in FORTH, the words that use the hardware (the screen, the
 SD card, the fonts, the frames and the clock, the device addresses) in COMPUTER, the
 editor's own words in EDITOR, the system's variables in SYSTEM, and the search order's
 own words (`FORTH ONLY ALSO PREVIOUS DEFINITIONS ORDER WORDS FORTH-WORDLIST ...`) in

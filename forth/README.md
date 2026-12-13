@@ -48,8 +48,9 @@ pins are the interrupt inputs).
 | file | what |
 |---|---|
 | `forth.s` | the kernel: the vector table, the interrupt handlers, COLD, the words |
-| `editor.fs` | words written in FORTH, part of the kernel (`.incbin`): COLD compiles them; `EKEY`, the block editor `EDIT` |
-| `asm.fs` | the assembler, the vocabulary ASSEMBLER, part of the kernel (`.incbin` after `editor.fs`): `CODE ... END-CODE`, `[ASM ... ASM]` |
+| `wordlists.fs` | the word lists and the search order, written in FORTH, part of the kernel (`.incbin`, first): `VOCABULARY ALSO ONLY ORDER ...` |
+| `asm.fs` | the assembler, the vocabulary ASSEMBLER, part of the kernel (`.incbin`, second): `CODE ... END-CODE`, `[ASM ... ASM]` |
+| `editor.fs` | words written in FORTH, part of the kernel (`.incbin`, last; it may use `CODE`): COLD compiles them; `EKEY`, the block editor `EDIT` |
 | `assembler.md` | the assembler: its syntax, the code words, examples |
 | `memmap.inc` | the memory's numbers, the globals' and the user area's offsets (the kernel includes it) |
 | `forth.cfg` | the linker's configuration: the image at 0 |
@@ -59,7 +60,7 @@ pins are the interrupt inputs).
 | `lisp.md` | LISP: the CPU's support, the Scheme (`source/scheme.fb`), its heap, GC and Lisp stack |
 | `forth_tb.v` | the test bench: the whole computer boots the kernel from the flash's model |
 | `reference.md` | every word, alphabetically: its stack effect and what it does |
-| `tools/reference.py` | makes `reference.md` from `forth.s`, `editor.fs`, `asm.fs` and `source/file.fb` |
+| `tools/reference.py` | makes `reference.md` from `forth.s`, `wordlists.fs`, `asm.fs`, `editor.fs` and `source/file.fb` |
 | `tools/blocks.py` | makes source blocks of a text file (`.fb`) for `RECEIVE` (`make blocks`) |
 | `source/` | FORTH source for the card, as `.fb` files: `file.fb`, the vocabulary FILE, the directories (blocks 512 .., the range SYSTEM: COLD loads it; `make system`); `demo.fb`, the flo32 demo (blocks 1024 .., `1024 LOAD` runs it); `scheme.fb`, the Scheme (blocks 5000 .., `5000 LOAD` starts it: `lisp.md`); `firefly.fb`, Firefly, a maze chase whose maze mixes text and graphics block by block (blocks 1400 .., `1400 LOAD` starts it; `preview-firefly.png`) |
 | `tools/heads.py` | fills in and checks the headers' links and lengths in `forth.s` |
@@ -71,8 +72,8 @@ pins are the interrupt inputs).
   primitives copied in (`DUP`, `+`, `@`, `>R`, `I`, a `VARIABLE`, a `CONSTANT`, ...),
   literals as `DUP LIT8 / LIT16 / LIT24 (+ LITH)`. `;` makes a last call a jump
   (`JSRx` -> `JMPx`: bit 0 of the opcode).
-- **Words written in FORTH**: `editor.fs` and `asm.fs` (the assembler) are in the
-  kernel's image as text, one after the other, and COLD compiles them (`EVALUATE`)
+- **Words written in FORTH**: `wordlists.fs`, `asm.fs` (the assembler) and `editor.fs`
+  are in the kernel's image as text, in that order, and COLD compiles them (`EVALUATE`)
   before the banner, in about 0.3 s (most of it `(FIND)` going through the word
   list). An error in them is shown, and FORTH starts all the same.
 - **The assembler**: the vocabulary ASSEMBLER (`asm.fs`, `assembler.md`): words in
@@ -531,8 +532,8 @@ goes through memory first, so it can be a few MB at most.
 
 The search order and the word lists are FORTH 2012's: `CONTEXT` (8 cells) and
 `#ORDER` the search order, `CURRENT` the word list new words go into, all in the
-task's user area. COLD makes it `ONLY FORTH DEFINITIONS` (also when `editor.fs`
-or `asm.fs` stopped with an error): `ONLY` is the minimum search order FORTH COMPUTER, so the
+task's user area. COLD makes it `ONLY FORTH DEFINITIONS` (also when the
+FORTH source in the kernel stopped with an error): `ONLY` is the minimum search order FORTH COMPUTER, so the
 hardware's words are always found after FORTH's, and a word of FORTH with the same
 name comes first. After the search order, whatever it is, ROOT is searched: it holds
 the words to change the order, so `FORTH` or `ONLY FORTH` always gets you back. `VOCABULARY name` makes a word list with a name: `name` puts it
@@ -550,8 +551,9 @@ vocabulary goes in front, `PREVIOUS` takes the first out again (not the last one
 | **ASSEMBLER** | the assembler (`asm.fs`, `assembler.md`): the registers, the conditions, the instructions (`DUP, MOVR, LDR3, CBR, ...`); `CODE` and `[ASM` put it first in the search order, `END-CODE` and `ASM]` take it out again (`CODE` itself is in FORTH) |
 | **FILE** | the directories' helpers (`PATH FIND-ENTRY ENTRY EXT>KIND FORMATS ...`; `DIR`, `CD`, ... themselves are in FORTH); loaded from the card at every start (`source/file.fb`), not in the kernel |
 
-COLD compiles `editor.fs` with the search order SYSTEM FORTH COMPUTER, then `asm.fs`
-(which puts ASSEMBLER in front while it defines it), then makes it FORTH COMPUTER:
+COLD compiles `wordlists.fs`, `asm.fs` (which puts ASSEMBLER in front while it defines
+it) and `editor.fs` with the search order SYSTEM FORTH COMPUTER, then makes it FORTH
+COMPUTER:
 
     > ORDER
     search: FORTH COMPUTER (ROOT)

@@ -39,10 +39,11 @@
 ;   - the mouse: the frame interrupt adds its movement to MOUSE-X / MOUSE-Y (kept on
 ;     the screen), its buttons and wheel, and puts sprite 0 (the pointer) there; the
 ;     words (MOUSE-ON, MOUSE@, SPRITE, ...) are in editor.fs.
-;   - words written in FORTH: editor.fs and asm.fs, in the image as text (fs_text),
-;     compiled by COLD (EVALUATE) before the banner: EKEY (a key, the escape sequences
-;     of the function keys and the arrows made one), the block editor EDIT, and the
-;     assembler (the vocabulary ASSEMBLER: CODE ... END-CODE, [ASM ... ASM]).
+;   - words written in FORTH: wordlists.fs, asm.fs and editor.fs, in the image as text
+;     (fs_text), compiled by COLD (EVALUATE) in that order before the banner: the word
+;     lists (VOCABULARY, ALSO, ORDER, ...), the assembler (the vocabulary ASSEMBLER:
+;     CODE ... END-CODE, [ASM ... ASM]), EKEY (a key, the escape sequences of the
+;     function keys and the arrows made one) and the block editor EDIT.
 ;   - the system's source blocks: COLD LOADs the first block of the range SYSTEM (a
 ;     source block) before the startup block: the vocabulary FILE, the directories
 ;     (source/file.fb: DIR, CD, MKDIR, ADD-FILE, ...; directory blocks, DIR_MAGIC, in
@@ -1135,7 +1136,7 @@ cold:   CLRE
         LIT     OP_PAD
         STR3    T, r31, U_PAD
         LIT     GLOBALS + $38           ; G_FORTHWL's address: the FORTH word list
-        STR3    T, r31, U_CURRENT       ; editor.fs defines into FORTH, and finds
+        STR3    T, r31, U_CURRENT       ; fs_text defines into FORTH, and finds
         STR3    T, r31, U_CONTEXT + 4   ; the system's variables and the hardware's
         LIT     GLOBALS + $80 + G_SYSWL ; words: the search order SYSTEM FORTH
         STR3    T, r31, U_CONTEXT       ; COMPUTER (COLD makes it FORTH COMPUTER
@@ -1210,7 +1211,7 @@ cold:   CLRE
                                         ; RTC-LOAD sets SECIE)
         SETE
 
-        PUSHL   fsource                 ; the words written in FORTH (editor.fs, asm.fs)
+        PUSHL   fsource                 ; the words written in FORTH (fs_text)
         CALL    w_catch
         CMPI2   T, 0
         B       EQ, @fok
@@ -1219,7 +1220,7 @@ cold:   CLRE
         MOV2    PSP, r0
         B       A, @fdone
 @fok:   DROP
-@fdone: CALL    only_forth              ; also when editor.fs stopped in the middle
+@fdone: CALL    only_forth              ; also when fs_text stopped in the middle
         ZDOTQ   "flo32 FORTH, "
         CALL    w_unused
         CALL    w_udot
@@ -1297,8 +1298,8 @@ sysload:
 @drop:  DROP
 @r:     RET
 
-; fsource: the FORTH source in the kernel (editor.fs, then asm.fs) EVALUATEd, its words
-; compiled
+; fsource: the FORTH source in the kernel (wordlists.fs, asm.fs, editor.fs) EVALUATEd,
+; its words compiled
 fsource:
         DUP
         LIT     fs_text
@@ -3345,7 +3346,7 @@ cmove_down:
         RET
 ; @chain ROOT
 ; the words found whatever the search order is: (FIND) searches ROOT after it, a
-; chain of its own (ROOT_LAST); editor.fs adds FORTH ONLY ALSO PREVIOUS ORDER ...
+; chain of its own (ROOT_LAST); wordlists.fs adds FORTH ONLY ALSO PREVIOUS ORDER ...
         GLOBV   w_forthwl, 0, "FORTH-WORDLIST", 14, G_FORTHWL
         GLOBV   w_rootwl, w_forthwl, "ROOT-WORDLIST", 13, G_ROOTWL
 ; @chain FORTH
@@ -5329,7 +5330,7 @@ errword:
 ; (DOES>): the newest word (CREATEd) goes on with the code after the call: its
 ; line becomes DUP LIT24 body, JMPL code. Then back to the caller of the defining
 ; word. JMPL (24-bit offset, +-8 MB), not CBRL (20 bits, +-512 KB): a word CREATEd
-; more than 512 KB above its DOES> code (VOCABULARY's, in editor.fs) jumped 1 MB off.
+; more than 512 KB above its DOES> code (VOCABULARY's, in wordlists.fs) jumped 1 MB off.
         HEAD    w_pdoes, w_does, "(DOES>)", 7, 0, 0
         LDR3    r0, r30, G_LAST
         MOV2    r6, R                   ; the code after DOES>
@@ -6775,13 +6776,15 @@ kbd_kpnav:
         .byte   $4A, $52, $4B           ; 7 Home, 8 Up, 9 Page Up
         .byte   $49, $4C                ; 0 Insert, . Delete
 
-; the FORTH source COLD compiles (EVALUATE): the words written in FORTH, editor.fs,
-; then the assembler asm.fs (the vocabulary ASSEMBLER; editor.fs ends with a new line,
-; so asm.fs starts on a line of its own)
+; the FORTH source COLD compiles (EVALUATE), one text: the word lists (wordlists.fs),
+; the assembler (asm.fs, the vocabulary ASSEMBLER), then editor.fs, which can use the
+; assembler (CODE). Each file ends with a new line, so the next starts on a line of
+; its own.
         .align  4
 fs_text:
-        .incbin "editor.fs"
+        .incbin "wordlists.fs"
         .incbin "asm.fs"
+        .incbin "editor.fs"
 fs_end:
 
 KERNEL_LAST = w_install

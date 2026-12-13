@@ -1,5 +1,6 @@
 // asm.fs: the ASSEMBLER vocabulary, flo32 code from FORTH. Part of the kernel: forth.s
-// holds this text after editor.fs (.incbin) and COLD compiles it with editor.fs.
+// holds this text after wordlists.fs and before editor.fs (.incbin), and COLD compiles
+// them, one after the other, so editor.fs and everything after it can use CODE.
 //
 //   CODE name ... END-CODE      a word written in flo32 code (end it with RET, or a jump)
 //   CODE name ... END-INLINE    the same, inlined into its callers (1 .. 15 bytes)
@@ -769,4 +770,4 @@ FORTH-WORDLIST SET-CURRENT              // CODE and [ASM into FORTH, ASSEMBLER s
 // first in the search order)
 : [ASM ( -- )  POSTPONE [ ALSO ASSEMBLER ; IMMEDIATE
 
-ONLY FORTH DEFINITIONS
+PREVIOUS                                // the search order as COLD made it for editor.fs

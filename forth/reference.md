@@ -3,10 +3,10 @@
 Every word, 1134 in all, by vocabulary: FORTH (372), ASSEMBLER (311), COMPUTER (238), EDITOR (102), FILE (74), ROOT (11), SYSTEM (26).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
-(the kernel's words), `editor.fs`, `asm.fs` and `source/file.fb` (the words
-written in FORTH: COLD compiles `editor.fs` and `asm.fs`, the vocabulary
-ASSEMBLER, and loads `file.fb` from the card, the vocabulary FILE: marked
-**F**). After COLD FORTH is searched, then COMPUTER (the
+(the kernel's words), `wordlists.fs`, `asm.fs`, `editor.fs` and `source/file.fb`
+(the words written in FORTH: COLD compiles `wordlists.fs`, `asm.fs`, the
+vocabulary ASSEMBLER, and `editor.fs`, and loads `file.fb` from the card, the
+vocabulary FILE: marked **F**). After COLD FORTH is searched, then COMPUTER (the
 hardware's words), and after every search order ROOT (the search order's own
 words); the words of another vocabulary are found after `ALSO name` (e.g.
 `ALSO EDITOR`); `CODE` and `[ASM` put ASSEMBLER first (`assembler.md`).

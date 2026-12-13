@@ -42,6 +42,7 @@ LOAD a changed Scheme again: a new boot first, else the old words stay.
 @block title="Scheme: primitives" type=part
 // Scheme's words are in the vocabulary SCHEMEV; SCHEME (in FORTH)
 // starts its REPL. Here: the LISP opcodes and the tags.
+[UNDEFINED] CODE [IF] .( Scheme needs CODE: newer kernel) ABORT [THEN]
 DECIMAL
 VOCABULARY SCHEMEV
 ALSO SCHEMEV DEFINITIONS
@@ -52,18 +53,19 @@ $770068 CONSTANT G-LAST
 : INLINE ( n -- )  G-LAST @ 4 -  DUP @  $0F 23 LSHIFT INVERT AND
     ROT 23 LSHIFT OR  SWAP ! ;
 
-// the LISP opcodes (../cpu/isa.md, LISP), each one inlined
-: CAR   ( pair -- x )     [ $2C C, ] ;  1 INLINE
-: CDR   ( pair -- x )     [ $2D C, ] ;  1 INLINE
-: CONS  ( x y -- pair )   [ $31 C, ] ;  1 INLINE  // traps: GC-TRAP
-: SET-CAR! ( x pair -- )  [ $2E C, $03 C, $03 C, ] ;  3 INLINE
-: SET-CDR! ( x pair -- )  [ $2F C, $03 C, $03 C, ] ;  3 INLINE
-: HP@    ( -- x )  [ $02 C, $4C C, $63 C, ] ;  3 INLINE  // MOVR T, L
-: HP!    ( x -- )  [ $4C C, $23 C, $03 C, ] ;  3 INLINE  // MOVR L, T
-: HLIM@ ( -- x )  [ $02 C, $4C C, $6B C, ] ;  3 INLINE
-: HLIM! ( x -- )  [ $4C C, $2B C, $03 C, ] ;  3 INLINE
-: TAG   ( n -- x )  [ $47 C, $02 C, ] ;  2 INLINE       // LSLI 2
-: UNTAG ( x -- n )  [ $47 C, $42 C, ] ;  2 INLINE       // ASRI 2
+// the LISP opcodes (../cpu/isa.md, LISP), each one inlined (CODE:
+// the kernel's assembler, ../assembler.md)
+CODE CAR   ( pair -- x )     CAR,  END-INLINE
+CODE CDR   ( pair -- x )     CDR,  END-INLINE
+CODE CONS  ( x y -- pair )   CONS,  END-INLINE  // traps: GC-TRAP
+CODE SET-CAR! ( x pair -- )  RPLACA, DROP, DROP,  END-INLINE
+CODE SET-CDR! ( x pair -- )  RPLACD, DROP, DROP,  END-INLINE
+CODE HP@    ( -- x )  DUP, T L MOVR,  END-INLINE
+CODE HP!    ( x -- )  L T MOVR, DROP,  END-INLINE
+CODE HLIM@ ( -- x )  DUP, T HLIM MOVR,  END-INLINE
+CODE HLIM! ( x -- )  HLIM T MOVR, DROP,  END-INLINE
+CODE TAG   ( n -- x )  2 LSLI,  END-INLINE
+CODE UNTAG ( x -- n )  2 ASRI,  END-INLINE
 
 // the immediates (tag 11): the low byte says which
 $03 CONSTANT NIL          // the empty list ()
@@ -88,8 +90,9 @@ $27 CONSTANT RPAREN     $2B CONSTANT DOT    // the reader's own
 INLINE   ( n -- ) sets the newest word's INL to n (dictionary.md): the
          compiler copies its first n bytes into a caller, instruction
          by instruction (it keeps the line rule), instead of a call.
-         The opcodes below are laid down with C, in a word of their
-         own (one 16-byte line), then INLINE: so they cost nothing.
+         LVAR uses it. The opcodes below are words of their own,
+         CODE ... END-INLINE (the assembler): inlined, they cost
+         nothing.
 CAR CDR  ( pair -- x ) the opcodes; no tag check (the caller checks)
 CONS     ( x y -- pair ) a cell at L; when the space is full (L >
          HLIM) the opcode raises exception 4: GC-TRAP (block 5006)
@@ -150,14 +153,14 @@ USER ERR-A   USER ERR-N   USER ERR-OBJ  // the task's (GC: SCAN-TASKS)
 // the value stack: the CPU's Lisp stack (LSP, LSPL, LSPH; isa.md,
 // LISP): LPUSH / LPOP check its limits (THROW -276 / -277)
 8192 CONSTANT #LSTACK               // OPERATOR's: cells (LISP-STACK)
-: >L    ( x -- )  [ $34 C, ] ;  1 INLINE                  // LPUSH
-: L>    ( -- x )  [ $35 C, ] ;  1 INLINE                  // LPOP
-: L@    ( -- x )  [ $02 C, $C4 C, $A0 C, $6D C, $04 C, ] ;  5 INLINE
-: LDROP ( -- )    [ $8A C, $2D C, $04 C, ] ;  3 INLINE    // ADDI2
-: LSP@  ( -- a )  [ $02 C, $4C C, $6D C, ] ;  3 INLINE    // MOVR
-: LSP!  ( a -- )  [ $4C C, $2D C, $03 C, ] ;  3 INLINE    // MOVR
-: LSPL! ( a -- )  [ $4C C, $2E C, $03 C, ] ;  3 INLINE
-: LSPH! ( a -- )  [ $4C C, $2F C, $03 C, ] ;  3 INLINE
+CODE >L    ( x -- )  LPUSH,  END-INLINE
+CODE L>    ( -- x )  LPOP,  END-INLINE
+CODE L@    ( -- x )  DUP, T LSP 4 LDR3,  END-INLINE
+CODE LDROP ( -- )    LSP 4 ADDI2,  END-INLINE
+CODE LSP@  ( -- a )  DUP, T LSP MOVR,  END-INLINE
+CODE LSP!  ( a -- )  LSP T MOVR, DROP,  END-INLINE
+CODE LSPL! ( a -- )  LSPL T MOVR, DROP,  END-INLINE
+CODE LSPH! ( a -- )  LSPH T MOVR, DROP,  END-INLINE
 : L-STACK ( a n -- )   // n cells at a: the running task's stack
     CELLS OVER + DUP L0 !  4 - DUP LSP!  1 OR LSPH!  4 - 1 OR LSPL! ;
 : LISP-STACK ( n -- )  // n cells of the FORTH heap: the task's stack
@@ -509,12 +512,12 @@ but the CONSes themselves; READ-QUOTED's datum is a CONS operand.
 
 @block title="Scheme: environments" type=part
 // the Lisp stack's slots: Ln@ the n-th value from the top, Ln! sets
-: L2@ ( -- x )  [ $02 C, $C4 C, $A0 C, $6D C, $08 C, ] ;  5 INLINE
-: L3@ ( -- x )  [ $02 C, $C4 C, $A0 C, $6D C, $0C C, ] ;  5 INLINE
-: L4@ ( -- x )  [ $02 C, $C4 C, $A0 C, $6D C, $10 C, ] ;  5 INLINE
-: L1! ( x -- )  [ $C5 C, $A0 C, $6D C, $04 C, $03 C, ] ;  5 INLINE
-: L2! ( x -- )  [ $C5 C, $A0 C, $6D C, $08 C, $03 C, ] ;  5 INLINE
-: L3! ( x -- )  [ $C5 C, $A0 C, $6D C, $0C C, $03 C, ] ;  5 INLINE
+CODE L2@ ( -- x )  DUP, T LSP 8 LDR3,  END-INLINE
+CODE L3@ ( -- x )  DUP, T LSP 12 LDR3,  END-INLINE
+CODE L4@ ( -- x )  DUP, T LSP 16 LDR3,  END-INLINE
+CODE L1! ( x -- )  T LSP 4 STR3, DROP,  END-INLINE
+CODE L2! ( x -- )  T LSP 8 STR3, DROP,  END-INLINE
+CODE L3! ( x -- )  T LSP 12 STR3, DROP,  END-INLINE
 : LPICK ( i -- x )  CELLS LSP@ + @ ;              // 1: the top
 
 // procedures: a closure (params, body, env), a primitive (xt, the
@@ -811,8 +814,8 @@ EVAL-SYMBOLS ( -- ) the names: once, at SCHEME-INIT
 : ARG2 ( args -- x )  CDR CAR ;
 : NUM ( x -- x )  DUP FIXNUM? 0= IF S" not a number" ERROR-WITH THEN ;
 : OVERFLOW ( -- )  S" integer overflow" ERROR ;
-: (T+) ( a b -- c f )  [ $32 C, $02 C, $4B C, $60 C, ] ;  4 INLINE
-: (T-) ( a b -- c f )  [ $33 C, $02 C, $4B C, $60 C, ] ;  4 INLINE
+CODE (T+) ( a b -- c f )  TADD, DUP, VS SET,  END-INLINE
+CODE (T-) ( a b -- c f )  TSUB, DUP, VS SET,  END-INLINE
 : P+ ( args -- n )  0 SWAP BEGIN DUP PAIR? WHILE
         DUP CAR NUM ROT (T+) IF OVERFLOW THEN SWAP CDR REPEAT DROP ;
 : P- ( args -- n )
@@ -985,11 +988,6 @@ GCD-T    ( n acc -- g ) Euclid on the values; (gcd) is 0
 LCM-T    ( n acc -- l ) |n * acc / gcd|, 0 if one is 0; (lcm) is 1
 @block title="Scheme: primitives 4" type=part
 // the bits of fixnums (SRFI 151): AND OR XOR work on n * 4 as it is
-[UNDEFINED] PCNT [IF]       // an older kernel: the words made here
-: PCNT ( x -- n )  [ $89 C, $A0 C, $20 C, ] ;  3 INLINE   // PCNT T
-: CLZ  ( x -- n )  [ $89 C, $60 C, $20 C, ] ;  3 INLINE   // CLZ T
-: ARSHIFT ( x u -- x' )  0 ?DO 2/ LOOP ;
-[THEN]
 : P-BIT-AND ( args -- n )  -4 SWAP ['] AND FOLD ;
 : P-BIT-IOR ( args -- n )  0 SWAP ['] OR FOLD ;
 : P-BIT-XOR ( args -- n )  0 SWAP ['] XOR FOLD ;
@@ -1030,9 +1028,9 @@ first-set-bit  the number of the lowest 1 bit: CLZ of n AND -n; -1
 bit-set? (bit-set? i n): bit i of n (i >= 31: the sign)
 BITS     ( args -- n ) the first argument's value, inverted when < 0
 
-PCNT CLZ ARSHIFT are the kernel's words (forth.s). With an older
-kernel this block makes them: PCNT and CLZ of the opcode $89 (on T),
-ARSHIFT a loop of 2/ (slow, but right).
+PCNT CLZ ARSHIFT are the kernel's words (forth.s); a kernel without
+them has no assembler either, and the first block of the primitives
+refuses it.
 @block title="Scheme: primitives 5" type=part
 // lists: reverse append list-tail list-ref memq member assq assoc
 // list?; map for-each (one list); vectors
