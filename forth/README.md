@@ -62,7 +62,7 @@ pins are the interrupt inputs).
 | `reference.md` | every word, alphabetically: its stack effect and what it does |
 | `tools/reference.py` | makes `reference.md` from `forth.s`, `wordlists.fs`, `asm.fs`, `editor.fs` and `source/file.fb` |
 | `tools/blocks.py` | makes source blocks of a text file (`.fb`) for `RECEIVE` (`make blocks`) |
-| `source/` | FORTH source for the card, as `.fb` files: `file.fb`, the vocabulary FILE, the directories (blocks 512 .., the range SYSTEM: COLD loads it; `make system`); `demo.fb`, the flo32 demo (blocks 1024 .., `1024 LOAD` runs it); `scheme.fb`, the Scheme (blocks 5000 .., `5000 LOAD` starts it: `lisp.md`); `firefly.fb`, Firefly, a maze chase whose maze mixes text and graphics block by block (blocks 1400 .., `1400 LOAD` starts it; `preview-firefly.png`) |
+| `source/` | FORTH source for the card, as `.fb` files: `file.fb`, the vocabulary FILE, the directories (blocks 512 .., the range SYSTEM: COLD loads it; `make system`); `demo.fb`, the flo32 demo (blocks 1024 .., `1024 LOAD` runs it); `scheme.fb`, the Scheme (blocks 5000 .., `5000 LOAD` starts it: `lisp.md`); `firefly.fb`, Firefly, a maze chase whose maze mixes text and graphics block by block (blocks 1400 .., `1400 LOAD` starts it; `preview-firefly.png`); `lander.fb`, Lunar Lander: the instruments, the pads' numbers and the messages are text cells over the graphics moonscape, the lander and its flame turned sprites (blocks 1500 .., `1500 LOAD` starts it; `preview-lander.png`) |
 | `tools/heads.py` | fills in and checks the headers' links and lengths in `forth.s` |
 
 ## The kernel
