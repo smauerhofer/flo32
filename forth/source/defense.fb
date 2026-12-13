@@ -73,10 +73,8 @@ VARIABLE SP-WAS  VARIABLE A-WAS  VARIABLE S-WAS  VARIABLE D-WAS
 : DRAIN ( -- )  BEGIN KEY? WHILE KEY DROP REPEAT ;
 : SND ( hz ms -- )  MUTE @ IF 2DROP ELSE TONE THEN ;
 : ]P ( a i -- a' )  CELLS + ;
-: MAG ( n -- u )  DUP 0< IF NEGATE THEN ;   // not ABS: see below
-: DIFF ( a b -- u )  - MAG ;
 : DIST ( dx dy -- d )   // about the length: max + 3/8 min
-    MAG SWAP MAG  2DUP MAX -ROT MIN 3 8 */ +  1 MAX ;
+    ABS SWAP ABS  2DUP MAX -ROT MIN 3 8 */ +  1 MAX ;
 @shadow
 The first line guards the app: when DEFENSE is there already (the app
 is loaded), a second LOAD only starts it (\\S: no more of the LOAD).
@@ -104,9 +102,6 @@ RND HELD? EDGE? PRESSED? GO-KEY? DRAIN SND  as in Lunar Lander: a random
 number, a key held, a key pressed since the last look, Space / Enter,
 the typed characters dropped, a TONE unless the sound is off (M)
 ]P         ( a i -- a' ) cell i of a table
-MAG DIFF   ( n -- u ) ( a b -- u ) the size of n, of a - b: no ABS. The
-           ABS opcode right after a subtraction (- ABS) froze the board
-           (the first shot, the first dive, a click in City Defense)
 DIST       ( dx dy -- d ) a distance close enough (8% at most off, no
            square root): the longer side and 3/8 of the shorter one
 
@@ -571,7 +566,7 @@ VARIABLE MC
     -1 10000
     3 0 DO
       I CAN-FIRE? IF
-        MOUSE-X @ BASE-X I ]P @ DIFF  2DUP > IF NIP NIP I SWAP
+        MOUSE-X @ BASE-X I ]P @ - ABS  2DUP > IF NIP NIP I SWAP
         ELSE DROP THEN
       THEN
     LOOP DROP ;
@@ -627,7 +622,7 @@ VARIABLE DROP1  VARIABLE DROP2
     440 RND 100 + DROP1 !  440 RND 100 + DROP2 ! ;
 : BX@ ( -- x )  B-X @ 8 ARSHIFT ;
 : BOMB? ( a -- )   // over a drop point: a missile from the bomber
-    DUP @ BX@ DIFF 2 < IF
+    DUP @ BX@ - ABS 2 < IF
       -999 SWAP !  BX@ B-Y @ 8 +  9 RND 0 LAUNCH
     ELSE DROP THEN ;
 : BOMBER-STEP ( -- )
@@ -781,10 +776,10 @@ STEP      by the stage; the balls of fire burn on in each:
       IF S" PAUSED" 30 229 SAY ELSE 30 G-ROW THEN
     THEN
     $10 M-WAS PRESSED? IF MUTE @ 0= MUTE ! THEN ;
-: FRAME ( -- )
-    FRAME-WAIT SPRITES-HOLD  CONTROLS
-    PAUSED @ 0= IF STEP TUNE-STEP EX-LOOK BOMBER-LOOK FLASH THEN
-    SPRITES-SHOW ;
+: FRAME ( -- )   // the sprites first: the table is copied at line 522
+    FRAME-WAIT
+    PAUSED @ 0= IF EX-LOOK BOMBER-LOOK FLASH THEN
+    CONTROLS  PAUSED @ 0= IF STEP TUNE-STEP THEN ;
 : CLICKS-OFF ( -- )  0 MOUSE-CLICK? DROP  1 MOUSE-CLICK? DROP ;
 : NEW-GAME ( -- )
     FRAMES @ SEED !  0 SCORE !  0 WAVE !  0 BANK !  10000 NEXT-CITY !
@@ -827,9 +822,13 @@ DEFENSE
 CONTROLS  every frame: ESC ends, P pauses (PAUSED over the sky; again:
           the row graphics again), M switches the sound off and on;
           the characters the keys typed are dropped
-FRAME     wait for the frame, hold the sprites, one step of the game,
-          the tune, the balls of fire, the bomber, the flash; show the
-          sprites: all the sprites of a frame change at once
+FRAME     wait for the frame (line 480), at once the sprites of the
+          balls of fire and the bomber as the last step left them, the
+          flash; then one step of the game and the tune. The sprite
+          table is copied at line 522, 1.3 ms after the frame interrupt,
+          and only while HOLD is 0: a long step between SPRITES-HOLD and
+          SPRITES-SHOW missed the copy in every frame and the sprites
+          (the cross hair too) froze. No HOLD here
 CLICKS-OFF  the clicks counted so far forgotten (MOUSE-CLICK?)
 NEW-GAME  the score 0, all cities standing, wave 1
 GAME      frames until the game is over (or ESC)

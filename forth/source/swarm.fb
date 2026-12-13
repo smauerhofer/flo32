@@ -64,10 +64,8 @@ VARIABLE SHIP-X  VARIABLE ALIVE  VARIABLE SWAY    VARIABLE DIVE-T
 : DRAIN ( -- )  BEGIN KEY? WHILE KEY DROP REPEAT ;
 : SND ( hz ms -- )  MUTE @ IF 2DROP ELSE TONE THEN ;
 : ]P ( a i -- a' )  CELLS + ;
-: MAG ( n -- u )  DUP 0< IF NEGATE THEN ;   // not ABS: see below
-: DIFF ( a b -- u )  - MAG ;
 : DIST ( dx dy -- d )   // about the length: max + 3/8 min
-    MAG SWAP MAG  2DUP MAX -ROT MIN 3 8 */ +  1 MAX ;
+    ABS SWAP ABS  2DUP MAX -ROT MIN 3 8 */ +  1 MAX ;
 @shadow
 The first line guards the app: when SWARM is there already (the app is
 loaded), a second LOAD only starts it (\\S: no more of the LOAD).
@@ -90,9 +88,6 @@ RND HELD? EDGE? PRESSED? GO-KEY? DRAIN SND  as in Lunar Lander: a random
 number, a key held, a key pressed since the last look, Space / Enter,
 the typed characters dropped, a TONE unless the sound is off (M)
 ]P         ( a i -- a' ) cell i of a table
-MAG DIFF   ( n -- u ) ( a b -- u ) the size of n, of a - b: no ABS. The
-           ABS opcode right after a subtraction (- ABS) froze the board
-           (the first shot, the first dive, a click in City Defense)
 DIST       ( dx dy -- d ) a distance close enough (8% at most off): the
            longer side and 3/8 of the shorter one
 
@@ -608,7 +603,7 @@ VARIABLE MX-WAS    // MOUSE-X at the last look
 : HIT-WHO ( -- i | -1 )   // the insect at HX HY
     20 0 DO I EI !
       FLYING? IF
-        EX@ HX @ DIFF 12 <  EY@ HY @ DIFF 14 < AND IF
+        EX@ HX @ - ABS 12 <  EY@ HY @ - ABS 14 < AND IF
           I UNLOOP EXIT
         THEN
       THEN
@@ -630,9 +625,7 @@ BU-X BU-Y BU-VX BU-VY BU-ON  the bullets: place and speed in 1/256
          pixel, flying;  HX HY  the shot SHOT-HIT looks at
 SHOTS-NONE BULLETS-NONE  none of them
 The loops only find (FREE-SHOT FREE-BULLET HIT-WHO RAMMER DIVER?); what
-is done with the find comes after the loop has ended. A loop left with
-UNLOOP EXIT right after a call that returned from TONE (its last word
-R>) froze the board: the shot, the first dive.
+is done with the find comes after the loop has ended.
 FREE-SHOT FREE-BULLET ( -- i | -1 ) a free shot, bullet (-1: none)
 FIRE     ( -- ) a shot from the ship's nose, if fewer than two fly
 (BULLET) ( x y -- ) a bullet from x y (BI the free one of six): down 3
@@ -661,8 +654,8 @@ SHOTS    a frame of both shots: up, off the top gone, the hits
         BU-VX I ]P @ BU-X I ]P +!  BU-VY I ]P @ BU-Y I ]P +!
         BU-Y I ]P @ 8 ARSHIFT 490 > IF FALSE BU-ON I ]P ! THEN
         ALIVE @ IF
-          BU-X I ]P @ 8 ARSHIFT SHIP-X @ DIFF 8 <
-          BU-Y I ]P @ 8 ARSHIFT SHIP-Y DIFF 12 < AND IF
+          BU-X I ]P @ 8 ARSHIFT SHIP-X @ - ABS 8 <
+          BU-Y I ]P @ 8 ARSHIFT SHIP-Y - ABS 12 < AND IF
             FALSE BU-ON I ]P !  KILL-SHIP
           THEN
         THEN
@@ -671,7 +664,7 @@ SHOTS    a frame of both shots: up, off the top gone, the hits
 : RAMMER ( -- i | -1 )   // a diving insect on the ship
     20 0 DO I EI !
       E-ST ]E @ 3 = IF
-        EX@ SHIP-X @ DIFF 18 <  EY@ SHIP-Y DIFF 18 < AND IF
+        EX@ SHIP-X @ - ABS 18 <  EY@ SHIP-Y - ABS 18 < AND IF
           I UNLOOP EXIT
         THEN
       THEN
@@ -793,10 +786,10 @@ STEP      the stars, the sway, the insects in every stage; then:
       IF S" PAUSED" 30 229 SAY ELSE 56 0 DO I 30 G-XY LOOP THEN
     THEN
     $10 M-WAS PRESSED? IF MUTE @ 0= MUTE ! THEN ;
-: FRAME ( -- )
-    FRAME-WAIT SPRITES-HOLD  CONTROLS
-    PAUSED @ 0= IF STEP SHIP-LOOK SHOTS-LOOK INSECTS-LOOK THEN
-    SPRITES-SHOW ;
+: FRAME ( -- )   // the sprites first: the table is copied at line 522
+    FRAME-WAIT
+    PAUSED @ 0= IF SHIP-LOOK SHOTS-LOOK INSECTS-LOOK THEN
+    CONTROLS  PAUSED @ 0= IF STEP THEN ;
 : NONE ( -- )  20 0 DO 0 E-ST I ]P ! LOOP  SHOTS-NONE BULLETS-NONE ;
 : NEW-GAME ( -- )
     FRAMES @ SEED !  0 SCORE !  3 LIVES !  0 LEVEL !  20000 EXTRA !
@@ -835,9 +828,15 @@ SWARM
 CONTROLS  every frame: ESC ends, P pauses (PAUSED over the field;
           again: that row's blocks of the field graphics again), M
           switches the sound off and on; the typed characters dropped
-FRAME     wait for the frame, hold the sprites, one step of the game,
-          the sprites of the ship, the shots, the bullets, the insects;
-          show them: all the sprites of a frame change at once
+FRAME     wait for the frame (line 480), at once the sprites of the
+          ship, the shots, the bullets, the insects as the last step
+          left them, then one step of the game. The sprite table is
+          copied at line 522, 1.3 ms after the frame interrupt, and
+          only while HOLD is 0: a step held between SPRITES-HOLD and
+          SPRITES-SHOW that takes longer (the shots' hits, the dives)
+          missed the copy in every frame, and the sprites froze while
+          the game went on. No HOLD here: a late sprite shows a frame
+          later
 NONE      no insects, no shots, no bullets
 NEW-GAME  the score 0, 3 ships, a new ship at 20000, stage 1
 GAME      frames until the game is over (or ESC)
