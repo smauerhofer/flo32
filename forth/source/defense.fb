@@ -73,8 +73,10 @@ VARIABLE SP-WAS  VARIABLE A-WAS  VARIABLE S-WAS  VARIABLE D-WAS
 : DRAIN ( -- )  BEGIN KEY? WHILE KEY DROP REPEAT ;
 : SND ( hz ms -- )  MUTE @ IF 2DROP ELSE TONE THEN ;
 : ]P ( a i -- a' )  CELLS + ;
+: MAG ( n -- u )  DUP 0< IF NEGATE THEN ;   // not ABS: see below
+: DIFF ( a b -- u )  - MAG ;
 : DIST ( dx dy -- d )   // about the length: max + 3/8 min
-    ABS SWAP ABS  2DUP MAX -ROT MIN 3 8 */ +  1 MAX ;
+    MAG SWAP MAG  2DUP MAX -ROT MIN 3 8 */ +  1 MAX ;
 @shadow
 The first line guards the app: when DEFENSE is there already (the app
 is loaded), a second LOAD only starts it (\\S: no more of the LOAD).
@@ -102,6 +104,9 @@ RND HELD? EDGE? PRESSED? GO-KEY? DRAIN SND  as in Lunar Lander: a random
 number, a key held, a key pressed since the last look, Space / Enter,
 the typed characters dropped, a TONE unless the sound is off (M)
 ]P         ( a i -- a' ) cell i of a table
+MAG DIFF   ( n -- u ) ( a b -- u ) the size of n, of a - b: no ABS. The
+           ABS opcode right after a subtraction (- ABS) froze the board
+           (the first shot, the first dive, a click in City Defense)
 DIST       ( dx dy -- d ) a distance close enough (8% at most off, no
            square root): the longer side and 3/8 of the shorter one
 
@@ -566,7 +571,7 @@ VARIABLE MC
     -1 10000
     3 0 DO
       I CAN-FIRE? IF
-        MOUSE-X @ BASE-X I ]P @ - ABS  2DUP > IF NIP NIP I SWAP
+        MOUSE-X @ BASE-X I ]P @ DIFF  2DUP > IF NIP NIP I SWAP
         ELSE DROP THEN
       THEN
     LOOP DROP ;
@@ -622,7 +627,7 @@ VARIABLE DROP1  VARIABLE DROP2
     440 RND 100 + DROP1 !  440 RND 100 + DROP2 ! ;
 : BX@ ( -- x )  B-X @ 8 ARSHIFT ;
 : BOMB? ( a -- )   // over a drop point: a missile from the bomber
-    DUP @ BX@ - ABS 2 < IF
+    DUP @ BX@ DIFF 2 < IF
       -999 SWAP !  BX@ B-Y @ 8 +  9 RND 0 LAUNCH
     ELSE DROP THEN ;
 : BOMBER-STEP ( -- )
