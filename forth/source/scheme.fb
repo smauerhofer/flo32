@@ -1253,7 +1253,7 @@ ends with a FORTH error (-5), which the REPL shows.
 : P-SUBSTRING ( args -- s )  SPAN MAKE-STRING3 ;
 VARIABLE APPEND-P   // string-append: where the next text ends
 : P-STRING-APPEND ( args -- s )   // base n of each, then ALLOC
-    0 >R 0 SWAP BEGIN DUP PAIR? WHILE      ( total args ) R: count
+    0 >R 0 SWAP BEGIN DUP PAIR? WHILE      ( total args  R: count )
         DUP CAR CHECK-STR DUP PAYLOAD SWAP LEN@
         2SWAP >R OVER + R> CDR  R> 1+ >R  REPEAT DROP
     DUP T-STRING ALLOC  TUCK PAYLOAD + APPEND-P !
