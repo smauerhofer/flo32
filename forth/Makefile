@@ -9,7 +9,7 @@
 #   make heads      fill in the headers' links and lengths in forth.s (tools/heads.py;
 #                   make checks them before every build)
 #   make reference  reference.md: every word (tools/reference.py, from forth.s,
-#                   editor.fs and source/file.fb)
+#                   editor.fs, asm.fs and source/file.fb)
 #   make boot-serial PORT=COM4
 #                   start the board again (the bitstream of ../computer, as there) and
 #                   boot build/forth.img over the serial port, then a terminal: what
@@ -92,10 +92,10 @@ all: $(BUILD)/forth.img
 heads:
 	$(PYTHON) tools/heads.py --fix forth.s
 
-reference: forth.s editor.fs source/file.fb tools/reference.py
-	$(PYTHON) tools/reference.py forth.s editor.fs source/file.fb reference.md
+reference: forth.s editor.fs asm.fs source/file.fb tools/reference.py
+	$(PYTHON) tools/reference.py forth.s editor.fs asm.fs source/file.fb reference.md
 
-$(BUILD)/forth.o: forth.s memmap.inc editor.fs tools/heads.py $(TOOLDEP)
+$(BUILD)/forth.o: forth.s memmap.inc editor.fs asm.fs tools/heads.py $(TOOLDEP)
 	mkdir -p $(BUILD)
 	$(PYTHON) tools/heads.py forth.s
 	$(AS) -o $@ -l $(BUILD)/forth.lst $<

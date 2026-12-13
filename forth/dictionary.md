@@ -135,6 +135,11 @@ Examples (bytes of code, `RET` not counted):
 
 So a variable or a constant compiles as its literal, with no call.
 
+A word of your own can be a primitive too: `CODE name ... END-INLINE` (the assembler,
+`assembler.md`) sets its INL; the code must then not depend on where it is: no calls
+and no branches (not even `CJMPL` or `UNEXT`: their target is an offset in the line,
+and a copy lands somewhere else in a line).
+
 ### The line rule
 
 Bytes past the end of a 16-byte line read as 0 (`../cpu/isa.md`). The compiler
@@ -162,6 +167,8 @@ line's end with `NOP`s (`0x00`) first.
 | `DOES>` | the `CREATE`d word's line becomes `DUP LIT24 xt+16`, then a jump to the code after `DOES>` | xt + 16 on |
 | `:NONAME` | as `:`, with no name: a header cell of 0 in front of the xt (no link, INL 0), in no word list; its xt on the stack | - |
 | `VALUE` `2CONSTANT` | `CREATE` and `DOES>` (`editor.fs`): `DOES> @`, `DOES> 2@`; `TO` stores into the body (compiled: the body's address as a literal, then `!`) | one or two cells at xt + 16 |
+| `CODE` | the flo32 code the assembler lays down (`asm.fs`, `assembler.md`) up to `END-CODE`: a header as `:` makes, HIDDEN until `END-CODE`; nothing added (the code ends with its own `RET,` or a jump) | - |
+| `CODE` ... `END-INLINE` | as `CODE`, then a `RET`, and INL = the bytes of the code (1 .. 15): its callers get a copy of it, as a primitive | - |
 
 `CREATE`'s code always fits the first line, so the body can always start at xt + 16,
 and `DOES>` can rewrite the line in place, whatever the word was before.

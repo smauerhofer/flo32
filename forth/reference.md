@@ -1,14 +1,15 @@
 # flo32 FORTH word reference
 
-Every word, 820 in all, by vocabulary: FORTH (369), COMPUTER (238), EDITOR (102), FILE (74), ROOT (11), SYSTEM (26).
+Every word, 1134 in all, by vocabulary: FORTH (372), ASSEMBLER (311), COMPUTER (238), EDITOR (102), FILE (74), ROOT (11), SYSTEM (26).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
-(the kernel's words), `editor.fs` and `source/file.fb` (the words written in
-FORTH: COLD compiles `editor.fs` and loads `file.fb` from the card, the vocabulary
-FILE: marked **F**). After COLD FORTH is searched, then COMPUTER (the
+(the kernel's words), `editor.fs`, `asm.fs` and `source/file.fb` (the words
+written in FORTH: COLD compiles `editor.fs` and `asm.fs`, the vocabulary
+ASSEMBLER, and loads `file.fb` from the card, the vocabulary FILE: marked
+**F**). After COLD FORTH is searched, then COMPUTER (the
 hardware's words), and after every search order ROOT (the search order's own
 words); the words of another vocabulary are found after `ALSO name` (e.g.
-`ALSO EDITOR`).
+`ALSO EDITOR`); `CODE` and `[ASM` put ASSEMBLER first (`assembler.md`).
 
 Flags: **I** immediate (runs while compiling), **C** compile only, **F** written in
 FORTH. Stack effects: `n` signed, `u` unsigned, `x` any cell, `d`/`ud` double (64
@@ -18,7 +19,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## FORTH
 
-369 words.
+372 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -125,6 +126,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `AND` | `( x1 x2 -- x3 )` |  | Bitwise and. |
 | `APPS` | `( from to -- )` | F | the applications (source blocks of type 2) from .. to |
 | `ARSHIFT` | `( x u -- x' )` |  | Arithmetic shift right by u bits (the sign shifted in). |
+| `ASSEMBLER` | `( -- )` | F | the vocabulary of the assembler's words (the registers, the conditions, the instructions): CODE and [ASM put it first in the search order |
 | `AT-XY` | `( col row -- )` |  | Move the cursor (clamped to 0..79, 0..59). |
 | `BASE` | `( -- a )` |  | User variable: the number base for input and output. |
 | `BEGIN` | `( -- )` | I C | Start a loop. |
@@ -155,6 +157,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `CLZ` | `( x -- n )` |  | The number of leading 0 bits of x, 0 .. 32 (32 for 0). |
 | `CMOVE` | `( from to n -- )` |  | Copy n bytes, lowest address first. |
 | `CMOVE>` | `( from to n -- )` |  | Copy n bytes, highest address first. |
+| `CODE` | `( "name" -- )` | F | a word written in flo32 code: its code starts at a line, ASSEMBLER first in the search order, until END-CODE or END-INLINE |
 | `COLD` | `( -- )` |  | Start FORTH again from scratch (the dictionary back to the kernel). |
 | `COMPILE,` | `( xt -- )` |  | Compile a call to xt (or inline its code). |
 | `COMPUTER` | `( -- )` | F | the word list COMPUTER (the hardware's words) in place of the first of the search order |
@@ -382,6 +385,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `XOR` | `( x1 x2 -- x3 )` |  | Bitwise exclusive or. |
 | `[` | `( -- )` | I | Switch to interpreting. |
 | `[']` | `( "name" -- )` | I C | Compile the xt of name as a literal. |
+| `[ASM` | `( -- )` | F | in a colon definition: flo32 code up to ASM] (interpreting, ASSEMBLER first in the search order) |
 | `[CHAR]` | `( "c" -- )` | I C | Compile a character as a literal. |
 | `[DEFINED]` | `( "name" -- f )` | F | name is found in the search order |
 | `[ELSE]` | `( -- )` | F | the end of [IF]'s true part: the text skipped up to its [THEN] |
@@ -391,6 +395,324 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `\S` | `( -- )` |  | Skip the rest of the block being LOADed (at the prompt: of the line); LOAD goes on with the block it CHAINs to. |
 | `\\S` | `( -- )` |  | Skip the rest of the block being LOADed and end its chain: LOAD follows no CHAIN (BLK 0); an outer LOAD or THRU goes on. |
 | `]` | `( -- )` |  | Switch to compiling. |
+
+## ASSEMBLER
+
+311 words.
+
+| word | stack | flags | description |
+|---|---|---|---|
+| `(BR)` | `( cond a n -- )` | F | CBR (n 3) or CBRL (n 4) to a |
+| `(JUMP)` | `( a op n -- )` | F | a call or a jump of n bytes (opcode op) to a |
+| `(LOCAL)` | `( x a op -- )` | F | an instruction with a target in its own line (CJMPL, UNEXT): byte 1 = x << 4 + a's offset in the line |
+| `(SHORT)` | `( a op -- )` | F | JSRS / JSR / JSRL (op $42), or JMPS / JMP / JMPL (op $43): the shortest that reaches a |
+| `?FITS` | `( n bits -- n )` | F | n, or the error "asm: out of reach" when it does not fit |
+| `?ONE-S3` | `( x1 x2 -- x1 x2 )` | F | at most one of the two registers of stage 3 |
+| `A` | `( -- cond )` | F | the condition 14: always |
+| `ABS,` | `( dst src -- )` | F | ABS ($89): dst = \|src\| |
+| `ADC,` | `( -- )` | F | ADC ($11): T = S + T + C, pop into S |
+| `ADC2,` | `( dst src -- )` | F | ADC2 ($91): dst = dst + C + src |
+| `ADC3,` | `( dst src1 src2 -- )` | F | ADC3 ($D1): dst = src1 + C + src2 |
+| `ADCR,` | `( dst src -- )` | F | ADCR ($51): dst = dst + src + C; one of them T |
+| `ADD,` | `( -- )` | F | ADD ($10): T = S + T, pop into S |
+| `ADD2,` | `( dst src -- )` | F | ADD2 ($90): dst = dst + src |
+| `ADD3,` | `( dst src1 src2 -- )` | F | ADD3 ($D0): dst = src1 + src2 |
+| `ADDI2,` | `( reg n -- )` | F | ADDI2 ($8A): reg = reg + n (-128 .. 127; not PC) |
+| `ADDR,` | `( dst src -- )` | F | ADDR ($50): dst = dst + src; one of them T |
+| `AGAIN,` | `( a -- )` | F | back to a (a jump) |
+| `AHEAD,` | `( -- a )` | F | a jump forward, to THEN, (CBRL A) |
+| `ALU2:` | `( op "name" -- )` | F | dst = dst op src ($90 .. $97) named name: ( dst src -- ), at most one register of stage 3 |
+| `ALU3:` | `( op "name" -- )` | F | dst = src1 op src2 ($D0 .. $D7) named name: ( dst src1 src2 -- ), at most one source of stage 3 |
+| `AND,` | `( -- )` | F | AND ($18): T = S & T, pop into S |
+| `AND2,` | `( dst src -- )` | F | AND2 ($94): dst = dst & src |
+| `AND3,` | `( dst src1 src2 -- )` | F | AND3 ($D4): dst = src1 & src2 |
+| `ANDR,` | `( dst src -- )` | F | ANDR ($54): dst = dst & src; one of them T |
+| `AREG` | `( x -- sel )` | F | an address register of LDR, STR: r0 .. r31, T, S, R, L, PC, PSP, RSP, FP |
+| `ASL,` | `( -- )` | F | ASL ($20): T << 1, bit 31 kept |
+| `ASM]` | `( -- )` | F | the end of [ASM: back to compiling, ASSEMBLER out of the search order |
+| `ASR,` | `( -- )` | F | ASR ($21): T >> 1, the sign kept |
+| `ASR2,` | `( dst src -- )` | F | ASR2 ($9A): dst = dst >> (the sign kept) src[4:0] |
+| `ASR3,` | `( dst src1 src2 -- )` | F | ASR3 ($DA): dst = src1 >> (the sign kept) src2[4:0] |
+| `ASRI,` | `( n -- )` | F | ASRI ($47): T = T >> n, the sign kept (n 0 .. 31) |
+| `AT` | `( n -- a )` | F | where an instruction of n bytes would start (after ROOM's NOPs) |
+| `B,` | `( x -- )` | F | the low byte of x at HERE |
+| `BEGIN,` | `( -- a )` | F | where UNTIL, AGAIN, REPEAT, go back to |
+| `BR,` | `( cond a -- )` | F | CBR, or CBRL, when CBR, does not reach |
+| `CALL,` | `( a -- )` | F | a call of a, the shortest that reaches (a word: ' name CALL,) |
+| `CAR,` | `( -- )` | F | CAR ($2C): T = the word at T - 1 |
+| `CBR,` | `( cond a -- )` | F | CBR ($81): to a if the condition holds (-2048 .. 2047) |
+| `CBRL,` | `( cond a -- )` | F | CBRL ($C1): to a if the condition holds (+-512 KB) |
+| `CC` | `( -- cond )` | F | the condition 3: C = 0 |
+| `CDR,` | `( -- )` | F | CDR ($2D): T = the word at T + 3 |
+| `CJMPL,` | `( cond a -- )` | F | CJMPL ($41): to a, in the same line, if the condition holds |
+| `CLRC,` | `( -- )` | F | CLRC ($7F $00): C = 0 |
+| `CLRE,` | `( -- )` | F | CLRE ($7F $08): E = 0 |
+| `CLRN,` | `( -- )` | F | CLRN ($7F $04): N = 0 |
+| `CLRV,` | `( -- )` | F | CLRV ($7F $06): V = 0 |
+| `CLRZ,` | `( -- )` | F | CLRZ ($7F $02): Z = 0 |
+| `CLZ,` | `( dst src -- )` | F | CLZ ($89): dst = the leading 0 bits of src |
+| `CMP,` | `( -- )` | F | CMP ($1E): the flags of S - T |
+| `CMP2,` | `( dst src -- )` | F | CMP2 ($97): the flags of dst - src, nothing written |
+| `CMP3,` | `( dst src1 src2 -- )` | F | CMP3 ($D7): the flags of src1 - src2, and dst = them (bits 3..0 V N Z C) |
+| `CMPI2,` | `( reg n -- )` | F | CMPI2 ($8A): the flags of reg - n (-128 .. 127; not PC) |
+| `CMPR,` | `( dst src -- )` | F | CMPR ($57): the flags of dst - src, nothing written; one of them T |
+| `CODE-CELL` | `( -- a )` | F | the header cell of the word CODE is making |
+| `CODE-DEPTH` | `( -- a )` | F | the stack's depth at CODE: END-CODE checks it |
+| `CODE-XT` | `( -- a )` | F | the xt of the word CODE is making |
+| `COND` | `( c -- c )` | F | a condition, 0 .. 15 |
+| `CONS,` | `( -- )` | F | CONS ($31): ( car cdr -- cell ) a cell at L |
+| `CS` | `( -- cond )` | F | the condition 2: C = 1 |
+| `CSUB,` | `( -- )` | F | CSUB ($14): T = T - S if no borrow |
+| `DEC,` | `( -- )` | F | DEC ($29): T = T - 1 |
+| `DECR,` | `( reg -- )` | F | DECR ($44): reg = reg - 1 |
+| `DECW,` | `( -- )` | F | DECW ($2B): T = T - 4 |
+| `DECWR,` | `( reg -- )` | F | DECWR ($44): reg = reg - 4 |
+| `DIP,` | `( -- )` | F | DIP ($06): push S; S and T stay |
+| `DIVS,` | `( -- )` | F | DIVS ($15): one step of a 64 / 32 division |
+| `DRIP,` | `( -- )` | F | DRIP ($09): pop into T; S stays |
+| `DROP,` | `( -- )` | F | DROP ($03): T = S, pop into S |
+| `DROT,` | `( -- )` | F | DROT ($0F): ( a b c -- c a b ) |
+| `DUP,` | `( -- )` | F | DUP ($02): push S, S = T |
+| `ELSE,` | `( a1 -- a2 )` | F | the IF, at a1 goes here, after a jump over the part to THEN, |
+| `END-CODE` | `( -- )` | F | the end of CODE: the word can be found now (it is not changed: end it with RET, or a jump) |
+| `END-INLINE` | `( -- )` | F | END-CODE with a RET, after the code, and the word inlined: a caller gets a copy of its code (1 .. 15 bytes, no calls and no branches out of it) |
+| `ENTER,` | `( u -- )` | F | ENTER ($46): a frame of u words (0 .. 255) on the return stack |
+| `ENTER2,` | `( u -- )` | F | ENTER2 ($86): a frame of u words (0 .. 65535) |
+| `ENTER3,` | `( u -- )` | F | ENTER3 ($C6): a frame of u words (0 .. $FFFFFF) |
+| `EQ` | `( -- cond )` | F | the condition 0: Z = 1 (equal) |
+| `EXC,` | `( u -- )` | F | EXC ($4A): exception u (0 .. 255), through VEC + 4u |
+| `EXEC,` | `( -- )` | F | EXEC ($1F): exchange R and PC |
+| `EXT:` | `( b1 "name" -- )` | F | an EXT instruction ($7F) with byte 1 b1 named name |
+| `FITS?` | `( n bits -- f )` | F | n fits in a signed field of that many bits |
+| `FP` | `( -- reg )` | F | register FP, the frame pointer (stage 3) |
+| `FR2:` | `( op "name" -- )` | F | a shift or MIN / MAX of two registers ($98 .. $A3) named name: ( dst src -- ), r0 .. r31, T, S, R, L |
+| `FR3:` | `( op "name" -- )` | F | the word name, a shift or MIN / MAX of three registers ($D8 .. $E3): ( dst src1 src2 -- ), r0 .. r31, T, S, R, L |
+| `FREG` | `( x -- sel )` | F | a register of the register file: r0 .. r31, T, S, R, L |
+| `GE` | `( -- cond )` | F | the condition 10: N = V (signed >=) |
+| `GOTO,` | `( a -- )` | F | a jump to a, the shortest that reaches |
+| `GT` | `( -- cond )` | F | the condition 12: Z = 0 and N = V (signed >) |
+| `HI` | `( -- cond )` | F | the condition 8: C = 1 and Z = 0: higher (unsigned >) |
+| `HLIM` | `( -- reg )` | F | register HLIM, the heap limit of CONS (stage 3) |
+| `HS` | `( -- cond )` | F | the condition 2: C = 1: higher or same (unsigned >=) |
+| `IF,` | `( cond -- a )` | F | the part up to ELSE, or THEN, runs when the condition holds (a CBRL with the opposite condition) |
+| `IMM3` | `( -- a )` | F | LD3:'s byte 2 bit 6: $40 the offset a constant, 0 a register |
+| `IMM8` | `( n -- b )` | F | a signed 8-bit constant (-128 .. 127) as a byte |
+| `INC,` | `( -- )` | F | INC ($28): T = T + 1 |
+| `INCR,` | `( reg -- )` | F | INCR ($44): reg = reg + 1 |
+| `INCW,` | `( -- )` | F | INCW ($2A): T = T + 4 |
+| `INCWR,` | `( reg -- )` | F | INCWR ($44): reg = reg + 4 |
+| `INTR,` | `( u -- )` | F | INTR ($49): interrupt u (0 .. 255), through VEC + 4u |
+| `INV,` | `( -- )` | F | INV ($1B): T = ~T |
+| `IPSP` | `( -- reg )` | F | register iPSP, the interrupts' PSP (stage 3) |
+| `IPSPH` | `( -- reg )` | F | register iPSPH (stage 3) |
+| `IPSPL` | `( -- reg )` | F | register iPSPL (stage 3) |
+| `IRSP` | `( -- reg )` | F | register iRSP, the interrupts' RSP (stage 3) |
+| `IRSPH` | `( -- reg )` | F | register iRSPH (stage 3) |
+| `IRSPL` | `( -- reg )` | F | register iRSPL (stage 3) |
+| `JMP,` | `( a -- )` | F | JMP ($83): a jump to a (+-32 KB) |
+| `JMPL,` | `( a -- )` | F | JMPL ($C3): a jump to a (+-8 MB) |
+| `JMPS,` | `( a -- )` | F | JMPS ($43): a jump to a (-128 .. 127) |
+| `JSR,` | `( a -- )` | F | JSR ($82): a call of a (+-32 KB) |
+| `JSRL,` | `( a -- )` | F | JSRL ($C2): a call of a (+-8 MB) |
+| `JSRS,` | `( a -- )` | F | JSRS ($42): a call of a (-128 .. 127 from the next instruction) |
+| `L` | `( -- reg )` | F | register L, the Lisp heap pointer |
+| `LD3:` | `( op size sign "name" -- )` | F | LDR3, STR3 ($C4, $C5) named name: ( data base off -- ), off a register or a constant -128 .. 127 |
+| `LD:` | `( op size sign "name" -- )` | F | LDR, STR ($84, $85) named name: ( data addr -- ) |
+| `LDA,` | `( reg x -- )` | F | reg (r0 .. r31) = x, any 32-bit value: MOVI2, or else DUP, LIT, MOVR, DROP,: T and the stacks are as they were |
+| `LDR,` | `( data addr -- )` | F | LDR ($84): data = the word at addr |
+| `LDR3,` | `( data base off -- )` | F | LDR3 ($C4): data = the word at base + off |
+| `LDRB,` | `( data addr -- )` | F | LDRB ($84): data = the byte at addr |
+| `LDRB3,` | `( data base off -- )` | F | LDRB3 ($C4): data = the byte at base + off |
+| `LDRH,` | `( data addr -- )` | F | LDRH ($84): data = the halfword at addr |
+| `LDRH3,` | `( data base off -- )` | F | LDRH3 ($C4): data = the halfword at base + off |
+| `LDRSB,` | `( data addr -- )` | F | LDRSB ($84): data = the byte at addr, sign-extended |
+| `LDRSB3,` | `( data base off -- )` | F | LDRSB3 ($C4): data = the byte at base + off, sign-extended |
+| `LDRSH,` | `( data addr -- )` | F | LDRSH ($84): data = the halfword at addr, sign-extended |
+| `LDRSH3,` | `( data base off -- )` | F | LDRSH3 ($C4): data = the halfword at base + off, sign-extended |
+| `LE` | `( -- cond )` | F | the condition 13: Z = 1 or N <> V (signed <=) |
+| `LE,` | `( x n -- )` | F | the n low bytes of x at HERE, the lowest first (little-endian) |
+| `LEAVE,` | `( -- )` | F | LEAVE ($30): RSP = FP, pop FP (drops ENTER's frame) |
+| `LINE,` | `( -- )` | F | NOPs up to the start of the next line (nothing at a line's start) |
+| `LIT,` | `( x -- )` | F | T = x, the shortest way: LIT8, LIT16, LIT24, or LIT24 and LITH (T replaced: DUP, first to push) |
+| `LIT16,` | `( n -- )` | F | LIT16 ($80): T = n, -32768 .. 32767 |
+| `LIT24,` | `( n -- )` | F | LIT24 ($C0): T = n, a signed 24-bit constant |
+| `LIT8,` | `( n -- )` | F | LIT8 ($40): T = n, -128 .. 127 (T replaced: DUP, first to push) |
+| `LITH,` | `( u -- )` | F | LITH ($45): T bits 31..24 = u (0 .. 255), the rest of T stays |
+| `LO` | `( -- cond )` | F | the condition 3: C = 0: lower (unsigned <) |
+| `LPOP,` | `( -- )` | F | LPOP ($35): DUP, then pop the Lisp stack into T |
+| `LPUSH,` | `( -- )` | F | LPUSH ($34): push T onto the Lisp stack, then DROP |
+| `LS` | `( -- cond )` | F | the condition 9: C = 0 or Z = 1: lower or same (unsigned <=) |
+| `LSL,` | `( -- )` | F | LSL ($22): T << 1 |
+| `LSL2,` | `( dst src -- )` | F | LSL2 ($98): dst = dst << src[4:0] |
+| `LSL3,` | `( dst src1 src2 -- )` | F | LSL3 ($D8): dst = src1 << src2[4:0] |
+| `LSLI,` | `( n -- )` | F | LSLI ($47): T = T << n (n 0 .. 31) |
+| `LSP` | `( -- reg )` | F | register LSP, the Lisp stack pointer (stage 3) |
+| `LSPH` | `( -- reg )` | F | register LSPH, the Lisp stack's highest (stage 3) |
+| `LSPL` | `( -- reg )` | F | register LSPL, the Lisp stack's lowest (stage 3) |
+| `LSR,` | `( -- )` | F | LSR ($23): T >> 1, 0 in |
+| `LSR2,` | `( dst src -- )` | F | LSR2 ($99): dst = dst >> (0s in) src[4:0] |
+| `LSR3,` | `( dst src1 src2 -- )` | F | LSR3 ($D9): dst = src1 >> (0s in) src2[4:0] |
+| `LSRI,` | `( n -- )` | F | LSRI ($47): T = T >> n, 0s in (n 0 .. 31) |
+| `LT` | `( -- cond )` | F | the condition 11: N <> V (signed <) |
+| `MAX2,` | `( dst src -- )` | F | MAX2 ($A1): dst = the larger, signed of dst, src |
+| `MAX3,` | `( dst src1 src2 -- )` | F | MAX3 ($E1): dst = the larger, signed of src1, src2 |
+| `MAXU2,` | `( dst src -- )` | F | MAXU2 ($A3): dst = the larger, unsigned of dst, src |
+| `MAXU3,` | `( dst src1 src2 -- )` | F | MAXU3 ($E3): dst = the larger, unsigned of src1, src2 |
+| `MI` | `( -- cond )` | F | the condition 4: N = 1 |
+| `MIN2,` | `( dst src -- )` | F | MIN2 ($A0): dst = the smaller, signed of dst, src |
+| `MIN3,` | `( dst src1 src2 -- )` | F | MIN3 ($E0): dst = the smaller, signed of src1, src2 |
+| `MINU2,` | `( dst src -- )` | F | MINU2 ($A2): dst = the smaller, unsigned of dst, src |
+| `MINU3,` | `( dst src1 src2 -- )` | F | MINU3 ($E2): dst = the smaller, unsigned of src1, src2 |
+| `MOV2,` | `( dst src -- )` | F | MOV2 ($8C): dst = src, any two registers |
+| `MOVI2,` | `( dst n -- )` | F | MOVI2 ($8C): dst = n (-128 .. 127) |
+| `MOVR,` | `( dst src -- )` | F | MOVR ($4C): dst = src; one of them T |
+| `MUL,` | `( -- )` | F | MUL ($16): {S, T} = S * T, unsigned |
+| `MULS,` | `( -- )` | F | MULS ($1D): one step of a 32 x 32 multiply |
+| `NE` | `( -- cond )` | F | the condition 1: Z = 0 (not equal) |
+| `NEG,` | `( -- )` | F | NEG ($1C): T = 0 - T |
+| `NEXT,` | `( reg a -- )` | F | NEXT2, or NEXT3, when NEXT2, does not reach |
+| `NEXT2,` | `( reg a -- )` | F | NEXT2 ($88): reg <> 0: reg = reg - 1, to a (-128 .. 127); else for R drop R |
+| `NEXT3,` | `( reg a -- )` | F | NEXT3 ($C8): NEXT2, with a 16-bit offset |
+| `NIP,` | `( -- )` | F | NIP ($07): pop into S; T stays |
+| `NOP,` | `( -- )` | F | NOP ($00): no operation |
+| `NOT-COND` | `( c -- c' )` | F | the opposite condition (EQ NE, CS CC, ...; A and TZ have none) |
+| `OFF3` | `( -- a )` | F | LD3:'s offset: a register's selector or the 8-bit constant |
+| `OFFSET` | `( off -- )` | F | the offset of LDR3, STR3 into OFF3, IMM3: a register (not PC) or a constant -128 .. 127 |
+| `OP1` | `( b0 -- )` | F | a 1-byte instruction |
+| `OP1:` | `( b0 "name" -- )` | F | an instruction of one byte b0 named name |
+| `OP2` | `( b1 b0 -- )` | F | a 2-byte instruction, b0 its opcode byte |
+| `OP3` | `( b2 b1 b0 -- )` | F | a 3-byte instruction |
+| `OP4` | `( b3 b2 b1 b0 -- )` | F | a 4-byte instruction |
+| `OR,` | `( -- )` | F | OR ($19): T = S \| T, pop into S |
+| `OR2,` | `( dst src -- )` | F | OR2 ($95): dst = dst \| src |
+| `OR3,` | `( dst src1 src2 -- )` | F | OR3 ($D5): dst = src1 \| src2 |
+| `ORR,` | `( dst src -- )` | F | ORR ($55): dst = dst \| src; one of them T |
+| `OVER,` | `( -- )` | F | OVER ($05): push S, exchange S and T |
+| `PC` | `( -- reg )` | F | register PC: as a source the next instruction's address, as a destination a jump |
+| `PCNT,` | `( dst src -- )` | F | PCNT ($89): dst = the 1 bits of src |
+| `PL` | `( -- cond )` | F | the condition 5: N = 0 |
+| `POP,` | `( -- )` | F | POP ($0B): T = R, pop into R |
+| `POPF,` | `( -- )` | F | POPF ($39): ST = R (the flags, E), pop into R |
+| `POPS,` | `( -- )` | F | POPS ($0D): S = R, pop into R |
+| `PSP` | `( -- reg )` | F | register PSP, the parameter stack pointer (stage 3) |
+| `PSPH` | `( -- reg )` | F | register PSPH, PSP's highest (stage 3) |
+| `PSPL` | `( -- reg )` | F | register PSPL, PSP's lowest (stage 3) |
+| `PUSH,` | `( -- )` | F | PUSH ($0A): push R, R = T |
+| `PUSHF,` | `( -- )` | F | PUSHF ($38): push R, R = ST |
+| `PUSHS,` | `( -- )` | F | PUSHS ($0C): push R, R = S |
+| `R` | `( -- reg )` | F | register R, the top of the return stack |
+| `R0` | `( -- reg )` | F | register r0 |
+| `R1` | `( -- reg )` | F | register r1 |
+| `R10` | `( -- reg )` | F | register r10 |
+| `R11` | `( -- reg )` | F | register r11 |
+| `R12` | `( -- reg )` | F | register r12 |
+| `R13` | `( -- reg )` | F | register r13 |
+| `R14` | `( -- reg )` | F | register r14 |
+| `R15` | `( -- reg )` | F | register r15 |
+| `R16` | `( -- reg )` | F | register r16 |
+| `R17` | `( -- reg )` | F | register r17 |
+| `R18` | `( -- reg )` | F | register r18 |
+| `R19` | `( -- reg )` | F | register r19 |
+| `R2` | `( -- reg )` | F | register r2 |
+| `R20` | `( -- reg )` | F | register r20 |
+| `R21` | `( -- reg )` | F | register r21 |
+| `R22` | `( -- reg )` | F | register r22 |
+| `R23` | `( -- reg )` | F | register r23 |
+| `R24` | `( -- reg )` | F | register r24 |
+| `R25` | `( -- reg )` | F | register r25 |
+| `R26` | `( -- reg )` | F | register r26 |
+| `R27` | `( -- reg )` | F | register r27 |
+| `R28` | `( -- reg )` | F | register r28 |
+| `R29` | `( -- reg )` | F | register r29 |
+| `R3` | `( -- reg )` | F | register r3 |
+| `R30` | `( -- reg )` | F | register r30 (GP: keep it) |
+| `R31` | `( -- reg )` | F | register r31 (UP: keep it) |
+| `R4` | `( -- reg )` | F | register r4 |
+| `R5` | `( -- reg )` | F | register r5 |
+| `R6` | `( -- reg )` | F | register r6 |
+| `R7` | `( -- reg )` | F | register r7 |
+| `R8` | `( -- reg )` | F | register r8 |
+| `R9` | `( -- reg )` | F | register r9 |
+| `RDROP,` | `( -- )` | F | RDROP ($3B): pop the return stack into R |
+| `RDUP,` | `( -- )` | F | RDUP ($3A): push R; R stays |
+| `REG` | `( x -- sel )` | F | the register's 6-bit selector (not a register: an error) |
+| `REG:` | `( sel "name" -- )` | F | a register named name (a constant: sel + $100) |
+| `REG?` | `( x -- f )` | F | x is a register (a selector + $100) |
+| `REL` | `( a n -- off )` | F | the offset from the next instruction to a, for an instruction of n bytes laid down next |
+| `REPEAT,` | `( a2 a1 -- )` | F | back to a1 (BEGIN,); the WHILE, at a2 comes out here |
+| `RESOLVE` | `( a1 a2 -- )` | F | the CBRL at a1 goes to a2 |
+| `RET,` | `( -- )` | F | RET ($01): PC = R, pop the return stack into R |
+| `RM:` | `( op "name" -- )` | F | an instruction of T and a register (MOVR, ADDR, ...) named name: ( dst src -- ), one of them T |
+| `ROL,` | `( -- )` | F | ROL ($24): T rotated left |
+| `ROL2,` | `( dst src -- )` | F | ROL2 ($9B): dst = dst rotated left by src[4:0] |
+| `ROL3,` | `( dst src1 src2 -- )` | F | ROL3 ($DB): dst = src1 rotated left by src2[4:0] |
+| `ROLC,` | `( -- )` | F | ROLC ($26): T rotated left through C |
+| `ROLI,` | `( n -- )` | F | ROLI ($47): T rotated left by n (n 0 .. 31) |
+| `ROOM` | `( n -- )` | F | room for an instruction of n bytes in this line: NOPs to the line's end first if it would cross it (the line rule) |
+| `ROR,` | `( -- )` | F | ROR ($25): T rotated right |
+| `ROR2,` | `( dst src -- )` | F | ROR2 ($9C): dst = dst rotated right by src[4:0] |
+| `ROR3,` | `( dst src1 src2 -- )` | F | ROR3 ($DC): dst = src1 rotated right by src2[4:0] |
+| `RORC,` | `( -- )` | F | RORC ($27): T rotated right through C |
+| `RORI,` | `( n -- )` | F | RORI ($47): T rotated right by n (n 0 .. 31) |
+| `ROT,` | `( -- )` | F | ROT ($0E): ( a b c -- b c a ) |
+| `RPLACA,` | `( -- )` | F | RPLACA ($2E): the word at T - 1 = S |
+| `RPLACD,` | `( -- )` | F | RPLACD ($2F): the word at T + 3 = S |
+| `RSP` | `( -- reg )` | F | register RSP, the return stack pointer (stage 3) |
+| `RSPH` | `( -- reg )` | F | register RSPH, RSP's highest (stage 3) |
+| `RSPL` | `( -- reg )` | F | register RSPL, RSP's lowest (stage 3) |
+| `RTI,` | `( -- )` | F | RTI ($36): return from an interrupt |
+| `S` | `( -- reg )` | F | register S, the second of the parameter stack |
+| `S3?` | `( sel -- f )` | F | a register of stage 3 (PSP, RSP, FP, TMPL, ST, ...: not the register file, not PC) |
+| `SBC,` | `( -- )` | F | SBC ($13): T = S - T - (1 - C), pop into S |
+| `SBC2,` | `( dst src -- )` | F | SBC2 ($93): dst = dst - borrow - src |
+| `SBC3,` | `( dst src1 src2 -- )` | F | SBC3 ($D3): dst = src1 - borrow - src2 |
+| `SBCR,` | `( dst src -- )` | F | SBCR ($53): dst = dst - src - (1 - C); one of them T |
+| `SET,` | `( cond -- )` | F | SET ($4B): T = -1 if the condition holds, else 0 |
+| `SET2,` | `( reg cond -- )` | F | SET2 ($8B): reg = -1 if the condition holds, else 0 |
+| `SETB,` | `( cond -- )` | F | SETB ($4B): T = 1 if the condition holds, else 0 |
+| `SETB2,` | `( reg cond -- )` | F | SETB2 ($8B): reg = 1 if the condition holds, else 0 |
+| `SETC,` | `( -- )` | F | SETC ($7F $01): C = 1 |
+| `SETE,` | `( -- )` | F | SETE ($7F $09): E = 1 |
+| `SETN,` | `( -- )` | F | SETN ($7F $05): N = 1 |
+| `SETV,` | `( -- )` | F | SETV ($7F $07): V = 1 |
+| `SETZ,` | `( -- )` | F | SETZ ($7F $03): Z = 1 |
+| `SHI:` | `( op "name" -- )` | F | a shift of T by a constant (SHI, $47) named name |
+| `SMUL,` | `( -- )` | F | SMUL ($17): {S, T} = S * T, signed |
+| `ST` | `( -- reg )` | F | register ST, the status register: bits 3..0 V N Z C (stage 3) |
+| `STEP:` | `( b1 "name" -- )` | F | INCR .. DECWR ($44) named name: ( reg -- ) |
+| `STR,` | `( data addr -- )` | F | STR ($85): the word at addr = data |
+| `STR3,` | `( data base off -- )` | F | STR3 ($C5): the word at base + off = data |
+| `STRB,` | `( data addr -- )` | F | STRB ($85): the byte at addr = data |
+| `STRB3,` | `( data base off -- )` | F | STRB3 ($C5): the byte at base + off = data |
+| `STRH,` | `( data addr -- )` | F | STRH ($85): the halfword at addr = data |
+| `STRH3,` | `( data base off -- )` | F | STRH3 ($C5): the halfword at base + off = data |
+| `SUB,` | `( -- )` | F | SUB ($12): T = S - T, pop into S |
+| `SUB2,` | `( dst src -- )` | F | SUB2 ($92): dst = dst - src |
+| `SUB3,` | `( dst src1 src2 -- )` | F | SUB3 ($D2): dst = src1 - src2 |
+| `SUBR,` | `( dst src -- )` | F | SUBR ($52): dst = dst - src; one of them T |
+| `SWAP,` | `( -- )` | F | SWAP ($04): exchange S and T |
+| `T` | `( -- reg )` | F | register T, the top of the parameter stack |
+| `TADD,` | `( -- )` | F | TADD ($32): ADD, V also for a non-fixnum |
+| `THEN,` | `( a -- )` | F | the IF, or ELSE, at a goes here |
+| `TMPH` | `( -- reg )` | F | register TMPH (stage 3) |
+| `TMPL` | `( -- reg )` | F | register TMPL (stage 3; MULS, DIVS) |
+| `TSUB,` | `( -- )` | F | TSUB ($33): SUB, V also for a non-fixnum |
+| `TTAG,` | `( mask value -- )` | F | TTAG ($87): Z = ((T & mask) = (value & mask)), the low 8 bits |
+| `TUCK,` | `( -- )` | F | TUCK ($08): push T; S and T stay |
+| `TZ` | `( -- cond )` | F | the condition 15: T (SET2: the register) is 0, whatever the flags |
+| `U8` | `( u -- b )` | F | an unsigned 8-bit constant (0 .. 255) |
+| `UN:` | `( opx "name" -- )` | F | ABS, CLZ, PCNT ($89) named name: ( dst src -- ), r0 .. r31, T, S, R, L |
+| `UNEXT,` | `( a -- )` | F | UNEXT ($48): R <> 0: R = R - 1, to a in the same line; else drop R |
+| `UNTIL,` | `( a cond -- )` | F | back to a while the condition does not hold (out when it holds) |
+| `VC` | `( -- cond )` | F | the condition 7: V = 0 |
+| `VEC` | `( -- reg )` | F | register VEC, the vector table (stage 3) |
+| `VS` | `( -- cond )` | F | the condition 6: V = 1 |
+| `WAIT,` | `( -- )` | F | WAIT ($37): wait for a device's interrupt |
+| `WHILE,` | `( a1 cond -- a2 a1 )` | F | on to the part up to REPEAT, while the condition holds |
+| `XOR,` | `( -- )` | F | XOR ($1A): T = S ^ T, pop into S |
+| `XOR2,` | `( dst src -- )` | F | XOR2 ($96): dst = dst ^ src |
+| `XOR3,` | `( dst src1 src2 -- )` | F | XOR3 ($D6): dst = src1 ^ src2 |
+| `XORR,` | `( dst src -- )` | F | XORR ($56): dst = dst ^ src; one of them T |
 
 ## COMPUTER
 

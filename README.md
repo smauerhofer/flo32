@@ -48,7 +48,7 @@ scheme> (map (lambda (n) (bit-count n)) '(7 255 1023))
 | `extint` | Four interrupt inputs on the pins of LED0 .. LED3 (edge or level, debounce), lines 7, 9, 11, 13 |
 | `leds` | The board's LEDs, a first test on its own (the computer no longer uses them: their pins are inputs) |
 | `computer` | The whole computer: the top of the design, the address map, the boot loader (`boot.s`) |
-| `forth` | The FORTH kernel: subroutine threaded with inlining, tasks, 4 KB blocks on the SD card; apps on the card, among them a Scheme (`forth/lisp.md`) |
+| `forth` | The FORTH kernel: subroutine threaded with inlining, tasks, 4 KB blocks on the SD card, an assembler (`CODE ... END-CODE`, `forth/assembler.md`); apps on the card, among them a Scheme (`forth/lisp.md`) |
 | `toolchain` | Assembler, librarian, linker and boot image maker in C# (.NET 10, Visual Studio 2026) |
 
 Each folder has its own test benches and Makefile; the bigger ones have their own README.

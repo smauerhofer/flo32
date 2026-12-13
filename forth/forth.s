@@ -39,9 +39,10 @@
 ;   - the mouse: the frame interrupt adds its movement to MOUSE-X / MOUSE-Y (kept on
 ;     the screen), its buttons and wheel, and puts sprite 0 (the pointer) there; the
 ;     words (MOUSE-ON, MOUSE@, SPRITE, ...) are in editor.fs.
-;   - words written in FORTH: editor.fs, in the image as text (fs_text), compiled by
-;     COLD (EVALUATE) before the banner: EKEY (a key, the escape sequences of the
-;     function keys and the arrows made one) and the block editor EDIT.
+;   - words written in FORTH: editor.fs and asm.fs, in the image as text (fs_text),
+;     compiled by COLD (EVALUATE) before the banner: EKEY (a key, the escape sequences
+;     of the function keys and the arrows made one), the block editor EDIT, and the
+;     assembler (the vocabulary ASSEMBLER: CODE ... END-CODE, [ASM ... ASM]).
 ;   - the system's source blocks: COLD LOADs the first block of the range SYSTEM (a
 ;     source block) before the startup block: the vocabulary FILE, the directories
 ;     (source/file.fb: DIR, CD, MKDIR, ADD-FILE, ...; directory blocks, DIR_MAGIC, in
@@ -1209,7 +1210,7 @@ cold:   CLRE
                                         ; RTC-LOAD sets SECIE)
         SETE
 
-        PUSHL   fsource                 ; the words written in FORTH (editor.fs)
+        PUSHL   fsource                 ; the words written in FORTH (editor.fs, asm.fs)
         CALL    w_catch
         CMPI2   T, 0
         B       EQ, @fok
@@ -1296,7 +1297,8 @@ sysload:
 @drop:  DROP
 @r:     RET
 
-; fsource: the FORTH source in the kernel (editor.fs) EVALUATEd, its words compiled
+; fsource: the FORTH source in the kernel (editor.fs, then asm.fs) EVALUATEd, its words
+; compiled
 fsource:
         DUP
         LIT     fs_text
@@ -6773,10 +6775,13 @@ kbd_kpnav:
         .byte   $4A, $52, $4B           ; 7 Home, 8 Up, 9 Page Up
         .byte   $49, $4C                ; 0 Insert, . Delete
 
-; the FORTH source COLD compiles (EVALUATE): the words written in FORTH
+; the FORTH source COLD compiles (EVALUATE): the words written in FORTH, editor.fs,
+; then the assembler asm.fs (the vocabulary ASSEMBLER; editor.fs ends with a new line,
+; so asm.fs starts on a line of its own)
         .align  4
 fs_text:
         .incbin "editor.fs"
+        .incbin "asm.fs"
 fs_end:
 
 KERNEL_LAST = w_install
