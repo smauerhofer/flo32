@@ -23,8 +23,9 @@ S-X2 S-Y2). The insects do not turn: they flap. "STAGE", "READY" and
 "GAME OVER" are text cells over the field (big letters: font 0's,
 doubled into font 4), the stars under them hidden.
 
-Keys (held keys, from the keyboard's last report): Left Right or A D
-move, Space, Up or W fire, P pauses, M sound on / off, ESC ends. SWARM
+Keys (held keys, from the keyboard's last report) and the mouse: Left
+Right or A D move, or the mouse (the ship follows it); Space, Up or W
+or the left button fire, P pauses, M sound on / off, ESC ends. SWARM
 starts it again; its words are in the vocabulary SWARMING (ALSO SWARMING
 finds them), SWARM itself in FORTH.
 
@@ -358,6 +359,7 @@ SIN COS  ( a -- s ) an angle in 256ths of a turn: 0 right, 64 down,
     S" KEYS" 40 229 ROW-TXT
     S" LEFT RIGHT  A D  move" 42 231 ROW-TXT
     S" SPACE UP W  fire" 43 231 ROW-TXT
+    S" MOUSE  move, button fire" 44 231 ROW-TXT
     S" P pause     M sound" 45 231 ROW-TXT
     S" ESC quit" 46 231 ROW-TXT
     SHOW-SCORE SHOW-HI SHOW-LEVEL SHOW-LIVES ;
@@ -591,11 +593,14 @@ CREATE BU-ON 6 CELLS ALLOT   VARIABLE HX  VARIABLE HY
       THEN
     LOOP 2DROP ;
 ' (BULLET) BULLET-XT !
+VARIABLE MX-WAS    // MOUSE-X at the last look
 : SHIP-KEYS ( -- )
     $50 HELD? $04 HELD? OR IF -4 SHIP-X +! THEN
     $4F HELD? $07 HELD? OR IF 4 SHIP-X +! THEN
-    SHIP-X @ 16 MAX 431 MIN SHIP-X !
-    $2C HELD? $52 HELD? OR $1A HELD? OR  F-WAS EDGE? IF FIRE THEN ;
+    MOUSE-X @ DUP MX-WAS @ <> IF DUP SHIP-X ! THEN DROP  // it moved
+    SHIP-X @ 16 MAX 431 MIN  DUP SHIP-X !  DUP MOUSE-X !  MX-WAS !
+    $2C HELD? $52 HELD? OR $1A HELD? OR  F-WAS EDGE?
+    0 MOUSE-CLICK? OR IF FIRE THEN ;
 : SHOT-HIT ( s -- )   // shot s against every insect
     DUP SH-X SWAP ]P @ HX !  DUP SH-Y SWAP ]P @ HY !
     20 0 DO I EI !
@@ -622,8 +627,12 @@ FIRE     ( -- ) a shot from the ship's nose, if fewer than two fly
          pixels a frame (faster each stage), sideways so that it comes
          to the ship's x where the ship is now (at most 1.6 pixels a
          frame); BULLET-XT holds it, for DIVE-STEP
-SHIP-KEYS  Left / A, Right / D 4 pixels a frame (16 .. 431); Space, Up
-         or W fire: once a press
+MX-WAS   MOUSE-X as SHIP-KEYS left it
+SHIP-KEYS  Left / A, Right / D 4 pixels a frame; the mouse moved
+         (MOUSE-X is not MX-WAS): the ship goes to its x. The ship
+         stays in 16 .. 431 and MOUSE-X is put where the ship is, so
+         keys and mouse agree. Space, Up or W fire (once a press), and
+         the left button (MOUSE-CLICK?: no click is lost between frames)
 SHOT-HIT ( s -- ) shot s (its place in HX HY) within 12 pixels across
          and 14 up or down of an insect that can be hit: it bursts (or
          the boss is hit), the shot is gone
@@ -697,11 +706,10 @@ SHOTS-LOOK  sprites 2 3 the shots, 4 .. 9 the bullets
     LOOP
     UNSAY  S" STAGE" 22 120 BIG-MSG
     M0 S" STAGE " M+ LEVEL @ M#  M$ 25 231 SAY
-    0 STAGE !  0 WAIT-T !  200 DIVE-T ! ;
+    0 STAGE !  0 WAIT-T !  90 DIVE-T ! ;
 : DIVE ( -- )   // now and then one of the swarm dives
-    6 COUNT-ST 1 COUNT-ST OR IF EXIT THEN   // not while they fly in
     -1 DIVE-T +!  DIVE-T @ 0> IF EXIT THEN
-    150 LEVEL @ 15 * - 40 MAX  60 RND + DIVE-T !
+    110 LEVEL @ 12 * - 30 MAX  40 RND + DIVE-T !
     8 0 DO
       20 RND EI !  E-ST ]E @ 2 = IF START-DIVE UNLOOP EXIT THEN
     LOOP ;
@@ -738,9 +746,10 @@ NEW-STAGE  the next stage: the 20 insects wait (state 6) in ORDER, a
           group of four every 90 frames, 8 frames apart in a group;
           the groups come from the left and the right in turn; STAGE in
           big letters (they have no digits), "STAGE n" under it; stage 0
-DIVE      while none flies in: every 150 - 15 x the stage frames (40 at
-          least) and 0 .. 59 at random, one of the swarm dives (8 tries
-          to find one in its place)
+DIVE      every 110 - 12 x the stage frames (30 at least) and 0 .. 39 at
+          random, one of the swarm dives (8 tries to find one in its
+          place); the first 1.5 seconds after the stage starts, also
+          while later groups still fly in
 CALM      the ship lost: the divers go back to their places
 GAME-END  GAME OVER; stage 3
 PLAY-STEP the ship, the shots, the bullets, the rams, the dives; no
@@ -773,27 +782,30 @@ STEP      the stars, the sway, the insects in every stage; then:
 : NEW-GAME ( -- )
     FRAMES @ SEED !  0 SCORE !  3 LIVES !  0 LEVEL !  20000 EXTRA !
     FALSE GAME-OVER !  FALSE PAUSED !  SHOW-SCORE SHOW-LIVES
-    224 SHIP-X !  TRUE ALIVE !  TRUE F-WAS !  NONE  NEW-STAGE ;
+    224 SHIP-X !  TRUE ALIVE !  TRUE F-WAS !  NONE  NEW-STAGE
+    MOUSE-X @ MX-WAS !  0 MOUSE-CLICK? DROP ;
 : GAME ( -- )
     NEW-GAME
     BEGIN FRAME  GAME-OVER @ QUIT? @ OR UNTIL
     SOUND-OFF ;
 : ATTRACT ( -- f )   // true: Space or Enter, a game; false: ESC
     QUIT? @ IF FALSE EXIT THEN
-    S" PRESS SPACE TO PLAY" 30 229 SAY  TRUE GO-WAS !
+    S" PRESS SPACE OR CLICK" 30 229 SAY  TRUE GO-WAS !
+    0 MOUSE-CLICK? DROP
     BEGIN FRAME-WAIT DRAIN  STARS
       $29 HELD? IF FALSE EXIT THEN
-      GO-KEY? GO-WAS EDGE? IF TRUE EXIT THEN
+      GO-KEY? GO-WAS EDGE?  0 MOUSE-CLICK? OR IF TRUE EXIT THEN
     AGAIN ;
 : SETUP ( -- )
-    SPRITES-OFF MOUSE-OFF  0 60 TEXT-WINDOW CLS  GRAPHIC
+    SPRITES-OFF  MOUSE-ON MOUSE-HIDE  0 60 TEXT-WINDOW CLS  GRAPHIC
     GLYPHS PATTERNS  FRAMES @ SEED !
     FALSE QUIT? !  FALSE PAUSED !  0 SCORE !  3 LIVES !  1 LEVEL !
     FALSE ALIVE !  NONE  STARS-NEW PANEL
     S" STAR" 18 226 BIG-MSG  S" SWARM" 21 226 BIG-MSG ;
 : (SWARM) ( -- )  SETUP  BEGIN ATTRACT WHILE UNSAY GAME REPEAT ;
 : END-GAME ( -- )
-    SPRITES-OFF SOUND-OFF DRAIN  TEXT 0 60 TEXT-WINDOW CLS ;
+    SPRITES-OFF SPRITES-SHOW MOUSE-OFF SOUND-OFF DRAIN
+    TEXT 0 60 TEXT-WINDOW CLS ;
 
 FORTH-WORDLIST SET-CURRENT      // SWARM into FORTH
 : SWARM ( -- )   // the game; ESC ends it, the screen text again
@@ -810,11 +822,15 @@ FRAME     wait for the frame, hold the sprites, one step of the game,
 NONE      no insects, no shots, no bullets
 NEW-GAME  the score 0, 3 ships, a new ship at 20000, stage 1
 GAME      frames until the game is over (or ESC)
-ATTRACT   ( -- f ) "PRESS SPACE TO PLAY" over the field, the stars
-          falling
+ATTRACT   ( -- f ) "PRESS SPACE OR CLICK" over the field, the stars
+          falling; Space, Enter or the left button start a game
 SETUP     the screen: the field graphics with its stars, the panel text,
-          font 4, the patterns, the title over the field
-END-GAME  no sprites, no sound, the screen all text, blank
+          font 4, the patterns, the title over the field; the mouse
+          followed (MOUSE-ON: it also sets how far MOUSE-X goes), its
+          pointer hidden (MOUSE-HIDE): the ship is the pointer
+END-GAME  no sprites (SPRITES-SHOW: after an error in a FRAME the table
+          may still be held), the mouse not followed, no sound, the
+          screen all text, blank
 SWARM     in FORTH: the game, round and round; whatever happens (an
           error too) the screen is text after it. The block's last line
           starts it: 1800 LOAD loads the game and runs it.

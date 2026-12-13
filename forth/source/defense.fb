@@ -810,7 +810,7 @@ STEP      by the stage; the balls of fire burn on in each:
     MOUSE-ON  CROSS-P 7 7 MOUSE-POINTER ;
 : (DEFENSE) ( -- )  SETUP  BEGIN ATTRACT WHILE GAME REPEAT ;
 : END-GAME ( -- )
-    SPRITES-OFF SOUND-OFF DRAIN  EXPL-OLD EXPL-C PAL!
+    SPRITES-OFF SPRITES-SHOW SOUND-OFF DRAIN  EXPL-OLD EXPL-C PAL!
     63 0 0 MOUSE-POINTER MOUSE-OFF  TEXT 0 60 TEXT-WINDOW CLS ;
 
 FORTH-WORDLIST SET-CURRENT      // DEFENSE into FORTH
@@ -834,8 +834,9 @@ SETUP     the screen: graphics, rows 0 and 59 text, font 4, the
           first (it sets how far MOUSE-X and MOUSE-Y go, 639 and 479:
           COLD leaves them 0, the pointer would stay at 0 0), then the
           cross hair is the pointer (MOUSE-POINTER: shown, followed)
-END-GAME  no sprites, no sound, the palette entry back, the arrow
-          the pointer again (hidden), the screen all text, blank
+END-GAME  no sprites (SPRITES-SHOW: after an error in a FRAME the
+          table may still be held), no sound, the palette entry back,
+          the arrow the pointer again (hidden), the screen all text
 DEFENSE   in FORTH: the game, round and round; whatever happens (an
           error too) the screen is text after it. The block's last line
           starts it: 1700 LOAD loads the game and runs it.
