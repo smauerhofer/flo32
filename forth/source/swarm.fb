@@ -575,23 +575,22 @@ CREATE BU-VX 6 CELLS ALLOT CREATE BU-VY 6 CELLS ALLOT
 CREATE BU-ON 6 CELLS ALLOT   VARIABLE HX  VARIABLE HY
 : SHOTS-NONE ( -- )  2 0 DO -1 SH-Y I ]P ! LOOP ;
 : BULLETS-NONE ( -- )  6 0 DO FALSE BU-ON I ]P ! LOOP ;
+: FREE-SHOT ( -- i | -1 )
+    2 0 DO SH-Y I ]P @ 0< IF I UNLOOP EXIT THEN LOOP -1 ;
 : FIRE ( -- )   // a shot, if one of the two is free
-    2 0 DO
-      SH-Y I ]P @ 0< IF
-        SHIP-X @ SH-X I ]P !  SHIP-Y 12 - SH-Y I ]P !
-        1800 25 SND UNLOOP EXIT
-      THEN
-    LOOP ;
+    FREE-SHOT DUP 0< IF DROP EXIT THEN
+    SHIP-X @ SH-X 2 PICK ]P !  SHIP-Y 12 - SH-Y ROT ]P !
+    1800 25 SND ;
+: FREE-BULLET ( -- i | -1 )
+    6 0 DO BU-ON I ]P @ 0= IF I UNLOOP EXIT THEN LOOP -1 ;
+VARIABLE BI
 : (BULLET) ( x y -- )   // a bullet from x y at the ship
-    6 0 DO
-      BU-ON I ]P @ 0= IF
-        TRUE BU-ON I ]P !
-        DUP 8 LSHIFT BU-Y I ]P !  OVER 8 LSHIFT BU-X I ]P !
-        LEVEL @ 20 * 768 +  DUP BU-VY I ]P !            ( x y vy )
-        SWAP SHIP-Y SWAP - 1 MAX  >R  SWAP SHIP-X @ SWAP -  SWAP R> */
-        -400 MAX 400 MIN BU-VX I ]P !  UNLOOP EXIT
-      THEN
-    LOOP 2DROP ;
+    FREE-BULLET DUP 0< IF DROP 2DROP EXIT THEN  BI !
+    TRUE BU-ON BI @ ]P !
+    DUP 8 LSHIFT BU-Y BI @ ]P !  OVER 8 LSHIFT BU-X BI @ ]P !
+    LEVEL @ 20 * 768 +  DUP BU-VY BI @ ]P !            ( x y vy )
+    SWAP SHIP-Y SWAP - 1 MAX  >R  SWAP SHIP-X @ SWAP -  SWAP R> */
+    -400 MAX 400 MIN BU-VX BI @ ]P ! ;
 ' (BULLET) BULLET-XT !
 VARIABLE MX-WAS    // MOUSE-X at the last look
 : SHIP-KEYS ( -- )
@@ -601,15 +600,18 @@ VARIABLE MX-WAS    // MOUSE-X at the last look
     SHIP-X @ 16 MAX 431 MIN  DUP SHIP-X !  DUP MOUSE-X !  MX-WAS !
     $2C HELD? $52 HELD? OR $1A HELD? OR  F-WAS EDGE?
     0 MOUSE-CLICK? OR IF FIRE THEN ;
-: SHOT-HIT ( s -- )   // shot s against every insect
-    DUP SH-X SWAP ]P @ HX !  DUP SH-Y SWAP ]P @ HY !
+: HIT-WHO ( -- i | -1 )   // the insect at HX HY
     20 0 DO I EI !
       FLYING? IF
         EX@ HX @ - ABS 12 <  EY@ HY @ - ABS 14 < AND IF
-          BURST  -1 SH-Y ROT ]P !  UNLOOP EXIT
+          I UNLOOP EXIT
         THEN
       THEN
-    LOOP DROP ;
+    LOOP -1 ;
+: SHOT-HIT ( s -- )   // shot s against every insect
+    DUP SH-X SWAP ]P @ HX !  DUP SH-Y SWAP ]P @ HY !
+    HIT-WHO DUP 0< IF 2DROP EXIT THEN
+    EI !  BURST  -1 SH-Y ROT ]P ! ;
 : SHOTS ( -- )
     2 0 DO
       SH-Y I ]P @ 0< 0= IF
@@ -622,8 +624,13 @@ SH-X SH-Y  our two shots (SH-Y -1: none), 10 pixels a frame up
 BU-X BU-Y BU-VX BU-VY BU-ON  the bullets: place and speed in 1/256
          pixel, flying;  HX HY  the shot SHOT-HIT looks at
 SHOTS-NONE BULLETS-NONE  none of them
+The loops only find (FREE-SHOT FREE-BULLET HIT-WHO RAMMER DIVER?); what
+is done with the find comes after the loop has ended. A loop left with
+UNLOOP EXIT right after a call that returned from TONE (its last word
+R>) froze the board: the shot, the first dive.
+FREE-SHOT FREE-BULLET ( -- i | -1 ) a free shot, bullet (-1: none)
 FIRE     ( -- ) a shot from the ship's nose, if fewer than two fly
-(BULLET) ( x y -- ) a bullet from x y (a free one of six): down 3
+(BULLET) ( x y -- ) a bullet from x y (BI the free one of six): down 3
          pixels a frame (faster each stage), sideways so that it comes
          to the ship's x where the ship is now (at most 1.6 pixels a
          frame); BULLET-XT holds it, for DIVE-STEP
@@ -633,6 +640,7 @@ SHIP-KEYS  Left / A, Right / D 4 pixels a frame; the mouse moved
          stays in 16 .. 431 and MOUSE-X is put where the ship is, so
          keys and mouse agree. Space, Up or W fire (once a press), and
          the left button (MOUSE-CLICK?: no click is lost between frames)
+HIT-WHO  ( -- i | -1 ) the insect at HX HY (EI set too)
 SHOT-HIT ( s -- ) shot s (its place in HX HY) within 12 pixels across
          and 14 up or down of an insect that can be hit: it bursts (or
          the boss is hit), the shot is gone
@@ -655,15 +663,17 @@ SHOTS    a frame of both shots: up, off the top gone, the hits
         THEN
       THEN
     LOOP ;
-: RAMMED ( -- )   // a diving insect on the ship: both burst
-    ALIVE @ 0= IF EXIT THEN
+: RAMMER ( -- i | -1 )   // a diving insect on the ship
     20 0 DO I EI !
       E-ST ]E @ 3 = IF
         EX@ SHIP-X @ - ABS 18 <  EY@ SHIP-Y - ABS 18 < AND IF
-          BURST  KILL-SHIP  UNLOOP EXIT
+          I UNLOOP EXIT
         THEN
       THEN
-    LOOP ;
+    LOOP -1 ;
+: RAMMED ( -- )   // both burst
+    ALIVE @ 0= IF EXIT THEN
+    RAMMER DUP 0< IF DROP EXIT THEN  EI !  BURST KILL-SHIP ;
 : LOOK ( p n -- )  SWAP S-ON OR S-X2 OR S-Y2 OR  SWAP SPRITE-LOOK! ;
 : AT-SPRITE ( x y n -- )  >R 16 - SWAP 16 - SWAP R> SPRITE-XY ;
 : SHIP-LOOK ( -- )
@@ -687,7 +697,8 @@ SHOTS    a frame of both shots: up, off the top gone, the hits
 KILL-SHIP  the ship is hit: stage 2, no bullets, a low sound
 BULLETS  a frame of the bullets: they fly, off the bottom gone; one
          within 8 pixels across and 12 up or down of the ship hits it
-RAMMED   a diving insect within 18 pixels of the ship: both burst
+RAMMER   ( -- i | -1 ) a diving insect within 18 pixels of the ship
+RAMMED   then both burst
 LOOK     ( p n -- ) sprite n: pattern p, on, twice as big
 AT-SPRITE ( x y n -- ) sprite n's middle at x y
 SHIP-LOOK  sprite 1: the ship; hit: the fire (4 patterns, 12 frames
@@ -707,12 +718,14 @@ SHOTS-LOOK  sprites 2 3 the shots, 4 .. 9 the bullets
     UNSAY  S" STAGE" 22 120 BIG-MSG
     M0 S" STAGE " M+ LEVEL @ M#  M$ 25 231 SAY
     0 STAGE !  0 WAIT-T !  90 DIVE-T ! ;
+: DIVER? ( -- f )   // EI one in its place (8 tries)
+    8 0 DO
+      20 RND EI !  E-ST ]E @ 2 = IF TRUE UNLOOP EXIT THEN
+    LOOP FALSE ;
 : DIVE ( -- )   // now and then one of the swarm dives
     -1 DIVE-T +!  DIVE-T @ 0> IF EXIT THEN
     110 LEVEL @ 12 * - 30 MAX  40 RND + DIVE-T !
-    8 0 DO
-      20 RND EI !  E-ST ]E @ 2 = IF START-DIVE UNLOOP EXIT THEN
-    LOOP ;
+    DIVER? IF START-DIVE THEN ;
 : CALM ( -- )   // the divers back at the top, to their places
     20 0 DO I EI !  E-ST ]E @ 3 = IF
       5 E-ST ]E !  -24 256 * E-Y ]E !
@@ -746,6 +759,7 @@ NEW-STAGE  the next stage: the 20 insects wait (state 6) in ORDER, a
           group of four every 90 frames, 8 frames apart in a group;
           the groups come from the left and the right in turn; STAGE in
           big letters (they have no digits), "STAGE n" under it; stage 0
+DIVER?    ( -- f ) EI an insect in its place: 8 random tries
 DIVE      every 110 - 12 x the stage frames (30 at least) and 0 .. 39 at
           random, one of the swarm dives (8 tries to find one in its
           place); the first 1.5 seconds after the stage starts, also
