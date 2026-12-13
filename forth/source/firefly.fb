@@ -1124,9 +1124,9 @@ STEP         by the stage
       PAUSED @ 0= DUP PAUSED !  IF S" PAUSED" ELSE S" " THEN MSG
     THEN
     $10 M-WAS PRESSED? IF MUTE @ 0= MUTE ! THEN ;
-: FRAME ( -- )
-    FRAME-WAIT SPRITES-HOLD  CONTROLS
-    PAUSED @ 0= IF STEP TUNE-STEP SHOW-STAGE THEN  SPRITES-SHOW ;
+: FRAME ( -- )   // the sprites first: the table is copied at line 522
+    FRAME-WAIT  PAUSED @ 0= IF SHOW-STAGE THEN
+    CONTROLS  PAUSED @ 0= IF STEP TUNE-STEP THEN ;
 : NEW-GAME ( -- )
     FRAMES @ SEED !  0 SCORE !  3 LIVES !  1 LEVEL !  FALSE ONE-UP !
     FALSE GAME-OVER !  FALSE PAUSED !  0 CHIRP !
@@ -1163,9 +1163,14 @@ FIREFLY
 CONTROLS  every frame: ESC ends, P pauses (and goes on), M switches
           the sound off and on; the characters the keys typed into the
           input queue are dropped (DRAIN)
-FRAME     wait for the frame (FRAME-WAIT: the vertical blank), hold the
-          sprites, one step of the game, its sprites, show them: all
-          the sprites of a frame change at once
+FRAME     wait for the frame (FRAME-WAIT: the vertical blank), at once
+          the sprites as the last step left them, then one step of the
+          game.
+          The sprite table is copied at line 522, 1.3 ms after the
+          frame interrupt, and only while HOLD is 0: a step held
+          between SPRITES-HOLD and SPRITES-SHOW that grows longer would
+          miss the copy in every frame (the sprites freeze while the
+          game goes on). No HOLD here
 NEW-GAME  3 fireflies, level 1, the score 0, READY! with the jingle
 GAME      frames until the game is over (or ESC)
 ATTRACT   ( -- f ) "PRESS SPACE TO PLAY" under the maze of the last game
