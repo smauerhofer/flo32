@@ -760,9 +760,63 @@ Test: `stage5/writeback_tb.v`, with the real `stage2/regfile.v`, run with
 
 ## Timing
 
-Target clock: **42 MHz** (23.8 ns), 126 / 3 (see Clocks). It was 63 MHz (126 / 2);
-the core does not reach that now (below), so the computer is brought up at 42 MHz
-first. Going to 63 MHz later changes only the clock and `CLK_MHZ`, not the CPU.
+Target clock: **42 MHz** (23.8 ns), 126 / 3 (see Clocks). 63 MHz (126 / 2,
+`make board CPU_MHZ=63` in `computer`) does not route yet (below).
+
+**2026-12-12, towards 63 MHz.** The Windows OSS CAD Suite build at 42 MHz had routed
+`cpu_clk` at 56.12 MHz (17.82 ns, 9.85 of it routing). Its critical path ran from
+execute's `x_load` through the memory bus (`owner`, `grant`, the address decode:
+`io_sel`) into the I/O decoder, on into a device's combinational ready (the video
+unit's register decode, the flash's, the serial port's) and back to the clock enable of
+`io_rdata`: the processor and the devices in one tick. Changes:
+- the I/O decoder (`../computer/iodec.v`) takes the request into registers (`q_*`, the
+  device decoded one-hot before the register): the devices see only registers; their
+  answer is picked by an AND-OR, not a priority chain. An I/O access takes a tick more.
+- the clock (`../computer/pll.v`): `CLKOUTD` (SDIV 2) of the display's rPLL, 63 MHz,
+  in step with 126 MHz; `CPU_MHZ` = 63 in `top.v` and the Makefile (nextpnr `--freq 63`).
+- everything that counts ticks takes `CLK_MHZ` (`../computer/computer.v`): the serial
+  ports' and the keyboard's DIV (547), the sound's DIV (10: 49,219 Hz), the keyboard's
+  timeouts, the timers' FREQ, the RTC's I2C, the SDRAM's timing in ticks; the SD
+  card's SPI master (`../sdcard/sdcard.v`) stretches DIV by 1.5 so the card keeps the
+  rates of 42 MHz (the programs write the same DIV); the flash runs at 31.5 MHz.
+
+Checked in simulation: `computer_tb` (boots from the flash, the card and the serial
+port, the screen, the sound, the SDRAM's timing; at 42 MHz, the clock of its models),
+`iodec_tb`, `sdcard_tb` at 42 and 63 MHz. Size: +50 .. 90 LUT4 (85 .. 86 %; ABC moves
+the count by about 50 from run to run), +40 ALU (the card's DIV stretch, the SDRAM's
+counters at 63 MHz), +70 DFF. YoWASP's nextpnr 0.11 (`--freq 63`) placed the design before
+these changes at 17,777 LUT4 (seed 1: routed 76.45 MHz, its critical path execute's
+ALU -> the condition, 13.1 ns). With them it found no placement with seed 1 (the chip
+is at the placer's limit; see the LUT reserve in Open points); seed 2 placed and routed:
+`cpu_clk` **70.24 MHz**, PASS at 63 (the pixel clock 96.3 MHz). Its critical path
+(14.2 ns, 7.2 of it logic) is the processor's own: a limit register of stage 3
+(`lim[5]`) -> the condition (`cnd`) and the ALU -> decode's register-file bypass
+(`byp_b`); the I/O path is gone. YoWASP's numbers run 25 .. 35 % above the Windows
+build's (76.45 against 56.12 MHz on the same sources), so there 63 MHz may still fail:
+the Windows build decides (`make seeds`).
+
+The Windows build then placed none of six seeds (17,856 LUT4, 86 %): the chip's limit,
+which the 42 MHz build at 17,777 had only just been under. So the LUT reserve was taken
+(see Open points): 17,622 LUT4 (84 %); YoWASP places it with seeds 1 and 2 (seed 1 had
+failed even before the changes). The timers lost two of their three 32-bit subtractions
+(`../timer/timer.v`: 64 ALU fewer, 32 LUT more).
+
+The Windows build with the reserve: all six seeds placed (17,622 LUT4) and routed, but
+at 53.46 .. 58.49 MHz for `cpu_clk` (seeds 1 .. 6: 56.72, 58.49, 56.68, 55.96, 57.39,
+53.46), FAIL at 63. The critical paths, 17.1 .. 18.7 ns, 9 .. 10.7 of it routing, are
+all execute's own, the ones of "Earlier" below, now without the I/O in front:
+- a forwarded operand (`b_fw2`, `a_fw`, the register file's W2) -> the ALU's adder ->
+  the CONS trap / the loop's test / the stack check -> `act` -> the clock enable of the
+  stack registers (`stack.p0`), through fetch's exception number (seeds 1, 4, 6);
+- the ALU's op -> the adder -> the flags (`cnd.f`, seeds 3, 5);
+- `x_wen` -> forwarding -> the ALU -> `x_result` (seed 2).
+These are the one-tick paths of a stage that forwards, adds and decides in the same
+tick: 63 MHz would take execute split in two (a deeper pipeline), not another cut. So
+the computer stays at **42 MHz** (`CPU_MHZ` = 42, the default). What came with the try
+stays: the I/O decoder's registers, the LUT reserve (84 % of the LUTs instead of 85 %)
+and the timers' smaller counters. The paths named below (the stall network, the stack check, decode) were
+each about 17 .. 18 ns there at 42 MHz and may now come first.
+
 
 **2026-12-11, the whole computer** (`make board`). The Windows OSS CAD Suite build
 gave 51.07 MHz for `cpu_clk`; its critical path (19.6 ns, 10.2 of it routing) began
@@ -958,17 +1012,22 @@ critical path is from TMPL / the stack pointers through the ALU's adder to
 
 ## Clocks
 
-- The processor and the memory system run on one clock, **42 MHz**, `cpu_clk`.
+- The processor and the memory system run on one clock, `cpu_clk`: **42 MHz**
+  (`CPU_MHZ` in `../computer/top.v`; 63 MHz with `CPU_MHZ=63`, which does not route yet).
 - It comes from the display's PLL, which makes 126 MHz (5 x the 25.2 MHz pixel
-  clock, for the HDMI serializer): 126 / 3. Divide it in the PLL (the rPLL's
-  `CLKOUTD3`, its fixed divide by 3), not with a flip-flop in the logic, so it is a
-  real clock. (For 63 MHz later: `CLKOUTD` with `SDIV` = 2.)
+  clock, for the HDMI serializer): 126 / 3 on the rPLL's `CLKOUTD3`, or 126 / 2 on
+  `CLKOUTD` (`DYN_SDIV_SEL` = 2). Divided in the PLL, not with a flip-flop in the
+  logic, so it is a real clock.
 - The video unit (`display2/video.v`) already has the processor's clock `cpu_clk`
   apart from its pixel clock, with the handover between them; its SDRAM port is on
   `cpu_clk`.
-- The SDRAM at 42 MHz: the inverted clock is enough (`EXT_CLK` = 0, sdram.v). At 63
-  MHz, just above the about 60 MHz up to which it is, `EXT_CLK` = 1 would need a
-  second 63 MHz clock shifted in
+- The SDRAM at 42 MHz: the inverted clock is enough (`EXT_CLK` = 0, sdram.v), the
+  data taken 2 1/2 ticks after the READ (`RD_LAT` 3, `RD_NEG` 1; on the board 2 ticks
+  flickered and 3 came a word late: the data is there from about 12 ns after the
+  SDRAM's edge until about a tick later). At 63 MHz the same 2 1/2 ticks are 39.7 ns,
+  inside that window (about 35.8 .. 47.6 ns; 2 and 3 ticks are outside), so 63 MHz
+  would start with the inverted clock too. If the SDRAM read wrong there, `EXT_CLK` = 1
+  needs a second 63 MHz clock shifted in
   phase. An rPLL shifts only `CLKOUTP` (at the full frequency), so the cleanest is a
   second rPLL (the GW2A-18 has four) giving 63 MHz on `CLKOUT` (`cpu_clk`) and the
   shifted 63 MHz on `CLKOUTP` (`clk_sdram`). The phase and `RD_LAT` must be found on
@@ -976,24 +1035,51 @@ critical path is from TMPL / the stack pointers through the ALU's adder to
 
 ## Open points
 
-- A LUT reserve, measured 2026-12-12 (YoWASP, PERF = 0): the 8 registers of stage 3
-  that are seldom written (the four limits, HLIM, VEC, LSPL, LSPH) could be read from
-  spare entries of the register file's block RAM (written to both places, read only
-  from the file), so they leave the stage-3 read multiplexer (16 -> 8 inputs) and the
-  rule "at most one operand of stage 3". A hack that only removed them from the
-  multiplexer: 17,720 -> 17,372 LUT4 (-348); routed cpu_clk 77.59 MHz (today, seed 1)
-  against 75.48 MHz (hack, seed 2; seed 1 crashed nextpnr): no gain in speed, within
-  the seed noise. The real change would keep perhaps 200 .. 250 of those LUTs (the
-  register-file writes and the decoder's mapping cost some). Kept for when a new
-  feature needs the room; the busy ones (PSP, RSP, LSP, ST, TMPL, TMPH, FP) stay in
-  stage 3 (moving them would add to the forward path or need an undo on a flush).
+- The LUT reserve, taken 2026-12-12 (for 63 MHz: with the I/O decoder's registers the
+  computer had grown to 17,856 LUT4, 86 %, and the Windows nextpnr placed none of six
+  seeds). Not as first planned (copies in the register file's block RAM: decode, the
+  pre-decode and forwarding would have changed), but inside execute only: the twelve
+  slow registers of stage 3 (the eight banked limits, HLIM, VEC, LSPL, LSPH) keep
+  their flip-flops for the stack check, CONS's trap and the vectors, and are read from
+  a copy in a 16 x 32 distributed RAM (`sh`, 8 RAM16SDP4), written with them. s3's
+  AND-OR has 9 inputs instead of 16, and the four bank multiplexers of the limits
+  (`lim_s`) are gone. The RAM's read address (`slot`) is a register, set as the
+  instruction enters execute, with the bank I xor d_ralt (I changes only with an
+  INTR or RTI, both redirects, which throw the entering instruction away); `sh_v`
+  gives the reset values of slots not yet written. The computer: 17,856 -> 17,622 LUT4
+  (84 %; 155 below the 42 MHz build before 2026-12-12). Tests: `execute_tb`, and a
+  version of it that also reads and writes the twelve in both banks (the same writes
+  and ticks with the old and the new execute.v), irq_tb, lisp_tb, lith_tb, loop_tb,
+  minmax_tb, regfile_tb, computer_tb pass. The rest of the old idea (the busy ones,
+  PSP .. TMPH, out of stage 3) stays undone.
+- LUT trims outside the processor (2026-12-12, measured with yosys on the module alone):
+  the sound's saturation (`../audio/audio.v`, `mix`) read from the sum's top three
+  bits instead of two signed 18-bit comparisons per channel: 972 -> 902 LUT+ALU, the
+  same output for all 262,144 sums (checked exhaustively); and three tests of the form
+  `x >= y - 1` (BCLK's `flip`, the bank's `b_last`, the tone's half period) as
+  `x + 1 >= y`, which needs no subtraction of its own: 902 -> 869 (the same for every
+  pair of values the first two can have, and for 20 million random pairs and all edges
+  of the third). Comparisons with `<`, `>=` become carry chains on this chip: where a
+  test of a few bits says the same, it is cheaper.
+  The SD card and the SPI flash share one SPI engine (`../sdcard/sdcard.v`, `spi2`):
+  each keeps its registers, its received word and its pin registers, the shifter and
+  the counters are one. 2 x 158 -> 229 LUT+ALU. An access waits while the other
+  device transfers (CTRL reads still answer at once). Tests: sdcard_tb on either
+  device at 42 and 63 MHz, a test of the sharing (the other device's access waits, its
+  pins rest, each keeps its own word), computer_tb (the boot from the flash, the card,
+  an SDSC card, the serial port: the same ticks as before).
+  The whole computer by yosys (ABC moves it by about 50 from run to run): 16,498 ->
+  16,376 LUT+ALU with the sound's and the SPI changes. (`audio_tb.v` is out of date: it times out in BLEN and the BCLK period,
+  with the old audio.v too.)
 - Prefetch the next line into a second buffer, so moving into the next line costs
   no fill.
 - Function of R beyond the return stack's top. (L is the allocation pointer of LISP.)
 - A garbage collector at VEC + 16 in the operating system (FORTH, `forth/forth.s`,
   VEC = 0 after the boot loader; now THROW -257, "heap full").
-- 63 MHz: see Timing. It would need a deeper pipeline; the registered `mem_stall` (a
-  tick per memory access) is not done.
+- 63 MHz: the clock is there (`CPU_MHZ=63`), but the Windows build routes at 53 .. 58
+  MHz (see Timing): it would take execute split in two stages (forward and add in one,
+  the flags, the condition, the stack check and the enables in the next), with a tick
+  more for a taken jump and one more forwarding source. For now 42 MHz.
 - `display2`: at 42 and 54 MHz (`make test-clocks`) the video test bench reports 78
   wrong pixels in scrolled.bmp (at 100 MHz none): that picture reads 5 lines past the
   demo pixels, which the processor's random traffic has not written into the SDRAM

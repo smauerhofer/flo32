@@ -1,6 +1,7 @@
 // top.v: the flo32 computer on the Tang Nano 20K.
 //
-//   pll.v          the clocks: 126 MHz (HDMI), 25.2 MHz (pixels), 42 MHz (processor)
+//   pll.v          the clocks: 126 MHz (HDMI), 25.2 MHz (pixels), 42 MHz (processor;
+//                  63 MHz with CPU_MHZ = 63)
 //   computer.v     the computer itself
 //   serializer.v   the HDMI serializers (the book's), and the chip's LVDS pairs
 //
@@ -35,7 +36,15 @@
 // which every reset makes 1 again), and 16 ticks after; synchronous to the
 // processor's clock.
 module top #(
-    parameter CPU_PLL = 0                   // see pll.v
+    parameter CPU_MHZ = 42,                 // the processor's clock: 42 or 63 (see pll.v)
+    parameter CPU_PLL = 0,                  // see pll.v
+    // when the SDRAM's read data is taken (../cache/sdram.v): 2 1/2 ticks after the
+    // READ. Found on the board at 42 MHz (at 2 ticks the bits flickered, at 3 every
+    // word came one late): the data is there from about 12 ns after the SDRAM's edge
+    // on. At 63 MHz 2 1/2 ticks is 39.7 ns, inside the same window (about 35.8 ..
+    // 47.6 ns), 2 and 3 ticks are not: see ../cpu/cpu.md, Clocks
+    parameter RD_LAT  = 3,
+    parameter RD_NEG  = 1
 ) (
     input  wire        clk,                 // the board's 27 MHz
     input  wire        btn1,
@@ -89,7 +98,7 @@ module top #(
     // ================================================================ the clocks
     wire pixel_clk, fast_clk, cpu_clk, locked;
 
-    pll #(.CPU_PLL(CPU_PLL)) clocks (
+    pll #(.CPU_MHZ(CPU_MHZ), .CPU_PLL(CPU_PLL)) clocks (
         .clk(clk), .pixel_clk(pixel_clk), .fast_clk(fast_clk), .cpu_clk(cpu_clk),
         .locked(locked)
     );
@@ -116,7 +125,7 @@ module top #(
     wire [9:0] blue_code, green_code, red_code;
     wire       rtc_scl_low, rtc_sda_low;
 
-    computer #(.RD_LAT(3), .RD_NEG(1)) flo32 (   // see computer.v
+    computer #(.CLK_MHZ(CPU_MHZ), .RD_LAT(RD_LAT), .RD_NEG(RD_NEG)) flo32 (   // see computer.v
         .clk(cpu_clk), .pixel_clk(pixel_clk), .reset(reset),
         .buttons({s2[1], s1[1]}), .s1_reset(s1_reset),
         .uart_rx(rx[1]), .uart_tx(uart_tx),

@@ -10,7 +10,15 @@ and the picture (HDMI, 640 x 480), with a boot loader that loads the operating s
 make test       the boot loader, then the whole computer in simulation: it boots an
                 image of the test bench's own from the flash, the card and the
                 serial port
-make board      build/top.fs for the board
+make board      build/top.fs for the board, the processor at 42 MHz (CPU_MHZ)
+make board CPU_MHZ=63
+                the same at 63 MHz: does not route yet (make clean first when
+                switching: see The clock)
+make board SEED=3
+                the same with another seed of the placer: the routed cpu_clk moves by
+                several MHz from seed to seed (51 .. 59 MHz in December 2026)
+make seeds      several seeds at once (SEEDS="1 2 3 4"), keeps the fastest routed
+                cpu_clk (best_seed.py), packs build/top.fs; make flash sends it
 make flash      load it into the board (until power-off)
 make burn       write it into the board's flash
 make os-burn    write the operating system (OS_IMG, ../forth/build/forth.img) into
@@ -31,7 +39,7 @@ come from `../toolchain/bin`.
 | file | what |
 |---|---|
 | `top.v` | the board: the clocks, reset, buttons, the interrupt inputs, the keyboard's wire, the HDMI serializers and pairs |
-| `pll.v` | 126 MHz (HDMI), 25.2 MHz (pixels), 42 MHz (processor; the rPLL's `CLKOUTD3`) |
+| `pll.v` | 126 MHz (HDMI), 25.2 MHz (pixels), 42 MHz (processor; the rPLL's `CLKOUTD3`, 126 / 3), or 63 MHz (`CLKOUTD`, 126 / 2) |
 | `hdmi.v` | the three TMDS encoders as HDMI with the sound (preambles, guard bands, data islands with the audio, clock and InfoFrame packets), or as DVI |
 | `computer.v` | the computer: processor, memory system, I/O decoder, devices, picture |
 | `iodec.v` | the address map of the I/O devices, and the interrupt controller |
@@ -39,6 +47,43 @@ come from `../toolchain/bin`.
 | `top.cst` | the pins |
 | `computer_tb.v` | the whole computer in simulation, with the models of the SDRAM, the flash (`flash_model.v`) and the card (`../sdcard/sd_model.v`) |
 | `raster.v`, `tmds.v`, `serializer.v` | copies of the book's (6502-gate-by-gate, chapter 23) |
+
+## The clock
+
+The processor, its memory and the I/O run on `cpu_clk`, **42 MHz** (126 / 3, the
+display's rPLL's `CLKOUTD3`), in step with the 126 MHz of the HDMI serializers.
+`make board CPU_MHZ=63` builds it at 63 MHz (126 / 2, `CLKOUTD`), but that does not
+route yet: with the Windows OSS CAD Suite all six seeds placed and routed at 53.5 ..
+58.5 MHz, the critical paths inside the processor's execute stage (see
+`../cpu/cpu.md`, Timing). nextpnr checks cpu_clk at `CPU_MHZ` (`--freq`). Switching:
+`make clean` first (the synthesis does not see a changed variable).
+
+What counts time in ticks takes `CLK_MHZ` (`computer.v`), so it is the same at both:
+
+| | 42 MHz | 63 MHz |
+|---|---|---|
+| serial ports, keyboard line (115,200 baud) | DIV 365 | DIV 547 |
+| sound after reset | DIV 7, 46,875 Hz | DIV 10, 49,219 Hz |
+| keyboard: a frame cut short, the keep-alive | 5 ms, 1 s | 4.16 ms, 1 s |
+| timers' FREQ, the RTC's I2C | 42,000,000 | 63,000,000 |
+| SD card: DIV 52 / 1 / 0 | 396 kHz / 10.5 / 21 MHz | 394 kHz / 10.5 / 15.75 MHz |
+| SPI flash: DIV 0 (its READ goes up to 50 MHz) | 21 MHz | 31.5 MHz |
+| the SDRAM's tRCD, tRP, tRC, refresh | in ticks from `CLK_MHZ` (`../cache/sdram.v`) | |
+
+The programs need no change: the boot loader and FORTH write the same SD DIV values
+(`../sdcard/sdcard.v` stretches the card's at 63 MHz, since DIV 0 would be 31.5 MHz, over
+the card's 25 MHz), and FORTH takes every rate from FREQ (`CPU-HZ`, `UART1-BAUD`,
+`SAMPLE-RATE`).
+
+The SDRAM gets the inverted clock, its data taken 2 1/2 ticks after the READ (RD_LAT 3,
+RD_NEG 1): at 42 MHz the data was there from about 12 ns after the SDRAM's edge (2 ticks
+flickered, 3 came a word late), which puts 2 1/2 ticks at 63 MHz (39.7 ns) inside its
+window too, on paper. If the SDRAM read wrong there, it would need its own clock
+shifted in phase (`EXT_CLK` in `../cache/sdram.v`, the free rPLL).
+
+The I/O decoder takes the request into registers first (`iodec.v`): an I/O access takes
+a tick more than before 2026-12-12 (the board's registers 3 ticks from the request to
+the answer).
 
 ## The address map
 
@@ -61,7 +106,7 @@ come from `../toolchain/bin`.
 | `FFFF_0200` | the board: +0 reads 0 (no LEDS register: LED0 .. LED3's pins are the interrupt inputs, LED4's the RTC's SQW, LED5's the second serial port's RX), +4 BUTTONS (bit 0 S1, bit 1 S2), +8 TICKS, +12 CTRL (the buttons: bit 0 S1INT, 1 S1IE, 2 S2IE, 8 S1F, 9 S2F; see below) |
 | `FFFF_0300` | sound: +0 DATA, +4 STATUS, +8 CTRL (bit 0 speaker, bit 4 HDMI, bit 5 stereo), +12 DIV, +16 TONE, +20 LEN, +24 BSTATUS, +28 BLEN, +32 READY (`../audio/audio.v`) |
 | `FFFF_0400` | interrupt controller: +0 PENDING (read), +4 MASK, +8 NUMBER (read), +12 ISR (read) / EOI (write) (`../cpu/irqc.v`) |
-| `FFFF_0500` | SPI flash: +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE (`../sdcard/sdcard.v` again, 21 MHz) |
+| `FFFF_0500` | SPI flash: +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE (`../sdcard/sdcard.v`: the card's SPI engine, shared, see there; 21 MHz) |
 | `FFFF_0600` | keyboard and mouse: +0 STATUS, +4 KEYS0, +8 KEYS1, +12 MOUSE, +16 BUTTONS, +20 LEDS, +24 CTRL (`../keyboard/keyboard.v`) |
 | `FFFF_0700` | two timers: +0 T0CTRL, +4 T0PERIOD, +8 T0COUNT, +16 T1CTRL, +20 T1PERIOD, +24 T1COUNT, +32 FREQ (`../timer/timer.v`) |
 | `FFFF_0800` | Ethernet: +0 CTRL, +4 STATUS, +8 RXNEXT, +12 TXGO, +16 MACHI, +20 MACLO, +24 MDIO, +28 RXDROP, +32 RXBAD (`../net/eth.v`) |

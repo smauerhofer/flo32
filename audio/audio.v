@@ -295,7 +295,9 @@ module audio #(
     // and the next bit (slot) begins: LRCLK and DIN change with it, half a BCLK
     // before the chip takes them.
     reg  [7:0] half;
-    wire       flip = (half >= div - 8'd1);     // >=: a smaller DIV takes at once
+    // >=: a smaller DIV takes at once. half + 1 >= div is half >= div - 1 (div is at
+    // least 2), without a subtraction of its own
+    wire       flip = ({1'b0, half} + 9'd1 >= {1'b0, div});
     wire       fall = flip & hp_bck;
 
     always @(posedge clk) begin
@@ -356,8 +358,10 @@ module audio #(
         reg signed [17:0] sum;
         begin
             sum = (qin ? {{2{q[15]}}, q} : 18'sd0) + (bin ? {{2{b[15]}}, b} : 18'sd0) + t;
-            mix = (sum >  18'sd32767) ? 16'h7FFF :
-                  (sum < -18'sd32768) ? 16'h8000 : sum[15:0];
+            // over 32767 or under -32768: bits 17..15 not all the same (the sum of
+            // three 16-bit values fits in 18 bits), the sign bit 17 says which way
+            mix = (sum[17:15] == 3'b000 || sum[17:15] == 3'b111) ? sum[15:0] :
+                  sum[17] ? 16'h8000 : 16'h7FFF;
         end
     endfunction
 
@@ -370,7 +374,7 @@ module audio #(
 
     assign q_take = due & q_ready;
 
-    wire       b_last  = ({1'b0, pos} >= blen - 11'd1);   // the bank's last sample
+    wire       b_last  = ({1'b0, pos} + 11'd1 >= blen);   // the bank's last sample (blen >= 1)
     wire       b_ends  = due & b_plays & b_last;
 
     // ================================================================ the bus
@@ -443,7 +447,7 @@ module audio #(
                 if (!q_ready & from_queue)
                     under <= 1;
                 if (sounds) begin
-                    if (phase >= tone_half - 16'd1) begin
+                    if ({1'b0, phase} + 17'd1 >= {1'b0, tone_half}) begin   // phase >= tone_half - 1 (not 0 here)
                         phase <= 0;
                         high  <= ~high;
                     end else

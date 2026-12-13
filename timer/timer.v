@@ -7,9 +7,9 @@
 //
 // Each counts the processor's ticks down, 32 bits: from PERIOD - 1 to 0, then it
 // sets its flag F and starts again at PERIOD - 1. So an event comes every PERIOD
-// ticks, exactly, whatever the handler does and how late it comes: at 42 MHz from
-// 23.8 ns (PERIOD 1) to 102 s (PERIOD 0 = 2^32). FREQ says how many ticks are a
-// second, so a program does not need to know the clock (42 MHz now, 63 MHz later).
+// ticks, exactly, whatever the handler does and how late it comes: at 63 MHz from
+// 15.9 ns (PERIOD 1) to 68 s (PERIOD 0 = 2^32); at 42 MHz from 23.8 ns to 102 s. FREQ says how many ticks are a
+// second, so a program does not need to know the clock (63 MHz, or 42 MHz).
 //
 // ---------------------------------------------------------------- the registers
 //   io_addr[5:2]  (0xFFFF_0700 + 4 * that)
@@ -99,6 +99,12 @@ module timer #(
 endmodule
 
 // One timer: its count, its period and its CTRL.
+//
+// Inside, the count is kept as left = COUNT + 1, the ticks still to go (2^32 is 0):
+// the event comes at left = 1, the reload is PERIOD itself (0 = 2^32), and one
+// subtraction, left - 1, gives both the next count and COUNT as read. (Before
+// 2026-12-12 three 32-bit subtractions: PERIOD - 1 twice and COUNT - 1.) A write of
+// COUNT adds the 1 back.
 module timer_one (
     input  wire        clk,
     input  wire        reset,
@@ -109,10 +115,11 @@ module timer_one (
     input  wire [31:0] wdata,
     output wire [31:0] ctrl,
     output reg  [31:0] period,
-    output reg  [31:0] count,
+    output wire [31:0] count,
     output wire        irq
 );
     reg en, ie, oneshot, f, ovr;
+    reg [31:0] left;                   // COUNT + 1
 
     // the bytes be picks from new, the others from old
     function [31:0] merge(input [31:0] old, input [31:0] new, input [3:0] be);
@@ -120,8 +127,8 @@ module timer_one (
                   be[1] ? new[15:8]  : old[15:8],  be[0] ? new[7:0]   : old[7:0] };
     endfunction
 
-    wire [31:0] new_period = merge(period, wdata, be);
-    wire        event_hit  = en & (count == 32'd0);
+    assign count = left - 32'd1;
+    wire        event_hit  = en & (left == 32'd1);
     wire        clear_f    = we_ctrl & be[1] & wdata[8];
     wire        clear_ovr  = we_ctrl & be[1] & wdata[9];
 
@@ -132,18 +139,18 @@ module timer_one (
         if (reset) begin
             en <= 1'b0; ie <= 1'b0; oneshot <= 1'b0; f <= 1'b0; ovr <= 1'b0;
             period <= 32'h0;
-            count  <= 32'h0;
+            left   <= 32'd1;               // COUNT 0
         end else begin
             // the count: a write first, then the event, then a tick
             if (we_period) begin
-                period <= new_period;
-                count  <= new_period - 32'd1;
+                period <= merge(period, wdata, be);
+                left   <= merge(period, wdata, be);          // COUNT = PERIOD - 1
             end else if (we_count)
-                count <= merge(count, wdata, be);
+                left <= merge(count, wdata, be) + 32'd1;
             else if (event_hit)
-                count <= oneshot ? 32'h0 : period - 32'd1;
+                left <= oneshot ? 32'd1 : period;            // COUNT 0, or PERIOD - 1
             else if (en)
-                count <= count - 32'd1;
+                left <= count;
 
             // CTRL: a one-shot stops at its event; a write of EN in the same tick wins
             if (event_hit & oneshot) en <= 1'b0;

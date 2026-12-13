@@ -8,7 +8,7 @@
 //                                with the interrupt controller (../cpu/irqc.v)
 //   ../uart/uart.v               the serial port (to the PC, over the USB-C cable),
 //                                and a second one (uart1: pins 20 and 26)
-//   ../sdcard/sdcard.v           the microSD card, and (a second one) the SPI flash
+//   ../sdcard/sdcard.v           the microSD card and the SPI flash: one SPI engine (spi2)
 //   ../audio/audio.v             the sound: I2S to the board's MAX98357A, and HDMI
 //   ../keyboard/keyboard.v       the keyboard and the mouse: a CH9350L module on a
 //                                serial line both ways (reports in, the LEDs out)
@@ -23,8 +23,11 @@
 //                                (with the sound's CTRL.HDMI; else DVI, as the book)
 //
 // Three clocks:
-//   clk        the processor's, 42 MHz (126 / 3). The memory system, the I/O devices
-//              and the video unit's processor side tick with it.
+//   clk        the processor's, CLK_MHZ: 42 MHz (126 / 3), or 63 MHz (126 / 2), see
+//              pll.v. The memory system, the I/O devices and the video unit's
+//              processor side tick with it. Everything that counts time in its ticks
+//              (the serial ports, the keyboard's line, the sound, the timers, the
+//              RTC's I2C, the SD card's SPI clock) takes CLK_MHZ.
 //   pixel_clk  25.2 MHz: the raster, the video unit's display side, the encoders.
 //              The video unit hands over between the two (see video.v).
 //   eth_ref_clk 50 MHz from the Ethernet module: the RMII side of eth.v, which hands
@@ -37,16 +40,19 @@
 // 16-byte line per row), FONT_FILE and PALETTE_FILE for the video unit.
 
 module computer #(
-    parameter        CLK_MHZ      = 42,
+    parameter        CLK_MHZ      = 42,             // 42 or 63 (top.v: CPU_MHZ)
     parameter        BOOT         = "boot.hex",
     parameter        FONT_FILE    = "startfonts.hex", // 0 Latin-1, 1 PETSCII, 2 PETSCII text, 3 the book's;
                                                      // 4 .. 7 blank, free for programs
     parameter        FONT_BITS    = 3,                // 2^3 = 8 fonts of 2 KB in the font RAM
     parameter        PALETTE_FILE = "palette.hex",
-    parameter [15:0] UART_DIV     = 16'd365,       // 115,200 baud at 42 MHz
-    parameter [15:0] UART1_DIV    = 16'd365,       // the second serial port: the same
-    parameter [7:0]  AUDIO_DIV    = 8'd7,          // 46,875 Hz at 42 MHz
-    parameter [15:0] KBD_DIV      = 16'd365,       // the keyboard's module: 115,200 baud
+    // the ticks of a bit at 115,200 baud: 365 at 42 MHz, 547 at 63 MHz
+    parameter [15:0] UART_DIV     = (CLK_MHZ * 1_000_000 + 57_600) / 115_200,
+    parameter [15:0] UART1_DIV    = UART_DIV,      // the second serial port: the same
+    // the sound's DIV nearest 48 kHz (clk / (128 DIV)): 7 at 42 MHz (46,875 Hz), 10 at
+    // 63 MHz (49,219 Hz)
+    parameter [7:0]  AUDIO_DIV    = (CLK_MHZ * 1_000_000 / 128 + 24_000) / 48_000,
+    parameter [15:0] KBD_DIV      = UART_DIV,      // the keyboard's module: 115,200 baud
     // when the SDRAM's read data is taken, see ../cache/sdram.v: RD_LAT = 3 (CAS + 1)
     // and RD_NEG = 0 for the simulation's model; on the board (top.v) RD_NEG = 1,
     // 2 1/2 ticks (at 3 every word came one late, at 2 the bits flickered)
@@ -169,6 +175,12 @@ module computer #(
     );
 
     // ================================================================ the I/O devices
+    // The devices see the request a tick after the bus (iodec.v): dev_* are io_*
+    // through a register, and each device's sel comes with them.
+    wire        dev_we;
+    wire [3:0]  dev_be;
+    wire [15:0] dev_addr;
+    wire [31:0] dev_wdata;
     wire        uart_sel, uart_ready, sd_sel, sd_ready, vid_sel, vid_ready;
     wire        flash_sel, flash_ready;
     wire        audio_sel, audio_ready;
@@ -201,6 +213,7 @@ module computer #(
         .clk(clk), .reset(reset),
         .io_sel(io_sel), .io_we(io_we), .io_be(io_be), .io_addr(io_addr),
         .io_wdata(io_wdata), .io_rdata(io_rdata), .io_ready(io_ready),
+        .dev_we(dev_we), .dev_be(dev_be), .dev_addr(dev_addr), .dev_wdata(dev_wdata),
         .uart_sel(uart_sel), .uart_rdata(uart_rdata), .uart_ready(uart_ready),
         .uart1_sel(uart1_sel), .uart1_rdata(uart1_rdata), .uart1_ready(uart1_ready),
         .sd_sel(sd_sel), .sd_rdata(sd_rdata), .sd_ready(sd_ready),
@@ -222,8 +235,8 @@ module computer #(
 
     uart #(.DIV_INIT(UART_DIV)) serial (
         .clk(clk), .reset(reset),
-        .io_sel(uart_sel), .io_we(io_we), .io_be(io_be), .io_addr(io_addr[3:2]),
-        .io_wdata(io_wdata), .io_rdata(uart_rdata), .io_ready(uart_ready),
+        .io_sel(uart_sel), .io_we(dev_we), .io_be(dev_be), .io_addr(dev_addr[3:2]),
+        .io_wdata(dev_wdata), .io_rdata(uart_rdata), .io_ready(uart_ready),
         .irq(uart_irq),                                    // line 6: vector 22
         .uart_rx(uart_rx), .uart_tx(uart_tx)
     );
@@ -231,50 +244,51 @@ module computer #(
     // the second serial port: the same device, at 0xFFFF_0100 (next to the first)
     uart #(.DIV_INIT(UART1_DIV)) uart1 (
         .clk(clk), .reset(reset),
-        .io_sel(uart1_sel), .io_we(io_we), .io_be(io_be), .io_addr(io_addr[3:2]),
-        .io_wdata(io_wdata), .io_rdata(uart1_rdata), .io_ready(uart1_ready),
+        .io_sel(uart1_sel), .io_we(dev_we), .io_be(dev_be), .io_addr(dev_addr[3:2]),
+        .io_wdata(dev_wdata), .io_rdata(uart1_rdata), .io_ready(uart1_ready),
         .irq(uart1_irq),                                   // line 8: vector 24
         .uart_rx(uart1_rx), .uart_tx(uart1_tx)
     );
 
-    sdcard card (
+    // The microSD card (device 0) and the SPI flash (device 1): one SPI engine, two
+    // sets of registers and pins (../sdcard/sdcard.v, spi2). The card's SPI clock is
+    // the same at 63 MHz as at 42 (STRETCH0): DIV 52 396 / 394 kHz, DIV 1 10.5 MHz,
+    // DIV 0 21 / 15.75 MHz: the programs need not change. The flash starts at 21 MHz
+    // (DIV 0; its READ, 0x03, goes up to 50 MHz), not stretched: 31.5 MHz at 63 MHz.
+    spi2 #(.DIV_INIT0(8'd52), .DIV_INIT1(8'd0), .STRETCH0(CLK_MHZ == 63)) spi (
         .clk(clk), .reset(reset),
-        .io_sel(sd_sel), .io_we(io_we), .io_be(io_be), .io_addr(io_addr[3:2]),
-        .io_wdata(io_wdata), .io_rdata(sd_rdata), .io_ready(sd_ready),
-        .sd_clk(sd_clk), .sd_mosi(sd_mosi), .sd_miso(sd_miso), .sd_cs_n(sd_cs_n)
-    );
-
-    // The SPI flash: the same SPI master as the card, at 21 MHz from the start (DIV 0;
-    // its READ, 0x03, goes up to 50 MHz).
-    sdcard #(.DIV_INIT(8'd0)) flash (
-        .clk(clk), .reset(reset),
-        .io_sel(flash_sel), .io_we(io_we), .io_be(io_be), .io_addr(io_addr[3:2]),
-        .io_wdata(io_wdata), .io_rdata(flash_rdata), .io_ready(flash_ready),
-        .sd_clk(flash_clk), .sd_mosi(flash_mosi), .sd_miso(flash_miso), .sd_cs_n(flash_cs_n)
+        .io_we(dev_we), .io_be(dev_be), .io_addr(dev_addr[3:2]), .io_wdata(dev_wdata),
+        .sel0(sd_sel), .rdata0(sd_rdata), .ready0(sd_ready),
+        .clk0(sd_clk), .mosi0(sd_mosi), .miso0(sd_miso), .cs_n0(sd_cs_n),
+        .sel1(flash_sel), .rdata1(flash_rdata), .ready1(flash_ready),
+        .clk1(flash_clk), .mosi1(flash_mosi), .miso1(flash_miso), .cs_n1(flash_cs_n)
     );
 
     audio #(.DIV_INIT(AUDIO_DIV)) sound (
         .clk(clk), .reset(reset),
-        .io_sel(audio_sel), .io_we(io_we), .io_be(io_be), .io_addr(audio_addr[13:2]),
-        .io_wdata(io_wdata), .io_rdata(audio_rdata), .io_ready(audio_ready),
+        .io_sel(audio_sel), .io_we(dev_we), .io_be(dev_be), .io_addr(audio_addr[13:2]),
+        .io_wdata(dev_wdata), .io_rdata(audio_rdata), .io_ready(audio_ready),
         .irq(audio_irq),                                   // line 2: vector 18
         .hp_bck(hp_bck), .hp_ws(hp_ws), .hp_din(hp_din), .pa_en(pa_en),
         .hdmi_on(hdmi_on), .hdmi_tick(hdmi_tick),           // hdmi.v's, on pixel_clk
         .hdmi_sample(hdmi_sample), .hdmi_new(hdmi_new)
     );
 
-    keyboard #(.DIV(KBD_DIV)) keys (
+    // TIMEOUT: 5 ms, but below 2^18 ticks (its counter): 4.16 ms at 63 MHz; KEEP: 1 s
+    keyboard #(.DIV(KBD_DIV),
+               .TIMEOUT((CLK_MHZ * 5_000 < 262_144) ? CLK_MHZ * 5_000 : 262_143),
+               .KEEP(CLK_MHZ * 1_000_000)) keys (
         .clk(clk), .reset(reset),
-        .io_sel(kbd_sel), .io_we(io_we), .io_be(io_be), .io_addr(io_addr[4:2]),
-        .io_wdata(io_wdata), .io_rdata(kbd_rdata), .io_ready(kbd_ready),
+        .io_sel(kbd_sel), .io_we(dev_we), .io_be(dev_be), .io_addr(dev_addr[4:2]),
+        .io_wdata(dev_wdata), .io_rdata(kbd_rdata), .io_ready(kbd_ready),
         .irq(kbd_irq),                                     // line 10: vector 26
         .kbd_rx(kbd_rx), .kbd_tx(kbd_tx)
     );
 
     timer #(.CLK_HZ(CLK_MHZ * 1_000_000)) timers (
         .clk(clk), .reset(reset),
-        .io_sel(timer_sel), .io_we(io_we), .io_be(io_be), .io_addr(io_addr[5:2]),
-        .io_wdata(io_wdata), .io_rdata(timer_rdata), .io_ready(timer_ready),
+        .io_sel(timer_sel), .io_we(dev_we), .io_be(dev_be), .io_addr(dev_addr[5:2]),
+        .io_wdata(dev_wdata), .io_rdata(timer_rdata), .io_ready(timer_ready),
         .irq0(timer0_irq),                                 // line 3: vector 19
         .irq1(timer1_irq)                                  // line 12: vector 28
     );
@@ -282,8 +296,8 @@ module computer #(
     // line 15: SQW fell (SECF), with CTRL.SECIE
     i2c #(.CLK_HZ(CLK_MHZ * 1_000_000)) rtc (
         .clk(clk), .reset(reset),
-        .io_sel(i2c_sel), .io_we(io_we), .io_be(io_be), .io_addr(io_addr[4:2]),
-        .io_wdata(io_wdata), .io_rdata(i2c_rdata), .io_ready(i2c_ready),
+        .io_sel(i2c_sel), .io_we(dev_we), .io_be(dev_be), .io_addr(dev_addr[4:2]),
+        .io_wdata(dev_wdata), .io_rdata(i2c_rdata), .io_ready(i2c_ready),
         .irq(rtc_irq),                                     // line 15: vector 31
         .scl_low(rtc_scl_low), .sda_low(rtc_sda_low), .sda_in(rtc_sda), .sqw_in(rtc_sqw)
     );
@@ -291,15 +305,15 @@ module computer #(
     // lines 7, 9, 11, 13: the interrupt inputs 0 .. 3
     extint inputs (
         .clk(clk), .reset(reset),
-        .io_sel(ext_sel), .io_we(io_we), .io_be(io_be), .io_addr(io_addr[4:2]),
-        .io_wdata(io_wdata), .io_rdata(ext_rdata), .io_ready(ext_ready),
+        .io_sel(ext_sel), .io_we(dev_we), .io_be(dev_be), .io_addr(dev_addr[4:2]),
+        .io_wdata(dev_wdata), .io_rdata(ext_rdata), .io_ready(ext_ready),
         .pins(ext_in), .irq(ext_irq)                   // vectors 23, 25, 27, 29
     );
 
     eth #(.SLOT_BITS(ETH_SLOTS)) net (
         .clk(clk), .reset(reset),
-        .io_sel(eth_sel), .io_we(io_we), .io_be(io_be), .io_addr(eth_addr[12:2]),
-        .io_wdata(io_wdata), .io_rdata(eth_rdata), .io_ready(eth_ready),
+        .io_sel(eth_sel), .io_we(dev_we), .io_be(dev_be), .io_addr(eth_addr[12:2]),
+        .io_wdata(dev_wdata), .io_rdata(eth_rdata), .io_ready(eth_ready),
         .irq(eth_irq),                                     // line 4: vector 20
         .eth_ref_clk(eth_ref_clk), .eth_crs_dv(eth_crs_dv), .eth_rxd(eth_rxd),
         .eth_tx_en(eth_tx_en), .eth_txd(eth_txd), .eth_mdc(eth_mdc), .eth_mdio(eth_mdio)
@@ -320,8 +334,8 @@ module computer #(
         .clk(pixel_clk), .x(x), .y(y), .visible(visible), .hsync(hsync), .vsync(vsync),
         .red(red), .green(green), .blue(blue),
         .visible_delayed(visible_d), .hsync_delayed(hsync_d), .vsync_delayed(vsync_d),
-        .cpu_clk(clk), .cpu_sel(vid_sel), .cpu_we(io_we), .cpu_be(io_be),
-        .cpu_addr(vid_addr), .cpu_wdata(io_wdata), .cpu_rdata(vid_rdata),
+        .cpu_clk(clk), .cpu_sel(vid_sel), .cpu_we(dev_we), .cpu_be(dev_be),
+        .cpu_addr(vid_addr), .cpu_wdata(dev_wdata), .cpu_rdata(vid_rdata),
         .cpu_ready(vid_ready),
         .irq_line(line_irq), .irq_frame(frame_irq),            // lines 0, 1: vectors 16, 17
         .mem_req(vmem_req), .mem_addr(vmem_addr), .mem_count(vmem_count),

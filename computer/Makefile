@@ -4,12 +4,27 @@
 #                   microSD card): it boots an image of its own from each of the three
 #   make test-iodec the I/O decoder's board registers and the buttons (iodec_tb.v)
 #   make boot       only the boot loader: build/boot.hex (and boot.lst, boot.map)
-#   make board      synthesize, place and route, pack: build/top.fs
+#   make board      synthesize, place and route, pack: build/top.fs. The processor's
+#                   clock is CPU_MHZ, 42 MHz (126 / 3); nextpnr checks it (--freq)
+#   make board CPU_MHZ=63
+#                   the same at 63 MHz (126 / 2): routes at 53 .. 58 MHz (December
+#                   2026), too slow for now (../cpu/cpu.md, Timing). Make clean
+#                   first when switching, so it is synthesized again (also for
+#                   CPU_PLL, RD_LAT and RD_NEG: see top.v)
 #   make board PERF=1
 #                   the same with the performance counters (../cpu/perf.v: about 300
 #                   LUTs, which the nearly full chip may not have; without them, the
 #                   default, their registers read 0). Make clean first when switching,
 #                   so it is synthesized again
+#   make board SEED=3
+#                   the same with another seed of the placer (nextpnr --seed): the
+#                   same design places differently, and cpu_clk's maximum moves by
+#                   several MHz from seed to seed
+#   make seeds      place and route with several seeds at once (SEEDS = 1 2 3 4,
+#                   e.g. make seeds SEEDS="1 2 3 4 5 6"), each in build/seed_N/, and
+#                   keep the one with the highest routed cpu_clk (best_seed.py: into
+#                   build/top_pnr.json and build/pnr.log), then pack build/top.fs.
+#                   make flash then sends that one
 #   make flash      send it to the board (into its SRAM: gone after power-off)
 #   make burn       write it into the board's flash (stays)
 #   make os-burn    write the operating system (OS_IMG: FORTH, ../forth/build/forth.img,
@@ -42,8 +57,19 @@
 BUILD   ?= build
 DEVICE   = GW2AR-LV18QN88C8/I7
 FAMILY   = GW2A-18C
-FREQ     = 42
+# the processor's clock, 42 or 63 MHz (top.v, pll.v); nextpnr checks cpu_clk at it
+CPU_MHZ ?= 42
+FREQ     = $(CPU_MHZ)
+# 1: cpu_clk from a second rPLL (pll.v); RD_LAT / RD_NEG: when the SDRAM's data is taken
+CPU_PLL ?= 0
+RD_LAT  ?= 3
+RD_NEG  ?= 1
 PERF    ?= 0
+# the placer's seed (make board SEED=n; empty: nextpnr's own), and the ones make seeds tries
+SEED    ?=
+SEEDS   ?= 1 2 3 4
+PNR      = nextpnr-himbaechel --device $(DEVICE) --vopt family=$(FAMILY) \
+           --vopt cst=top.cst --freq $(FREQ)
 TOOLS   ?= ../toolchain/bin
 AS       = $(TOOLS)/flo32as
 LD       = $(TOOLS)/flo32ld
@@ -128,12 +154,23 @@ board: $(BUILD)/top.fs
 $(BUILD)/top.json: $(BOARD) $(DATA)
 	cd $(BUILD) && yosys -q -l synth.log -p "read_verilog $(addprefix ../,$(BOARD)); \
 		chparam -set PERF $(PERF) computer; \
+		chparam -set CPU_MHZ $(CPU_MHZ) -set CPU_PLL $(CPU_PLL) \
+			-set RD_LAT $(RD_LAT) -set RD_NEG $(RD_NEG) top; \
 		synth_gowin -top top -nowidelut -json top.json"
 
 $(BUILD)/top_pnr.json: $(BUILD)/top.json top.cst
-	nextpnr-himbaechel --json $< --write $@ --device $(DEVICE) \
-		--vopt family=$(FAMILY) --vopt cst=top.cst --freq $(FREQ) \
+	$(PNR) --json $< --write $@ $(if $(SEED),--seed $(SEED)) \
 		2>&1 | tee $(BUILD)/pnr.log | grep -E "Max frequency|ERROR|Device utilisation" -A0
+
+# several seeds at once (one nextpnr each, in the background), then the best of them
+seeds: $(BUILD)/top.json top.cst
+	for s in $(SEEDS); do \
+		mkdir -p $(BUILD)/seed_$$s; \
+		$(PNR) --json $(BUILD)/top.json --write $(BUILD)/seed_$$s/top_pnr.json --seed $$s \
+			> $(BUILD)/seed_$$s/pnr.log 2>&1 & \
+	done; wait
+	$(PYTHON) best_seed.py $(BUILD) $(SEEDS)
+	gowin_pack -d $(FAMILY) --mspi_as_gpio -o $(BUILD)/top.fs $(BUILD)/top_pnr.json
 
 $(BUILD)/top.fs: $(BUILD)/top_pnr.json
 	gowin_pack -d $(FAMILY) --mspi_as_gpio -o $@ $<
@@ -160,5 +197,5 @@ boot-serial: $(BUILD)/top.fs $(OS_IMG)
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all boot test test-iodec board flash burn os-burn os-send boot-serial fonts-sd clean
+.PHONY: all boot test test-iodec board seeds flash burn os-burn os-send boot-serial fonts-sd clean
 .PRECIOUS: $(BUILD)/%.json $(BUILD)/boot.o

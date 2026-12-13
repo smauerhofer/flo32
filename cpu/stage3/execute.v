@@ -454,8 +454,9 @@ module execute #(
     // must stay so: if one ever pushes or pops, put act back here.
     //
     // PSPL, PSPH, RSPL, RSPH: the limits of the stacks, bit 0 = the check on; two sets,
-    // lim_b[0 .. 3] bank 0, lim_b[4 .. 7] bank 1. lim_r: the bank in use (the check),
-    // lim_s: the bank an instruction reads (I xor d_ralt)
+    // lim_b[0 .. 3] bank 0, lim_b[4 .. 7] bank 1. lim_r: the bank in use (the check).
+    // An instruction that reads one (I xor d_ralt picks the bank) reads its copy in
+    // the slow registers' RAM (below), not these
     wire [31:0] lim_b [0:7];            // eight registers (not an array of them: a memory to yosys)
     wire        lim_wb = in_r ^ e_walt; // the bank written
     genvar li;
@@ -468,13 +469,10 @@ module execute #(
             assign lim_b[li] = v;
         end
     endgenerate
-    wire        lim_rb = in_r ^ e_ralt; // the bank read
     wire [31:0] lim_r [0:3];
-    wire [31:0] lim_s [0:3];
     generate
         for (li = 0; li < 4; li = li + 1) begin : limsel
             assign lim_r[li] = in_r   ? lim_b[li + 4] : lim_b[li];
-            assign lim_s[li] = lim_rb ? lim_b[li + 4] : lim_b[li];
         end
     endgenerate
     assign pspl = lim_r[0];
@@ -493,6 +491,46 @@ module execute #(
         end
     assign lspl = lspl_r;
     assign lsph = lsph_r;
+
+    // ---- the slow registers, as read (2026-12-12, room on the chip): the eight limits,
+    // HLIM, VEC, LSPL and LSPH are read seldom (setting up a stack, a task switch), but
+    // each was an input of s3's AND-OR below, 32 bits wide, the limits through a bank
+    // multiplexer too. Now a copy of them is kept in a 16 x 32 distributed RAM (sh,
+    // RAM16SDP4: written whenever one of them is written, with the same value), and s3
+    // takes one input from it, read at slot, a register set as the instruction enters
+    // execute. The registers above stay as they are: the stack check, CONS's trap and
+    // the vectors use them.
+    //   slot  0 .. 3  PSPL, PSPH, RSPL, RSPH of bank 0   (= lim_b[0 .. 3])
+    //         4 .. 7  the same of bank 1                 (= lim_b[4 .. 7])
+    //         8 HLIM, 9 VEC, 10 LSPL, 11 LSPH
+    // The bank is I xor d_ralt as the instruction enters execute: I changes only with
+    // an INTR taken or an RTI, both a redirect, which throws the entering instruction
+    // away. The RAM has no reset: sh_v says which slots have been written since reset;
+    // the others read their reset value (VEC: VEC_RESET, the rest 0).
+    reg  [31:0] sh [0:15];
+    reg  [11:0] sh_v;
+    reg  [3:0]  slot;                   // the slot read by the instruction in execute
+    reg         e_slow;                 // s3 is a slow register (d_s3 7 .. 12, 14, 15)
+    wire [3:0]  d_slot = (d_s3 == 4'd7)  ? 4'd8  : (d_s3 == 4'd8)  ? 4'd9 :
+                         (d_s3 == 4'd14) ? 4'd10 : (d_s3 == 4'd15) ? 4'd11 :
+                         {1'b0, in_r ^ d_ralt, d_s3[1:0] - 2'd1};    // 9 .. 12: PSPL .. RSPH
+    always @(posedge clk)
+        if (advance) begin
+            slot   <= d_slot;
+            e_slow <= (d_s3 >= 4'd7 && d_s3 <= 4'd12) | (d_s3 >= 4'd14);
+        end
+
+    wire [1:0]  w_lim = e_lim_we[1] ? 2'd1 : e_lim_we[2] ? 2'd2 : e_lim_we[3] ? 2'd3 : 2'd0;
+    wire [3:0]  w_slot = e_hl_we ? 4'd8 : e_vec_we ? 4'd9 : e_lim_we[4] ? 4'd10 :
+                         e_lim_we[5] ? 4'd11 : {1'b0, lim_wb, w_lim};
+    wire        w_slow = go & (e_hl_we | e_vec_we | (|e_lim_we));    // (no act: see the limits)
+    always @(posedge clk)
+        if (w_slow) sh[w_slot] <= e_vec_we ? {rs[31:10], 10'h000} : rs;
+    always @(posedge clk)
+        if (reset)       sh_v <= 12'h000;
+        else if (w_slow) sh_v[w_slot] <= 1'b1;
+    wire [31:0] slow = sh_v[slot]       ? sh[slot] :
+                       (slot == 4'd9)   ? {VEC_RESET[31:10], 10'h000} : 32'h0;
 
     // the check, on the pointers before the instruction
     wire [32:0] enter_d = {1'b0, rsp} - {1'b0, e_imm};                  // RSP - 4n (d_imm = 4n): its new RSP + 4
@@ -563,15 +601,8 @@ module execute #(
                    | ({32{e_s3h[4]}} & (e_ralt ? psp_o : psp))
                    | ({32{e_s3h[5]}} & (e_ralt ? rsp_o : rsp))
                    | ({32{e_s3h[6]}} & fp)
-                   | ({32{e_s3h[7]}} & hlim_r)
-                   | ({32{e_s3h[8]}} & {vec_r, 10'h000})
-                   | ({32{e_s3h[9]}}  & lim_s[0])
-                   | ({32{e_s3h[10]}} & lim_s[1])
-                   | ({32{e_s3h[11]}} & lim_s[2])
-                   | ({32{e_s3h[12]}} & lim_s[3])
                    | ({32{e_s3h[13]}} & lsp)
-                   | ({32{e_s3h[14]}} & lspl_r)
-                   | ({32{e_s3h[15]}} & lsph_r);
+                   | ({32{e_slow}}    & slow);              // HLIM, VEC, the limits, LSPL, LSPH
 
     reg cin;
     always @*

@@ -203,9 +203,10 @@ module decode (
     // step 0, or the same instruction at its next step (decode issues a step that is
     // not the last), or stays (hold). The two decoders work on both candidates; the
     // late signals (f_load, advance: they come from the stall network) only pick one
-    // at the end, so they do not go through a decoder.
-    wire        l_a_use, l_b_use, s_a_use, s_b_use;
-    wire [5:0]  l_a_sel, l_b_sel, s_a_sel, s_b_sel;
+    // at the end, so they do not go through a decoder. (The next step's is a small
+    // table since 2026-12-12, below.)
+    wire        l_a_use, l_b_use;
+    wire [5:0]  l_a_sel, l_b_sel;
 
     decoder next_instr (                                   // the new instruction, step 0
         .f_pc(32'h0), .f_instr(f_next_instr), .f_len(3'd0), .d_step(2'd0), .f_inject(1'b0),
@@ -219,17 +220,43 @@ module decode (
         .d_trap(), .d_hl_we(), .d_loop(), .d_vec(), .d_hw(), .d_ie(), .d_vec_we(), .d_undef()
     );
 
-    decoder next_step (                                    // this instruction, the next step
-        .f_pc(32'h0), .f_instr(f_instr), .f_len(3'd0), .d_step(d_step + 2'd1), .f_inject(1'b0),
-        .a_const(), .b_const(), .call(), .target(),
-        .d_a_use(s_a_use), .d_a_sel(s_a_sel), .d_b_use(s_b_use), .d_b_sel(s_b_sel),
-        .d_alu_op(), .d_cin(), .d_fmask(), .d_a_tmpl(), .d_b_s3(), .d_b_imm(), .d_imm(),
-        .d_s3(), .d_res(), .d_wen(), .d_rd(), .d_x2_wen(), .d_x2_sel(), .d_x2(),
-        .d_load(), .d_store(), .d_size(), .d_signed(), .d_wdata(), .d_addr(),
-        .d_sp_sel(), .d_sp_op(), .d_tmp_we(), .d_tmp_src(), .d_tl_we(), .d_th_we(),
-        .d_th_y2(), .d_tl_shl(), .d_tl_shr(), .d_st_we(), .d_jump(), .d_cond(), .d_tgt(),
-        .d_trap(), .d_hl_we(), .d_loop(), .d_vec(), .d_hw(), .d_ie(), .d_vec_we(), .d_undef()
-    );
+    // This instruction's next step (2026-12-12; until then a third copy of the decoder,
+    // about 340 LUTs): only instructions of more than one step have one, so a small
+    // table of what their later steps read is enough (it must match decoder.v: with
+    // FLO32_SIM the check below compares every tick). After the last step f_* is empty
+    // or a new instruction (f_load), so for all others the values do not matter.
+    localparam [5:0] T_ = 6'b100000, S_ = 6'b100001, L_ = 6'b100011;
+    function file_of(input [5:0] g);                       // r0 .. r31, T, S, R, L
+        file_of = !g[5] | (g[4:2] == 3'b000);
+    endfunction
+    wire [7:0] n_op = f_instr[7:0];
+    wire [7:0] n_b1 = f_instr[15:8], n_b2 = f_instr[23:16], n_b3 = f_instr[31:24];
+    wire [1:0] n_st = d_step + 2'd1;
+    wire       n_f1 = file_of(n_b1[5:0]), n_f2 = file_of(n_b2[5:0]), n_f3 = file_of(n_b3[5:0]);
+    reg        s_a_use, s_b_use;
+    reg  [5:0] s_a_sel, s_b_sel;
+    always @* begin
+        s_a_use = 0; s_a_sel = 0; s_b_use = 0; s_b_sel = 0;
+        casez (n_op)
+            8'h0E: begin s_a_use = 1; s_a_sel = S_; end                             // ROT 1
+            8'h0F: begin s_b_use = 1; s_b_sel = T_; end                             // DROT 1
+            8'h31: begin s_a_use = 1; s_a_sel = L_;                                 // CONS 1 .. 3
+                         if (n_st == 2'd1) begin s_b_use = 1; s_b_sel = S_; end
+                         if (n_st == 2'd2) begin s_b_use = 1; s_b_sel = T_; end
+                   end
+            8'h34: begin s_a_use = 1; s_a_sel = S_; end                             // LPUSH 1
+            8'h89: if (n_b1[7:6] == 2'b00 && n_f1 && n_f2) begin                    // ABS 1: src
+                       s_a_use = 1; s_a_sel = n_b2[5:0];
+                   end
+            8'b101000??: if (n_b1[7:6] == 2'b00 && n_f1 && n_f2) begin              // MIN2 .. MAXU2 1
+                       s_a_use = 1; s_a_sel = n_b2[5:0]; s_b_use = 1; s_b_sel = n_b1[5:0];
+                   end
+            8'b111000??: if (n_b1[7:6] == 2'b00 && n_f1 && n_f2 && n_f3) begin      // MIN3 .. MAXU3 1
+                       s_a_use = 1; s_a_sel = n_b3[5:0]; s_b_use = 1; s_b_sel = n_b2[5:0];
+                   end
+            default: ;                                                              // (LPOP 1 reads none)
+        endcase
+    end
 
     always @(posedge clk)
         if (f_load) begin                                  // a new instruction
