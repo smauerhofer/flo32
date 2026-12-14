@@ -45,7 +45,7 @@ The other registers (`forth.s`):
 | `0057_0000 - 0076_FFFF` | 2 MB | **the Lisp heap**: the CONS heap (L, HLIM), Scheme's two spaces |
 | `0077_0000 - 0077_FFFF` | 64 KB | **the system area**: the globals, the queues, OPERATOR's task area and its stacks. Fixed addresses, not in the image; COLD clears and fills it |
 | `0078_0000 - 007F_FFFF` | 512 KB | the screen (write-through): text at `0078_0000`, pixels at `0079_0000` |
-| `F000_0000 - F000_1FFF` | 8 KB | the boot loader (block RAM), as before |
+| `F000_0000 - F000_0FFF` | 4 KB | the boot loader (block RAM) |
 | `FFFF_0000 - FFFF_FFFF` | | the I/O, as before (`../computer/README.md`) |
 
 The image is loaded at 0: one contiguous program from the vector table
@@ -371,7 +371,7 @@ L and HLIM are the same for all tasks; the tasks do not interrupt each other
 | `0078_0000 - 0078_4AFF` | the text: 60 rows of 80 cells (19,200 bytes) |
 | `0078_4B00 - 0078_FFFF` | free (45 KB): e.g. a second text page (text_base is a register) |
 | `0079_0000 - 007D_AFFF` | the pixels: 480 lines of 640 bytes |
-| `007D_B000 - 007F_FFFF` | free (148 KB) |
+| `007D_B000 - 007F_FFFF` | free (148 KB); the boot loader's stacks are at `007F_FE00 - 007F_FFFF` until the kernel has set up its own |
 
 ## The SD card
 

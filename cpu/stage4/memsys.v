@@ -11,7 +11,7 @@
 //
 // ---------------------------------------------------------------- the address map
 //   0x0000_0000 - 0x007F_FFFF   SDRAM, 8 MB, through the cache
-//   0xF000_0000 - 0xF000_1FFF   block RAM, 8 KB (BRAM_INIT: loaded with the FPGA)
+//   0xF000_0000 - 0xF000_0FFF   block RAM, 4 KB (BRAM_INIT: loaded with the FPGA)
 //   0xFFFF_0000 - 0xFFFF_FFFF   I/O, 64 KB (io_*)
 //   anything else               nothing: reads 0, writes ignored
 //
@@ -37,7 +37,7 @@ module memsys #(
     parameter [22:0] WT_FROM    = 23'h780000,         // write-through (the video's)
     parameter [22:0] WT_TO      = 23'h7FFFFF,
     parameter [31:0] BRAM_BASE  = 32'hF000_0000,
-    parameter        BRAM_BITS  = 13,
+    parameter        BRAM_BITS  = 12,
     parameter        BRAM_INIT  = ""
 ) (
     input  wire         clk,

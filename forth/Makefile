@@ -131,10 +131,17 @@ $(BUILD)/forth_edit.vvp: forth_tb.v $(COMPUTER) $(MODELS)
 	mkdir -p $(BUILD)
 	iverilog -g2005 -DFLO32_SIM -DEDIT_ONLY -s forth_tb -o $@ $^
 
-$(BUILD)/boot.hex: $(COMP)/boot.s $(COMP)/boot.cfg $(TOOLDEP)
+$(BUILD)/boot16.hex: $(COMP)/boot.s $(COMP)/boot.cfg $(TOOLDEP)
 	mkdir -p $(BUILD)
 	$(AS) -o $(BUILD)/boot.o -l $(BUILD)/boot.lst $(COMP)/boot.s
 	$(LD) -C $(COMP)/boot.cfg -o $@ -m $(BUILD)/boot.map $(BUILD)/boot.o
+
+# the block RAM is 8 bytes wide (../cpu/stage4/bram.v): each 16-byte line of the
+# linker's file becomes two rows, its low half (the last 16 digits) first
+SPLIT_HEX = awk '{ sub(/\r$$/, "") } length($$0) == 32 { print substr($$0, 17, 16); \
+            print substr($$0, 1, 16); next } { print }'
+$(BUILD)/boot.hex: $(BUILD)/boot16.hex
+	$(SPLIT_HEX) $< > $@
 
 $(BUILD)/%.hex: ../display/%.hex
 	mkdir -p $(BUILD)

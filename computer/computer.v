@@ -36,8 +36,9 @@
 // The HDMI codes come out on pixel_clk; top.v serializes them onto the pins. The
 // SDRAM pins go straight out: their names are those the chip's SDRAM is wired to.
 //
-// The memory files: BOOT, the block RAM's contents (the linker's boot.hex, one
-// 16-byte line per row), FONT_FILE and PALETTE_FILE for the video unit.
+// The memory files: BOOT, the block RAM's contents (build/boot.hex: one 8-byte half
+// line per row, low half first, made by the Makefile from the linker's boot16.hex),
+// FONT_FILE and PALETTE_FILE for the video unit.
 
 module computer #(
     parameter        CLK_MHZ      = 42,             // 42 or 63 (top.v: CPU_MHZ)

@@ -3,7 +3,8 @@
 #                   (computer_tb.v, with models of the SDRAM, the SPI flash and the
 #                   microSD card): it boots an image of its own from each of the three
 #   make test-iodec the I/O decoder's board registers and the buttons (iodec_tb.v)
-#   make boot       only the boot loader: build/boot.hex (and boot.lst, boot.map)
+#   make boot       only the boot loader: build/boot.hex (and boot.lst, boot.map;
+#                   build/boot16.hex is the linker's, one 16-byte line per row)
 #   make board      synthesize, place and route, pack: build/top.fs. The processor's
 #                   clock is CPU_MHZ, 42 MHz (126 / 3); nextpnr checks it (--freq)
 #   make board CPU_MHZ=63
@@ -115,8 +116,15 @@ $(BUILD)/boot.o: boot.s $(TOOLDEP)
 	mkdir -p $(BUILD)
 	$(AS) -o $@ -l $(BUILD)/boot.lst $<
 
-$(BUILD)/boot.hex: $(BUILD)/boot.o boot.cfg $(TOOLDEP)
+$(BUILD)/boot16.hex: $(BUILD)/boot.o boot.cfg $(TOOLDEP)
 	$(LD) -C boot.cfg -o $@ -m $(BUILD)/boot.map $(BUILD)/boot.o
+
+# the block RAM is 8 bytes wide (../cpu/stage4/bram.v): each 16-byte line of the
+# linker's file becomes two rows, its low half (the last 16 digits) first
+SPLIT_HEX = awk '{ sub(/\r$$/, "") } length($$0) == 32 { print substr($$0, 17, 16); \
+            print substr($$0, 1, 16); next } { print }'
+$(BUILD)/boot.hex: $(BUILD)/boot16.hex
+	$(SPLIT_HEX) $< > $@
 
 $(BUILD)/%.hex: ../display/%.hex
 	mkdir -p $(BUILD)

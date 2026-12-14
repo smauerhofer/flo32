@@ -1,6 +1,8 @@
-; boot.s: the boot loader of the flo32 computer, in the block RAM at $F000_0000 (loaded
-; with the FPGA: the linker writes build/boot.hex for BRAM_INIT). The processor starts
-; here after reset.
+; boot.s: the boot loader of the flo32 computer, in the 4 KB block RAM at $F000_0000
+; (loaded with the FPGA: the linker writes build/boot16.hex, the Makefile turns it into
+; build/boot.hex for BRAM_INIT). The processor starts here after reset. Code and
+; read-only data must fit into the 4 KB; the stacks are in the SDRAM, at
+; $7FFE00 - $7FFFFF (STACKS below).
 ;
 ; It loads the operating system into the SDRAM and starts it, in four phases. The
 ; screen, the serial port and the speaker say how far it got (the board's LEDs are
@@ -46,9 +48,9 @@
 ;   I   = 0                 interrupts off, every device's interrupt off, MASK 0
 ;
 ; Everything else is as the loader left it: the stacks (PSP, RSP) still point into the
-; block RAM, the card's and the flash's chip selects are off, the screen shows what the
-; loader wrote, the amplifier is on. The operating system sets up
-; its own stacks first.
+; SDRAM at $7FFE00 - $7FFFFF (the top of the screen's free part), the card's and the
+; flash's chip selects are off, the screen shows what the loader wrote, the amplifier
+; is on. The operating system sets up its own stacks first.
 ;
 ; The loader does not use interrupts. Its vector table (at $F000_0000, VEC after
 ; reset) only catches what should not happen: an undefined opcode, an exception, an
@@ -83,6 +85,12 @@
 TEXT        = $780000
 TEXT_END    = $780000 + 60 * 320
 RAM_END     = $780000                   ; an image must end here (the screen)
+; the loader's stacks: in the SDRAM, at the top of the screen's free part (an image
+; ends below the screen, so loading one never overwrites them). Fixed addresses, not
+; a BSS: LEA is PC-relative (+-8 MB) and cannot reach the SDRAM from $F000_0000
+STACKS      = $7FFE00
+PSTACK_TOP  = STACKS + 252              ; the parameter stack: 63 cells below it
+RSTACK_TOP  = STACKS + 508              ; the return stack: 63 cells below it
 FLASH_IMAGE = $400000                   ; where the image is in the flash
 SD_LBA      = 8                         ; the card's block where the image begins: FORTH's
                                         ; block 1 (block 0 is FORTH's volume block)
@@ -121,9 +129,9 @@ start:  LIT     -$FE00                  ; $FFFF_0200: BUTTONS, TICKS
         MOVR    r13, T
 
 ; ================================================================ 1. the processor
-        LEA     pstack_top              ; the stacks: in the block RAM (BSS)
+        LIT     PSTACK_TOP              ; the stacks: in the SDRAM (STACKS)
         MOVR    PSP, T
-        LEA     rstack_top
+        LIT     RSTACK_TOP
         MOVR    RSP, T
 
         LIT     -$10000                 ; $FFFF_0000: the UART
@@ -989,8 +997,4 @@ msg_s2:         .asciiz "S2: the flash and the card passed over\r\n"
 msg_undefined:  .asciiz "\r\nundefined opcode\r\n"
 msg_unexpected: .asciiz "\r\nunexpected interrupt or exception\r\n"
 
-        .bss
-pstack:     .res 252
-pstack_top: .res 4
-rstack:     .res 252
-rstack_top: .res 4
+; no BSS: the stacks are at STACKS, in the SDRAM

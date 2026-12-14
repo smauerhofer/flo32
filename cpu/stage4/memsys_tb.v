@@ -62,7 +62,9 @@ module memsys_tb;
     wire [1:0]  sd_ba;
     wire [31:0] sd_dq;
 
-    memsys #(.CLK_MHZ(CLK_MHZ), .EXT_CLK(0)) dut (
+    // the block RAM at 8 KB (BRAM_BITS 13), as the tests below expect; the computer
+    // has 4 KB
+    memsys #(.CLK_MHZ(CLK_MHZ), .EXT_CLK(0), .BRAM_BITS(13)) dut (
         .clk(clk), .clk_sdram(1'b0), .reset(reset),
         .d_sel(d_sel), .d_we(d_we), .d_be(d_be), .d_addr(d_addr), .d_wdata(d_wdata),
         .d_rdata(d_rdata), .d_ready(d_ready),

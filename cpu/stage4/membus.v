@@ -7,7 +7,7 @@
 //
 // ---------------------------------------------------------------- the address map
 //   0x0000_0000 - 0x007F_FFFF   SDRAM, 8 MB, through the cache
-//   BRAM_BASE   + 2^BRAM_BITS   block RAM (default 0xF000_0000 - 0xF000_1FFF, 8 KB)
+//   BRAM_BASE   + 2^BRAM_BITS   block RAM (default 0xF000_0000 - 0xF000_0FFF, 4 KB)
 //   0xFFFF_0000 - 0xFFFF_FFFF   I/O, 64 KB (io_addr = bits 15..0)
 //   anything else               nothing: reads 0, writes are ignored, done in 2 ticks
 //
@@ -24,7 +24,8 @@
 //
 // ---------------------------------------------------------------- the slaves
 // They all answer with a whole line, rline: the cache gives the line it holds (its
-// cpu_rline), the block RAM is a line wide, the I/O gives its word in all 4 places.
+// cpu_rline), the block RAM puts its line together from two halves, the I/O gives its
+// word in all 4 places.
 // Stage 4 takes its word out of the line with d_addr[3:2].
 //
 //   cache:  c_sel, c_we, c_be, c_addr[22:0], c_wdata   ->  c_rline, c_ready
@@ -35,7 +36,7 @@
 // ---------------------------------------------------------------- timing
 // d_ready ends stage 4's access and so the processor's stall: it is on the
 // processor's critical path. No slave answers in the first tick of an access (the
-// cache and the block RAM 1 tick after sel at the earliest, the I/O through its
+// cache 1 tick after sel at the earliest, the block RAM 2 ticks after it, the I/O through its
 // register), so the answer is only taken from the second tick on, when owner is set:
 // then owner says whose access it is, and slave (a register, the address decode of
 // the tick before, the same address) which slave answers. The master multiplexer and
@@ -44,7 +45,7 @@
 
 module membus #(
     parameter [31:0] BRAM_BASE = 32'hF000_0000,   // aligned to 2^BRAM_BITS
-    parameter        BRAM_BITS = 13,              // 8 KB
+    parameter        BRAM_BITS = 12,              // 4 KB
     parameter        BRAM_INIT = ""
 ) (
     input  wire         clk,

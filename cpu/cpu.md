@@ -8,7 +8,7 @@ A 32-bit pipelined processor for the Tang Nano 20K, in front of the cache in
 | addresses                 | what                                   |
 |---------------------------|----------------------------------------|
 | 0x0000_0000 - 0x007F_FFFF | SDRAM, 8 MB, through the cache          |
-| 0xF000_0000 - 0xF000_1FFF | block RAM, 8 KB (`stage4/bram.v`)       |
+| 0xF000_0000 - 0xF000_0FFF | block RAM, 4 KB (`stage4/bram.v`)       |
 | 0xFFFF_0000 - 0xFFFF_FFFF | I/O, 64 KB                              |
 | anything else             | nothing: reads 0, writes ignored        |
 
@@ -693,10 +693,13 @@ against a reference running one instruction at a time.
   going on is never broken off. Three slaves picked by the address map: the cache
   (`c_*`, with the new `cpu_rline` output of `cache.v`, the whole line of a read),
   the block RAM (inside the bus) and the I/O (`io_*`, 32-bit, same handshake).
-- `bram.v`: the mapped block RAM, one line (128 bits) wide with byte enables, so
-  fetch can run a program from it. 8 KB = 4 block RAMs. Answers 1 tick after sel.
-  It can be loaded with the FPGA from a `$readmemh` file (parameter `BRAM_INIT`).
-- A cache hit or a block RAM access takes 2 ticks, so every load stalls at least 1
+- `bram.v`: the mapped block RAM, 64 bits wide with byte enables; it reads a line
+  in two halves (low, then high) and hands it over whole, so fetch can run a program
+  from it. 4 KB = 2 block RAMs (a 128-bit line would take 4 side by side whatever the
+  depth: a block RAM is at most 36 bits wide). Answers 2 ticks after sel (until
+  2026-12-13: 8 KB, 4 block RAMs, 128 bits wide, 1 tick). It can be loaded with the
+  FPGA from a `$readmemh` file of 64-bit rows (parameter `BRAM_INIT`).
+- A cache hit takes 2 ticks, a block RAM access 3, so every load stalls at least 1
   tick; a store does not stall while the buffer is free. The cache's tag is read a
   tick early, for the access the bus guesses comes next (`c_hint`); a wrong guess
   adds 2 ticks (see Timing).

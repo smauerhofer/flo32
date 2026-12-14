@@ -43,7 +43,7 @@ come from `../toolchain/bin`.
 | `hdmi.v` | the three TMDS encoders as HDMI with the sound (preambles, guard bands, data islands with the audio, clock and InfoFrame packets), or as DVI |
 | `computer.v` | the computer: processor, memory system, I/O decoder, devices, picture |
 | `iodec.v` | the address map of the I/O devices, and the interrupt controller |
-| `boot.s`, `boot.cfg` | the boot loader (in the block RAM) and its linker configuration |
+| `boot.s`, `boot.cfg` | the boot loader (in the 4 KB block RAM; its stacks in the SDRAM) and its linker configuration |
 | `top.cst` | the pins |
 | `computer_tb.v` | the whole computer in simulation, with the models of the SDRAM, the flash (`flash_model.v`) and the card (`../sdcard/sd_model.v`) |
 | `raster.v`, `tmds.v`, `serializer.v` | copies of the book's (6502-gate-by-gate, chapter 23) |
@@ -93,7 +93,7 @@ the answer).
 | `0000_0000 - 0000_03FF` | the operating system's vector table (VEC after the boot loader): entry n at 4n |
 | `0078_0000` | the screen's text: 60 rows of 80 words (code, font + BLINK << 7 + FLASH << 6, paper, ink); the code is the character, Latin-1 in font 0, a PET screen code in fonts 1 and 2 (see the fonts) |
 | `0079_0000` | the screen's pixels: 480 lines of 640 bytes |
-| `F000_0000 - F000_1FFF` | block RAM, 8 KB: the boot loader (loaded with the FPGA) |
+| `F000_0000 - F000_0FFF` | block RAM, 4 KB: the boot loader's code and read-only data (loaded with the FPGA; 2 block RAMs, 64 bits wide, a line in 2 reads: `../cpu/stage4/bram.v`) |
 | `F000_0000 - F000_00BF` | its vector table (VEC after reset): entry n at `F000_0000 + 4n` (0 reset, 1 undefined opcode, the rest: "unexpected") |
 | `FFFF_0000 - FFFF_0FFF` | the devices' registers, 256 bytes each (below) |
 | `FFFF_1000 - FFFF_1FFF` | Ethernet's two windows |
@@ -124,7 +124,13 @@ the answer).
 
 ## The boot loader
 
-`boot.s`, in the block RAM: the processor starts it after reset (and after S1). It
+`boot.s`, in the block RAM: the processor starts it after reset (and after S1). Its
+code and read-only data (the messages, the palette) must fit into the 4 KB boot RAM
+(December 2026: about 3.5 KB, `build/boot.map`); its stacks (512 bytes) are in the
+SDRAM at `007F_FE00` (`STACKS` in `boot.s`: fixed addresses loaded with `LIT`, since
+`LEA` is PC-relative, +-8 MB, and cannot reach the SDRAM from the boot RAM). The
+linker writes `build/boot16.hex`, one 16-byte line per row; the Makefile splits each
+line into two 8-byte rows for the block RAM (`build/boot.hex`, low half first). It
 loads the operating system into the SDRAM and starts it, in four phases; the screen,
 the serial port and the speaker say how far it got (the board's LEDs are gone):
 
@@ -224,8 +230,9 @@ image is reported, and the next place is tried.
 With a good image the loader waits until the serial port has sent everything, then:
 VEC = load, r1 = where it came from (1 the flash, 2 the card, 3 the serial port), r2 =
 size, and it jumps to entry. E = 0, I = 0, and no device has its interrupt on. The
-stacks (PSP, RSP) still point into the block RAM: the operating system sets up its
-own first, and the interrupts' stacks (iPSP, iRSP) before it sets E: a device's
+stacks (PSP, RSP) still point into the loader's, in the SDRAM at `007F_FE00 -
+007F_FFFF` (the top of the screen's free part; an image ends below the screen, so
+loading never overwrites them): the operating system sets up its own first, and the interrupts' stacks (iPSP, iRSP) before it sets E: a device's
 handler runs on those (`../cpu/isa.md`, The interrupt stacks). Code that can be
 interrupted must run below $8000_0000 (bit 31 of a return address is the I flag): the
 loader in the boot RAM runs with E = 0. The loader does not clear the operating system's BSS. INTR 0 then starts the
@@ -352,6 +359,8 @@ the address space, no banking.
 
 512 stereo samples a bank, not 1024: 1024 took the chip's last two block RAMs (46 of
 46), and the design no longer placed (nextpnr: "Unable to find legal placement").
+(2026-12-13: the boot RAM went from 8 KB in 4 block RAMs to 4 KB in 2, so 44 of 46
+are used now; the two free ones are meant for the blitter.)
 
 CTRL bit 0 switches the amplifier on, bit 2 plays the banks. When a bank has been
 played to its end, its DONE bit in BSTATUS goes to 1 and, with CTRL bit 3 (BIE), the
