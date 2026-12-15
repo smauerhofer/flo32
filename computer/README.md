@@ -306,7 +306,8 @@ line interrupt's line 0 too: its handler reads IRQ_STATUS and SPR_STATUS.
 ## The sprites
 
 32 sprites of 16 x 16 pixels over the text and the graphics (`../display/sprites.v`):
-a colour number a pixel (0 transparent), flips and X2 / Y2 per sprite, 64 patterns,
+a colour number a pixel (0 transparent), flips and X2 / Y2 per sprite, 32 patterns
+(until 2026-12-15 64; 4 block RAMs instead of 8),
 sprite 0 in front. The sprite table is copied to the screen in line 522 (unless HOLD),
 so a frame shows one table. Collisions sprite-sprite and sprite-background are
 collected in SS_COLL and SB_COLL. In FORTH: `SPRITE`, `SPRITE-XY`, `PATTERN`, `GRAB`,
@@ -359,8 +360,9 @@ the address space, no banking.
 
 512 stereo samples a bank, not 1024: 1024 took the chip's last two block RAMs (46 of
 46), and the design no longer placed (nextpnr: "Unable to find legal placement").
-(2026-12-13: the boot RAM went from 8 KB in 4 block RAMs to 4 KB in 2, so 44 of 46
-are used now; the two free ones are meant for the blitter.)
+(2026-12-13: the boot RAM went from 8 KB in 4 block RAMs to 4 KB in 2; 2026-12-15:
+the sprites' patterns from 64 in 8 block RAMs to 32 in 4. So 40 of 46 are used now;
+the six free ones are meant for the blitter.)
 
 CTRL bit 0 switches the amplifier on, bit 2 plays the banks. When a bank has been
 played to its end, its DONE bit in BSTATUS goes to 1 and, with CTRL bit 3 (BIE), the

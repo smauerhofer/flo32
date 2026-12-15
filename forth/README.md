@@ -633,8 +633,10 @@ from the keyboard or from the terminal (`make term`).
 
 ## Sprites and the mouse
 
-32 sprites of 16 x 16 pixels (`../display/sprites.v`), 64 patterns of 16 x 16 colour
-numbers (0 transparent). A pattern is written with `PATTERN-PIXEL!`, `PATTERN-FILL`,
+32 sprites of 16 x 16 pixels (`../display/sprites.v`), 32 patterns of 16 x 16 colour
+numbers (0 transparent; pattern 31 is the mouse's arrow after `MOUSE-ON`). A program
+with more images than patterns keeps them in its memory, 256 bytes each, and copies
+the ones it shows with `PATTERN!` when they change (Lunar Lander does so for its 47). A pattern is written with `PATTERN-PIXEL!`, `PATTERN-FILL`,
 `PATTERN!` (256 bytes from memory) or `GRAB` (16 x 16 pixels of the graphics):
 
 ```

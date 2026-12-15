@@ -48,7 +48,8 @@
 //   sprite n, POS  (0x30800 + 8n):    bits 10..0   X, signed (-1024 .. 1023): the
 //                                                  column of its left edge
 //                                     bits 26..16  Y, signed: the line of its top edge
-//   sprite n, LOOK (0x30804 + 8n):    bits 5..0    the pattern (0 - 63)
+//   sprite n, LOOK (0x30804 + 8n):    bits 4..0    the pattern (0 - 31; bit 5 is
+//                                                  kept but does nothing)
 //                                     bit 16       ON: shown
 //                                     bit 17       HFLIP: left and right swapped
 //                                     bit 18       VFLIP: top and bottom swapped
@@ -57,11 +58,14 @@
 //   The other bits are kept but do nothing. The table reads back what was written.
 //
 // ---------------------------------------------------------------- the patterns
-// 64 patterns of 16 x 16 bytes (256 bytes each, 16 KB): pattern p, row r, column c
+// 32 patterns of 16 x 16 bytes (256 bytes each, 8 KB): pattern p, row r, column c
 // (0 - 15, the left one 0) at 0x34000 + 256p + 16r + c, a byte, little-endian: the word
 // at 0x34000 + 256p + 16r + 4k holds columns 4k .. 4k+3, column 4k in bits 7..0.
 // Write only (reads give 0). Several sprites can show the same pattern. A pattern
-// changes at once, also while it is shown.
+// changes at once, also while it is shown. 0x36000 - 0x37FFF is nothing (writes
+// ignored). Until 2026-12-15 there were 64 patterns (16 KB, 8 block RAMs); a program
+// with more images than patterns keeps them in its memory and copies the ones it
+// shows into the patterns when they change (the FORTH word PATTERN!).
 //
 // ---------------------------------------------------------------- the registers
 //   0x30040  SPR_CTRL     bit 0 HOLD: the table is not copied (see above)
@@ -87,7 +91,7 @@
 // start and the collisions cross with a toggle and two flip-flops each; what they
 // carry stays steady long enough.
 //
-// Block memory: 8 blocks for the patterns, 1 for each line buffer, 1 for the shadow
+// Block memory: 4 blocks for the patterns, 1 for each line buffer, 1 for the shadow
 // table, 1 for the live table.
 
 module sprites (
@@ -112,7 +116,7 @@ module sprites (
     output wire        irq
 );
     // ================================================================ memories
-    (* ram_style = "block" *) reg [31:0] patterns [0:4095];    // {pattern, row, word}
+    (* ram_style = "block" *) reg [31:0] patterns [0:2047];    // {pattern, row, word}
     (* ram_style = "block" *) reg [31:0] shadow   [0:63];      // {sprite, LOOK}
     (* ram_style = "block" *) reg [31:0] live     [0:63];
     (* ram_style = "block" *) reg [15:0] buf0     [0:1023];    // the even lines: 12..8 the
@@ -120,10 +124,7 @@ module sprites (
 
     integer m;
     initial begin
-        for (m = 0; m < 2048; m = m + 1) begin     // two halves: yosys unrolls at most
-            patterns[m] = 32'h0;                     // 4000 rounds of a loop
-            patterns[m + 2048] = 32'h0;
-        end
+        for (m = 0; m < 2048; m = m + 1) patterns[m] = 32'h0;
         for (m = 0; m < 64;   m = m + 1) begin shadow[m] = 32'h0; live[m] = 32'h0; end
         for (m = 0; m < 1024; m = m + 1) begin buf0[m] = 16'h0; buf1[m] = 16'h0; end
     end
@@ -131,15 +132,16 @@ module sprites (
     // ================================================================ processor side
     wire is_regs  = (cpu_addr[17:4] == 14'h3004);       // 0x30040 - 0x3004F
     wire is_table = (cpu_addr[17:8] == 10'h308);        // 0x30800 - 0x308FF
-    wire is_pat   = (cpu_addr[17:14] == 4'b1101);       // 0x34000 - 0x37FFF
+    wire is_pat   = (cpu_addr[17:14] == 4'b1101);       // 0x34000 - 0x37FFF (answers)
+    wire pat_we   = ~cpu_addr[13];                      // 0x34000 - 0x35FFF (written)
     assign hit    = is_regs | is_table | is_pat;
     wire write    = cpu_sel & cpu_we;
 
     always @(posedge cpu_clk) begin : w_patterns
         integer i;
         for (i = 0; i < 4; i = i + 1)
-            if (write & is_pat & cpu_be[i])
-                patterns[cpu_addr[13:2]][8*i +: 8] <= cpu_wdata[8*i +: 8];
+            if (write & is_pat & pat_we & cpu_be[i])
+                patterns[cpu_addr[12:2]][8*i +: 8] <= cpu_wdata[8*i +: 8];
     end
 
     always @(posedge cpu_clk) begin : w_shadow
@@ -273,7 +275,7 @@ module sprites (
     // The pipe: in DRAW the pattern's word and the buffer's entry of pixel i are asked
     // for (the addresses straight from i); in the tick after they are there, with the
     // pixel's p_*, and the entry is written.
-    wire [11:0] pr_a = {look[5:0], row, col[3:2]};   // DRAW's pixel, at once
+    wire [10:0] pr_a = {look[4:0], row, col[3:2]};   // DRAW's pixel, at once
     reg  [31:0] pr_q;
     always @(posedge clk) pr_q <= patterns[pr_a];
 

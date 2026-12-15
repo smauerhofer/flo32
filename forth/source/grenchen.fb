@@ -928,7 +928,7 @@ S-VELO   slide 6: the Tissot Velodrome (grenchen.ch, sports
 @block title="Grenchen: aircraft" type=part
 // the sprites of slide 7: a plane, a helicopter (two looks: its
 // rotor turns), a glider; 16 x 16, shown twice as big
-40 CONSTANT PAT-PLANE   41 CONSTANT PAT-HELI   43 CONSTANT PAT-GLIDER
+27 CONSTANT PAT-PLANE   28 CONSTANT PAT-HELI   30 CONSTANT PAT-GLIDER
 : PCOLOUR ( ch -- c )   // W Y R B G S L D: WHITE .. DARK, else 0
     S" WYRBGSLD" 0 ?DO
         2DUP I + C@ = IF 2DROP WHITE I + UNLOOP EXIT THEN
@@ -968,8 +968,8 @@ VARIABLE PP  VARIABLE PRW               // the pattern, its next row
     S" .......W........" P|  S" .......W........" P|
     S" .......R........" P| ;
 @shadow
-PAT-PLANE PAT-HELI PAT-GLIDER  the patterns (40, 41 and 42, 43): far
-         from the mouse's pointer and the games' patterns
+PAT-PLANE PAT-HELI PAT-GLIDER  the patterns (27, 28 and 29, 30): just
+         below the mouse's pointer (31)
 PCOLOUR  ( ch -- c ) a letter of a pattern's row as a colour: W WHITE,
          Y GOLD, R RED, B SKY, G GREEN, S SILVER, L LIGHT, D DARK
          (152 .. 159: the photos never change them); any other 0, see

@@ -240,7 +240,7 @@ CM       ( colour "c" -- ) the colour of the letter c:
 PAT      ( p -- ) start pattern p, all transparent
 ROW      ( a n r -- ) row r of pattern PN from the string
 
-The patterns 0 .. 24 (the mouse's arrow is 63):
+The patterns 0 .. 24 (the mouse's arrow is 31):
 0 1 the hero walking, 2 jumping, 3 climbing (seen from behind, mirrored
 in turn), 4 down; 5 .. 8 the barrel rolling, 9 on a ladder (and held
 by the golem); 10 the hammer up, 11 down in front; 12 .. 15 the golem:

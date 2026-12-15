@@ -811,7 +811,7 @@ STEP      by the stage; the balls of fire burn on in each:
 : (DEFENSE) ( -- )  SETUP  BEGIN ATTRACT WHILE GAME REPEAT ;
 : END-GAME ( -- )
     SPRITES-OFF SPRITES-SHOW SOUND-OFF DRAIN  EXPL-OLD EXPL-C PAL!
-    63 0 0 MOUSE-POINTER MOUSE-OFF  TEXT 0 60 TEXT-WINDOW CLS ;
+    31 0 0 MOUSE-POINTER MOUSE-OFF  TEXT 0 60 TEXT-WINDOW CLS ;
 
 FORTH-WORDLIST SET-CURRENT      // DEFENSE into FORTH
 : DEFENSE ( -- )   // the game; ESC ends it, the screen text again

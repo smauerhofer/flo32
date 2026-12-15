@@ -828,7 +828,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `MOUSE-HIDE` | `( -- )` | F | hide the pointer; the mouse is still followed |
 | `MOUSE-HOT` | `( -- a )` | F | two cells: the pixel of the pointer's pattern that is at MOUSE-X |
 | `MOUSE-OFF` | `( -- )` | F | the mouse no longer followed, the pointer (sprite 0) hidden |
-| `MOUSE-ON` | `( -- )` | F | follow the mouse and show its pointer (an arrow, pattern 63, as sprite 0) in the middle of the screen |
+| `MOUSE-ON` | `( -- )` | F | follow the mouse and show its pointer (an arrow, pattern 31, as sprite 0) in the middle of the screen |
 | `MOUSE-POINTER` | `( p hx hy -- )` | F | sprite 0 the pointer: pattern p, its pixel hx hy (column, row) at MOUSE-X MOUSE-Y; shown, and the mouse followed |
 | `MOUSE-SEEN` | `( -- a )` | F | three cells: MOUSE-CLICKS as MOUSE-CLICK? saw them last |
 | `MOUSE-SHOW` | `( -- )` | F | show the pointer again (after MOUSE-HIDE) |
@@ -846,11 +846,11 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `P-VLINE` | `( x y0 y1 colour -- )` |  | Draw a vertical line from y0 to y1 (either order), clipped to the screen. |
 | `P@` | `( x y -- colour )` |  | A pixel's colour (0 outside the screen). |
 | `PALETTE` | `( -- a )` | F | the palette: 256 colours, a cell each |
-| `PATTERN` | `( p -- a )` | F | where pattern p (0 .. 63) is in PATTERN-RAM: 16 rows of 16 bytes |
+| `PATTERN` | `( p -- a )` | F | where pattern p (0 .. 31) is in PATTERN-RAM: 16 rows of 16 bytes |
 | `PATTERN!` | `( a p -- )` | F | 256 bytes at a (16 rows of 16 colour numbers) into pattern p |
 | `PATTERN-FILL` | `( colour p -- )` | F | every pixel of pattern p the colour (0: all transparent) |
 | `PATTERN-PIXEL!` | `( colour c r p -- )` | F | the pixel at column c, row r (0 .. 15) of pattern p |
-| `PATTERN-RAM` | `( -- a )` | F | the sprites' 64 patterns of 16 x 16 bytes (write only): pattern p, row r, column c at PATTERN-RAM + 256 p + 16 r + c |
+| `PATTERN-RAM` | `( -- a )` | F | the sprites' 32 patterns of 16 x 16 bytes (write only): pattern p, row r, column c at PATTERN-RAM + 256 p + 16 r + c |
 | `PERF` | `( i*x xt -- j*x )` | F | run xt with the counters, then show them (.PERF): e.g. ' WORDS PERF, or 1300 ' LOAD PERF |
 | `PERF-IO` | `( -- a )` | F | the performance counters: +0 CTRL (bit 0 RUN; write bit 1 = 1: clear), +4 TICKS, +8 STEPS, +12 MEMWAIT, +16 LUWAIT, +20 EMPTY, +24 JUMPS, +28 LOADS, +32 STORES, +36 FORWARDS, +40 SBWAIT |
 | `PERF-START` | `( -- )` | F | every counter to 0, and counting |
@@ -907,13 +907,13 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `SPRITE` | `( x y p n -- )` | F | sprite n shows pattern p at x y: on, not flipped, not enlarged |
 | `SPRITE-CLEAR` | `( x n -- )` | F | the bits x of sprite n's LOOK cleared |
 | `SPRITE-IO` | `( -- a )` | F | the sprites' registers: +0 SPR_CTRL (bit 0 HOLD, 1 SSIE, 2 SBIE), +4 SPR_STATUS (bit 0 SS, 1 SB, 2 OVER), +8 SS_COLL, +12 SB_COLL |
-| `SPRITE-LOOK!` | `( look n -- )` | F | sprite n's LOOK: the pattern (0 .. 63) ORed with S-ON S-HFLIP S-VFLIP S-X2 S-Y2 |
+| `SPRITE-LOOK!` | `( look n -- )` | F | sprite n's LOOK: the pattern (0 .. 31) ORed with S-ON S-HFLIP S-VFLIP S-X2 S-Y2 |
 | `SPRITE-LOOK@` | `( n -- look )` | F | sprite n's LOOK |
 | `SPRITE-OFF` | `( n -- )` | F | hide sprite n |
 | `SPRITE-ON` | `( n -- )` | F | show sprite n |
 | `SPRITE-PATTERN` | `( p n -- )` | F | sprite n shows pattern p (the rest of its LOOK stays) |
 | `SPRITE-POS` | `( n -- a )` | F | where sprite n's POS is in SPRITE-RAM (its LOOK at a + 4) |
-| `SPRITE-RAM` | `( -- a )` | F | the sprite table: sprite n's POS at SPRITE-RAM + 8 n (x bits 10..0, y bits 26..16, both signed), its LOOK at + 4 (bits 5..0 the pattern, S-ON ..) |
+| `SPRITE-RAM` | `( -- a )` | F | the sprite table: sprite n's POS at SPRITE-RAM + 8 n (x bits 10..0, y bits 26..16, both signed), its LOOK at + 4 (bits 4..0 the pattern, S-ON ..) |
 | `SPRITE-SET` | `( x n -- )` | F | the bits x of sprite n's LOOK set (S-ON S-HFLIP S-VFLIP S-X2 S-Y2, ORed) |
 | `SPRITE-XY` | `( x y n -- )` | F | put sprite n's top left corner at x y (pixels, -1024 .. 1023) |
 | `SPRITE-XY@` | `( n -- x y )` | F | where sprite n's top left corner is |

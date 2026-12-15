@@ -320,7 +320,7 @@ SP-SETUP the patterns, then sprites 1 .. 24 at random places with
 : RECOLOUR ( ss -- )   // a ball that touched a sprite: the next colour
     21 1 DO
         DUP 1 I LSHIFT AND IF
-            I SPRITE-LOOK@ 63 AND 6 MOD 1+  I SPRITE-PATTERN
+            I SPRITE-LOOK@ 31 AND 6 MOD 1+  I SPRITE-PATTERN
         THEN
     LOOP DROP ;
 : S-SPRITES ( -- )

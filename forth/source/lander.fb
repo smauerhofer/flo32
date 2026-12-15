@@ -23,8 +23,12 @@ The screen mixes text and graphics block by block (the mode RAM):
     into font 4) in text cells over the sky, their paper the sky's black;
     the stars under them come back when the blocks are graphics again
   - row 59 is text on the ground's colour: the keys
-The lander, its flame (turned with it: 13 angles, patterns made by
-turning one picture), the fireball and the wreckage are sprites.
+The lander, its flame (turned with it: 13 angles, images made by turning
+one picture), the fireball and the wreckage are sprites. The 47 images
+(256 bytes each) are kept in memory (IMGS); the sprites have only 32
+patterns, so the game copies the lander and its flames at the angle
+shown into the patterns 0 .. 2 whenever the angle changes (PATTERN!),
+the fireball and the pieces once into 3 .. 10.
 
 Keys (held keys, from the keyboard's last report): Left Right or A D turn,
 Up, W or Space the engine, Space or Enter start, P pauses, M sound on /
@@ -428,8 +432,12 @@ FLAME-A FLAME-B  the engine's flame, two frames: white heart (H),
 BIT-1 .. BIT-4  pieces of the wreckage: foil, ring, hull, a leg
 
 @block title="Lunar Lander: turning" type=part
-// sprite patterns: a picture in SRC, turned into a pattern
+// sprite images: a picture in SRC, turned into an image in IMGS
 CREATE SRC 256 ALLOT
+CREATE IMGS 48 256 * ALLOT        // the images 0 .. 47, 256 bytes each
+: IMG ( i -- a )  256 * IMGS + ;
+: IMG-FILL ( colour i -- )  IMG 256 ROT FILL ;
+: IMG-PIXEL! ( colour c r i -- )  IMG SWAP 16 * + + C! ;
 : COLOUR ( ch -- n )   // a picture's character as a palette entry
     CASE
       [CHAR] W OF 252 ENDOF  [CHAR] C OF 39 ENDOF
@@ -452,17 +460,21 @@ VARIABLE SN  VARIABLE CS  VARIABLE RP  VARIABLE RK  VARIABLE KEEP-LOW
     -ROT  CS @ * SWAP SN @ * -  4096 + 9 ARSHIFT    ( sc sr )
     2DUP 16 U< SWAP 16 U< AND 0= IF 2DROP 0 EXIT THEN
     16 * + SRC + C@ ;
-: TURN ( p k -- )   // the picture in SRC turned k x 15 degrees into p
-    DUP RK !  DUP SIN SN !  COS CS !  DUP RP !  0 SWAP PATTERN-FILL
+: TURN ( i k -- )   // the picture in SRC turned k x 15 degrees into i
+    DUP RK !  DUP SIN SN !  COS CS !  DUP RP !  0 SWAP IMG-FILL
     KEEP-LOW @ IF 16 0 DO -1 RK @ I LOW-A ! LOOP THEN
     16 0 DO 16 0 DO
       I 2* 15 -  J 2* 15 -  SRC@  ?DUP IF
-        I J RP @ PATTERN-PIXEL!
+        I J RP @ IMG-PIXEL!
         KEEP-LOW @ IF  J  RK @ I LOW-A  DUP @ ROT MAX SWAP !  THEN
       THEN
     LOOP LOOP ;
 @shadow
 SRC      a picture of 16 x 16 colour numbers (0 transparent)
+IMGS     the sprites' images 0 .. 47 (16 x 16 colour numbers each, as a
+         pattern; 39 unused); IMG ( i -- a ) image i; IMG-FILL ( colour
+         i -- ) and IMG-PIXEL! ( colour c r i -- ) as PATTERN-FILL and
+         PATTERN-PIXEL!. They go into the patterns with PATTERN!
 COLOUR   ( ch -- n ) a picture's character as a colour (W white, C the
          window's blue, S grey, G gold, O orange, L legs, N nozzle, F
          feet, Y yellow, H white hot, R red)
@@ -477,45 +489,59 @@ LOW      for each angle and pattern column: the lowest row with a pixel
 SRC@     ( dx dy -- colour ) turning back: the half pixel dx dy (from
          the middle, -15 .. 15) turned by -k gives SRC's pixel (sc sr,
          rounded: (s + 4096) >> 9); off the picture: transparent
-TURN     ( p k -- ) pattern p: SRC turned by k x 15 degrees (clockwise
+TURN     ( i k -- ) image i: SRC turned by k x 15 degrees (clockwise
          for k > 0); KEEP-LOW: LOW of that angle too (the lander's)
 
 @block title="Lunar Lander: patterns" type=part
-// the patterns 0 .. 12 the lander, 13 .. 38 the flame, 40 .. 47 boom
+// the images 0 .. 12 the lander, 13 .. 38 the flame, 40 .. 47 boom
 CREATE FIRE-CS  231 , 226 , 214 , 202 , 196 , 124 ,
 VARIABLE FR
-: FIREBALL ( f -- )   // pattern 40 + f: a ball of fire, radius 3 + 2 f
-    DUP 40 +  DUP RP !  0 SWAP PATTERN-FILL  2* 3 + FR !
+: FIREBALL ( f -- )   // image 40 + f: a ball of fire, radius 3 + 2 f
+    DUP 40 +  DUP RP !  0 SWAP IMG-FILL  2* 3 + FR !
     16 0 DO 16 0 DO
       I 2* 15 - DUP *  J 2* 15 - DUP * +  FR @ 2* DUP *    ( d2 r2 )
       2DUP < IF
         SWAP 5 * SWAP /  2 RND + 5 MIN  CELLS FIRE-CS + @
         FR @ 9 = IF 3 RND IF DROP 0 THEN THEN     // the last: smoke
-        ?DUP IF I J RP @ PATTERN-PIXEL! THEN
+        ?DUP IF I J RP @ IMG-PIXEL! THEN
       ELSE 2DROP THEN
     LOOP LOOP ;
-: BIT ( p xt -- )  SNEW EXECUTE  0 TURN ;
+: BIT ( i xt -- )  SNEW EXECUTE  0 TURN ;
+VARIABLE SHOWN    // the angle whose images are in the patterns 0 .. 2
+: ANGLE-PATS ( k -- )   // the lander, flames A B at angle k: 0 1 2
+    DUP SHOWN @ = IF DROP EXIT THEN  DUP SHOWN !  6 +
+    DUP IMG 0 PATTERN!  DUP 13 + IMG 1 PATTERN!  26 + IMG 2 PATTERN! ;
 : PATTERNS ( -- )
     TRUE KEEP-LOW !   SNEW LEM      13 0 DO I       I 6 - TURN LOOP
     FALSE KEEP-LOW !  SNEW FLAME-A  13 0 DO I 13 +  I 6 - TURN LOOP
                       SNEW FLAME-B  13 0 DO I 26 +  I 6 - TURN LOOP
     4 0 DO I FIREBALL LOOP
     44 ['] BIT-1 BIT  45 ['] BIT-2 BIT  46 ['] BIT-3 BIT
-    47 ['] BIT-4 BIT ;
+    47 ['] BIT-4 BIT
+    8 0 DO I 40 + IMG  I 3 + PATTERN! LOOP   // fire, pieces: 3 .. 10
+    99 SHOWN !  0 ANGLE-PATS ;
 @shadow
-The patterns (another program may have used them: SETUP makes them
-again at each start):
-  0 .. 12   the lander turned -90 .. 90 degrees: pattern K + 6
+The images in IMGS (made at each start by SETUP):
+  0 .. 12   the lander turned -90 .. 90 degrees: image K + 6
   13 .. 25  the flame A, the same angles;  26 .. 38 the flame B
   40 .. 43  the fireball growing, the last one smoke and sparks
   44 .. 47  the wreckage's pieces
+The patterns (another program may have used them: SETUP writes them
+again): 0 the lander, 1 2 the flames A B, all at the angle SHOWN
+(ANGLE-PATS copies them when it changes); 3 .. 6 the fireball, 7 .. 10
+the pieces (copied once).
 FIRE-CS  the fire's colours, from the middle out: white, yellow, orange,
          red, dark red
 FIREBALL ( f -- ) a disc of radius 3 + 2 f pattern pixels, its colours
          by the distance from the middle with a little noise; f 3 is
          thin (a third of its pixels): the smoke
-BIT      ( p xt -- ) pattern p from the picture xt draws (not turned)
-PATTERNS ( -- ) them all: 13 x 3 turned pictures (a moment at SETUP)
+BIT      ( i xt -- ) image i from the picture xt draws (not turned)
+SHOWN    the angle K whose images are in the patterns 0 .. 2 (99: none)
+ANGLE-PATS ( k -- ) the lander and its flames turned to k into the
+         patterns 0 1 2 (PATTERN!, 3 x 256 bytes), unless they are
+         there already: only when the lander turns
+PATTERNS ( -- ) all the images: 13 x 3 turned pictures (a moment at
+         SETUP); the fire and the pieces into their patterns
 
 @block title="Lunar Lander: the panel" type=part
 // rows 0 .. 3: the instruments; messages over the sky
@@ -773,9 +799,9 @@ CRASH    ( why -- ) CRASHED, why, 200 units of fuel lost (what is left
     >R OR S-ON OR S-X2 OR S-Y2 OR  R> SPRITE-LOOK! ;
 : AT-SPRITE ( x y n -- )  >R 16 - SWAP 16 - SWAP R> SPRITE-XY ;
 : LEM-LOOK ( -- )
-    K @ 6 + 0 1 LOOK  PX PY 1 AT-SPRITE
+    K @ ANGLE-PATS  0 0 1 LOOK  PX PY 1 AT-SPRITE
     BURN @ IF
-      FRAMES @ 2 AND IF 13 ELSE 26 THEN  K @ 6 + +  0 2 LOOK
+      FRAMES @ 2 AND IF 1 ELSE 2 THEN  0 2 LOOK
       PX K @ SIN -19 256 */ +  PY K @ COS 19 256 */ +  2 AT-SPRITE
     ELSE 2 SPRITE-OFF THEN ;
 : D-STEP ( -- )   // piece D: it flies and falls, or lies
@@ -790,12 +816,12 @@ CRASH    ( why -- ) CRASHED, why, 200 units of fuel lost (what is left
 : DEBRIS-STEP ( -- )  8 0 DO I D ! D-STEP LOOP ;
 : DEBRIS-LOOK ( -- )
     8 0 DO I D !
-      I 3 AND 44 +  I 4 AND IF S-HFLIP ELSE 0 THEN  I 4 + LOOK
+      I 3 AND 7 +  I 4 AND IF S-HFLIP ELSE 0 THEN  I 4 + LOOK
       DBX ]D @ 12 ARSHIFT  DBY ]D @ 12 ARSHIFT  I 4 + AT-SPRITE
     LOOP ;
 : FIRE-LOOK ( -- )
     WAIT-T @ 40 < IF
-      WAIT-T @ 10 / 40 + 0 3 LOOK  PX PY 3 AT-SPRITE
+      WAIT-T @ 10 / 3 + 0 3 LOOK  PX PY 3 AT-SPRITE
     ELSE 3 SPRITE-OFF THEN ;
 : HIDE ( -- )  12 1 DO I SPRITE-OFF LOOP ;
 : SHOW-STAGE ( -- )   // the sprites as the stage has them
@@ -810,15 +836,16 @@ pixels, its middle at x y when its corner is at x - 16, y - 16.
 LOOK     ( p flags n -- ) sprite n shows pattern p, on, twice as big;
          flags S-HFLIP or 0
 AT-SPRITE ( x y n -- ) sprite n's middle at x y
-LEM-LOOK the lander (pattern K + 6) and, while the engine fires, its
-         flame: frames A and B in turn, 19 pixels behind the middle
-         along the lander's axis (-sin, cos)
+LEM-LOOK the lander (pattern 0, its angle K brought in by ANGLE-PATS)
+         and, while the engine fires, its flame: frames A and B
+         (patterns 1 2) in turn, 19 pixels behind the middle along the
+         lander's axis (-sin, cos)
 D-STEP   piece D: gravity (80, stronger than the lander's: the pieces
          are a show), its speed into its place, the sides stop it;
          falling down to the ground it stays there
-DEBRIS-STEP DEBRIS-LOOK  all 8 pieces: patterns 44 .. 47, the second
+DEBRIS-STEP DEBRIS-LOOK  all 8 pieces: patterns 7 .. 10, the second
          four mirrored, sprites 4 .. 11
-FIRE-LOOK  the fireball's 4 patterns, 10 frames each, then gone
+FIRE-LOOK  the fireball's 4 patterns (3 .. 6), 10 frames each, then gone
 HIDE     the game's sprites off (1 .. 11)
 SHOW-STAGE  crashed (3): fire and pieces; game over (4): the pieces
          lying; else the lander and its flame

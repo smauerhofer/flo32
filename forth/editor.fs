@@ -741,10 +741,11 @@ VARIABLE RTC-FOUND
 // 32 sprites of 16 x 16 pixels over the text and the graphics (../display/sprites.v).
 // A pixel is a colour number of the palette (1 .. 255); 0 is transparent. Sprite 0 is
 // in front of sprite 1, and so on to 31; all of them are in front of the text and the
-// graphics. A sprite shows one of 64 patterns, maybe flipped (S-HFLIP S-VFLIP) and
+// graphics. A sprite shows one of 32 patterns, maybe flipped (S-HFLIP S-VFLIP) and
 // twice as wide or high (S-X2 S-Y2), its top left corner at x y in pixels (-1024 ..
 // 1023: partly or wholly off the screen is fine). The text window and its scrolling
-// move no sprite.
+// move no sprite. A program with more images than patterns keeps them in its memory
+// (256 bytes each) and copies the ones it shows with PATTERN! when they change.
 //
 // The words write the sprite table; the hardware takes the whole table in the
 // vertical blank (line 522), so a frame shows one table: FRAME-WAIT, then move the
@@ -753,12 +754,12 @@ VARIABLE RTC-FOUND
 // Sprite 0 is the mouse's pointer after MOUSE-ON.
 
 // SPRITE-RAM ( -- a ) the sprite table: sprite n's POS at SPRITE-RAM + 8 n (x bits
-// 10..0, y bits 26..16, both signed), its LOOK at + 4 (bits 5..0 the pattern, S-ON ..)
+// 10..0, y bits 26..16, both signed), its LOOK at + 4 (bits 4..0 the pattern, S-ON ..)
 $FFFFC800 CONSTANT SPRITE-RAM
 // SPRITE-IO ( -- a ) the sprites' registers: +0 SPR_CTRL (bit 0 HOLD, 1 SSIE, 2 SBIE),
 // +4 SPR_STATUS (bit 0 SS, 1 SB, 2 OVER), +8 SS_COLL, +12 SB_COLL
 $FFFFC040 CONSTANT SPRITE-IO
-// PATTERN-RAM ( -- a ) the sprites' 64 patterns of 16 x 16 bytes (write only): pattern
+// PATTERN-RAM ( -- a ) the sprites' 32 patterns of 16 x 16 bytes (write only): pattern
 // p, row r, column c at PATTERN-RAM + 256 p + 16 r + c
 $FFFF4000 CONSTANT PATTERN-RAM
 // S-ON ( -- x ) a bit of a sprite's LOOK: the sprite is shown
@@ -772,8 +773,8 @@ $80000 CONSTANT S-X2
 // S-Y2 ( -- x ) a bit of a sprite's LOOK: twice as high (each pixel 2 high: 32 lines)
 $100000 CONSTANT S-Y2
 
-// PATTERN ( p -- a ) where pattern p (0 .. 63) is in PATTERN-RAM: 16 rows of 16 bytes
-: PATTERN ( p -- a )  63 AND 256 * PATTERN-RAM + ;
+// PATTERN ( p -- a ) where pattern p (0 .. 31) is in PATTERN-RAM: 16 rows of 16 bytes
+: PATTERN ( p -- a )  31 AND 256 * PATTERN-RAM + ;
 // PATTERN! ( a p -- ) 256 bytes at a (16 rows of 16 colour numbers) into pattern p
 : PATTERN! ( a p -- )  PATTERN 256 MOVE ;
 // PATTERN-FILL ( colour p -- ) every pixel of pattern p the colour (0: all transparent)
@@ -795,16 +796,16 @@ $100000 CONSTANT S-Y2
 : (S11) ( u -- n )  $7FF AND  DUP $400 AND IF $800 - THEN ;
 // SPRITE-XY@ ( n -- x y ) where sprite n's top left corner is
 : SPRITE-XY@ ( n -- x y )  SPRITE-POS @  DUP (S11)  SWAP 16 RSHIFT (S11) ;
-// SPRITE-LOOK! ( look n -- ) sprite n's LOOK: the pattern (0 .. 63) ORed with S-ON
+// SPRITE-LOOK! ( look n -- ) sprite n's LOOK: the pattern (0 .. 31) ORed with S-ON
 // S-HFLIP S-VFLIP S-X2 S-Y2
 : SPRITE-LOOK! ( look n -- )  SPRITE-POS CELL+ ! ;
 // SPRITE-LOOK@ ( n -- look ) sprite n's LOOK
 : SPRITE-LOOK@ ( n -- look )  SPRITE-POS CELL+ @ ;
 // SPRITE ( x y p n -- ) sprite n shows pattern p at x y: on, not flipped, not enlarged
-: SPRITE ( x y p n -- )  >R  63 AND S-ON OR  R@ SPRITE-LOOK!  R> SPRITE-XY ;
+: SPRITE ( x y p n -- )  >R  31 AND S-ON OR  R@ SPRITE-LOOK!  R> SPRITE-XY ;
 // SPRITE-PATTERN ( p n -- ) sprite n shows pattern p (the rest of its LOOK stays)
 : SPRITE-PATTERN ( p n -- )
-    DUP >R SPRITE-LOOK@ -64 AND  SWAP 63 AND OR  R> SPRITE-LOOK! ;
+    DUP >R SPRITE-LOOK@ -32 AND  SWAP 31 AND OR  R> SPRITE-LOOK! ;
 // SPRITE-SET ( x n -- ) the bits x of sprite n's LOOK set (S-ON S-HFLIP S-VFLIP S-X2
 // S-Y2, ORed)
 : SPRITE-SET ( x n -- )  DUP >R SPRITE-LOOK@ OR R> SPRITE-LOOK! ;
@@ -837,7 +838,7 @@ $100000 CONSTANT S-Y2
 // The USB mouse at the CH9350 module (KBD-IO). After MOUSE-ON the frame interrupt
 // follows it 60 times a second: MOUSE-X and MOUSE-Y (kept on the screen, 0 .. 639 and
 // 0 .. 479), the buttons, the wheel and the clicks of each button; sprite 0 is the
-// pointer, an arrow (pattern 63), its hot spot at MOUSE-X MOUSE-Y. The kernel's
+// pointer, an arrow (pattern 31), its hot spot at MOUSE-X MOUSE-Y. The kernel's
 // handler keeps its cells in the drivers' state (DRIVERS + 12 .., memmap.inc).
 
 // MOUSE-FLAGS ( -- a ) Variable: bit 0 the mouse is followed, bit 1 sprite 0 is the
@@ -897,7 +898,7 @@ CREATE (ARROW)
     MOUSE-HOT CELL+ !  MOUSE-HOT !
     MOUSE-X @ MOUSE-HOT @ -  MOUSE-Y @ MOUSE-HOT CELL+ @ -  ROT 0 SPRITE
     3 MOUSE-FLAGS ! ;
-// MOUSE-ON ( -- ) follow the mouse and show its pointer (an arrow, pattern 63, as
+// MOUSE-ON ( -- ) follow the mouse and show its pointer (an arrow, pattern 31, as
 // sprite 0) in the middle of the screen
 : MOUSE-ON ( -- )
     0 MOUSE-FLAGS !
@@ -905,7 +906,7 @@ CREATE (ARROW)
     320 MOUSE-X !  240 MOUSE-Y !  0 MOUSE-BUTTONS !  0 MOUSE-WHEEL !
     KBD-IO 12 + @ DROP  KBD-IO 16 + @ DROP  // what it did before: gone
     MOUSE-CLICKS MOUSE-SEEN 3 CELLS MOVE
-    63 MOUSE-ARROW  63 0 0 MOUSE-POINTER ;
+    31 MOUSE-ARROW  31 0 0 MOUSE-POINTER ;
 // MOUSE-OFF ( -- ) the mouse no longer followed, the pointer (sprite 0) hidden
 : MOUSE-OFF ( -- )  0 MOUSE-FLAGS !  0 SPRITE-OFF ;
 // MOUSE-HIDE ( -- ) hide the pointer; the mouse is still followed

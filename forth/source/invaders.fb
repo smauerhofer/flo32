@@ -222,48 +222,48 @@ IMAGES   all seven images (SETUP)
       DUP I + C@ [CHAR] # = IF PC @ I 3 PICK IK @ PATTERN-PIXEL! THEN
     LOOP 2DROP ;
 : CANNON ( -- )
-    32 SHIELD-C PAT
+    0 SHIELD-C PAT
     S" ......#......" 0 PROW  S" .....###....." 1 PROW
     S" .....###....." 2 PROW  S" .###########." 3 PROW
     S" #############" 4 PROW  S" #############" 5 PROW
     S" #############" 6 PROW  S" #############" 7 PROW ;
 : BURSTS ( -- )   // the cannon hit: two pictures in turn
-    33 SHIELD-C PAT
+    1 SHIELD-C PAT
     S" ....#....#...." 0 PROW  S" ..#....#......" 1 PROW
     S" .....#..#.#..." 2 PROW  S" ...##.###....." 3 PROW
     S" ..#########..." 4 PROW  S" .###########.." 5 PROW
     S" #############." 6 PROW  S" #############." 7 PROW
-    34 SHIELD-C PAT
+    2 SHIELD-C PAT
     S" #.....#.....#." 0 PROW  S" ...#......#..." 1 PROW
     S" .#...##.#....." 2 PROW  S" ....######.#.." 3 PROW
     S" ..##########.." 4 PROW  S" .############." 5 PROW
     S" #############." 6 PROW  S" #############." 7 PROW ;
 @shadow
-The sprites use the patterns 32 .. 55 (the mouse's arrow is 63):
-32 the cannon, 33 34 its explosion, 35 the UFO, 36 its explosion, 37
-the shot, 38 39 40 the squid, crab and octopus (the panel's table),
-44 .. 55 the bombs: 3 types of 4 frames.
+The sprites use the patterns 0 .. 23 (the mouse's arrow is 31):
+0 the cannon, 1 2 its explosion, 3 the UFO, 4 its explosion, 5
+the shot, 6 7 8 the squid, crab and octopus (the panel's table),
+12 .. 23 the bombs: 3 types of 4 frames.
 
 PAT      ( p c -- ) start pattern p: transparent, PROW draws in c
 PROW     ( a n row -- ) a row of pattern IK from a string: # a pixel
-CANNON   pattern 32: the cannon, 13 x 8, green
-BURSTS   patterns 33 and 34: the cannon's explosion (DIE-STEP shows
+CANNON   pattern 0: the cannon, 13 x 8, green
+BURSTS   patterns 1 and 2: the cannon's explosion (DIE-STEP shows
          them in turn, 8 frames each)
 
 @block title="Space Invaders: patterns 2" type=part
 // the UFO, the shot, the icons, the bombs
 : UFOS ( -- )
-    35 10 PAT
+    3 10 PAT
     S" .....######....." 0 PROW  S" ...##########..." 1 PROW
     S" ..############.." 2 PROW  S" .##.##.##.##.##." 3 PROW
     S" ################" 4 PROW  S" ..###..##..###.." 5 PROW
     S" ...#........#..." 6 PROW
-    36 10 PAT
+    4 10 PAT
     S" #..#..#..#..#..#" 0 PROW  S" .#...#....#...#." 1 PROW
     S" ..#.########.#.." 2 PROW  S" #..##########..#" 3 PROW
     S" ..#.########.#.." 4 PROW  S" .#...#....#...#." 5 PROW
     S" #..#..#..#..#..#" 6 PROW ;
-: SHOT-PAT ( -- )  37 1 PAT  4 0 DO 1 0 I 37 PATTERN-PIXEL! LOOP ;
+: SHOT-PAT ( -- )  5 1 PAT  4 0 DO 1 0 I 5 PATTERN-PIXEL! LOOP ;
 : ICON-PAT ( k p -- )   // image k (its first frame) as pattern p
     0 OVER PATTERN-FILL  SWAP 512 * IMGS + SWAP
     8 0 DO 16 0 DO
@@ -273,29 +273,29 @@ BURSTS   patterns 33 and 34: the cannon's explosion (DIE-STEP shows
 CREATE ZIG  0 C, 1 C, 2 C, 1 C,  ALIGN
 VARIABLE BP
 : BPIX ( c r -- )  1 -ROT BP @ PATTERN-PIXEL! ;
-: SQUIGGLY ( f -- )  DUP 44 + BP !  0 BP @ PATTERN-FILL
+: SQUIGGLY ( f -- )  DUP 12 + BP !  0 BP @ PATTERN-FILL
     7 0 DO DUP I + 3 AND ZIG + C@ I BPIX LOOP DROP ;
-: PLUNGER ( f -- )  DUP 48 + BP !  0 BP @ PATTERN-FILL
+: PLUNGER ( f -- )  DUP 16 + BP !  0 BP @ PATTERN-FILL
     7 0 DO 1 I BPIX LOOP  2* >R 0 R@ BPIX 2 R> BPIX ;
-: ROLLING ( f -- )  DUP 52 + BP !  0 BP @ PATTERN-FILL
+: ROLLING ( f -- )  DUP 20 + BP !  0 BP @ PATTERN-FILL
     7 0 DO 1 I BPIX LOOP  DUP 2 AND SWAP 1 AND 2* 1+ BPIX ;
 : PATTERNS ( -- )
     CANNON BURSTS UFOS SHOT-PAT
-    0 38 ICON-PAT  2 39 ICON-PAT  4 40 ICON-PAT
+    0 6 ICON-PAT  2 7 ICON-PAT  4 8 ICON-PAT
     4 0 DO I SQUIGGLY I PLUNGER I ROLLING LOOP ;
 @shadow
-UFOS     pattern 35 the UFO (light red, 16 x 7), 36 its explosion
-SHOT-PAT pattern 37: the cannon's shot, 1 x 4, white
+UFOS     pattern 3 the UFO (light red, 16 x 7), 4 its explosion
+SHOT-PAT pattern 5: the cannon's shot, 1 x 4, white
 ICON-PAT ( k p -- ) image k as pattern p: every second byte of every
          second line, back to field pixels (the icons on the panel)
 
 The bombs: 3 x 7 pixels, white, 4 frames each, a frame every 4 frames
-(BOMB-MOVE): pattern 44 + 4 type + frame.
+(BOMB-MOVE): pattern 12 + 4 type + frame.
 ZIG      the squiggly bomb's columns, row by row
 BPIX     ( c r -- ) a pixel of the bomb's pattern BP
-SQUIGGLY ( f -- ) type 0, patterns 44 .. 47: a zigzag that moves down
-PLUNGER  ( f -- ) type 1, 48 .. 51: a bar with a cross bar that moves
-ROLLING  ( f -- ) type 2, 52 .. 55: a bar with a knob that turns
+SQUIGGLY ( f -- ) type 0, patterns 12 .. 15: a zigzag that moves down
+PLUNGER  ( f -- ) type 1, 16 .. 19: a bar with a cross bar that moves
+ROLLING  ( f -- ) type 2, 20 .. 23: a bar with a knob that turns
 PATTERNS all the patterns (SETUP: they are made again at each start,
          another program may have used them)
 
@@ -332,8 +332,8 @@ VARIABLE TX  VARIABLE TY  VARIABLE TI  VARIABLE TP
     58 53 AT S" ESC         QUIT" TXT ;
 : BIG ( x y p n -- )  DUP >R SPRITE  S-X2 S-Y2 OR R> SPRITE-SET ;
 : ICONS ( -- )   // the table's pictures: sprites 7 .. 10
-    456 252 35 7 BIG  456 276 38 8 BIG
-    456 300 39 9 BIG  456 324 40 10 BIG ;
+    456 252 3 7 BIG  456 276 6 8 BIG
+    456 300 7 9 BIG  456 324 8 10 BIG ;
 @shadow
 The panel is 24 columns of text blocks (T-COL 56 .. 79), white on dark
 grey; its middle is column 68.
@@ -498,7 +498,7 @@ RACK-STEP  once a frame (not while an invader explodes)
 : FIRE ( -- )   // Up or W: a shot, when none is flying
     FIRE-KEY? FIRE-WAS EDGE?  SHOT? @ 0= AND IF
       PX @ 6 + SX !  208 SY !  TRUE SHOT? !  1 SHOTS +!
-      SX @ 2* SY @ 2* 37 2 BIG  1600 40 SND
+      SX @ 2* SY @ 2* 5 2 BIG  1600 40 SND
     THEN ;
 : SHOT-HIT? ( y -- f )   // the shot's tip at row y: a hit?
     SX @ OVER LP@
@@ -507,7 +507,7 @@ RACK-STEP  once a frame (not while an invader explodes)
     DROP FALSE ;
 @shadow
 The cannon: PX its left edge (field pixels 8 .. 203), y 212; sprite 1
-at 2 PX, 424 (pattern 32, S-X2 S-Y2).
+at 2 PX, 424 (pattern 0, S-X2 S-Y2).
 END-SHOT   the shot is gone
 PLAYER-STEP  Left / A, Right / D: a pixel a frame
 FIRE       Up or W (once per press: EDGE?) when no shot flies: a shot
@@ -531,10 +531,10 @@ CREATE UFO-PTS  100 , 50 , 50 , 100 , 150 , 100 , 100 , 50 , 300 ,
     1200 UFO-T ! ;
 : UFO-START ( -- )   // from the right after an odd number of shots
     SHOTS @ 1 AND IF 224 -1 ELSE -16 1 THEN  UDX ! UX !
-    TRUE UFO? !  UX @ 2* 32 35 6 BIG ;
+    TRUE UFO? !  UX @ 2* 32 3 6 BIG ;
 : UFO-KILL ( -- )
     SHOTS @ 15 MOD CELLS UFO-PTS + @  DUP ADD-SCORE  UFO-PTS? !
-    36 6 SPRITE-PATTERN  30 UFO-BOOM !  1000 200 SND ;
+    4 6 SPRITE-PATTERN  30 UFO-BOOM !  1000 200 SND ;
 : UFO-STEP ( -- )
     UFO? @ 0= IF
       -1 UFO-T +!  UFO-T @ 1 < NLEFT @ 7 > AND IF UFO-START THEN
@@ -570,7 +570,7 @@ UFO-GONE   the UFO away; the next one in 1200 frames (20 s)
 UFO-START  across the top (y 16), a pixel a frame, from the left or
            the right; only while 8 invaders or more are left
 UFO-KILL   its points (UFO-PTS? keeps them for POP), its explosion
-           (pattern 36) for 30 frames
+           (pattern 4) for 30 frames
 UFO-STEP   once a frame
 UFO-HIT?   ( -- f ) the shot is in the UFO (a box: the UFO is a sprite)
 SHOT-STEP  4 pixels a frame, each looked at (SHOT-HIT?); at the top
@@ -583,7 +583,7 @@ SHOT-STEP  4 pixels a frame, each looked at (SHOT-HIT?); at the top
 : BOMBS-CLEAR ( -- )  3 0 DO I BI ! BOMB-END LOOP ;
 : HITS-PLAYER? ( x y -- f )  212 - 8 U<  SWAP PX @ - 13 U< AND ;
 : PLAYER-HIT ( -- )  100 DYING !  BOMBS-CLEAR END-SHOT UFO-GONE
-    33 1 SPRITE-PATTERN  120 500 SND ;
+    1 1 SPRITE-PATTERN  120 500 SND ;
 : BOMB-DOWN ( -- f )   // bomb BI a pixel down; f: it is gone
     1 BY BA +!  BX BA @ 1+  BY BA @ 6 +                ( x yb )
     DUP 231 > IF 2DROP TRUE EXIT THEN
@@ -598,7 +598,7 @@ SHOT-STEP  4 pixels a frame, each looked at (SHOT-HIT?); at the top
 : BOMB-MOVE ( -- )
     BOMB-SPEED 0 DO BOMB-DOWN IF BOMB-END UNLOOP EXIT THEN LOOP
     BOMB-SHOT? IF BOMB-END END-SHOT EXIT THEN
-    FRAMES @ 2/ 2/ 3 AND  BT BA @ 4 * + 44 +  BI @ 3 + SPRITE-PATTERN
+    FRAMES @ 2/ 2/ 3 AND  BT BA @ 4 * + 12 +  BI @ 3 + SPRITE-PATTERN
     BX BA @ 2*  BY BA @ 2*  BI @ 3 + SPRITE-XY ;
 : BOMB-NEW ( -- )   // from the bottom invader of a column
     BTYPE @ 1+ 3 MOD BTYPE !
@@ -607,7 +607,7 @@ SHOT-STEP  4 pixels a frame, each looked at (SHOT-HIT?); at the top
     LOWEST DUP 0< IF DROP EXIT THEN
     DUP IX@ 7 + BX BA !  IY@ 8 + BY BA !  BTYPE @ BT BA !
     TRUE BON BA !
-    BX BA @ 2*  BY BA @ 2*  BTYPE @ 4 * 44 +  BI @ 3 + BIG ;
+    BX BA @ 2*  BY BA @ 2*  BTYPE @ 4 * 12 +  BI @ 3 + BIG ;
 : RELOAD ( -- n )  48 SCORE @ 200 / - 12 MAX ;
 : BOMBS-STEP ( -- )
     3 0 DO I BI !  BON BA @ IF BOMB-MOVE THEN LOOP
@@ -635,11 +635,11 @@ BOMBS-STEP the three bombs on; a new one when it is time and one of
 @block title="Space Invaders: dying, waves" type=part
 // the cannon's end, a new wave, a frame of the game
 : DIE-STEP ( -- )   // the cannon explodes, then the next one
-    -1 DYING +!  DYING @ 3 RSHIFT 1 AND 33 + 1 SPRITE-PATTERN
+    -1 DYING +!  DYING @ 3 RSHIFT 1 AND 1+ 1 SPRITE-PATTERN
     DYING @ IF EXIT THEN
     -1 LIVES +!  SHOW-LIVES
     LIVES @ 1 < IF TRUE GAME-OVER !  1 SPRITE-OFF EXIT THEN
-    8 PX !  32 1 SPRITE-PATTERN ;
+    8 PX !  0 1 SPRITE-PATTERN ;
 : NEW-WAVE ( -- )
     0 0 448 480 0 G-RECT  SHIELDS GROUND
     ALIVE 55 1 FILL  55 NLEFT !  24 REFX !  2 RDX !
@@ -659,7 +659,7 @@ BOMBS-STEP the three bombs on; a new one when it is time and one of
     PLAYER-STEP FIRE SHOT-STEP BOMBS-STEP UFO-STEP
     EXPL-T @ IF EXPL-STEP ELSE RACK-STEP THEN ;
 @shadow
-DIE-STEP  the cannon's explosion (patterns 33 34, 8 frames each); when
+DIE-STEP  the cannon's explosion (patterns 1 2, 8 frames each); when
           it is over: a cannon less; none left: the game is over, else
           the next one at the left
 NEW-WAVE  the field black, the shields and the ground again, 55
@@ -685,7 +685,7 @@ PLAY-STEP one frame: the points shown, the rack landed (the last
     FRAMES @ SEED !  0 SCORE !  3 LIVES !  1 WAVE !  0 SHOTS !
     FALSE BONUS !  FALSE GAME-OVER !  0 DYING !  FALSE PAUSED !
     0 CLEAR-T !  8 PX !  TRUE FIRE-WAS !
-    NEW-WAVE SHOW-ALL  PX @ 2* 424 32 1 BIG  S" " MSG ;
+    NEW-WAVE SHOW-ALL  PX @ 2* 424 0 1 BIG  S" " MSG ;
 : GAME ( -- )
     NEW-GAME
     BEGIN FRAME  GAME-OVER @ QUIT? @ OR UNTIL
