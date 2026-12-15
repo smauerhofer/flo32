@@ -230,7 +230,7 @@ processor writes the bytes it works on. On a computer built without it (`BLIT=0`
 same words work: the processor does the job at once, a row at a time (`(SOFT)`).
 The apps use it: LCARS keeps what a pop-up covers in `SPARE-RAM` and scrolls its
 panes, Entris and Grenchen move their tickers, Space Invaders draws its invaders,
-and every `G-RECT`.
+the demo (block 1024) fills its text areas, and every `G-RECT`.
 
 | word | stack | what |
 |---|---|---|

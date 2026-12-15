@@ -70,9 +70,12 @@ RND      ( n -- u ) a random number 0 .. n-1 (a linear congruential
 : CH ( c -- )  TY @ TX @ TI @ TP @ T!  1 TX +! ;
 : TXT ( a n -- )  0 ?DO DUP I + C@ CH LOOP DROP ;
 : CTR ( a n row -- )  OVER 2/ 40 SWAP - SWAP AT TXT ;  // centred
+: CELL ( c -- x )   // a text cell: c in the colours of INK (as T!)
+    COLOURS @ $FF00 AND OR  TP @ 255 AND 16 LSHIFT OR
+    TI @ 24 LSHIFT OR ;
 : BLANKS ( col row w h -- )   // spaces in the colours of INK
-    0 ?DO DUP 0 ?DO 2 PICK I + 2 PICK J + AT BL CH LOOP LOOP
-    DROP 2DROP ;
+    >R >R  80 * + CELLS TEXT-RAM +  R> CELLS R> 320
+    BL CELL  BFILL BLIT-WAIT ;
 : T-AREA ( col row w h -- )   // these blocks show text
     0 ?DO DUP 0 ?DO 2 PICK I + 2 PICK J + T-XY LOOP LOOP
     DROP 2DROP ;
@@ -83,15 +86,20 @@ RND      ( n -- u ) a random number 0 .. n-1 (a linear congruential
 : COL+ ( -- c )  LC @ 1+ DUP LC !  216 MOD 16 + ;  // the colour cube
 @shadow
 The rectangles are FORTH's own words: P-RECT ( x y w h c -- ) the
-outline, G-RECT ( x y w h c -- ) filled (a row at a time with FILL:
-the pixels are bytes at $790000, 640 a row, the screen write-through);
-both leave out what is off the screen.
+outline, G-RECT ( x y w h c -- ) filled (by the blitter: the pixels
+are bytes at $790000, 640 a row, the screen write-through); both leave
+out what is off the screen.
 INK      ( ink paper -- ) the colours for CH (palette numbers)
 AT       ( col row -- ) where CH writes next
 CH       ( c -- ) a character there, in the colours of INK (T!)
 TXT      ( a n -- ) a string with CH
 CTR      ( a n row -- ) a string centred in a row
-BLANKS   ( col row w h -- ) an area of spaces in the colours of INK
+CELL     ( c -- x ) a text cell: c, the font (COLOURS), the paper
+         and the ink of INK, as T! writes it
+BLANKS   ( col row w h -- ) an area of spaces in the colours of INK:
+         the blitter fills the text cells (BFILL) at TEXT-RAM; FRESH
+         left the text window unscrolled, so a row there is the row
+         the screen shows, as for T!
 T-AREA   ( col row w h -- ) an area of 8 x 8 blocks shows text (T-XY);
          the rest of the screen stays graphics
 LABEL    ( a n -- ) the bottom row text, the string in it
@@ -356,10 +364,14 @@ S-SPRITES  stars (P!) and a text box (T-AREA) under them, the mouse
 @block title="flo32 demo: blocks, DEMO" type=part
 // every 8 x 8 block text or graphics, both kept; DEMO
 : TEXT-FILL ( -- )   // every text cell, while the blocks show pixels
-    60 0 DO
+    60 0 DO                                 // each row's first 6 cells
         0 I AT  I 36 MOD 196 + 0 INK
-        80 0 DO S" flo32 " DROP I 6 MOD + C@ CH LOOP
-    LOOP ;
+        6 0 DO S" flo32 " DROP I + C@ CH LOOP
+    LOOP
+    6 BEGIN DUP 80 < WHILE                  // then doubled by the
+        TEXT-RAM  OVER CELLS TEXT-RAM +     // blitter: 6 12 24 48 80
+        2 PICK 80 OVER - MIN CELLS  60 320 320 1 (BLIT)  2*
+    REPEAT DROP BLIT-WAIT ;
 : CHECKER ( phase -- )   // squares of 4 x 4 blocks, text or graphics
     59 0 DO 80 0 DO
         I 4 / J 4 / + OVER + 1 AND IF I J T-XY ELSE I J G-XY THEN
@@ -395,7 +407,10 @@ ONLY FORTH DEFINITIONS
 DEMO
 @shadow
 TEXT-FILL  writes every text cell ("flo32 flo32 ...", a colour a row)
-           while every block shows pixels: the text is there, unseen
+           while every block shows pixels: the text is there, unseen.
+           Each row's first 6 cells with CH, then the blitter copies
+           columns 0 .. n-1 to n .. (n 6, 12, 24, 48; (BLIT): the
+           copies do not overlap)
 CHECKER    ( phase -- ) squares of 4 x 4 blocks: text and graphics
 S-BLOCKS   a picture of tiles, then the hidden text: T-COL turns it on
            a column at a time, G-COL off again, then checkerboards;
