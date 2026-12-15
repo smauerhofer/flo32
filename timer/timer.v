@@ -100,11 +100,16 @@ endmodule
 
 // One timer: its count, its period and its CTRL.
 //
-// Inside, the count is kept as left = COUNT + 1, the ticks still to go (2^32 is 0):
-// the event comes at left = 1, the reload is PERIOD itself (0 = 2^32), and one
-// subtraction, left - 1, gives both the next count and COUNT as read. (Before
-// 2026-12-12 three 32-bit subtractions: PERIOD - 1 twice and COUNT - 1.) A write of
-// COUNT adds the 1 back.
+// The count is the output register of an ALU54D, the 54-bit adder of a DSP macro
+// (timer_add54 below, since 2026-12-15): COUNT <= A + B, with B = -1 or 0. So the
+// decrement, PERIOD - 1 at a reload and the write of COUNT are all that one adder (its
+// low 32 bits; the bits above are not used), and the LUTs only pick A:
+//   a write of PERIOD   COUNT = PERIOD' - 1      (PERIOD' the merged bytes)
+//   a write of COUNT    COUNT = the merged bytes
+//   the event (0, EN)   COUNT = PERIOD - 1, or 0 (one-shot)
+//   a tick, EN          COUNT = COUNT - 1
+//   else                COUNT stays (ce = 0)
+// (Before: the count kept as COUNT + 1 in LUTs, with two 32-bit adders.)
 module timer_one (
     input  wire        clk,
     input  wire        reset,
@@ -119,7 +124,6 @@ module timer_one (
     output wire        irq
 );
     reg en, ie, oneshot, f, ovr;
-    reg [31:0] left;                   // COUNT + 1
 
     // the bytes be picks from new, the others from old
     function [31:0] merge(input [31:0] old, input [31:0] new, input [3:0] be);
@@ -127,30 +131,34 @@ module timer_one (
                   be[1] ? new[15:8]  : old[15:8],  be[0] ? new[7:0]   : old[7:0] };
     endfunction
 
-    assign count = left - 32'd1;
-    wire        event_hit  = en & (left == 32'd1);
+    wire        event_hit  = en & (count == 32'd0);
     wire        clear_f    = we_ctrl & be[1] & wdata[8];
     wire        clear_ovr  = we_ctrl & be[1] & wdata[9];
 
     assign ctrl = {22'h0, ovr, f, 5'h0, oneshot, ie, en};
     assign irq  = f & ie;
 
+    // the count: a write first, then the event, then a tick (as before)
+    wire [31:0] new_period = merge(period, wdata, be);
+    wire        reload     = event_hit & !oneshot;
+    wire [31:0] cnt_a = we_period ? new_period :
+                        we_count  ? merge(count, wdata, be) :
+                        event_hit ? (oneshot ? 32'h0 : period) :
+                                    count;
+    wire        minus1 = we_period | (!we_count & (reload | (!event_hit & en)));
+    wire        cnt_ce = we_period | we_count | en;
+
+    timer_add54 #(.W(32)) cnt (
+        .clk(clk), .reset(reset), .ce(cnt_ce),
+        .a(cnt_a), .b({32{minus1}}), .q(count));
+
     always @(posedge clk)
         if (reset) begin
             en <= 1'b0; ie <= 1'b0; oneshot <= 1'b0; f <= 1'b0; ovr <= 1'b0;
             period <= 32'h0;
-            left   <= 32'd1;               // COUNT 0
         end else begin
-            // the count: a write first, then the event, then a tick
-            if (we_period) begin
-                period <= merge(period, wdata, be);
-                left   <= merge(period, wdata, be);          // COUNT = PERIOD - 1
-            end else if (we_count)
-                left <= merge(count, wdata, be) + 32'd1;
-            else if (event_hit)
-                left <= oneshot ? 32'd1 : period;            // COUNT 0, or PERIOD - 1
-            else if (en)
-                left <= count;
+            if (we_period)
+                period <= new_period;
 
             // CTRL: a one-shot stops at its event; a write of EN in the same tick wins
             if (event_hit & oneshot) en <= 1'b0;
@@ -164,4 +172,45 @@ module timer_one (
             f   <= (f & !clear_f) | event_hit;
             ovr <= (ovr & !clear_ovr) | (event_hit & f & !clear_f);
         end
+endmodule
+
+// timer_add54: q <= a + b (W bits, at most 54), in one DSP macro's ALU54D: mode 2 (A + B
+// + CASI, CASI = 0), only its output register used, synchronous reset to 0, ce holds
+// q. As perf_add54 in ../cpu/perf.v and blit_add54 in ../display/blitter.v.
+//   Synthesis (yosys defines SYNTHESIS): the ALU54D; with FLO32_NODSP defined (yosys
+//   -D FLO32_NODSP) the same in LUTs instead. Simulation: always the LUT version.
+module timer_add54 #(
+    parameter W = 32
+) (
+    input  wire         clk,
+    input  wire         reset,         // synchronous: q = 0
+    input  wire         ce,            // 0: q stays
+    input  wire [W-1:0] a,
+    input  wire [W-1:0] b,
+    output wire [W-1:0] q
+);
+`ifdef SYNTHESIS
+`ifndef FLO32_NODSP
+`define TIMER_ADD54_DSP
+`endif
+`endif
+`ifdef TIMER_ADD54_DSP
+    wire [53:0] dout;
+    ALU54D #(
+        .AREG(1'b0), .BREG(1'b0), .ASIGN_REG(1'b0), .BSIGN_REG(1'b0),
+        .ACCLOAD_REG(1'b0), .OUT_REG(1'b1), .B_ADD_SUB(1'b0), .C_ADD_SUB(1'b0),
+        .ALUD_MODE(2), .ALU_RESET_MODE("SYNC")
+    ) dsp (
+        .A({{(54-W){1'b0}}, a}), .B({{(54-W){b[W-1]}}, b}), .ASIGN(1'b0), .BSIGN(1'b0),
+        .ACCLOAD(1'b0), .CASI(55'h0), .CLK(clk), .CE(ce | reset), .RESET(reset),
+        .DOUT(dout), .CASO()
+    );
+    assign q = dout[W-1:0];
+`else
+    reg [W-1:0] r;
+    always @(posedge clk)
+        if (reset)   r <= {W{1'b0}};
+        else if (ce) r <= a + b;
+    assign q = r;
+`endif
 endmodule

@@ -345,6 +345,10 @@ for tiles and pictures off the screen (`SPARE-RAM` in FORTH, `../forth/memory.md
 `make board BLIT=0` leaves the blitter out: its registers read 0 (STATUS bit 3, "it is
 there", too), line 5 stays quiet.
 
+Its adders of addresses (the next row, the row's last byte, the source of a chunk,
+SRC - DST) are on three ALU54Ds, the chip's 54-bit DSP adders, two 19-bit sums side by
+side in one (2026-12-15).
+
 ## The buttons
 
 CTRL, at `FFFF_020C` (in `iodec.v`), says what S1 and S2 do. After reset it is 0: S1
@@ -410,7 +414,7 @@ sound's irq: the handler fills that bank, writes READY and clears DONE. The irq 
 line 2 of the interrupt controller: vector 18. All the registers are described in `audio.v`.
 The volume (VOL, +36) scales the sum of the queue, the banks and the tone, left and right
 each on one of the chip's 18 x 18 multipliers (two MULT18X18; the CPU's multiplier takes
-four): 32768 is 1.0, from reset. FORTH: `GAIN ( l r -- )`, `GAIN@`.
+four, its shifter four more): 32768 is 1.0, from reset. FORTH: `GAIN ( l r -- )`, `GAIN@`.
 The FORTH kernel's handler (`irq_sound` in `../forth/forth.s`) refills the banks from a
 ring in RAM: `SND-START`, `SND-PUT2`, `SND-WAIT`, `SND-STOP`, and `PLAY` for a file.
 
@@ -447,7 +451,9 @@ timer 0 (line 3, vector 19) for the fast events (e.g. every millisecond), timer 
 processor's ticks down from PERIOD - 1 to 0, sets its flag F, and starts again: an
 event every PERIOD ticks exactly, however late its handler comes (a lost one sets
 OVR). ONESHOT stops it after one. FREQ (+32) reads the ticks per second (42,000,000),
-so a program gets 1 ms as FREQ / 1000 without knowing the clock.
+so a program gets 1 ms as FREQ / 1000 without knowing the clock. Each count is the
+output register of an ALU54D, one of the chip's 54-bit DSP adders (2026-12-15: the
+decrement, the reload with PERIOD - 1 and the write of COUNT are that one adder).
 
     T0PERIOD = FREQ / 1000      ; 1 ms
     T0CTRL   = 3                ; EN, IE; MASK bit 6 on, SEI

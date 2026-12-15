@@ -23,18 +23,16 @@
 //
 // The counters go round at 2^32 (102 s at 42 MHz).
 //
-// ---------------------------------------------------------------- how (small)
-// Ten 32-bit adders would cost about 330 carry cells and 350 LUTs, more than the
-// nearly full chip has to spare. So each event has a small counter of 5 bits (pre),
-// and one 32-bit adder adds them, one counter a tick in turn (rr: 0 .. 9), into the
-// totals, which are in distributed RAM (RAM16SDP4). A counter's pre is emptied every
-// 10 ticks (one more for each tick of a read), so 5 bits never run over. A read gives
-// the total without what is still in pre: up to about 10 events behind. Stop first
-// (CTRL = 0) and read a few ticks later, and every count is exact and they add up:
-// FORTH's PERF-STOP and PERF@ are far more than 10 ticks apart.
+// ---------------------------------------------------------------- how (on the DSPs)
+// Since 2026-12-15 each counter is the output register of one ALU54D, the 54-bit adder
+// of a DSP macro of the chip (perf_add54 below): q <= q + event, every tick. So the
+// counters take no LUTs of their own, only their read (the mux of the ten), and they
+// are exact at every tick (before, 5-bit pre-counters were added into totals in
+// distributed RAM one a tick in turn, up to 10 events behind). They take 10 of the
+// chip's 24 DSP macros (each ALU54D a whole macro): with PERF = 1 only.
 //
-// A clear (or reset) empties every pre at once and then writes each total afresh
-// (0 + its pre) on its next turn: exact from the clear on.
+// A clear (or reset) sets every counter to 0 (the ALU54D's synchronous RESET): the
+// events of that tick are not counted.
 //
 // The bus: io_rd is 1 for the whole of an access to these registers (the I/O
 // decoder answers in the tick after io_sel); io_we in the first tick of a write.
@@ -49,55 +47,87 @@ module perf (
     input  wire        io_we,          // a write to them, this tick
     input  wire [5:0]  io_word,        // the word: io_addr[7:2]
     input  wire [31:0] io_wdata,
-    output wire [31:0] io_rdata
+    output reg  [31:0] io_rdata
 );
     localparam N = 10;                 // TICKS and the 9 events
 
     reg         run;
-    reg  [3:0]  rr;                    // whose turn: counter rr
-    reg  [3:0]  clr_left;              // turns left that write a total afresh (clear)
-    wire        clearing = (clr_left != 4'd0);
     wire        ctrl_we  = io_we & (io_word == 6'd0);
     wire        clear    = reset | (ctrl_we & io_wdata[1]);
-    wire        turn     = !io_rd;     // a read has the RAM's read port this tick
 
     // each tick counted is one of the four kinds (ev[3:0]): TICKS counts those, so
     // they always add up (not the tick of reset, in which ev is 0)
     wire [N-1:0] inc = {ev, |ev[3:0]};
 
-    // ---- the pre-counters
-    wire [4:0] pre [0:N-1];
+    wire [31:0] cnt [0:N-1];
     genvar i;
     generate
-        for (i = 0; i < N; i = i + 1) begin : p
-            reg [4:0] v;
-            wire      e = run & inc[i];
-            always @(posedge clk)
-                if (clear)                    v <= 5'd0;
-                else if (turn && rr == i)     v <= {4'd0, e};          // added now
-                else if (e)                   v <= v + 5'd1;
-            assign pre[i] = v;
+        for (i = 0; i < N; i = i + 1) begin : c
+            perf_add54 #(.W(32)) acc (
+                .clk(clk), .reset(clear), .ce(1'b1),
+                .a(cnt[i]), .b({31'h0, run & inc[i]}), .q(cnt[i]));
         end
     endgenerate
 
-    // ---- the totals: distributed RAM, read without a clock, written at the edge
-    reg  [31:0] tot [0:15];
-    wire [5:0]  rword = io_word - 6'd1;
-    wire [3:0]  raddr = io_rd ? rword[3:0] : rr;
-    wire [31:0] rdat  = tot[raddr];
     always @(posedge clk)
-        if (turn)
-            tot[rr] <= (clearing ? 32'd0 : rdat) + {27'd0, pre[rr]};
-
-    always @(posedge clk) begin
         if (reset)        run <= 1'b1;
         else if (ctrl_we) run <= io_wdata[0];
-        if (reset)        rr  <= 4'd0;
-        else if (turn)    rr  <= (rr == N - 1) ? 4'd0 : rr + 4'd1;
-        if (clear)        clr_left <= N;
-        else if (turn && clearing) clr_left <= clr_left - 4'd1;
-    end
 
-    assign io_rdata = (io_word == 6'd0)                  ? {31'h0, run} :
-                      (io_word >= 6'd1 && io_word <= N)  ? rdat : 32'h0;
+    always @*
+        case (io_word)
+            6'd0:    io_rdata = {31'h0, run};
+            6'd1:    io_rdata = cnt[0];
+            6'd2:    io_rdata = cnt[1];
+            6'd3:    io_rdata = cnt[2];
+            6'd4:    io_rdata = cnt[3];
+            6'd5:    io_rdata = cnt[4];
+            6'd6:    io_rdata = cnt[5];
+            6'd7:    io_rdata = cnt[6];
+            6'd8:    io_rdata = cnt[7];
+            6'd9:    io_rdata = cnt[8];
+            6'd10:   io_rdata = cnt[9];
+            default: io_rdata = 32'h0;
+        endcase
+endmodule
+
+// perf_add54: q <= a + b (W bits, at most 54), in one DSP macro's ALU54D: mode 2 (A + B
+// + CASI, CASI = 0), only its output register used, synchronous reset to 0, ce holds
+// q. The same in timer.v (timer_add54) and blitter.v (blit_add54), each named for its
+// file, so every Makefile that builds one of them needs no extra file.
+//   Synthesis (yosys defines SYNTHESIS): the ALU54D; with FLO32_NODSP defined (yosys
+//   -D FLO32_NODSP) the same in LUTs instead. Simulation: always the LUT version.
+module perf_add54 #(
+    parameter W = 32
+) (
+    input  wire         clk,
+    input  wire         reset,         // synchronous: q = 0
+    input  wire         ce,            // 0: q stays
+    input  wire [W-1:0] a,
+    input  wire [W-1:0] b,
+    output wire [W-1:0] q
+);
+`ifdef SYNTHESIS
+`ifndef FLO32_NODSP
+`define PERF_ADD54_DSP
+`endif
+`endif
+`ifdef PERF_ADD54_DSP
+    wire [53:0] dout;
+    ALU54D #(
+        .AREG(1'b0), .BREG(1'b0), .ASIGN_REG(1'b0), .BSIGN_REG(1'b0),
+        .ACCLOAD_REG(1'b0), .OUT_REG(1'b1), .B_ADD_SUB(1'b0), .C_ADD_SUB(1'b0),
+        .ALUD_MODE(2), .ALU_RESET_MODE("SYNC")
+    ) dsp (
+        .A({{(54-W){1'b0}}, a}), .B({{(54-W){1'b0}}, b}), .ASIGN(1'b0), .BSIGN(1'b0),
+        .ACCLOAD(1'b0), .CASI(55'h0), .CLK(clk), .CE(ce | reset), .RESET(reset),
+        .DOUT(dout), .CASO()
+    );
+    assign q = dout[W-1:0];
+`else
+    reg [W-1:0] r;
+    always @(posedge clk)
+        if (reset)   r <= {W{1'b0}};
+        else if (ce) r <= a + b;
+    assign q = r;
+`endif
 endmodule

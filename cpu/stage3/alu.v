@@ -174,39 +174,35 @@ module alu (
     wire        div_q = cin | sum[32];
     wire [31:0] div_k = div_q ? sum[31:0] : a;                // what is kept
 
-    // ---- the 32-bit shifts by n = b[4:0]: one shifter to the right for all five.
-    // A left shift or rotate is a right one of the bits in reverse order. Above the
-    // word goes what comes in (0, copies of the sign, or the word again for the
-    // rotates), below it one bit that catches the last bit shifted out (the carry).
-    function [31:0] reverse(input [31:0] x);
-        integer i;
-        for (i = 0; i < 32; i = i + 1) reverse[i] = x[31 - i];
-    endfunction
-
+    // ---- the 32-bit shifts by n = bo[4:0], on a multiplier of the chip (2026-12-15;
+    // before, a funnel of five stages of muxes and two bit reversals: about 280 LUTs
+    // with LSL's V). A shift is a multiply by a power of two, p = a * 2^k (shmul in
+    // mul.v, a second MULT36X36):
+    //   LSL, ROL      k = n:       p[31:0] = a << n,  p[63:32] = a >> (32 - n)
+    //   LSR, ASR, ROR k = 32 - n:  p[63:32] = a >> n, p[31:0] = a << (32 - n)
+    // so LSL takes the low word, LSR and ASR the high one, ROL and ROR both, ORed. ASR
+    // (and LSL, for its V) multiply signed: the high word is then filled with a's sign.
+    // k is 0 .. 31 (b = 2^k fits in 32 bits): a shift right by 0 (k would be 32) is
+    // not multiplied, it is a itself (g_a below), as every shift by 0 is.
+    //   C, the last bit out: LSL p[32] (a[32 - n]); LSR, ASR p[31] (a[n - 1]); ROR bit
+    //   31 of y, ROL bit 0 of y. By 0: cin.
+    //   LSL's V: a << n overflows (signed) when the top n + 1 bits of a are not all
+    //   equal: then the signed product's bits 63 .. 31 are not all equal (a sign).
     wire [4:0]  n     = bo[4:0];
     wire        left  = (op == LSL) | (op == ROL);
-    wire [31:0] src   = left ? reverse(a) : a;
-    wire [31:0] fill  = (op == ASR) ? {32{a[31]}} :
-                        (op == ROR) | (op == ROL) ? src : 32'h0;
-    // The shift itself, ({fill, src, 1'b0} >> n), as a funnel of five stages, by 16,
-    // 8, 4, 2 and 1: each stage keeps only the bits still needed (49, 41, 37, 35,
-    // 33). Written as one ">> n" on 65 bits, yosys builds the whole 65-bit shifter:
-    // about 1800 more LUTs, half the ALU. The result is the same (shr[32:0]).
-    wire [64:0] w65   = {fill, src, 1'b0};
-    wire [48:0] fs1   = n[4] ? w65[64:16] : w65[48:0];
-    wire [40:0] fs2   = n[3] ? fs1[48:8]  : fs1[40:0];
-    wire [36:0] fs3   = n[2] ? fs2[40:4]  : fs2[36:0];
-    wire [34:0] fs4   = n[1] ? fs3[36:2]  : fs3[34:0];
-    wire [32:0] shr   = n[0] ? fs4[33:1]  : fs4[32:0];
-    wire [31:0] sh_y  = left ? reverse(shr[32:1]) : shr[32:1];
-    wire        sh_c  = shr[0];                               // the last bit out
-
-    // LSL's V: a << n overflows (signed) when the top n + 1 bits of a are not all
-    // equal, i.e. when a[k] != a[k-1] for some k in 31 .. 32-n. (a ^ a << 1) has a 1
-    // at each such k; the mask keeps the top n bits.
-    wire [31:0] lsl_dif = a ^ {a[30:0], 1'b0};
-    wire [31:0] lsl_top = ~(32'hFFFF_FFFF >> n);
-    wire        lsl_v   = |(lsl_dif & lsl_top);
+    wire        sh_r  = (op == LSR) | (op == ASR) | (op == ROR);
+    wire        n0    = (n == 5'd0);
+    wire [4:0]  k     = left ? n : 5'd0 - n;              // 32 - n, for n = 1 .. 31
+    wire [31:0] pow2  = 32'd1 << k;
+    wire [63:0] shp;
+    shmul shifter (.a(a), .b(pow2), .sgn((op == ASR) | (op == LSL)), .p(shp));
+    wire        sh_lo = (op == LSL) | (op == ROL) | (op == ROR);  // takes the low word
+    wire        sh_hi = (op == ROL) | sh_r;                       // takes the high word
+    wire [31:0] sh_y  = ({32{sh_lo}} & shp[31:0]) | ({32{sh_hi}} & shp[63:32]);
+    wire        sh_c  = (op == LSL) ? shp[32] :
+                        (op == ROR) ? sh_y[31] :
+                        (op == ROL) ? sh_y[0]  : shp[31];       // LSR, ASR
+    wire        lsl_v = !(&shp[63:31] | ~|shp[63:31]);
 
     // ---- CLZ, PCNT. As trees, 5 levels deep (a loop over the 32 bits
     // would make a chain of 32: the long result path of the ALU)
@@ -270,8 +266,8 @@ module alu (
     wire g_sum   = (op <= SBC) | (op == RSB) | (op == RSC) | (op == TADD) | (op == TSUB)
                  | ((op >= 6'd12) & (op <= 6'd16)) | ((op == CSUB) & sum[32]);
     wire g_logic = (op >= AND) & (op <= NOT);
-    wire g_sh    = (op >= LSL) & (op <= ROR) | (op == ROL);
-    wire g_a     = (op == CSUB) & !sum[32];
+    wire g_sh    = ((op >= LSL) & (op <= ROR) | (op == ROL)) & !(sh_r & n0);
+    wire g_a     = (op == CSUB) & !sum[32] | (sh_r & n0);       // a right shift by 0: a
     wire g_sl    = (op == ROLC) | (op == ASL) | (op == DIVS);
     wire g_sr    = (op == RORC) | muls;
     wire g_mul   = (op == MUL) | (op == SMUL);

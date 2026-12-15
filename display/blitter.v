@@ -110,6 +110,7 @@ module blitter #(
     // ================================================================ the registers
     reg [18:0] src, dst;
     reg [9:0]  width, height;
+    reg [9:0]  wm1;                    // WIDTH - 1 (worked out when SIZE is written)
     reg [15:0] sstride, dstride;
     reg [31:0] colour;
     reg [1:0]  op;                     // 0 FILL, 1 COPY, 2 / 3 COPY-KEY
@@ -145,11 +146,27 @@ module blitter #(
     reg        first;                  // the chunk is the row's first
     reg [18:4] unit;                   // the chunk: its unit
 
-    wire [18:0] row_hi = drow + width - 1'b1;       // the row's last byte
+    // ---- the adders on the DSPs (2026-12-15): three ALU54Ds, without a clock (blit_add54
+    // below). Two independent 19-bit sums share one 54-bit adder: they lie side by side
+    // with a 0 bit between them, which catches the low sum's carry (it never reaches the
+    // high one). So the LUTs keep only the registers and their muxes.
+    //   rowstep  the next row:  drow + DSTRIDE, srow + SSTRIDE
+    //   ends     the row's last byte, drow + WIDTH - 1, and the source of the chunk's
+    //            first byte, {unit, 0000} + delta
+    //   diff     delta = srow - drow (a subtracter)
+    wire [38:0] rowstep, ends;
+    wire [18:0] diff;
+    blit_add54 #(.W(39)) add_rows (
+        .a({srow, 1'b0, drow}), .b({3'b000, sstride, 1'b0, 3'b000, dstride}), .q(rowstep));
+    blit_add54 #(.W(39)) add_ends (
+        .a({unit, 4'b0000, 1'b0, drow}), .b({delta, 1'b0, 9'h000, wm1}), .q(ends));
+    blit_add54 #(.W(19), .SUB(1)) sub_delta (.a(srow), .b(drow), .q(diff));
+
+    wire [18:0] row_hi = ends[18:0];                // the row's last byte
     wire        last   = (unit == hi_u);            // the chunk is the row's last
     wire [3:0]  c_lo   = first ? lo4 : 4'd0;        // the chunk's bytes: c_lo .. c_hi
     wire [3:0]  c_hi   = last  ? hi4 : 4'd15;
-    wire [18:0] sa     = {unit, 4'b0000} + delta;   // the source of its first byte
+    wire [18:0] sa     = ends[38:20];               // the source of its first byte
 
     reg  [1:0]  lo_w, hi_w;            // its first and last word written
     reg  [3:0]  lo_m, hi_m;            // the bytes of those two words
@@ -207,14 +224,15 @@ module blitter #(
 
     always @(posedge clk)
         if (reset) begin
-            src <= 0; dst <= 0; width <= 0; height <= 0;
+            src <= 0; dst <= 0; width <= 0; height <= 0; wm1 <= 0;
             sstride <= 0; dstride <= 0; colour <= 0;
             op <= 2'd0; ie <= 1'b0; done <= 1'b0;
         end else begin
             if (we_ok) case (io_addr)
                 3'd0: src     <= io_wdata[18:0];
                 3'd1: dst     <= io_wdata[18:0];
-                3'd2: begin width <= io_wdata[9:0]; height <= io_wdata[25:16]; end
+                3'd2: begin width <= io_wdata[9:0]; height <= io_wdata[25:16];
+                            wm1 <= io_wdata[9:0] - 10'd1; end
                 3'd3: begin sstride <= io_wdata[15:0]; dstride <= io_wdata[31:16]; end
                 3'd4: colour  <= io_wdata;
                 3'd5: begin op <= io_wdata[1:0]; ie <= io_wdata[2]; end
@@ -229,10 +247,14 @@ module blitter #(
         end
 
     // ================================================================ the work
+    // drow, srow, unit and delta are cleared at reset: they meet in the packed adders, and
+    // in simulation an unknown one would make the other sum unknown too (free: the
+    // flip-flops' own reset)
     always @(posedge clk)
-        if (reset)
+        if (reset) begin
             state <= B_IDLE;
-        else case (state)
+            drow <= 0; srow <= 0; unit <= 0; delta <= 0;
+        end else case (state)
         B_IDLE:
             if (start) begin
                 drow  <= dst;
@@ -244,7 +266,7 @@ module blitter #(
             if (!wc_pending)
                 state <= B_ROW;
         B_ROW: begin
-            delta <= srow - drow;
+            delta <= diff;
             lo4   <= drow[3:0];
             hi_u  <= row_hi[18:4];
             hi4   <= row_hi[3:0];
@@ -286,8 +308,8 @@ module blitter #(
                 state <= B_FIN;
             else begin
                 rows  <= rows - 1'b1;
-                drow  <= drow + dstride;
-                srow  <= srow + sstride;
+                drow  <= rowstep[18:0];
+                srow  <= rowstep[38:20];
                 state <= B_ROW;
             end
         B_FIN:
@@ -295,4 +317,40 @@ module blitter #(
         default:
             state <= B_IDLE;
         endcase
+endmodule
+
+// blit_add54: q = a + b, or a - b (SUB = 1), W bits (at most 54), in one DSP macro's
+// ALU54D without a clock: mode 2 (A +/- B + CASI, CASI = 0), every register bypassed.
+// As perf_add54 in ../cpu/perf.v and timer_add54 in ../timer/timer.v (those with the
+// output register), each named for its file.
+//   Synthesis (yosys defines SYNTHESIS): the ALU54D; with FLO32_NODSP defined (yosys
+//   -D FLO32_NODSP) the same in LUTs instead. Simulation: always the LUT version.
+module blit_add54 #(
+    parameter W   = 39,
+    parameter SUB = 0
+) (
+    input  wire [W-1:0] a,
+    input  wire [W-1:0] b,
+    output wire [W-1:0] q
+);
+`ifdef SYNTHESIS
+`ifndef FLO32_NODSP
+`define BLIT_ADD54_DSP
+`endif
+`endif
+`ifdef BLIT_ADD54_DSP
+    wire [53:0] dout;
+    ALU54D #(
+        .AREG(1'b0), .BREG(1'b0), .ASIGN_REG(1'b0), .BSIGN_REG(1'b0),
+        .ACCLOAD_REG(1'b0), .OUT_REG(1'b0), .B_ADD_SUB(SUB ? 1'b1 : 1'b0), .C_ADD_SUB(1'b0),
+        .ALUD_MODE(2), .ALU_RESET_MODE("SYNC")
+    ) dsp (
+        .A({{(54-W){1'b0}}, a}), .B({{(54-W){1'b0}}, b}), .ASIGN(1'b0), .BSIGN(1'b0),
+        .ACCLOAD(1'b0), .CASI(55'h0), .CLK(1'b0), .CE(1'b1), .RESET(1'b0),
+        .DOUT(dout), .CASO()
+    );
+    assign q = dout[W-1:0];
+`else
+    assign q = SUB ? a - b : a + b;
+`endif
 endmodule

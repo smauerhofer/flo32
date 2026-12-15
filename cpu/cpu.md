@@ -427,8 +427,15 @@ Test: `stage3/stackregs_tb.v`, run with `make test` in `stage3`.
   result (bit 63). V: signed overflow of an add / subtract / ASL / LSL (for LSL by
   n: the top n + 1 bits of a are not all equal), bit 30 of the result for AND, OR,
   XOR, NOT, 0 for all other ops.
-- One shifter to the right does all five 32-bit shifts and rotates (a left one is
-  a right one of the bits reversed).
+- The shifts and rotates are a multiply by a power of two (2026-12-15; before, a
+  funnel of five stages of muxes, the bits reversed for the left ones): a * 2^k on a
+  second MULT36X36 (`shmul` in `mul.v`), k = n for LSL and ROL, 32 - n for LSR, ASR
+  and ROR. The low word is a << k, the high word a >> (32 - k): LSL takes the low
+  word, LSR and ASR the high one, ROL and ROR both, ORed. ASR (and LSL, for its V)
+  multiply signed, so the high word fills with the sign. A shift right by 0 is a
+  itself (not multiplied). C: LSL p[32], LSR / ASR p[31], ROR bit 31 of y, ROL bit 0;
+  LSL's V: bits 63 .. 31 of the signed product not all equal. Checked against the
+  funnel version on 200,000 random inputs of every op (all equal).
 - `flags.v`: the flags register. Decode gives each opcode a 4-bit mask of the flags
   it updates; they are written as the instruction leaves execute, so the next
   instruction sees them with no forwarding. Reset clears them. Carry in: chosen by
@@ -451,16 +458,19 @@ Test: `stage3/stackregs_tb.v`, run with `make test` in `stage3`.
   `stackregs` sel -> s3 -> ALU b -> the divider -> y -> r -> FP.
 - `mul.v`: one MULT36X36 of the GW2AR with all its registers bypassed (the product in
   the same tick); signed or unsigned (`sgn`). In simulation (`-DFLO32_SIM`, set by the
-  Makefile) a plain multiply stands in for it.
+  Makefile) a plain multiply stands in for it. `shmul`, in the same file, is the
+  shifter's: the same, but b always zero-extended (b may be 2^31).
 - The result `y` (2026-12-15): an AND-OR of a few shared sources instead of a case of
   20 items: the sum; the logic ops in one LUT a bit (op[1:0]: AND, OR, XOR, NOT, also
   for `ya`); the shifter; a (CSUB not taken, HIB's low 24 bits); one source shifted
   left by one (ROLC, ASL, DIVS: a, or for DIVS the kept remainder) and one shifted
   right by one (RORC: {cin, a}, MULS: the sum); the product; HIB's top byte; TTAG.
   Proved equal to the case version for every input (yosys `sat`).
-- Size: about 1,090 LUTs, 50 carry cells and 1 MULT36X36 (MUL and SMUL share it;
-  yosys alone, 2026-12-15: 1,197 LUTs and 106 carry cells before the trims);
-  `make size` in `stage3`.
+- Size: by yosys 0.33 alone (`make size` in `stage3`, no wide LUTs), 2026-12-15:
+  814 LUT4, 79 carry cells and 2 MULT36X36 (one for MUL and SMUL, one for the
+  shifts); with the funnel shifter 987 LUT4, 74 carry cells and 1 MULT36X36. (Earlier
+  that day, by the newer yosys: about 1,090 LUTs, 50 carry cells; 1,197 and 106 before
+  the trims.)
 
 Tests: `stage3/mul_tb.v`: the multiplier, signed and unsigned, against 64-bit
 integer arithmetic. `stage3/alu_tb.v`: every op against a reference written another way (64-bit
@@ -791,10 +801,14 @@ holds), LUWAIT (load-use or WAIT) and EMPTY (execute has nothing), so they add u
 TICKS. The events come from cpu.v (`perf`, 9 bits) through a register: the counters
 add nothing to the pipeline's paths.
 
-Small on the chip: 5-bit pre-counters, emptied one a tick in turn by one 32-bit adder
-into totals in distributed RAM (RAM16SDP4): about 105 carry cells and 180 LUTs
-instead of 330 and 350. A read gives the total without its pre (up to about 10 events
-behind): stop (CTRL = 0), then read, and every count is exact. FORTH: `PERF-START`,
+On the DSPs (2026-12-15): each counter is the output register of an ALU54D, the
+54-bit adder of one DSP macro (q <= q + event, `perf_add54`), so the counters are
+exact at every tick and take no LUTs of their own; what is left in LUTs is their read,
+the mux of the ten (yosys 0.33 alone: 283 LUT4, 10 ALU54D, no carry cells, no
+distributed RAM). They take 10 of the chip's 24 DSP macros. (Before: 5-bit
+pre-counters emptied one a tick in turn by one 32-bit adder into totals in RAM16SDP4,
+176 LUT4, 105 carry cells and 8 RAM16SDP4, up to about 10 events behind until
+stopped.) A clear drops the events of its own tick. FORTH: `PERF-START`,
 `PERF-STOP`, `PERF@`, `.PERF`, `PERF` (`xt PERF` runs a word and shows the counts;
 editor.fs). Test: `perf_tb.v` (`make test-perf` in cpu) against ten plain counters,
 with reads, a clear and a stop. `make board PERF=0` (in computer) leaves them out.
@@ -957,6 +971,20 @@ through the whole pipeline, minmax.s by hand), alu_tb, execute_tb, lisp_tb, lith
 loop_tb, irq_tb pass. (`decode_tb` and `sequencer_tb` fail with the same counts, 56,028
 and 954, on the sources before these changes too: they have been out of date since
 earlier opcodes.)
+
+**2026-12-15, adders and the shifter on the DSPs.** The chip has 24 DSP macros (each
+two 18 x 18 multipliers and one 54-bit adder, ALU54D); MUL and the sound's volume used
+3 of them. Now also: the ALU's shifts on a second MULT36X36 (see the ALU), the two
+timers' counts (`../timer/timer.v`), three adders of the blitter
+(`../display/blitter.v`) and, with `PERF` = 1, the ten performance counters, on
+ALU54Ds. Synthesized by yosys 0.33 (`synth_gowin -nowidelut`, the whole computer,
+`PERF` = 0): LUT4 37,650 -> 37,391, ALU 2,884 -> 2,680 (yosys 0.33 counts far more
+LUTs than Stefan's newer yosys; the difference is what counts: about 460 LUTs and
+carry cells fewer), 5 ALU54D, 2 MULT36X36. Alone: ALU 987 -> 814 LUT4, timers 614 + 128
+ALU -> 428 + 0, blitter 341 + 131 -> 314 + 50. Each ALU54D is behind a small wrapper
+(`perf_add54`, `timer_add54`, `blit_add54`): `yosys -D FLO32_NODSP` puts the same in
+LUTs again. Not yet placed and routed (Stefan's build decides): the shifts now go
+through a multiplier as MUL does, so their path is about as long as MUL's.
 
 **2026-12-15, LUTs.** On this chip an ALU (carry) cell takes a LUT's place, so the
 fill is LUT4 + ALU: 17,370 + 2,710 = 20,080 of 20,736 (97 %) on Stefan's build of
