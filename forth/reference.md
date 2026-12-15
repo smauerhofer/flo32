@@ -1,6 +1,6 @@
 # flo32 FORTH word reference
 
-Every word, 1134 in all, by vocabulary: FORTH (372), ASSEMBLER (311), COMPUTER (238), EDITOR (102), FILE (74), ROOT (11), SYSTEM (26).
+Every word, 1145 in all, by vocabulary: FORTH (372), ASSEMBLER (311), COMPUTER (249), EDITOR (102), FILE (74), ROOT (11), SYSTEM (26).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `wordlists.fs`, `asm.fs`, `editor.fs` and `source/file.fb`
@@ -716,12 +716,15 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## COMPUTER
 
-238 words.
+249 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
 | `(.DATE)` | `( day month year -- )` | F | a date: yyyy-mm-dd |
 | `(ARROW)` | `( -- a )` | F | the arrow: 16 rows of two cells, the white pixels and the black edge, bit 15 the column 0 |
+| `(BLIT)` | `( src dst w h sstride dstride op -- )` | F | wait for the blitter, then start operation op (0 FILL, 1 COPY, 2 COPY-KEY) with these registers |
+| `(BLIT-ROW)` | `( src dst w -- )` | F | copy one row; when its destination lies inside its source (dst - src below w), through BLIT-ROW |
+| `(BLIT-UP)` | `( src dst w h sstride dstride -- )` | F | copy a row at a time, the last row first (h at least 1; each row through (BLIT-ROW)) |
 | `(DATE!)` | `( day month year -- )` | F | set the date only (DATE! sets the DS3231 too); the time stays |
 | `(EE-AT)` | `( ee -- )` | F | the EEPROM's address ee (0 .. 4095) to go on from (a START, the device, 2 bytes); ABORT when there is no EEPROM |
 | `(EE-WAIT)` | `( -- )` | F | wait while the EEPROM writes (it does not answer then), 20 ms at most |
@@ -751,8 +754,15 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `>BCD` | `( u -- x )` | F | a number 0 .. 99 as a BCD byte |
 | `BCD>` | `( x -- u )` | F | a BCD byte as a number (0 .. 99) |
 | `BEEP` | `( -- )` | F | a short beep: 880 Hz, 100 ms (the program goes on) |
+| `BFILL` | `( a w h stride x -- )` | F | start filling the rectangle at a with the 32-bit pattern x: byte k of every aligned word gets byte k of x (a colour c of the pixels: c $01010101 *; a text cell: the cell) |
 | `BLINK` | `( -- )` |  | What EMIT and T! write from now on blinks (bit 15 of COLOURS). |
 | `BLINK-RATE` | `( n -- )` |  | Blinking characters are shown for n frames, then hidden for n (0 .. 63; 30 after the FPGA is loaded: once a second; 0: they do not blink, and the cursor stays inverted). |
+| `BLIT` | `( src dst w h sstride dstride -- )` | F | start copying the rectangle at src to dst. When dst lies above src and inside the source's bytes (scrolling down or right), it copies a row at a time from the last row (rows overlapping themselves through BLIT-ROW), and waits; give both the same stride then |
+| `BLIT-IO` | `( -- a )` | F | the blitter: +0 SRC, +4 DST, +8 SIZE (w bits 9..0, h bits 25..16), +12 STRIDE (source 15..0, destination 31..16), +16 COLOUR, +20 CMD (0 FILL, 1 COPY, 2 COPY-KEY; +4 IE), +24 ACK; a read: STATUS (bit 0 BUSY, 1 DONE, 2 IE, 3 there) |
+| `BLIT-KEY` | `( src dst w h sstride dstride -- )` | F | start copying the rectangle at src to dst, but not the bytes 0 of src: they are transparent (as a sprite's pixel 0). src and dst must not overlap |
+| `BLIT-ROW` | `( -- a )` | F | where BLIT puts a row that overlaps itself: the region's last 1,040 bytes |
+| `BLIT-WAIT` | `( -- )` | F | wait until the blitter has finished (PAUSE meanwhile) |
+| `BLIT?` | `( -- f )` | F | the blitter is there (the computer may be built without it: BLIT=0) |
 | `BOARD-IO` | `( -- a )` | F | the board: +4 BUTTONS (bit 0 S1, bit 1 S2), +8 TICKS, +12 CTRL (the buttons' interrupts) |
 | `BUTTON?` | `( n -- f )` | F | button n (1 S1, 2 S2) pressed since the last BUTTON? n; S1 only after S1-BUTTON |
 | `BUTTONS@` | `( -- x )` | F | the buttons as they are now: bit 0 S1, bit 1 S2 (1 pressed) |
@@ -789,7 +799,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `FRAME-WAIT` | `( -- )` | F | wait for the next frame interrupt (FRAMES + 1: the vertical blank starts); the other tasks run meanwhile |
 | `FRAMES` | `( -- a )` |  | Variable: the number of video frames since COLD (counted by the frame interrupt, VSYNC-RATE per second); JIFFIES is the same. |
 | `G-COL` | `( col -- )` |  | Make a column of blocks show graphics. |
-| `G-RECT` | `( x y w h colour -- )` | F | a filled rectangle: x y its top left corner, w h its size; FILL a row of it at a time |
+| `G-RECT` | `( x y w h colour -- )` | F | a filled rectangle: x y its top left corner, w h its size; the blitter fills it (BFILL, waited for), else FILL a row at a time |
 | `G-ROW` | `( row -- )` |  | Make a row of 8x8 blocks show graphics. |
 | `G-XY` | `( col row -- )` |  | Make one 8x8 block show graphics. |
 | `GRAB` | `( x y p -- )` | F | the 16 x 16 pixels of the graphics (PIXEL-RAM) at x y (0 .. 624, 0 .. 464) into pattern p: draw a sprite with P! P-LINE G-RECT .., then GRAB it |
@@ -903,6 +913,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `SOUND-ON` | `( -- )` | F | the sound on, where SOUND-OUT says: the amplifier for SPEAKER, the sound in the picture for HDMI (TONE, NOTE do it) |
 | `SOUND-OUT` | `( -- a )` | F | where the sound goes: SPEAKER, HDMI or both (at COLD HDMI, or SPEAKER while S2 is held); SOUND-TO sets it |
 | `SOUND-TO` | `( n -- )` | F | the sound to SPEAKER, HDMI, both (3) or none (0). HDMI sends the picture as HDMI with the sound in it (from the next frame), at 48,000 samples a second; without it the picture is DVI, as before. The speaker's amplifier stays on if it was and SPEAKER is in n |
+| `SPARE-RAM` | `( -- a )` | F | the screen region's free memory, $7DB000 .. $7FFBEF (150,512 bytes), right after the pixels: for tiles and pictures off the screen, which BLIT and BLIT-KEY copy onto it. $7FFBF0 .. $7FFFFF is BLIT's own row (BLIT-ROW) |
 | `SPEAKER` | `( -- n )` | F | for SOUND-TO: the board's speaker |
 | `SPRITE` | `( x y p n -- )` | F | sprite n shows pattern p at x y: on, not flipped, not enlarged |
 | `SPRITE-CLEAR` | `( x n -- )` | F | the bits x of sprite n's LOOK cleared |

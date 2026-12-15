@@ -13,6 +13,8 @@
 //   BLOCK-TYPE BLOCK-FORMAT MODIFIED@ TYPE-INDEX APPS   a source block's type, its
 //               language: FORTH or Scheme, and its last change
 //   P-RECT G-RECT   a rectangle's outline, a filled rectangle
+//   BLIT? BLIT-WAIT BFILL BLIT BLIT-KEY   the blitter (../display/blitter.v): it fills
+//               and copies rectangles in the screen's region by itself
 //   SPRITE SPRITE-XY PATTERN GRAB ...   the 32 sprites (sprites.v); MOUSE-ON MOUSE@ ...
 //               the mouse, sprite 0 its pointer
 //   D. D.R D>S DMAX DMIN 2CONSTANT 2VARIABLE VALUE TO CASE OF ENDOF ENDCASE   the
@@ -724,18 +726,90 @@ VARIABLE RTC-FOUND
     3 PICK 3 PICK 2 PICK R@ P-VLINE         // the left
     OVER 3 PICK 2 PICK R@ P-VLINE           // the right
     2DROP 2DROP R> DROP ;
+
+// ================================================================ the blitter
+// The blitter (../display/blitter.v) fills and copies rectangles of bytes in the
+// screen's region, $780000 .. $7FFFFF, by itself: FILL about 75 MB/s, COPY about
+// 27 MB/s, from and to any bytes. A rectangle: a w bytes wide (1 .. 1023), h rows high
+// (1 .. 1023), its rows stride bytes apart (640 for the pixels, 320 for the text:
+// 4 bytes a cell; a picture in SPARE-RAM: its width). BFILL BLIT BLIT-KEY start it
+// and go on at once (they first wait until it has finished the one before):
+// BLIT-WAIT before the processor writes the bytes it works on. The processor may
+// read anything, and write the rest of the screen, while it works.
+
+// BLIT-IO ( -- a ) the blitter: +0 SRC, +4 DST, +8 SIZE (w bits 9..0, h bits 25..16),
+// +12 STRIDE (source 15..0, destination 31..16), +16 COLOUR, +20 CMD (0 FILL, 1 COPY,
+// 2 COPY-KEY; +4 IE), +24 ACK; a read: STATUS (bit 0 BUSY, 1 DONE, 2 IE, 3 there)
+$FFFF0D00 CONSTANT BLIT-IO
+// SPARE-RAM ( -- a ) the screen region's free memory, $7DB000 .. $7FFBEF (150,512
+// bytes), right after the pixels: for tiles and pictures off the screen, which BLIT
+// and BLIT-KEY copy onto it. $7FFBF0 .. $7FFFFF is BLIT's own row (BLIT-ROW)
+$7DB000 CONSTANT SPARE-RAM
+// BLIT? ( -- f ) the blitter is there (the computer may be built without it: BLIT=0)
+: BLIT? ( -- f )  BLIT-IO @ 8 AND 0<> ;
+// BLIT-WAIT ( -- ) wait until the blitter has finished (PAUSE meanwhile)
+: BLIT-WAIT ( -- )  BEGIN BLIT-IO @ 1 AND WHILE PAUSE REPEAT ;
+// (BLIT) ( src dst w h sstride dstride op -- ) wait for the blitter, then start
+// operation op (0 FILL, 1 COPY, 2 COPY-KEY) with these registers
+: (BLIT) ( src dst w h sstride dstride op -- )
+    >R BLIT-WAIT
+    16 LSHIFT SWAP $FFFF AND OR  BLIT-IO 12 + !
+    $3FF AND 16 LSHIFT SWAP $3FF AND OR  BLIT-IO 8 + !
+    BLIT-IO 4 + !  BLIT-IO !  R> BLIT-IO 20 + ! ;
+// BFILL ( a w h stride x -- ) start filling the rectangle at a with the 32-bit pattern
+// x: byte k of every aligned word gets byte k of x (a colour c of the pixels: c
+// $01010101 *; a text cell: the cell)
+: BFILL ( a w h stride x -- )
+    BLIT-WAIT  BLIT-IO 16 + !  >R 2>R 0 SWAP 2R> 0 R> 0 (BLIT) ;
+// BLIT-ROW ( -- a ) where BLIT puts a row that overlaps itself: the region's last
+// 1,040 bytes
+$7FFBF0 CONSTANT BLIT-ROW
+// (BLIT-ROW) ( src dst w -- ) copy one row; when its destination lies inside its source
+// (dst - src below w), through BLIT-ROW
+: (BLIT-ROW) ( src dst w -- )
+    2DUP SWAP 4 PICK - U> IF                 // 0 <= dst - src < w
+        >R  SWAP BLIT-ROW R@ 1 0 0 1 (BLIT)  // the row there ...
+        BLIT-ROW SWAP R> 1 0 0 1 (BLIT)      // ... and back where it goes
+    ELSE 1 0 0 1 (BLIT) THEN ;
+// (BLIT-UP) ( src dst w h sstride dstride -- ) copy a row at a time, the last row first
+// (h at least 1; each row through (BLIT-ROW))
+: (BLIT-UP) ( src dst w h sstride dstride -- )
+    2SWAP >R >R 2SWAP R> -ROT                ( ss ds w src dst  R: h )
+    0 R> 1- DO                               // I = h - 1 .. 0
+        OVER I 6 PICK * +  OVER I 6 PICK * +  4 PICK (BLIT-ROW)
+    -1 +LOOP
+    2DROP 2DROP DROP ;
+// BLIT ( src dst w h sstride dstride -- ) start copying the rectangle at src to dst.
+// When dst lies above src and inside the source's bytes (scrolling down or right),
+// it copies a row at a time from the last row (rows overlapping themselves through
+// BLIT-ROW), and waits; give both the same stride then
+: BLIT ( src dst w h sstride dstride -- )
+    5 PICK 5 PICK U<  >R                     // src < dst
+    4 PICK 6 PICK 4 PICK 1- 4 PICK * + 5 PICK + U<  R> AND   // dst < the source's end
+    3 PICK 0> AND IF
+        (BLIT-UP) BLIT-WAIT
+    ELSE 1 (BLIT) THEN ;
+// BLIT-KEY ( src dst w h sstride dstride -- ) start copying the rectangle at src to
+// dst, but not the bytes 0 of src: they are transparent (as a sprite's pixel 0).
+// src and dst must not overlap
+: BLIT-KEY ( src dst w h sstride dstride -- )  2 (BLIT) ;
+
 // G-RECT ( x y w h colour -- ) a filled rectangle: x y its top left corner, w h its
-// size; FILL a row of it at a time
+// size; the blitter fills it (BFILL, waited for), else FILL a row at a time
 : G-RECT ( x y w h colour -- )
     >R  SWAP 2SWAP >R                ( h w x  R: colour y )
     TUCK + 640 MIN SWAP 0 MAX               ( h x1 x0 )
     TUCK -                                  ( h x0 n )
     ROT R>  TUCK + 480 MIN SWAP 0 MAX       ( x0 n y1 y0 )
-    R> -ROT                                 ( x0 n colour y1 y0 )
-    3 PICK 0> >R  2DUP > R> AND IF
-        ?DO  2 PICK I 640 * + PIXEL-RAM +  2 PICK 2 PICK FILL  LOOP
-    ELSE 2DROP THEN
-    DROP 2DROP ;
+    TUCK -                                  ( x0 n y0 h )
+    2 PICK 0> OVER 0> AND 0= IF 2DROP 2DROP R> DROP EXIT THEN
+    >R  640 * ROT + PIXEL-RAM +             ( n a  R: colour h )
+    SWAP R>  R> $FF AND                     ( a n h c )
+    BLIT? IF
+        >R 640 R> $01010101 * BFILL BLIT-WAIT
+    ELSE
+        -ROT 0 ?DO  2 PICK I 640 * +  OVER 3 PICK FILL  LOOP  DROP 2DROP
+    THEN ;
 
 // ================================================================ sprites
 // 32 sprites of 16 x 16 pixels over the text and the graphics (../display/sprites.v).

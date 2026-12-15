@@ -38,7 +38,7 @@ scheme> (map (lambda (n) (bit-count n)) '(7 255 1023))
 | `cpu` | The processor: one folder per pipeline stage (`stage1` fetch ... `stage5`), the interrupt controller, the instruction set (`isa.md`) and its design (`cpu.md`) |
 | `cache` | The cache and the SDRAM controller, with a model of the SDRAM |
 | `decode` | The instruction decoder |
-| `display` | The video unit: 80 x 60 cells, each 8 x 8 block text or 8-bit graphics, a 256-colour palette, eight fonts (four free), lines read from the SDRAM in bursts |
+| `display` | The video unit: 80 x 60 cells, each 8 x 8 block text or 8-bit graphics, a 256-colour palette, eight fonts (four free), lines read from the SDRAM in bursts; 32 sprites; the blitter (fills and copies rectangles in the SDRAM by itself) |
 | `keyboard` | USB keyboard and mouse through a CH9350 module, both ways (the LEDs go back to the keyboard) |
 | `audio` | Stereo sound through the board's I2S amplifier (mixed to mono) and/or the HDMI cable (`computer/hdmi.v`): two banks of 512 stereo samples, an interrupt when one is played |
 | `uart` | The serial port |

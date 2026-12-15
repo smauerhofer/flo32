@@ -33,7 +33,7 @@
 //                                 2  the sound
 //                                 3  timer 0, the fast one
 //                                 4  Ethernet
-//                                 5  free (vector 21)
+//                                 5  the blitter: done (../display/blitter.v)
 //                                 6  the serial port (USB-C)
 //                                 7  interrupt input 0 (pin 15, ../extint/extint.v)
 //                                 8  the second serial port (pins 20, 26)
@@ -68,6 +68,9 @@
 //                               +0 CTRL (RUN, CLEAR), +4 TICKS, +8 STEPS, +12 MEMWAIT,
 //                               +16 LUWAIT, +20 EMPTY, +24 JUMPS, +28 LOADS,
 //                               +32 STORES, +36 FORWARDS, +40 SBWAIT
+//   0xFFFF_0D00 - 0xFFFF_0DFF   the blitter (../display/blitter.v): +0 SRC, +4 DST,
+//                               +8 SIZE, +12 STRIDE, +16 COLOUR, +20 CMD, +24 ACK;
+//                               a read of any: STATUS (BUSY, DONE, IE)
 //   0xFFFF_1000 - 0xFFFF_17FF   Ethernet's receive window: the oldest frame kept
 //   0xFFFF_1800 - 0xFFFF_1FFF   Ethernet's send window: the frame to send next
 //   0xFFFF_2000 - 0xFFFF_2FFF   the sound's sample memory (../audio/audio.v), write
@@ -211,6 +214,11 @@ module iodec #(
     input  wire [31:0] eth_rdata,
     input  wire        eth_ready,
 
+    // ---- the blitter
+    output wire        blit_sel,
+    input  wire [31:0] blit_rdata,
+    input  wire        blit_ready,
+
     // ---- the video unit
     output wire        vid_sel,
     output wire [17:0] vid_addr,
@@ -241,6 +249,7 @@ module iodec #(
     wire is_ext   = (io_addr[15:8] == 8'h0A);
     wire is_irqc  = (io_addr[15:8] == 8'h04);
     wire is_perf  = (io_addr[15:8] == 8'h0C);
+    wire is_blit  = (io_addr[15:8] == 8'h0D);
     wire is_board = (io_addr[15:8] == 8'h02) | is_irqc | is_perf;   // answered here
     wire is_amem  = (io_addr[15:12] == 4'h2);         // 0x2000 - 0x2FFF
     wire is_audio = (io_addr[15:8] == 8'h03) | is_amem;
@@ -251,12 +260,13 @@ module iodec #(
     wire is_vid   = is_font | is_regs | is_modes | is_spat;
     wire is_ewin  = (io_addr[15:12] == 4'h1);         // 0x1000 - 0x1FFF
     wire is_eth   = (io_addr[15:8] == 8'h08) | is_ewin;
-    wire is_none  = !(is_uart | is_uart1 | is_sd | is_flash | is_kbd | is_timer | is_board | is_audio | is_vid | is_eth | is_i2c | is_ext);
+    wire is_none  = !(is_uart | is_uart1 | is_sd | is_flash | is_kbd | is_timer | is_board | is_audio | is_vid | is_eth | is_i2c | is_ext | is_blit);
 
     // the devices of q_dev (the ranges do not overlap: exactly one bit is 1)
     localparam D_UART = 0, D_UART1 = 1, D_SD = 2, D_FLASH = 3, D_KBD = 4, D_TIMER = 5,
-               D_I2C = 6, D_EXT = 7, D_AUDIO = 8, D_VID = 9, D_ETH = 10, D_HERE = 11;
-    wire [11:0] dev = {is_board | is_none, is_eth, is_vid, is_audio, is_ext, is_i2c,
+               D_I2C = 6, D_EXT = 7, D_AUDIO = 8, D_VID = 9, D_ETH = 10, D_HERE = 11,
+               D_BLIT = 12;
+    wire [12:0] dev = {is_blit, is_board | is_none, is_eth, is_vid, is_audio, is_ext, is_i2c,
                        is_timer, is_kbd, is_flash, is_sd, is_uart1, is_uart};
 
     // ================================================================ the request, a tick late
@@ -264,7 +274,7 @@ module iodec #(
     reg         q_we;
     reg  [3:0]  q_be;
     reg  [15:0] q_addr;
-    reg  [11:0] q_dev;                 // which device (one-hot)
+    reg  [12:0] q_dev;                 // which device (one-hot)
     reg         q_irqc, q_perf, q_board, q_amem, q_ewin;
     reg  [1:0]  q_vid;                 // 0 fonts, 1 registers, 2 sprite patterns, 3 mode RAM
     wire        answered;              // a device answers in this tick (below)
@@ -306,6 +316,7 @@ module iodec #(
     assign eth_sel   = sel & q_dev[D_ETH];
     assign eth_addr  = q_ewin ? {1'b1, q_addr[11:0]} : {5'b00000, q_addr[7:0]};
     assign vid_sel   = sel & q_dev[D_VID];
+    assign blit_sel  = sel & q_dev[D_BLIT];
     assign vid_addr  = (q_vid == 2'd0) ? {4'b1000, q_addr[13:0]} :
                        (q_vid == 2'd1) ? {6'b110000, q_addr[11:0]} :
                        (q_vid == 2'd2) ? {4'b1101,   q_addr[13:0]} :
@@ -406,7 +417,7 @@ module iodec #(
     // ================================================================ the answer
     // the device's answer, as it gives it: q_dev picks one (an AND-OR, no priority
     // chain: the ranges do not overlap)
-    wire [11:0] readys = {here_ready, eth_ready, vid_ready, audio_ready, ext_ready,
+    wire [12:0] readys = {blit_ready, here_ready, eth_ready, vid_ready, audio_ready, ext_ready,
                           i2c_ready, timer_ready, kbd_ready, flash_ready, sd_ready,
                           uart1_ready, uart_ready};
     wire        dev_ready = |(q_dev & readys);
@@ -415,7 +426,8 @@ module iodec #(
                             ({32{q_dev[D_KBD]}}   & kbd_rdata)   | ({32{q_dev[D_TIMER]}} & timer_rdata) |
                             ({32{q_dev[D_I2C]}}   & i2c_rdata)   | ({32{q_dev[D_EXT]}}   & ext_rdata)   |
                             ({32{q_dev[D_AUDIO]}} & audio_rdata) | ({32{q_dev[D_VID]}}   & vid_rdata)   |
-                            ({32{q_dev[D_ETH]}}   & eth_rdata)   | ({32{q_dev[D_HERE]}}  & here_rdata);
+                            ({32{q_dev[D_ETH]}}   & eth_rdata)   | ({32{q_dev[D_HERE]}}  & here_rdata)  |
+                            ({32{q_dev[D_BLIT]}}  & blit_rdata);
 
     // ... and to the processor a tick later: io_ready ends the access
     assign answered = sel & dev_ready;

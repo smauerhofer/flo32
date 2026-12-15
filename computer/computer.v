@@ -18,6 +18,8 @@
 //   ../extint/extint.v           four interrupt inputs, on the pins of LED0 .. LED3
 //   ../net/eth.v                 Ethernet: a MAC of our own for a LAN8720 module (RMII)
 //   ../display/video.v          the picture: text and graphics from the SDRAM
+//   ../display/blitter.v        the blitter: fills and copies rectangles in the
+//                                screen's region of the SDRAM (BLIT = 1)
 //   raster.v, tmds.v             the raster and the HDMI encoders (the book's)
 //   hdmi.v                       HDMI around the encoders: the sound in the blanking
 //                                (with the sound's CTRL.HDMI; else DVI, as the book)
@@ -60,7 +62,8 @@ module computer #(
     parameter        RD_LAT       = 3,
     parameter        RD_NEG       = 0,
     parameter        ETH_SLOTS    = 3,             // Ethernet: 2 ** 3 receive slots of 2 KB
-    parameter        PERF         = 0              // the performance counters (iodec.v): 1 = in (the chip is nearly full)
+    parameter        PERF         = 0,             // the performance counters (iodec.v): 1 = in (the chip is nearly full)
+    parameter        BLIT         = 1              // the blitter (../display/blitter.v): 0 = left out
 ) (
     input  wire        clk,
     input  wire        pixel_clk,
@@ -157,6 +160,14 @@ module computer #(
     wire [6:0]   vmem_count;
     wire [31:0]  vmem_word;
 
+    wire         bmem_req, bmem_we, bmem_valid, bmem_ack, bmem_take;
+    wire [22:4]  bmem_addr;
+    wire [1:0]   bmem_count;
+    wire [1:0]   bmem_wi;
+    wire [31:0]  bmem_wdata;
+    wire [3:0]   bmem_be;
+    wire         blit_flush, wc_pending;
+
     memsys #(.CLK_MHZ(CLK_MHZ), .EXT_CLK(0), .RD_LAT(RD_LAT), .RD_NEG(RD_NEG),
              .BRAM_INIT(BOOT)) memory (
         .clk(clk), .clk_sdram(1'b0), .reset(reset),
@@ -169,6 +180,10 @@ module computer #(
         .io_wdata(io_wdata), .io_rdata(io_rdata), .io_ready(io_ready),
         .vid_req(vmem_req), .vid_addr(vmem_addr), .vid_count(vmem_count),
         .vid_word(vmem_word), .vid_valid(vmem_valid), .vid_ack(vmem_ack),
+        .blit_req(bmem_req), .blit_we(bmem_we), .blit_addr(bmem_addr),
+        .blit_count(bmem_count), .blit_valid(bmem_valid), .blit_ack(bmem_ack),
+        .blit_take(bmem_take), .blit_wi(bmem_wi), .blit_wdata(bmem_wdata),
+        .blit_be(bmem_be), .blit_flush(blit_flush), .wc_pending(wc_pending),
         .O_sdram_clk(O_sdram_clk), .O_sdram_cke(O_sdram_cke), .O_sdram_cs_n(O_sdram_cs_n),
         .O_sdram_ras_n(O_sdram_ras_n), .O_sdram_cas_n(O_sdram_cas_n),
         .O_sdram_wen_n(O_sdram_wen_n), .O_sdram_dqm(O_sdram_dqm),
@@ -209,6 +224,8 @@ module computer #(
     wire [3:0]  ext_irq;            // the four interrupt inputs
     wire [12:0] eth_addr;
     wire [31:0] eth_rdata;
+    wire        blit_sel, blit_ready, blit_irq;
+    wire [31:0] blit_rdata;
 
     iodec #(.PERF(PERF)) io (
         .clk(clk), .reset(reset),
@@ -226,10 +243,11 @@ module computer #(
         .audio_sel(audio_sel), .audio_addr(audio_addr), .audio_rdata(audio_rdata), .audio_ready(audio_ready),
         .vid_sel(vid_sel), .vid_addr(vid_addr), .vid_rdata(vid_rdata), .vid_ready(vid_ready),
         .eth_sel(eth_sel), .eth_addr(eth_addr), .eth_rdata(eth_rdata), .eth_ready(eth_ready),
+        .blit_sel(blit_sel), .blit_rdata(blit_rdata), .blit_ready(blit_ready),
         .buttons(buttons), .perf_ev(perf), .s1_reset(s1_reset),
-        // line 14, the buttons, is made in iodec.v; line 5 is free
+        // line 14, the buttons, is made in iodec.v; line 5 is the blitter's
         .irq_lines({rtc_irq, 1'b0, ext_irq[3], timer1_irq, ext_irq[2], kbd_irq, ext_irq[1],
-                    uart1_irq, ext_irq[0], uart_irq, 1'b0, eth_irq, timer0_irq, audio_irq,
+                    uart1_irq, ext_irq[0], uart_irq, blit_irq, eth_irq, timer0_irq, audio_irq,
                     frame_irq, line_irq}),
         .irq(irq), .irq_num(irq_num), .irq_live(irq_live), .irq_ack(irq_ack), .irq_ack_num(irq_ack_num)
     );
@@ -319,6 +337,38 @@ module computer #(
         .eth_ref_clk(eth_ref_clk), .eth_crs_dv(eth_crs_dv), .eth_rxd(eth_rxd),
         .eth_tx_en(eth_tx_en), .eth_txd(eth_txd), .eth_mdc(eth_mdc), .eth_mdio(eth_mdio)
     );
+
+    // ================================================================ the blitter
+    // FILL, COPY, COPY-KEY of rectangles in 0x780000 - 0x7FFFFF, at 0xFFFF_0D00.
+    // BLIT = 0 leaves it out (its registers read 0, no interrupt, no bursts).
+    generate
+        if (BLIT) begin : with_blit
+            blitter blit (
+                .clk(clk), .reset(reset),
+                .io_sel(blit_sel), .io_we(dev_we), .io_addr(dev_addr[4:2]),
+                .io_wdata(dev_wdata), .io_rdata(blit_rdata), .io_ready(blit_ready),
+                .irq(blit_irq),                                // line 5: vector 21
+                .flush(blit_flush), .wc_pending(wc_pending),
+                .breq(bmem_req), .bwe(bmem_we), .baddr(bmem_addr), .bcount(bmem_count),
+                .bword(vmem_word), .bvalid(bmem_valid), .back(bmem_ack),
+                .bwtake(bmem_take), .bwi(bmem_wi), .bwdata(bmem_wdata), .bwbe(bmem_be)
+            );
+        end else begin : no_blit
+            // the registers answer (reading 0), so a program finds it not there
+            reg ready_q = 1'b0;
+            always @(posedge clk) ready_q <= blit_sel & !ready_q;
+            assign blit_ready = ready_q;
+            assign blit_rdata = 32'h0;
+            assign blit_irq   = 1'b0;
+            assign blit_flush = 1'b0;
+            assign bmem_req   = 1'b0;
+            assign bmem_we    = 1'b0;
+            assign bmem_addr  = 19'h0;
+            assign bmem_count = 2'd0;
+            assign bmem_wdata = 32'h0;
+            assign bmem_be    = 4'h0;
+        end
+    endgenerate
 
     // ================================================================ the picture
     wire [9:0] x, y;

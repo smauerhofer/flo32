@@ -11,8 +11,9 @@
 //
 // So consecutive kilobytes sit in different banks.
 //
-// Two ports ask: the cache, for lines (read and write), and the video unit, for
-// bursts (read only).
+// Three ports ask: the cache, for lines (read and write), the video unit, for
+// bursts (read only), and the blitter (../display/blitter.v), for bursts of 1 or 2
+// units (read) and single units written with a byte mask (DQM).
 //
 // ---------------------------------------------------------------- the row burst
 // The video unit asks for vcount units of 16 bytes from vaddr on, all in the same
@@ -26,6 +27,16 @@
 // closes the row again on its own ("closed page"). Between accesses every bank is
 // idle, so a refresh can go in at any time.
 //
+// The blitter (2026-12-13):
+//   - a read: a row burst of bcount units (1 or 2), as the video unit's: its words
+//     come in vword with bvalid (not vvalid) at 1, and back in the tick of the last.
+//   - a write: one unit, as the cache's line, but its words come from the blitter as
+//     they go out: in each of the 4 ticks with bwtake at 1, bwi says which word (0 ..
+//     3), and the blitter puts it on bwdata, with bwbe, its bytes to write, in the
+//     same tick (into registers here, onto the pins in the next tick). A byte whose
+//     bit of bwbe is 0 is not written: DQM masks it. back comes as the cache's ack
+//     for a write (the last word is out after it).
+//
 // ---------------------------------------------------------------- refresh
 // One AUTO REFRESH every REFRESH_NS, 7.8 us by default: that is 8,192 in 64 ms, twice
 // what a 4K-refresh part needs. A refresh that is due goes ahead of a waiting request;
@@ -37,6 +48,8 @@
 //   1. a refresh that is due
 //   2. a read of the video unit (vreq)
 //   3. a request of the cache (req)
+//   4. a request of the blitter (breq): it waits behind the processor, which never
+//      waits behind it for more than one of its accesses (under 20 ticks)
 // An access under way is never cut short. A burst of the video unit lasts up to
 // about 4*64 + 8 ticks; meanwhile the cache waits. The video's data is due a whole
 // line of the screen later, so it never waits for long: at most one access of the
@@ -54,7 +67,8 @@
 //
 // The video unit does the same with vreq, vaddr and vcount, and gets its words in
 // vword (vvalid at 1, one a tick) and vack in the tick of the last word. It may raise
-// its next request in the tick after vack, as the cache may.
+// its next request in the tick after vack, as the cache may. The blitter the same
+// with breq, bwe, baddr and bcount, and back.
 //
 // ---------------------------------------------------------------- clocking
 // The SDRAM gets the inverted clock (O_sdram_clk = ~clk). Commands and write data
@@ -104,6 +118,18 @@ module sdram #(
     output reg  [31:0]  vword,
     output reg          vvalid,
     output reg          vack,
+
+    // The blitter: bursts of 1 or 2 units read, single units written (see above)
+    input  wire         breq,
+    input  wire         bwe,           // 1: a write of one unit
+    input  wire [22:4]  baddr,         // the (first) unit of 16 bytes
+    input  wire [1:0]   bcount,        // a read: units, 1 or 2, in baddr's kilobyte
+    output reg          bvalid,        // a read: vword is the blitter's next word
+    output reg          back,          // the end of its access, as ack
+    output wire         bwtake,        // a write: a word goes out in this tick ...
+    output wire [1:0]   bwi,           // ... this one of the unit (0 .. 3)
+    input  wire [31:0]  bwdata,        // ... the blitter's word bwi, in the same tick,
+    input  wire [3:0]   bwbe,          // ... and its bytes to write (1 = written)
 
     // The SDRAM (the names of the chip's internal pins)
     output wire         O_sdram_clk,
@@ -198,6 +224,7 @@ module sdram #(
     reg [15:0] t;            // ticks since the state's first command
     reg [15:0] t_last;       // the last tick of this access
     reg [1:0]  op;
+    reg        bsel;         // the access is the blitter's
     reg  [6:0] count;        // the burst's units of 16 bytes
     reg [2:0]  nref;         // refreshes of the power-up so far
     reg [5:0]  col;          // the line's column / 4
@@ -216,6 +243,17 @@ module sdram #(
     wire [15:0] burst_b    = T_RCD + RD_LAT + {vcount, 2'b00};
     wire [15:0] burst_c    = (burst_a > burst_b) ? burst_a : burst_b;
     wire [15:0] burst_last = ((burst_c > T_RC) ? burst_c : T_RC) - 1;
+    // ... and of the blitter's bursts of 1 and 2 units (constants)
+    localparam integer B1_A = T_RCD + 4 + T_RP,  B1_B = T_RCD + RD_LAT + 4;
+    localparam integer B1_C = (B1_A > B1_B) ? B1_A : B1_B;
+    localparam integer B1   = (B1_C > T_RC) ? B1_C : T_RC;
+    localparam integer B2_A = T_RCD + 8 + T_RP,  B2_B = T_RCD + RD_LAT + 8;
+    localparam integer B2_C = (B2_A > B2_B) ? B2_A : B2_B;
+    localparam integer B2   = (B2_C > T_RC) ? B2_C : T_RC;
+
+    // the blitter's write: the words of ticks tw 0 .. 3 come from it
+    assign bwtake = (state == S_ACCESS) & bsel & (op == OP_WRITE) & (tw < 4);
+    assign bwi    = tw[1:0];
     wire [31:0] wword = (tw[1:0] == 2'd0) ? wline[31:0]  : (tw[1:0] == 2'd1) ? wline[63:32] :
                         (tw[1:0] == 2'd2) ? wline[95:64] :                      wline[127:96];
 
@@ -232,6 +270,9 @@ module sdram #(
             ack         <= 1'b0;
             vack        <= 1'b0;
             vvalid      <= 1'b0;
+            back        <= 1'b0;
+            bvalid      <= 1'b0;
+            bsel        <= 1'b0;
             ref_pending <= 1'b0;
             ref_timer   <= T_REFI - 1;
         end else begin
@@ -239,6 +280,8 @@ module sdram #(
             ack  <= 1'b0;
             vack   <= 1'b0;
             vvalid <= 1'b0;
+            back   <= 1'b0;
+            bvalid <= 1'b0;
             t   <= t + 1'b1;
 
             case (state)
@@ -294,6 +337,7 @@ module sdram #(
                     col          <= vaddr[9:4];
                     count        <= vcount;
                     op           <= OP_BURST;
+                    bsel         <= 1'b0;
                     t_last       <= burst_last;
                     state        <= S_ACCESS;
                 end else if (req) begin
@@ -302,7 +346,18 @@ module sdram #(
                     O_sdram_addr <= addr[22:12];
                     col          <= addr[9:4];
                     op           <= we ? OP_WRITE : OP_READ;
+                    bsel         <= 1'b0;
                     t_last       <= we ? N_WRITE - 1 : N_READ - 1;
+                    state        <= S_ACCESS;
+                end else if (breq) begin
+                    cmd          <= CMD_ACTIVE;
+                    O_sdram_ba   <= baddr[11:10];
+                    O_sdram_addr <= baddr[22:12];
+                    col          <= baddr[9:4];
+                    count        <= {5'b00000, bcount};
+                    op           <= bwe ? OP_WRITE : OP_BURST;
+                    bsel         <= 1'b1;
+                    t_last       <= bwe ? N_WRITE - 1 : (bcount[1] ? B2 - 1 : B1 - 1);
                     state        <= S_ACCESS;
                 end
             end
@@ -325,20 +380,30 @@ module sdram #(
                 end
                 if (op == OP_BURST && tr < {count, 2'b00}) begin
                     vword  <= dq_rd;
-                    vvalid <= 1'b1;
-                    if (tr == {count, 2'b00} - 1'b1)
-                        vack <= 1'b1;
+                    vvalid <= ~bsel;
+                    bvalid <=  bsel;
+                    if (tr == {count, 2'b00} - 1'b1) begin
+                        vack <= ~bsel;
+                        back <=  bsel;
+                    end
                 end
 
-                // write: words 0-3 on the pins in ticks T_RCD .. T_RCD+3
+                // write: words 0-3 on the pins in ticks T_RCD .. T_RCD+3: the cache's
+                // line, or the blitter's words with their DQM (a write takes it in the
+                // same tick; outside a write it is 0, as reads need it 2 ticks early)
                 if (op == OP_WRITE && tw < 4) begin
-                    dq_out <= wword;
-                    dq_oe  <= 1'b1;
+                    dq_out      <= bsel ? bwdata : wword;
+                    dq_oe       <= 1'b1;
+                    O_sdram_dqm <= bsel ? ~bwbe : 4'b0000;
                 end
-                if (t == T_RCD + 3)
-                    dq_oe <= 1'b0;
-                if (op == OP_WRITE && t == T_RCD + 2)
-                    ack <= 1'b1;                          // wline is no longer needed
+                if (t == T_RCD + 3) begin
+                    dq_oe       <= 1'b0;
+                    O_sdram_dqm <= 4'b0000;
+                end
+                if (op == OP_WRITE && t == T_RCD + 2) begin
+                    ack  <= ~bsel;                        // wline is no longer needed
+                    back <=  bsel;
+                end
 
                 // read: words 0-3 sampled at the ends of ticks T_RCD+RD_LAT-1 ..
                 if (op == OP_READ && tr < 4) case (tr[1:0])

@@ -7,7 +7,9 @@
 //                 (sdram.v) under it, which also serves the video unit
 //
 //   and the ports to the outside: the I/O range (to the I/O devices), the video
-//   port (row bursts straight from the SDRAM, ahead of the cache) and the SDRAM pins.
+//   port (row bursts straight from the SDRAM, ahead of the cache), the blitter's port
+//   (bursts read and written, after the cache; ../../display/blitter.v) and the SDRAM
+//   pins.
 //
 // ---------------------------------------------------------------- the address map
 //   0x0000_0000 - 0x007F_FFFF   SDRAM, 8 MB, through the cache
@@ -81,6 +83,20 @@ module memsys #(
     output wire         vid_valid,
     output wire         vid_ack,
 
+    // ---- the blitter: bursts read and written in the SDRAM (see cache.v, sdram.v)
+    input  wire         blit_req,
+    input  wire         blit_we,
+    input  wire [22:4]  blit_addr,
+    input  wire [1:0]   blit_count,
+    output wire         blit_valid,     // its words read come in vid_word
+    output wire         blit_ack,
+    output wire         blit_take,
+    output wire [1:0]   blit_wi,
+    input  wire [31:0]  blit_wdata,
+    input  wire [3:0]   blit_be,
+    input  wire         blit_flush,
+    output wire         wc_pending,
+
     // ---- the SDRAM
     output wire         O_sdram_clk,
     output wire         O_sdram_cke,
@@ -128,6 +144,10 @@ module memsys #(
         .hint_addr(c_hint),
         .vid_req(vid_req), .vid_addr(vid_addr), .vid_count(vid_count),
         .vid_word(vid_word), .vid_valid(vid_valid), .vid_ack(vid_ack),
+        .blit_req(blit_req), .blit_we(blit_we), .blit_addr(blit_addr),
+        .blit_count(blit_count), .blit_valid(blit_valid), .blit_ack(blit_ack),
+        .blit_take(blit_take), .blit_wi(blit_wi), .blit_wdata(blit_wdata),
+        .blit_be(blit_be), .blit_flush(blit_flush), .wc_pending(wc_pending),
         .O_sdram_clk(O_sdram_clk), .O_sdram_cke(O_sdram_cke), .O_sdram_cs_n(O_sdram_cs_n),
         .O_sdram_ras_n(O_sdram_ras_n), .O_sdram_cas_n(O_sdram_cas_n),
         .O_sdram_wen_n(O_sdram_wen_n), .O_sdram_dqm(O_sdram_dqm),

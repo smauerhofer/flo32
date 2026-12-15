@@ -17,6 +17,9 @@
 #                   LUTs, which the nearly full chip may not have; without them, the
 #                   default, their registers read 0). Make clean first when switching,
 #                   so it is synthesized again
+#   make board BLIT=0
+#                   the same without the blitter (../display/blitter.v: its registers
+#                   read 0, no interrupt). Make clean first when switching
 #   make board SEED=3
 #                   the same with another seed of the placer (nextpnr --seed): the
 #                   same design places differently, and cpu_clk's maximum moves by
@@ -66,6 +69,7 @@ CPU_PLL ?= 0
 RD_LAT  ?= 3
 RD_NEG  ?= 1
 PERF    ?= 0
+BLIT    ?= 1
 # the placer's seed (make board SEED=n; empty: nextpnr's own), and the ones make seeds tries
 SEED    ?=
 SEEDS   ?= 1 2 3 4
@@ -100,7 +104,7 @@ MEM = ../cpu/stage4/memsys.v ../cpu/stage4/membus.v ../cpu/stage4/bram.v \
 DEV = iodec.v ../uart/uart.v ../uart/uart_rx.v ../uart/uart_tx.v ../uart/fifo.v \
       ../sdcard/sdcard.v ../audio/audio.v ../keyboard/keyboard.v ../timer/timer.v ../rtc/i2c.v \
       ../extint/extint.v \
-      ../display/video.v ../display/sprites.v raster.v tmds.v hdmi.v \
+      ../display/video.v ../display/sprites.v ../display/blitter.v raster.v tmds.v hdmi.v \
       ../net/eth.v ../net/rmii_rx.v ../net/rmii_tx.v ../net/crc32.v
 COMPUTER = computer.v $(CPU) $(MEM) $(DEV)
 BOARD    = top.v pll.v serializer.v $(COMPUTER)
@@ -161,7 +165,7 @@ board: $(BUILD)/top.fs
 # find legal placement"). Without them: 77 % of the LUTs, and it places and routes.
 $(BUILD)/top.json: $(BOARD) $(DATA)
 	cd $(BUILD) && yosys -q -l synth.log -p "read_verilog $(addprefix ../,$(BOARD)); \
-		chparam -set PERF $(PERF) computer; \
+		chparam -set PERF $(PERF) -set BLIT $(BLIT) computer; \
 		chparam -set CPU_MHZ $(CPU_MHZ) -set CPU_PLL $(CPU_PLL) \
 			-set RD_LAT $(RD_LAT) -set RD_NEG $(RD_NEG) top; \
 		synth_gowin -top top -nowidelut -json top.json"

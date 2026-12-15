@@ -57,13 +57,29 @@
 //   - a write hit there:   cpu_ready as any hit, 1 tick after cpu_sel; if another
 //                          line is pending, it goes out first (about 8 ticks more)
 //   - a write miss there:  the pending line out, the line read, then as a hit
-// Reads there are as anywhere else. By default the region is the top 512 KB,
-// 0x780000 - 0x7FFFFF, where the video unit's screen goes (326,400 bytes).
-// Set WT_FROM > WT_TO for no such region.
+// By default the region is the top 512 KB, 0x780000 - 0x7FFFFF, where the video
+// unit's screen goes (326,400 bytes). Set WT_FROM > WT_TO for no such region.
+//
+// The region is not read from the cache (2026-12-13, for the blitter): the blitter
+// (../display/blitter.v) writes the SDRAM there behind the cache's back, so a line
+// of the region in the cache may be old. An access there hits only the pending line
+// (wc_same), or the line just brought in for this access (filled_q); any other is a
+// miss, and the line is read again from the SDRAM (it is clean: nothing to write
+// back). So a write to a new line of the region costs a burst read and, later, a
+// burst write, as before for a line not in the cache; a read of the region a burst
+// read each (except of the pending line). The video unit and the blitter read the
+// SDRAM.
+//   blit_flush: the blitter is about to start; the pending line goes out at once (as
+//               when its time is up), and wc_pending says when it is out.
 //
 // The pending line is always in the cache too, the same: it is clean there, so it is
 // never written back on its own, and it cannot be thrown out (that takes a miss, and a
 // miss writes the pending line first). So reads of it, and fetches, see the new bytes.
+//
+// ---------------------------------------------------------------- the blitter's port
+// blit_* go straight through to the SDRAM controller's blitter port (its breq, ...):
+// reads of 1 or 2 units and single units written, after the cache's own accesses.
+// See sdram.v.
 //
 // ---------------------------------------------------------------- the video port
 // vid_req, vid_addr, vid_count, vid_word, vid_valid and vid_ack go straight through to
@@ -139,6 +155,20 @@ module cache #(
     output wire         vid_valid,
     output wire         vid_ack,
 
+    // The blitter: row bursts, read and written, on clk (see sdram.v), and the pending line
+    input  wire         blit_req,
+    input  wire         blit_we,
+    input  wire [22:4]  blit_addr,
+    input  wire [1:0]   blit_count,
+    output wire         blit_valid,     // its words read come in vid_word
+    output wire         blit_ack,
+    output wire         blit_take,
+    output wire [1:0]   blit_wi,
+    input  wire [31:0]  blit_wdata,
+    input  wire [3:0]   blit_be,
+    input  wire         blit_flush,     // the pending line out now
+    output wire         wc_pending,     // a line of the region waits in the buffer
+
     // The SDRAM
     output wire        O_sdram_clk,
     output wire        O_sdram_cke,
@@ -174,6 +204,9 @@ module cache #(
         .wline(evict_line), .rline(mem_rline), .ack(mem_ack),
         .vreq(vid_req), .vaddr(vid_addr), .vcount(vid_count),
         .vword(vid_word), .vvalid(vid_valid), .vack(vid_ack),
+        .breq(blit_req), .bwe(blit_we), .baddr(blit_addr), .bcount(blit_count),
+        .bvalid(blit_valid), .back(blit_ack), .bwtake(blit_take), .bwi(blit_wi),
+        .bwdata(blit_wdata), .bwbe(blit_be),
         .O_sdram_clk(O_sdram_clk),     .O_sdram_cke(O_sdram_cke),
         .O_sdram_cs_n(O_sdram_cs_n),   .O_sdram_ras_n(O_sdram_ras_n),
         .O_sdram_cas_n(O_sdram_cas_n), .O_sdram_wen_n(O_sdram_wen_n),
@@ -218,8 +251,6 @@ module cache #(
     wire [TAG_BITS-1:0] tag_c   = addr_q[22:INDEX_BITS+4];
     wire                through = through_q;
 
-    wire                hit     = q_valid & (q_tag == tag_c);
-
     // ---- the write-combining buffer: one line of the region, pending (see above)
     reg         wc_valid;
     reg [22:4]  wc_addr;
@@ -227,7 +258,13 @@ module cache #(
     reg [9:0]   wc_timer;              // ticks left until it must go out
     wire        wc_same  = wc_valid & (wc_addr == addr_q);
     wire        wc_other = wc_valid & ~wc_same;
-    wire        wc_due   = wc_valid & (wc_timer == 0);
+    wire        wc_due   = wc_valid & ((wc_timer == 0) | blit_flush);
+    assign      wc_pending = wc_valid;
+
+    // a hit: in the region only the pending line, or the line just filled for this
+    // access (filled_q2: S_FILL brought it in; see above)
+    reg                 filled_q2;
+    wire                hit     = q_valid & (q_tag == tag_c) & (~through | wc_same | filled_q2);
 
     // A write hit in the region that must wait for the pending line of another
     wire        wt_wait  = we_q & through & wc_other;
@@ -268,8 +305,10 @@ module cache #(
     wire [TAG_BITS+1:0]  e_word = rd_wr_q ? wd_q : tag_q;
     wire [TAG_BITS-1:0]  e_tag  = e_word[TAG_BITS-1:0];
     wire                 e_ok   = (rd_q == index);
-    wire                 e_hit  = filled_q | (e_ok & e_word[TAG_BITS+1] & (e_tag == tag));
-    wire                 e_wtw  = cpu_we & through_now & wc_valid & (wc_addr != cpu_addr[22:4]);
+    wire                 e_same = wc_valid & (wc_addr == cpu_addr[22:4]);   // the pending line
+    wire                 e_hit  = filled_q | (e_ok & e_word[TAG_BITS+1] & (e_tag == tag) &
+                                              (~through_now | e_same));
+    wire                 e_wtw  = cpu_we & through_now & wc_valid & ~e_same;
     wire                 start  = (state == S_IDLE) & cpu_sel & ~wc_due;   // S_CHECK next
     // S_CHECK with the hit not known early: go back to S_IDLE, read the own line
     wire                 retry  = (state == S_CHECK) & cpu_sel & ~hit_q;
@@ -334,6 +373,7 @@ module cache #(
         hit_q    <= start & e_hit;
         wtw_q    <= start & e_wtw;
         filled_q <= (state == S_FILL) & mem_ack;
+        filled_q2 <= filled_q;
     end
 
     // ---- the states

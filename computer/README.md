@@ -89,7 +89,7 @@ the answer).
 
 | address | what |
 |---|---|
-| `0000_0000 - 007F_FFFF` | SDRAM, 8 MB (through the cache; `0078_0000 - 007F_FFFF` write-through: the screen) |
+| `0000_0000 - 007F_FFFF` | SDRAM, 8 MB (through the cache; `0078_0000 - 007F_FFFF` write-through and never read from the cache: the screen, where the blitter works) |
 | `0000_0000 - 0000_03FF` | the operating system's vector table (VEC after the boot loader): entry n at 4n |
 | `0078_0000` | the screen's text: 60 rows of 80 words (code, font + BLINK << 7 + FLASH << 6, paper, ink); the code is the character, Latin-1 in font 0, a PET screen code in fonts 1 and 2 (see the fonts) |
 | `0079_0000` | the screen's pixels: 480 lines of 640 bytes |
@@ -114,6 +114,7 @@ the answer).
 | `FFFF_0A00` | the four interrupt inputs on LED0 .. LED3's pins: +0 PINS, +4 FLAGS, +8 CTRL (`../extint/extint.v`; see below) |
 | `FFFF_0B00` | microSD: +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE (`../sdcard/sdcard.v`) |
 | `FFFF_0C00` | performance counters: +0 CTRL (bit 0 RUN, write bit 1 = clear), +4 TICKS, +8 STEPS, +12 MEMWAIT, +16 LUWAIT, +20 EMPTY, +24 JUMPS, +28 LOADS, +32 STORES, +36 FORWARDS, +40 SBWAIT (`../cpu/perf.v`, in `iodec.v`) |
+| `FFFF_0D00` | the blitter: +0 SRC, +4 DST, +8 SIZE (bits 9..0 WIDTH, 25..16 HEIGHT), +12 STRIDE (bits 15..0 SSTRIDE, 31..16 DSTRIDE), +16 COLOUR, +20 CMD (write: start; bits 1..0 0 FILL, 1 COPY, 2 COPY-KEY; bit 2 IE), +24 ACK (write: clear DONE); a read of any: STATUS (bit 0 BUSY, 1 DONE, 2 IE, 3 always 1) (`../display/blitter.v`; see below) |
 | `FFFF_1000 - FFFF_17FF` | Ethernet's receive window: the oldest frame kept, its status word at `1000`, the frame from `1004` (read only) |
 | `FFFF_1800 - FFFF_1FFF` | Ethernet's send window: the frame to send next (write only) |
 | `FFFF_2000 - FFFF_2FFF` | the sound's sample memory (write only), 512 samples a bank: stereo, bank 0 at `2000`, bank 1 at `2800`, a stereo sample a word (32-bit stores); mono, bank 0 at `2000`, bank 1 at `2400`, two to a word |
@@ -268,7 +269,7 @@ still asks (see `../cpu/cpu.md`, the interrupt controller):
 | 2 | 18 | the sound | fill the bank, write READY, clear DONE |
 | 3 | 19 | timer 0, the fast one | write CTRL with F (bit 8, and OVR bit 9) set |
 | 4 | 20 | Ethernet | take the frames (read the window, RXNEXT) until RXAVAIL is 0 (RXIE); write 4 to STATUS (TXDONE, TXIE) |
-| 5 | 21 | free | |
+| 5 | 21 | the blitter: done (IE) | write ACK (+24) |
 | 6 | 22 | the serial port (USB-C) | read the bytes (RXIE), or fill the queue (TXIE) |
 | 7 | 23 | interrupt input 0 (pin 15) | write 1 to FLAGS bit 0 |
 | 8 | 24 | the second serial port (pins 20, 26) | the same as line 6, its own registers |
@@ -312,6 +313,37 @@ sprite 0 in front. The sprite table is copied to the screen in line 522 (unless 
 so a frame shows one table. Collisions sprite-sprite and sprite-background are
 collected in SS_COLL and SB_COLL. In FORTH: `SPRITE`, `SPRITE-XY`, `PATTERN`, `GRAB`,
 `COLLISIONS`, ...; the mouse's pointer is sprite 0 (`MOUSE-ON`).
+
+## The blitter
+
+The blitter (`../display/blitter.v`, 2026-12-15) fills and copies rectangles of bytes
+in the screen's region, `0078_0000 - 007F_FFFF`, by itself, while the processor goes on:
+
+| CMD | operation | speed at 42 MHz, roughly |
+|---|---|---|
+| 0 | FILL: every byte from COLOUR (byte k of each aligned word: byte k of COLOUR) | 75 MB/s: the whole screen in 4 ms |
+| 1 | COPY: SRC to DST, from and to any bytes; overlapping only with DST below SRC | 27 MB/s: a 16 x 16 tile in 15 us |
+| 2 | COPY-KEY: the same, but a source byte 0 is not written (transparent, as a sprite's pixel 0) | the same |
+
+A rectangle is HEIGHT rows (1 .. 1023) of WIDTH bytes (1 .. 1023), the destination's
+rows DSTRIDE bytes apart, the source's SSTRIDE. Only the low 19 bits of SRC and DST
+count. Its accesses to the SDRAM go after the processor's (`../cache/sdram.v`): the
+processor waits at most one of them, under 20 ticks. A write to CMD while BUSY is
+ignored, so are writes to the other registers; DONE stays until ACK or the next start,
+and interrupts on line 5 while IE is set. The kernel leaves line 5 masked: FORTH polls
+BUSY (`BLIT-WAIT`, `../forth/README.md`).
+
+What the processor sees: the region is never read from the cache (`../cache/cache.v`),
+so a read after a blit sees what the blitter wrote; before it starts, the blitter lets
+the cache write its pending line of the region (the write-combining buffer) out, so it
+copies what the processor wrote. While it works, the processor must not write the
+bytes it works on; anything else of the region it may read and write.
+
+The free part of the region after the pixels, `007D_B000 - 007F_FFFF`, is the place
+for tiles and pictures off the screen (`SPARE-RAM` in FORTH, `../forth/memory.md`).
+
+`make board BLIT=0` leaves the blitter out: its registers read 0 (STATUS bit 3, "it is
+there", too), line 5 stays quiet.
 
 ## The buttons
 

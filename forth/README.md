@@ -168,6 +168,7 @@ pins are the interrupt inputs).
 | terminal | `EMIT KEY KEY? EKEY TYPE CR SPACE SPACES PAGE AT-XY ACCEPT` (and `(EMIT) (KEY)`, the vectors' defaults) |
 | keys (`EKEY`) | `K-UP K-DOWN K-RIGHT K-LEFT K-HOME K-END K-INSERT K-DELETE K-PRIOR K-NEXT K-F1` (Fn is `K-F1 n + 1-`) |
 | text and graphics (COMPUTER) | `TEXT-WINDOW TEXT-WINDOW@ CLS CLG T-ROW G-ROW T-COL G-COL T-XY G-XY TEXT GRAPHIC T-WINDOW T! COLOURS BLINK -BLINK BLINK-RATE P! P@ P-HLINE P-VLINE P-LINE P-RECT G-RECT SCREEN-SAVE SCREEN-RESTORE` |
+| the blitter (COMPUTER) | `BLIT? BLIT-WAIT BFILL BLIT BLIT-KEY SPARE-RAM BLIT-ROW BLIT-IO` (and `(BLIT) (BLIT-ROW) (BLIT-UP)`) |
 | sprites (COMPUTER) | `SPRITE SPRITE-XY SPRITE-XY@ SPRITE-PATTERN SPRITE-ON SPRITE-OFF SPRITE-SET SPRITE-CLEAR SPRITE-LOOK! SPRITE-LOOK@ SPRITES-OFF SPRITES-HOLD SPRITES-SHOW S-ON S-HFLIP S-VFLIP S-X2 S-Y2 PATTERN PATTERN! PATTERN-FILL PATTERN-PIXEL! GRAB COLLISIONS SPRITES-OVER? FRAME-WAIT SPRITE-RAM SPRITE-IO PATTERN-RAM` |
 | the mouse (COMPUTER) | `MOUSE-ON MOUSE-OFF MOUSE-SHOW MOUSE-HIDE MOUSE@ MOUSE-X MOUSE-Y MOUSE-XY! MOUSE-CELL MOUSE-BUTTONS MOUSE-BUTTON? MOUSE-CLICK? MOUSE-WHEEL MOUSE-POINTER MOUSE-ARROW MOUSE-HOT` |
 | numbers out | `HOLD <# # #S #> SIGN . U. .R U.R ? .S DUMP` |
@@ -212,12 +213,32 @@ y 0 .. 479, one byte each, a colour of the palette. What lies outside is left ou
 | `P-VLINE` | ( x y0 y1 colour -- ) | a vertical line |
 | `P-LINE` | ( x0 y0 x1 y1 colour -- ) | any line (Bresenham) |
 | `P-RECT` | ( x y w h colour -- ) | a rectangle's outline: x y its top left corner, w h its size |
-| `G-RECT` | ( x y w h colour -- ) | a filled rectangle (a row at a time with `FILL`) |
+| `G-RECT` | ( x y w h colour -- ) | a filled rectangle (by the blitter, waited for; without one, a row at a time with `FILL`) |
 
     > 50 10 T-WINDOW  CLG                       // text in rows 50 .. 59, graphics above
     > 0 0 639 399 82 P-LINE  0 639 200 15 P-HLINE
     > 'A' 0 0 82 0 T!                            // in row 0, which shows pixels now
     > 0 T-ROW                                    // ... so make it text
+
+**The blitter** (`../display/blitter.v`, `../computer/README.md`) fills and copies
+rectangles of bytes in the screen's region by itself: a rectangle is w bytes wide
+(1 .. 1023), h rows high (1 .. 1023), its rows stride bytes apart (640 for the pixels,
+320 for the text, a picture's width in `SPARE-RAM`). `BFILL BLIT BLIT-KEY` wait until
+it has finished the one before, start it and go on at once: `BLIT-WAIT` before the
+processor writes the bytes it works on.
+
+| word | stack | what |
+|---|---|---|
+| `BLIT?` | ( -- f ) | the blitter is there (not with `make board BLIT=0`) |
+| `BLIT-WAIT` | ( -- ) | wait until it has finished (`PAUSE` meanwhile) |
+| `BFILL` | ( a w h stride x -- ) | fill the rectangle at a with the pattern x: byte k of each aligned word gets byte k of x (a pixel colour c: `c $01010101 *`; a text cell: the cell) |
+| `BLIT` | ( src dst w h sstride dstride -- ) | copy the rectangle at src to dst, from and to any bytes; dst above src and inside it (scrolling down or right): a row at a time from the last, waited for (the same stride then) |
+| `BLIT-KEY` | ( src dst w h sstride dstride -- ) | the same, but the bytes 0 of src are transparent; src and dst must not overlap |
+| `SPARE-RAM` | ( -- a ) | `$7DB000`: the region's free 147 KB after the pixels, for tiles and pictures |
+
+    > SPARE-RAM 16 16 16 7 $01010101 * BFILL     // a 16 x 16 tile of colour 7, 16 bytes a row
+    > SPARE-RAM PIXEL-RAM 100 640 * + 50 + 16 16 16 640 BLIT   // onto the screen at 50 100
+    > PIXEL-RAM 640 + PIXEL-RAM 640 479 640 640 BLIT          // the pixels up a line
 
 `SD-INFO` says what the card is:
 
