@@ -1,7 +1,7 @@
 # flo32 CPU
 
 A 32-bit pipelined processor for the Tang Nano 20K, in front of the cache in
-`flo32/cache` (8 MB SDRAM, 16-byte lines).
+`flo32/cache` (8 MB SDRAM; 8 KB, 2-way set-associative, 16-byte lines).
 
 ## Address map
 
@@ -129,7 +129,8 @@ The block RAM's base and size are parameters of `stage4/membus.v`.
 | 4     | memory access    | `stage4` | done, tested |
 | 5     | writeback        | `stage5` | done, tested |
 
-- **Fetch:** reads lines into the instruction buffer, keeps the PC, hands decode one
+- **Fetch:** reads lines into the instruction buffer (and the next line into the
+  prefetch buffer), keeps the PC, hands decode one
   instruction per tick (or an INTR / EXC it makes itself: an interrupt, an exception).
 - **Decode:** splits the instruction into its fields and reads the registers. Most
   instructions are one pass through the pipeline; ROT and DROT are issued as two
@@ -182,6 +183,19 @@ The block RAM's base and size are parameters of `stage4/membus.v`.
   to the opcode's own address) makes the next instruction into `f_*` `EXC
   redirect_exc_n` (before any interrupt), with `f_pc` = the failing instruction.
 - Loads a whole cache line into a 16-byte instruction buffer (IB).
+- **The prefetch buffer** (PB, 2026-12-15): while the PC is in the IB's line and the
+  line port is free, fetch reads the next line (IB + 1) into a second 16-byte buffer.
+  When the PC steps over the end of the IB's line, the IB takes the PB's line at that
+  very edge: straight-line code goes from line to line without a gap (before: about
+  3 ticks for a cache hit, more for a miss or a busy bus). No prefetch from the I/O
+  range; a redirect empties the PB (a prefetch under way is finished and thrown
+  away), so a jump to new code reads it again as before. `next_line` (the IB's + 1
+  while the PC is in the IB, else the PC's) is the bus's guess of fetch's next line
+  for the cache's early tag (`cpu.v` `line_next`, `membus.v` `f_next_addr`).
+  Prefetches use the bus while stage 4 does not; an access under way is not broken
+  off, so a load that comes during a prefetch waits for it.
+  `PREFETCH` = 0 leaves the PB out (`computer.v`: 0 since 2026-12-15, the chip is
+  full; see Timing).
 - Gives decode `f_pc`, `f_instr` (4 bytes from the PC, 0 past the end of the line)
   and `f_len`, one instruction per tick while the PC stays in the IB's line.
 - `stall` from decode holds the outputs; `redirect`/`redirect_pc` from a later stage
@@ -190,8 +204,8 @@ The block RAM's base and size are parameters of `stage4/membus.v`.
   128 bits, byte k of the line in bits 8k+7..8k.
 
 Files: `pc.v`, `irq_sequence.v`, `fetch.v`. Tests: `stage1/pc_tb.v` and `stage1/fetch_tb.v`, run with `make test` in `stage1`. With a memory
-of 1..8 ticks latency it runs at about 0.46 instructions per tick, because every new
-line costs a fill.
+of 1..8 ticks latency it ran at about 0.46 instructions per tick before the PB,
+because every new line cost a fill.
 
 ### Stage 2: the decoder (`stage2/decode.v`)
 
@@ -734,6 +748,12 @@ against a reference running one instruction at a time.
   tick; a store does not stall while the buffer is free. The cache's tag is read a
   tick early, for the access the bus guesses comes next (`c_hint`); a wrong guess
   adds 2 ticks (see Timing).
+- The cache (2026-12-15: 2-way set-associative, 256 sets of 2 lines, LRU; before:
+  direct-mapped, 512 lines) is still 8 KB in 5 block RAMs: both ways' data in one
+  512 x 128 RAM, the way read picked by the early tag; the two tags and the LRU bit
+  of a set in one 27-bit word. Addresses equal mod 4 KB share a set; the FORTH
+  memory map keeps its busiest parts in sets of their own (`../forth/memory.md`).
+  A miss on a dirty line costs a tick more than before (the old line is read first).
 
 - `memsys.v` is the memory system that stage 4 and fetch reach: the bus (with the
   block RAM) and the cache with the SDRAM controller under it, on the SDRAM range;
@@ -965,6 +985,23 @@ needed. Its read mux as an AND-OR instead of ?: came out bigger (822 -> 874): ke
 Tried and dropped: `synth_gowin` without
 `-nowidelut` (wide muxes into the MUX2_LUT5 .. 8 cells) makes it bigger, 16,264 LUTs
 instead of 13,980.
+
+**2026-12-15, the 2-way cache and the prefetch buffer.** Sizes with yosys 0.33 alone
+(`synth_gowin -nowidelut`, not the Windows build): the cache 1,035 -> 1,162 LUT
+(+127), ALU 231 -> 230, block RAMs 5 -> 5 (with `no_rw_check` on both RAMs: without
+it yosys adds a bypass, a register and a mux, for each of the 128 + 27 bits); fetch
+440 -> 695 LUT (+255, mostly the IB's 128-bit choice of the line port or the PB) and
+ALU 35 -> 68 (the IB + 1 and the line end). About +415 LUT + ALU together, with about
+830 free before (19,906 of 20,736): the placer may not find room. A new path: the
+early tag word -> one 11-bit compare -> the data RAM's read address (a block RAM's
+setup, not the stall network). To be checked on the Windows build: fill, `cpu_clk`.
+The Windows build with both did not place: LUT4 17,593 + ALU 2,718 = 20,311 of 20,736
+(98 %). So the PB is a parameter, `PREFETCH` (`computer.v` -> `cpu.v` -> `fetch.v`),
+0 in `computer.v` for now: fetch is then exactly as before (yosys: the same LUTs and
+ALU), and the 2-way cache and the new memory map go in alone. That placed (16:50): LUT4
+17,310 + ALU 2,650 = 19,960 of 20,736 (96.3 %; before the 2-way cache 19,906, so it
+costs about 54 cells on the real build), BSRAM 40 of 46 (unchanged), DFF 7,438;
+`cpu_clk` routed at 56.04 MHz (before 53.77 MHz).
 
 **2026-12-12, a placement that broke the SD card** (`../sdcard/sdcard.v`). The
 bitstream of 11:40 (nextpnr PASS, `cpu_clk` 58.00 MHz routed) booted from the card

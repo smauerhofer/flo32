@@ -10,7 +10,9 @@
 // It has two ports to the memory system (stage4/memsys.v), both with the cache's
 // handshake (sel and the rest held until ready):
 //
-//   line_*   fetch reads 16-byte lines of code
+//   line_*   fetch reads 16-byte lines of code (line_next: the one it will most likely
+//            read next, a guess for the cache's early tag; fetch prefetches the line
+//            after the one it runs in, stage1/fetch.v)
 //   data_*   memory access reads and writes bytes, halfwords and words (memsys's d_*)
 //
 // and the interrupt request: irq = 1 while a device wants an interrupt, irq_num its
@@ -26,7 +28,8 @@
 
 module cpu #(
     parameter [31:0] RESET_PC  = 32'hF000_0000,
-    parameter [31:0] VEC_RESET = RESET_PC
+    parameter [31:0] VEC_RESET = RESET_PC,
+    parameter        PREFETCH  = 1          // fetch's prefetch buffer: 0 = left out
 ) (
     input  wire         clk,
     input  wire         reset,          // synchronous, active high
@@ -41,6 +44,7 @@ module cpu #(
     output wire [31:4]  line_addr,
     input  wire [127:0] line_data,
     input  wire         line_ready,
+    output wire [31:4]  line_next,      // the line fetch will most likely read next (a guess)
 
     // ---- memory access: data
     output wire         data_sel,
@@ -87,7 +91,7 @@ module cpu #(
     wire [31:0]  redirect_pc;
     wire [7:0]   redirect_exc_n;
 
-    fetch #(.RESET_PC(RESET_PC)) fe (
+    fetch #(.RESET_PC(RESET_PC), .PREFETCH(PREFETCH)) fe (
         .clk(clk), .reset(reset),
         .redirect(redirect), .redirect_pc(redirect_pc),
         .redirect_exc(redirect_exc), .redirect_exc_n(redirect_exc_n),
@@ -95,7 +99,7 @@ module cpu #(
         .stall(stall), .f_valid(f_valid), .f_pc(f_pc), .f_instr(f_instr), .f_len(f_len),
         .f_inject(f_inject), .f_next_instr(f_next_instr), .f_load(f_load),
         .line_sel(line_sel), .line_addr(line_addr), .line_data(line_data),
-        .line_ready(line_ready), .pc(pc)
+        .line_ready(line_ready), .next_line(line_next), .pc(pc)
     );
 
 

@@ -1,7 +1,7 @@
 # The flo32 computer on the Tang Nano 20K
 
-The whole computer: the processor (`../cpu`), its memory (block RAM, cache, the 8 MB
-SDRAM inside the chip), a serial port, the microSD card, the SPI flash, the sound (the
+The whole computer: the processor (`../cpu`), its memory (block RAM, an 8 KB 2-way
+cache, the 8 MB SDRAM inside the chip), a serial port, the microSD card, the SPI flash, the sound (the
 board's MAX98357A and a speaker), a USB keyboard and mouse (through a CH9350L module)
 and the picture (HDMI, 640 x 480), with a boot loader that loads the operating system
 (FORTH, `../forth`).
@@ -394,7 +394,8 @@ the address space, no banking.
 46), and the design no longer placed (nextpnr: "Unable to find legal placement").
 (2026-12-13: the boot RAM went from 8 KB in 4 block RAMs to 4 KB in 2; 2026-12-15:
 the sprites' patterns from 64 in 8 block RAMs to 32 in 4. So 40 of 46 are used now;
-the six free ones are meant for the blitter.)
+the six free ones are meant for the blitter; the 2-way cache of 2026-12-15 needs
+none of them: it is in the same 5 block RAMs as before.)
 
 CTRL bit 0 switches the amplifier on, bit 2 plays the banks. When a bank has been
 played to its end, its DONE bit in BSTATUS goes to 1 and, with CTRL bit 3 (BIE), the

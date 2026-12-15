@@ -83,7 +83,8 @@ pins are the interrupt inputs).
   (`dictionary.md`); the compiler keeps the line rule.
 - **The stacks**: T, S and R are registers; the hardware checks both stacks against
   their limits, so an underflow or overflow is an ordinary `THROW` (-4, -3, -6, -5),
-  even in the middle of a word. OPERATOR has 4096 cells of each.
+  even in the middle of a word. OPERATOR has 4096 cells of parameter stack and 3840
+  of return stack.
 - **Input**: one queue of 1 KB that the serial port's interrupt (vector 22) and the
   keyboard's (vector 26: USB key codes to characters, the **US layout**, Shift, Caps
   Lock, Ctrl; Num Lock, Caps Lock and Scroll Lock light their LEDs, Num Lock on after

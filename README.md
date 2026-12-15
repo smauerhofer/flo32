@@ -2,7 +2,7 @@
 
 A 32-bit computer of my own, in Verilog, for one small FPGA board: the Sipeed Tang Nano 20K.
 
-The processor is new: a pipelined 32-bit CPU with 1 to 4 byte opcodes, 32 registers and a stack machine's T, S and R, made for FORTH, C and LISP. Around it: the board's 8 MB SDRAM behind a cache, an HDMI picture of 640 x 480, a USB keyboard and mouse, sound (the speaker, the HDMI cable or both), a serial port, the microSD card and the SPI flash. After the boot loader, the computer is a FORTH machine that takes its words from the keyboard or the serial port alike.
+The processor is new: a pipelined 32-bit CPU with 1 to 4 byte opcodes, 32 registers and a stack machine's T, S and R, made for FORTH, C and LISP. Around it: the board's 8 MB SDRAM behind an 8 KB 2-way cache, an HDMI picture of 640 x 480, a USB keyboard and mouse, sound (the speaker, the HDMI cable or both), a serial port, the microSD card and the SPI flash. After the boot loader, the computer is a FORTH machine that takes its words from the keyboard or the serial port alike.
 
 It grew out of the book and video series *Our Own 6502, Gate by Gate* by Yves Robert, and reuses some of its code (below).
 
@@ -36,7 +36,7 @@ scheme> (map (lambda (n) (bit-count n)) '(7 255 1023))
 | Folder | What |
 |---|---|
 | `cpu` | The processor: one folder per pipeline stage (`stage1` fetch ... `stage5`), the interrupt controller, the instruction set (`isa.md`) and its design (`cpu.md`) |
-| `cache` | The cache and the SDRAM controller, with a model of the SDRAM |
+| `cache` | The cache (8 KB, 2-way set-associative) and the SDRAM controller, with a model of the SDRAM |
 | `decode` | The instruction decoder |
 | `display` | The video unit: 80 x 60 cells, each 8 x 8 block text or 8-bit graphics, a 256-colour palette, eight fonts (four free), lines read from the SDRAM in bursts; 32 sprites; the blitter (fills and copies rectangles in the SDRAM by itself) |
 | `keyboard` | USB keyboard and mouse through a CH9350 module, both ways (the LEDs go back to the keyboard) |

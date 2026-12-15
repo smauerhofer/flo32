@@ -24,6 +24,24 @@
 // The assembler must make that harmless: an instruction may only cross the end of a
 // line if the bytes it puts into the next line are 0 (else pad with NOPs first).
 //
+// ---------------------------------------------------------------- the prefetch buffer
+// (2026-12-15) A second line buffer, the PB, holds the line after the IB's: while the
+// PC is in the IB's line and the line port is free, fetch reads IB + 1 into the PB
+// (line_pf = 1 for that fill). When the PC steps over the end of the IB's line, the
+// IB takes the PB's line at that very edge, so straight-line code runs on without a
+// gap (with no PB yet it takes it a tick later, or fills as before). The PB holds no
+// line of the I/O range (no read there that the program did not ask for) and nothing
+// after a redirect: a redirect empties it, and a prefetch going on at the time is
+// finished (the handshake does not allow giving up) and thrown away. So, as before, a
+// jump or a call to new code reads it again (unless it is in the IB's own line).
+// A demand fill (the PC in neither buffer) empties the PB too.
+// PREFETCH = 0 leaves it out: fetch is then as before (one line, the IB), and
+// next_line is the PC's line.
+//
+// next_line is the line fetch will most likely ask for next: the IB's + 1 while the
+// PC is in the IB, else the PC's. The memory bus uses it as its guess for the cache's
+// early tag (../stage4/membus.v, f_next_addr).
+//
 // ---------------------------------------------------------------- the decode stage
 // f_valid, f_pc, f_instr and f_len are registers. When stall is 0 the decode stage
 // takes them at the next rising edge (if f_valid). When stall is 1 they are held.
@@ -72,10 +90,13 @@
 // too, so the rest of the processor (and a test bench) can see it.
 //
 // Timing: a hit gives one instruction per tick. A miss costs 1 tick to start the fill,
-// the memory's latency, and 1 tick to use the line.
+// the memory's latency, and 1 tick to use the line. Going on into the next line costs
+// nothing if the PB holds it (see the prefetch buffer).
 
 module fetch #(
-    parameter [31:0] RESET_PC = 32'hF000_0000     // the mapped block RAM: boot from it
+    parameter [31:0] RESET_PC = 32'hF000_0000,    // the mapped block RAM: boot from it
+    parameter        PREFETCH = 1                 // the prefetch buffer: 0 = left out (the
+                                                  // PB never fills, so synthesis drops it)
 ) (
     input  wire         clk,
     input  wire         reset,          // synchronous, active high
@@ -103,40 +124,87 @@ module fetch #(
     output reg  [31:4]  line_addr,
     input  wire [127:0] line_data,
     input  wire         line_ready,
+    output wire [31:4]  next_line,      // the line it will most likely ask for next
 
     // the program counter
     output wire [31:0]  pc
 );
-    // ================================================================ the IB
+    // ================================================================ the IB, the PB
     reg [127:0] ib_data;
     reg [31:4]  ib_tag;
     reg         ib_valid;
+    reg [127:0] pb_data;                // the prefetch buffer: the line ib_tag + 1
+    reg [31:4]  pb_tag;
+    reg         pb_valid;
+    reg         line_pf;                // the fill going on is a prefetch (into the PB)
+    reg         pf_kill;                // ... and a redirect came: throw it away
 
     wire        hit    = ib_valid & (ib_tag == pc[31:4]);
+    wire        pb_hit = pb_valid & (pb_tag == pc[31:4]);
+    wire [31:4] ib_next = ib_tag + 1'b1;
+    wire        io_next = (ib_next[31:16] == 16'hFFFF);  // no prefetch from the I/O range
+    assign      next_line = (PREFETCH != 0 && hit) ? ib_next : pc[31:4];
 
     // the 4 bytes from the PC on, 0 past the end of the line
     wire [159:0] padded = {32'h0, ib_data};
     wire [31:0]  window = padded[{pc[3:0], 3'b000} +: 32];
     wire [2:0]   len    = {1'b0, window[7:6]} + 3'd1;
+    wire [4:0]   pc_end = {1'b0, pc[3:0]} + {2'b00, len};   // bit 4: the next PC is past the line
 
     // f_* can be loaded when decode takes what is there, or when it is empty
     wire        take   = !stall | !f_valid;
 
-    // ================================================================ the fill
+    // the IB takes the PB's line: at the edge where the PC steps into it, or later
+    wire        step_out;                // (below: the PC steps past the IB's line now)
+    wire        swap   = !redirect & ((step_out & pb_valid) | (!hit & pb_hit));
+
+    // ================================================================ the fills
     always @(posedge clk) begin
         if (reset) begin
             ib_valid <= 1'b0;
+            pb_valid <= 1'b0;
             line_sel <= 1'b0;
-        end else if (line_sel) begin
-            if (line_ready) begin
+            line_pf  <= 1'b0;
+            pf_kill  <= 1'b0;
+        end else begin
+            // ---- the buffers
+            if (line_sel & line_ready & !line_pf) begin   // a demand fill: into the IB
                 ib_data  <= line_data;
                 ib_tag   <= line_addr;
                 ib_valid <= 1'b1;
-                line_sel <= 1'b0;
+                pb_valid <= 1'b0;
+            end else if (swap) begin
+                ib_data  <= pb_data;
+                ib_tag   <= pb_tag;
+                pb_valid <= 1'b0;
             end
-        end else if (!hit & !redirect) begin
-            line_sel  <= 1'b1;
-            line_addr <= pc[31:4];
+            if (line_sel & line_ready & line_pf & !pf_kill & !redirect) begin
+                pb_data  <= line_data;                    // a prefetch: into the PB
+                pb_tag   <= line_addr;
+                pb_valid <= 1'b1;
+            end
+            if (redirect)
+                pb_valid <= 1'b0;
+
+            // ---- the line port
+            if (line_sel) begin
+                if (line_ready)
+                    line_sel <= 1'b0;
+                if (redirect & line_pf)
+                    pf_kill  <= 1'b1;
+            end else if (!redirect) begin
+                if (!hit & !pb_hit) begin                 // the PC's line: a demand fill
+                    line_sel  <= 1'b1;
+                    line_pf   <= 1'b0;
+                    pf_kill   <= 1'b0;
+                    line_addr <= pc[31:4];
+                end else if (PREFETCH != 0 && hit & !pb_valid & !io_next) begin   // prefetch
+                    line_sel  <= 1'b1;
+                    line_pf   <= 1'b1;
+                    pf_kill   <= 1'b0;
+                    line_addr <= ib_next;
+                end
+            end
         end
     end
 
@@ -156,6 +224,7 @@ module fetch #(
 
     // an instruction from memory goes into f_*
     wire        from_mem = hit & !inject & !irq_busy;
+    assign      step_out = take & from_mem & pc_end[4];
 
     // ================================================================ the PC
     // It moves on when an instruction from memory goes into f_*; a redirect wins, and

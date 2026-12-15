@@ -19,6 +19,18 @@ HEAP_MAGIC  = $A110CA7E         ; the FORTH heap: the second cell of each block'
 ; ---------------------------------------------------------------- the system area
 ; 64 KB at a fixed address right below the screen, not in the image: COLD clears and
 ; fills it. Its layout is the same at any address: only SYSTEM would change.
+;
+; The cache (2-way, 8 KB, ../cache/cache.v) puts addresses that are equal mod 4 KB into
+; the same set of 2 lines. So the parts used all the time sit in sets of their own
+; (2026-12-15), mod 4 KB, and leave the other way of the set to code:
+;   $000 - $0FF   the globals around GP            (sets   0 ..  15)
+;   $A00 - $AFF   OPERATOR's user area around UP   (sets 160 .. 175)
+;   $FFC down     OPERATOR's parameter stack       (sets 255 down)
+;   $BFC down     OPERATOR's return stack          (sets 191 down)
+;   $DFC down     the interrupts' parameter stack  (sets 223 down)
+;   $3FC down     the interrupts' return stack     (sets  63 down)
+; (until 2026-12-15 OPERATOR's user area was at SYSTEM + $1000, with the globals in the
+; same sets, and the empty ends of three stacks were in one set: $FFC)
 SYSTEM      = $770000
 GLOBALS     = SYSTEM + $0000    ; the system's variables (all tasks), 1 KB
 GP_BASE     = GLOBALS + $80     ; r30
@@ -27,7 +39,8 @@ INQ_SIZE    = 1024
 OUTQ        = SYSTEM + $0800    ; the serial port's output queue, 1024 bytes
 OUTQ_SIZE   = 1024
 DRIVERS     = SYSTEM + $0C00    ; the drivers' state (keyboard, screen), 1 KB
-OPERATOR    = SYSTEM + $1000    ; OPERATOR's task area (below), 4 KB
+OPERATOR    = SYSTEM + $1A00    ; OPERATOR's user area (below), 512 bytes (its TIB, WORD,
+                                ; HOLD and PAD are at SYSTEM + $1200 .. $19FF, below)
 LEAVES      = SYSTEM + $2000    ; the LEAVE stack of the compiler: 64 cells
 SBUF        = SYSTEM + $2100    ; S" while interpreting: the string, 256 bytes
 BUFS        = SYSTEM + $2200    ; the block buffers: NBUF of 4 KB
@@ -42,10 +55,10 @@ S1Q         = SYSTEM + $6C00    ; the second serial port's receive queue, 1024 b
 S1Q_SIZE    = 1024              ; (the same size as INQ: its index is round with G_QMASK)
 ; the interrupts' stacks (the second bank: iPSP, iRSP), 2 KB each; COLD sets them and
 ; their limits. A device's handler runs on them (I = 1), never on a task's stacks.
-I_RSTACK    = SYSTEM + $7000    ; the interrupts' return stack: 512 cells
-I_PSTACK    = SYSTEM + $7800    ; the interrupts' parameter stack: 512 cells
-I_R0        = SYSTEM + $77FC    ; iRSP when empty
-I_S0        = SYSTEM + $7FFC    ; iPSP when empty
+I_RSTACK    = SYSTEM + $7000    ; the interrupts' return stack: 256 cells (to I_R0)
+I_PSTACK    = SYSTEM + $7800    ; the interrupts' parameter stack: 384 cells (to I_S0)
+I_R0        = SYSTEM + $73FC    ; iRSP when empty (mod 4 KB $3FC: see above)
+I_S0        = SYSTEM + $7DFC    ; iPSP when empty (mod 4 KB $DFC)
 
 ; the drivers' state (DRIVERS, G_DRV): only the keyboard's handler uses it
 D_PREV      = 0                 ; the last report's six key codes (8 bytes)
@@ -103,10 +116,10 @@ OP_HOLD     = SYSTEM + $1800    ; HLD grows down from here (from SYSTEM + $1700)
 OP_PAD      = SYSTEM + $1800    ; 512 bytes
 OP_PAD_SIZE = 512
 
-OP_RSTACK   = SYSTEM + $8000    ; the return stack: 16 KB, 4096 cells
+OP_RSTACK   = SYSTEM + $8000    ; the return stack: 15 KB, 3840 cells (to OP_R0)
 OP_PSTACK   = SYSTEM + $C000    ; the parameter stack: 16 KB, 4096 cells
-OP_R0       = SYSTEM + $BFFC    ; RSP when empty
-OP_S0       = SYSTEM + $FFFC    ; PSP when empty
+OP_R0       = SYSTEM + $BBFC    ; RSP when empty (mod 4 KB $BFC: see above)
+OP_S0       = SYSTEM + $FFFC    ; PSP when empty (mod 4 KB $FFC)
 
 ; ---------------------------------------------------------------- every task
 USER_SIZE   = 512               ; the user area: 128 cells

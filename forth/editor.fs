@@ -1179,8 +1179,9 @@ FORTH-WORDLIST SET-CURRENT
 // (U_...); HIS reaches another task's copy of a user variable.
 
 // OPERATOR ( -- task ) the task COLD makes: the interpreter on the screen and the
-// serial port; its user area is in the system area, at SYSTEM + $1000
-$771080 CONSTANT OPERATOR
+// serial port; its user area is in the system area, at SYSTEM + $1A00 (memmap.inc;
+// until 2026-12-15 at SYSTEM + $1000)
+$771A80 CONSTANT OPERATOR
 // (USER) ( off "name" -- ) a user variable at UP + off: name gives its address in the
 // running task's user area
 : (USER) ( off "name" -- )  CREATE , DOES> @ UP@ + ;

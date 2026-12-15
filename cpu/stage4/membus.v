@@ -70,8 +70,9 @@ module membus #(
     output wire [127:0] line_data,
     output wire         line_ready,
 
-    // what comes next (for the cache's early tag): stage 3's load or store, and where
-    // fetch would read now (its PC)
+    // what comes next (for the cache's early tag): stage 3's load or store, and the
+    // line fetch will most likely read next (its PC's, or the line after it: the
+    // prefetch, ../stage1/fetch.v)
     input  wire         d_next,
     input  wire [31:0]  d_next_addr,
     input  wire [31:4]  f_next_addr,
@@ -115,7 +116,8 @@ module membus #(
     // the guess for the cache (see ../../cache/cache.v, timing): whose access starts
     // next, in the bus's order (stage 4 before fetch). A master that asks and does not
     // have the bus is next; else stage 3's load or store (x_addr at the next edge);
-    // else fetch, waiting or about to ask for its PC's line. Only for the tag RAM's
+    // else fetch, waiting or about to ask for its next line (its PC's, or the one it
+    // prefetches). Only for the tag RAM's
     // read address: a wrong guess costs 2 ticks, nothing more.
     wire        d_wait = d_sel & (owner != DATA);
     wire        f_wait = line_sel & (owner != FETCH);

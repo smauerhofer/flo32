@@ -35,7 +35,7 @@ module memsys #(
     parameter        RD_LAT     = CAS + 1,
     parameter        EXT_CLK    = 0,
     parameter        RD_NEG     = 0,                  // see sdram.v
-    parameter        INDEX_BITS = 9,                  // cache: 2^9 lines of 16 bytes
+    parameter        INDEX_BITS = 8,                  // cache: 2^8 sets of 2 lines of 16 bytes (8 KB)
     parameter [22:0] WT_FROM    = 23'h780000,         // write-through (the video's)
     parameter [22:0] WT_TO      = 23'h7FFFFF,
     parameter [31:0] BRAM_BASE  = 32'hF000_0000,

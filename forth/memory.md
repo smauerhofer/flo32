@@ -63,7 +63,10 @@ it, change `SYSTEM` in `memmap.inc`.
 | `0400 - 07FF` | 1 KB | the **input queue**: a ring of 1024 bytes. The serial port's handler (vector 22) and the keyboard's (vector 26, key codes to characters) put characters in, `KEY` takes them out |
 | `0800 - 0BFF` | 1 KB | the serial port's **output queue**: `EMIT` puts in, the handler (TXIE) sends |
 | `0C00 - 0FFF` | 1 KB | the drivers' state: the keyboard (shift, caps, dead keys), the screen |
-| `1000 - 1FFF` | 4 KB | **OPERATOR's task area** (below) |
+| `1000 - 11FF` | 512 B | free (OPERATOR's user area until 2026-12-15) |
+| `1200 - 19FF` | 2 KB | OPERATOR's buffers: TIB, WORD's, HOLD, PAD (below) |
+| `1A00 - 1BFF` | 512 B | **OPERATOR's user area** (below; UP = `$0077_1A80`) |
+| `1C00 - 1FFF` | 1 KB | free |
 | `2000 - 20FF` | 256 B | `LEAVES`: the compiler's LEAVE stack (the `LEAVE`s of the loops being compiled) |
 | `2100 - 21FF` | 256 B | `SBUF`: the string of `S"` while interpreting |
 | `2200 - 61FF` | 16 KB | `BUFS`: the four block buffers (`BLOCK`), 4 KB each |
@@ -74,10 +77,30 @@ it, change `SYSTEM` in `memmap.inc`.
 | `6650 - 6BDF` | 1.4 KB | free for now |
 | `6BE0 - 6BFF` | 32 B | `S1VARS`: the second serial port's state: +0 its registers (`$FFFF_0100`), +4 the queue's address, +8 head (the handler), +12 tail (`UART1-KEY`), +16 `UART1-LOST` |
 | `6C00 - 6FFF` | 1 KB | `S1Q`: the second serial port's **receive queue**, a ring of 1024 bytes: its handler (vector 24) puts in, `UART1-KEY` takes out |
-| `7000 - 77FF` | 2 KB | the **interrupts' return stack** (iRSP, 512 cells; `I_RSTACK`, empty at `I_R0`) |
-| `7800 - 7FFF` | 2 KB | the **interrupts' parameter stack** (iPSP, 512 cells; `I_PSTACK`, empty at `I_S0`) |
-| `8000 - BFFF` | 16 KB | OPERATOR's **return stack**: 4096 cells |
-| `C000 - FFFF` | 16 KB | OPERATOR's **parameter stack**: 4096 cells |
+| `7000 - 73FF` | 1 KB | the **interrupts' return stack** (iRSP, 256 cells; `I_RSTACK`, empty at `I_R0` = `73FC`) |
+| `7400 - 77FF` | 1 KB | free |
+| `7800 - 7DFF` | 1.5 KB | the **interrupts' parameter stack** (iPSP, 384 cells; `I_PSTACK`, empty at `I_S0` = `7DFC`) |
+| `7E00 - 7FFF` | 512 B | free |
+| `8000 - BBFF` | 15 KB | OPERATOR's **return stack**: 3840 cells (empty at `OP_R0` = `BBFC`) |
+| `BC00 - BFFF` | 1 KB | free |
+| `C000 - FFFF` | 16 KB | OPERATOR's **parameter stack**: 4096 cells (empty at `OP_S0` = `FFFC`) |
+
+**The cache** (2026-12-15). The cache is 2-way, 8 KB (`../cache/cache.v`): addresses
+equal mod 4 KB go into the same set of 2 lines. So what is used all the time sits in
+sets of its own, and the other way of each set stays free for code:
+
+| mod 4 KB | sets | what |
+|---|---|---|
+| `000 - 0FF` | 0 .. 15 | the globals around GP |
+| `A00 - AFF` | 160 .. 175 | OPERATOR's user area around UP |
+| `FFC` down | 255 down | OPERATOR's parameter stack |
+| `BFC` down | 191 down | OPERATOR's return stack |
+| `DFC` down | 223 down | the interrupts' parameter stack |
+| `3FC` down | 63 down | the interrupts' return stack |
+
+Until then OPERATOR's user area was at `1000` (in the same sets as the globals), and
+OPERATOR's two stacks and the interrupts' parameter stack were empty at `xFFC`, all
+in one set. The globals stay where they were (apps use their addresses).
 
 ### The globals (SYSTEM + `0000 - 03FF`, r30 = `$0077_0080`)
 
@@ -190,15 +213,16 @@ stacks.
 
 | part | OPERATOR | `TERMINAL` | `TASK` (background) |
 |---|---|---|---|
-| user area | +`1000 - 11FF` | 512 B | 512 B |
+| user area | +`1A00 - 1BFF` | 512 B | 512 B |
 | TIB | +`1200 - 15FF` (1 KB) | 256 B | - |
 | WORD's buffer | +`1600 - 16FF` | 256 B | - |
 | HOLD (`HLD` grows down) | +`1700 - 17FF` | 256 B | 128 B |
 | PAD | +`1800 - 19FF` | 256 B | 128 B |
-| return stack | +`8000 - BFFF` (16 KB) | 1 KB (default) | 1 KB (default) |
+| return stack | +`8000 - BBFF` (15 KB) | 1 KB (default) | 1 KB (default) |
 | parameter stack | +`C000 - FFFF` (16 KB) | 1 KB | 1 KB |
 
-(OPERATOR's addresses are SYSTEM + these: its UP is `$0077_1080`.)
+(OPERATOR's addresses are SYSTEM + these: its UP is `$0077_1A80`; until 2026-12-15
+its user area was at +`1000` and its return stack +`8000 - BFFF`.)
 
 The words find the buffers through the user area (`'TIB`, `'WORD`, `'HOLD`, `'PAD`),
 not through constants: the same `ACCEPT`, `WORD`, `<#` work in every terminal task.

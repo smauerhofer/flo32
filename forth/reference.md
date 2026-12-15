@@ -281,7 +281,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `NUMBER?` | `( a n -- x -1 \| 0 )` |  | Convert a string to a number: in BASE, with - in front, $ # % prefixes for hex, decimal, binary, or 'c' for a character. |
 | `OF` | `( -- orig )` | F | at run time ( x1 x2 -- \| x1 ): x1 = x2: both dropped, the part up to ENDOF runs; else x1 stays, on to the next OF |
 | `OPEN` | `( "path" -- u n len kind format )` | F | a file's entry: its first block, how many blocks, its length in bytes, kind, format (none: -266) |
-| `OPERATOR` | `( -- task )` | F | the task COLD makes: the interpreter on the screen and the serial port; its user area is in the system area, at SYSTEM + $1000 |
+| `OPERATOR` | `( -- task )` | F | the task COLD makes: the interpreter on the screen and the serial port; its user area is in the system area, at SYSTEM + $1A00 |
 | `OR` | `( x1 x2 -- x3 )` |  | Bitwise or. |
 | `OVER` | `( a b -- a b a )` |  | Copy the second item to the top. |
 | `PAD` | `( -- a )` |  | A scratch buffer of the task (512 bytes for OPERATOR). |

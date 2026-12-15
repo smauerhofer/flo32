@@ -168,7 +168,7 @@ More words for the tasks (editor.fs):
 
 | word | stack | what |
 |---|---|---|
-| `OPERATOR` | ( -- task ) | the task COLD makes (UP `$0077_1080`) |
+| `OPERATOR` | ( -- task ) | the task COLD makes (UP `$0077_1A80`) |
 | `UP@` | ( -- task ) | the running task (kernel) |
 | `STATUS`, `LINK`, `S0`, `R0` | ( -- a ) | user variables: awake, the next task, the empty stacks |
 | `'LSP`, `L0`, `'LSTACK` | ( -- a ) | user variables: the Lisp stack's pointer while the task does not run, its empty end (0: none), its memory from the FORTH heap (Scheme's `LISP-STACK`; 0: none) |

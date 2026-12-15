@@ -63,7 +63,9 @@ module computer #(
     parameter        RD_NEG       = 0,
     parameter        ETH_SLOTS    = 3,             // Ethernet: 2 ** 3 receive slots of 2 KB
     parameter        PERF         = 0,             // the performance counters (iodec.v): 1 = in (the chip is nearly full)
-    parameter        BLIT         = 1              // the blitter (../display/blitter.v): 0 = left out
+    parameter        BLIT         = 1,             // the blitter (../display/blitter.v): 0 = left out
+    parameter        PREFETCH     = 0              // fetch's prefetch buffer (../cpu/stage1/fetch.v):
+                                                   // 1 = in (about 290 LUT; 2026-12-15 it did not place)
 ) (
     input  wire        clk,
     input  wire        pixel_clk,
@@ -127,6 +129,7 @@ module computer #(
     wire         line_sel, line_ready;
     wire [31:4]  line_addr;
     wire [127:0] line_data;
+    wire [31:4]  line_next;         // the line fetch will most likely read next (a guess)
     wire         data_sel, data_we, data_ready;
     wire [3:0]   data_be;
     wire [31:0]  data_addr, data_wdata, data_rdata;
@@ -138,11 +141,11 @@ module computer #(
     wire [8:0]   perf;              // the processor's events, for the counters (in iodec.v)
     wire         data_next;         // the next load or store (a guess, for the cache)
     wire [31:0]  data_next_addr;
-    cpu #(.RESET_PC(32'hF000_0000), .VEC_RESET(32'hF000_0000)) processor (
+    cpu #(.RESET_PC(32'hF000_0000), .VEC_RESET(32'hF000_0000), .PREFETCH(PREFETCH)) processor (
         .clk(clk), .reset(reset), .irq(irq), .irq_num(irq_num), .irq_live(irq_live),
         .irq_ack(irq_ack), .irq_ack_num(irq_ack_num),
         .line_sel(line_sel), .line_addr(line_addr), .line_data(line_data),
-        .line_ready(line_ready),
+        .line_ready(line_ready), .line_next(line_next),
         .data_sel(data_sel), .data_we(data_we), .data_be(data_be), .data_addr(data_addr),
         .data_wdata(data_wdata), .data_rdata(data_rdata), .data_ready(data_ready),
         .data_next(data_next), .data_next_addr(data_next_addr), .perf(perf),
@@ -175,7 +178,7 @@ module computer #(
         .d_wdata(data_wdata), .d_rdata(data_rdata), .d_ready(data_ready),
         .line_sel(line_sel), .line_addr(line_addr), .line_data(line_data),
         .line_ready(line_ready),
-        .d_next(data_next), .d_next_addr(data_next_addr), .f_next_addr(pc[31:4]),
+        .d_next(data_next), .d_next_addr(data_next_addr), .f_next_addr(line_next),
         .io_sel(io_sel), .io_we(io_we), .io_be(io_be), .io_addr(io_addr),
         .io_wdata(io_wdata), .io_rdata(io_rdata), .io_ready(io_ready),
         .vid_req(vmem_req), .vid_addr(vmem_addr), .vid_count(vmem_count),
