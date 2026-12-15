@@ -910,10 +910,11 @@ borrow), otherwise leave T alone. S and the stack in memory do not change.
 | 4 memory access | passes the write on |
 | 5 writeback     | writes the new T (W) |
 
-C is the quotient bit: in a division loop the 64-bit value {TMPH, TMPL} = {remainder,
-dividend} is shifted left through the carry (ROL64), so the quotient bits come in at
-the bottom while the dividend goes out at the top, and CSUB takes the divisor off
-the remainder whenever it fits. (Shifted this way, the divisor must be below 2^31.)
+C is the quotient bit: in a division loop the 64-bit value {remainder, dividend} is
+shifted left through the carry (ROLC on the low word, then ROLC on the high word),
+so the quotient bits come in at the bottom while the dividend goes out at the top,
+and CSUB takes the divisor off the remainder whenever it fits. (Shifted this way,
+the divisor must be below 2^31.) DIVS does this in one step per bit.
 
 ### DIP (0x06)
 

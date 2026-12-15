@@ -10,7 +10,8 @@
 // 0x7FFFFFFF, 0x80000000, ...) with both carries and every shift amount, then on
 // random values. MUL and SMUL are checked against 64-bit multiplies, unsigned and
 // signed. CSUB is checked as an unsigned compare followed by a subtract or
-// not, and in use: 3,000 divisions done with ROL64 and CSUB as a program would.
+// not, and in use: 3,000 divisions done with ROLC and CSUB as a program would.
+// (Ops 12 .. 16, the 64-bit shifts LSL64 .. ROR64, are gone since 2026-12-15: skipped.)
 // DIVS is checked against 33-bit integer arithmetic and a multiply by 2 (its use, the
 // 64 / 32 division, is tested in tmplh_tb.v with the real TMPL).
 // TADD and TSUB are checked as ADD and SUB with V also set by a tag that is not 00;
@@ -152,17 +153,6 @@ module alu_tb;
                         ROL: begin ry = {ry[30:0], ry[31]}; rc = ry[0]; end
                     endcase
             end
-            LSL64, LSR64, ASR64, ROL64, ROR64: begin
-                w = {b, a};
-                case (op)
-                    LSL64: begin rc = w[63]; w = w * 2; end
-                    ROL64: begin rc = w[63]; w = w * 2 + cin; end
-                    LSR64: begin rc = w[0];  w = w / 2; end
-                    ASR64: begin rc = w[0];  w = w / 2; w[63] = b[31]; end
-                    ROR64: begin rc = w[0];  w = w / 2; w[63] = cin; end
-                endcase
-                ry = w[31:0]; ry2 = w[63:32];
-            end
             default: begin w = {32'h0, a} + {32'h0, b}; ry = w[31:0]; rc = w[32];
                      sr = $signed(a) + $signed(b);
                      rv = (sr > 64'sh7FFFFFFF) || (sr < -64'sh80000000); end
@@ -175,7 +165,7 @@ module alu_tb;
         begin
             #1;
             reference;
-            wide = ((op >= LSL64) && (op <= ROR64)) || (op == MUL) || (op == SMUL);
+            wide = (op == MUL) || (op == SMUL);
             rz = wide ? ({ry2, ry} == 0) : (ry == 0);
             rn = wide ? ry2[31] : ry[31];
             checks = checks + 1;
@@ -224,9 +214,10 @@ module alu_tb;
         for (o = 0; o < NOPS; o = o + 1)
             for (i = 0; i < 10; i = i + 1)
                 for (j = 0; j < 10; j = j + 1)
-                    for (k = 0; k < 2; k = k + 1) begin
-                        op = o; a = edges[i]; b = edges[j]; cin = k; check;
-                    end
+                    for (k = 0; k < 2; k = k + 1)
+                        if (o < LSL64 || o > ROR64) begin             // 12 .. 16: free
+                            op = o; a = edges[i]; b = edges[j]; cin = k; check;
+                        end
         // ---- every shift amount
         for (o = LSL; o <= ROR; o = o + 1)
             for (i = 0; i < 64; i = i + 1)
@@ -259,16 +250,18 @@ module alu_tb;
         // ---- random
         for (i = 0; i < 200000; i = i + 1) begin
             op = (($random(seed) & 32'h7FFF_FFFF) % NOPS);
+            if (op >= LSL64 && op <= ROR64) op = op + 6'd5;     // 12 .. 16 free: 17 .. 21
             a = $random(seed); b = $random(seed); cin = $random(seed);
             if (($random(seed) & 7) == 0) b = a;              // equal: Z, borrow edge
             check;
         end
 
-        // ---- a 32 / 32 division done with ROL64 and CSUB, as a program would do it:
+        // ---- a 32 / 32 division done with ROLC and CSUB, as a program would do it:
         // {hi, lo} = {remainder, dividend}; 32 times: shift left through the carry
-        // (the carry is the quotient bit of the step before), CSUB the divisor from
-        // the high word. A last ROL64 brings the last quotient bit in; the remainder is
-        // hi before it. (So shifted, the divisor must be below 2^31.)
+        // (the carry is the quotient bit of the step before: ROLC lo, then ROLC hi with
+        // lo's top bit), CSUB the divisor from the high word. A last ROLC of lo brings
+        // the last quotient bit in; the remainder is hi before it. (So shifted, the
+        // divisor must be below 2^31.)
         for (k = 0; k < 3000; k = k + 1) begin : divide
             reg [31:0] n0, lo, hi, dv, rem;
             reg        cy;
@@ -277,13 +270,13 @@ module alu_tb;
             if (dv == 0) dv = 1;
             lo = n0; hi = 0; cy = 0;
             for (s = 0; s < 32; s = s + 1) begin
-                op = ROL64; a = lo; b = hi; cin = cy; #1;
-                lo = y; hi = y2;
+                op = ROLC; a = lo; cin = cy;    #1; lo = y; cy = fl[0];
+                op = ROLC; a = hi; cin = cy;    #1; hi = y;
                 op = CSUB; a = hi; b = dv; cin = 1; #1;
                 hi = y; cy = fl[0];
             end
             rem = hi;
-            op = ROL64; a = lo; b = hi; cin = cy; #1;
+            op = ROLC; a = lo; cin = cy; #1;
             checks = checks + 1;
             if (y !== n0 / dv || rem !== n0 % dv) begin
                 errors = errors + 1;

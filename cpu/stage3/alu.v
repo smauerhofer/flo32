@@ -6,8 +6,8 @@
 // ---------------------------------------------------------------- the flags
 //   bit 0  C  carry       add: the carry out; subtract: 1 = no borrow (as the 6502);
 //                         shift: the last bit shifted out
-//   bit 1  Z  zero        the result is 0 (for a 64-bit shift: all 64 bits)
-//   bit 2  N  negative    bit 31 of the result (for a 64-bit shift: bit 63)
+//   bit 1  Z  zero        the result is 0 (MUL, SMUL: all 64 bits)
+//   bit 2  N  negative    bit 31 of the result (MUL, SMUL: bit 63)
 //   bit 3  V  overflow    add/subtract: signed overflow; AND, OR, XOR, NOT: bit 30
 //                         of the result (as the 6502's BIT gives bit 6); ASL: 2 * a
 //                         overflows; LSL: a << n overflows (signed), i.e. the top
@@ -15,10 +15,11 @@
 //
 // ---------------------------------------------------------------- two b inputs, two results
 // b feeds the adder (ADD .. SBC, RSB, RSC, CSUB, TADD, TSUB), the logic ops (AND, OR,
-// XOR) and the 64-bit shifts: it can be a register of stage 3 (execute's s3). bo is
-// the plain operand B: it feeds the shifter (the amount), the divider, the multiply
-// step, the multiplier and TTAG, which never take a register of stage 3. So the long
-// path from the registers of stage 3 does not go through them (timing).
+// XOR): it can be a register of stage 3 (execute's s3). bo is the plain operand B: it
+// feeds the shifter (the amount), the multiplier and TTAG, which never take a register
+// of stage 3. So the long path from the registers of stage 3 does not go through them
+// (timing). DIVS and MULS use the adder (on b) since 2026-12-15: for them decode never
+// puts a stage 3 value or d_imm on b, so b = bo (proved on decoder.v with yosys sat).
 //
 // x2_data (the second write) takes ya only: its ops are all adder or logic ops.
 //
@@ -45,11 +46,8 @@
 //   01001  LSR     a >> b[4:0]                     0        last bit out (cin if 0)
 //   01010  ASR     a >> b[4:0], sign kept          0        last bit out (cin if 0)
 //   01011  ROR     a rotated right by b[4:0]       0        bit 31 of y (cin if 0)
-//   01100  LSL64   {b, a} << 1        (y = low word, y2 = high word)    b[31]
-//   01101  LSR64   {b, a} >> 1                                          a[0]
-//   01110  ASR64   {b, a} >> 1, sign kept                               a[0]
-//   01111  ROL64   {b, a} << 1, cin into bit 0                          b[31]
-//   10000  ROR64   {b, a} >> 1, cin into bit 63                         a[0]
+//   01100 .. 10000  free (were LSL64 .. ROR64, the 64-bit shifts by one: decode
+//          never made them; dropped 2026-12-15. They give the adder's sum now.)
 //   10001  CSUB    a - b if that needs no borrow,  0        1 = taken (no borrow),
 //                  else a (unchanged)                       0 = not taken
 //   10010  DIVS    r = {cin, a} (33 bits);         {0, q}   bit 31 of d, the bit
@@ -127,10 +125,6 @@
 // CLZ and PCNT work on a alone. CLZ counts the 0 bits above the highest 1 (32 for 0),
 // PCNT the 1 bits. Z and N are those of y, C is cin, V is 0. (ABS and MIN .. MAXU:
 // see the ops, 34 .. 38.)
-//
-// For the 64-bit shifts a is the low word and b the high word; they shift by one bit,
-// through the carry for ROL64 / ROR64, so a 64-bit value can be shifted one bit per
-// instruction (as in a multiply or divide done by the program).
 
 module alu (
     input  wire [5:0]  op,
@@ -158,25 +152,27 @@ module alu (
     // ---- the adder: a' + b' + c', for add and subtract. a - b = a + ~b + 1 inverts b;
     // the reverse subtract b - a = ~a + b + 1 (RSB, RSC) inverts a instead.
     wire        rev   = (op == RSB) | (op == RSC);
-    wire        sub   = (op == SUB) | (op == SBC) | (op == CSUB) | (op == TSUB);
+    // DIVS and MULS use this adder too (2026-12-15, were their own 34- and 33-bit
+    // adders): DIVS a - b, MULS a + (cin ? b : 0). Both take b = bo (decode never puts
+    // a stage 3 value or d_imm on b for them; proved on decoder.v).
+    wire        muls  = (op == MULS);
+    wire        sub   = (op == SUB) | (op == SBC) | (op == CSUB) | (op == TSUB) | (op == DIVS);
     wire [31:0] a_in  = rev ? ~a : a;
-    wire [31:0] b_in  = sub ? ~b : b;
+    wire [31:0] b_in  = sub ? ~b : (muls & !cin) ? 32'h0 : b;
     wire        c_in  = (op == ADC) | (op == SBC) | (op == RSC) ? cin : sub | rev;
     wire [32:0] sum   = {1'b0, a_in} + {1'b0, b_in} + {32'h0, c_in};
     wire        ovf   = (a_in[31] == b_in[31]) & (sum[31] != a_in[31]);
 
     // ---- the multiply step: add b if cin, then shift right (33 bits)
-    wire [32:0] mul_w = {1'b0, a} + (cin ? {1'b0, bo} : 33'h0);
 
     // ---- the multiplier: the on-chip one
     wire [63:0] prod;
     mul multiplier (.a(a), .b(bo), .sgn(op == SMUL), .p(prod));
 
     // ---- the division step: 33 bits {cin, a} minus b if it fits, then shifted
-    wire [32:0] div_r = {cin, a};
-    wire [33:0] div_d = {1'b0, div_r} - {2'b00, bo};
-    wire        div_q = !div_d[33];                           // no borrow: it fits
-    wire [31:0] div_k = div_q ? div_d[31:0] : div_r[31:0];    // what is kept
+    // {cin, a} - b fits (no borrow) when cin is 1 or a >= b (the adder's carry)
+    wire        div_q = cin | sum[32];
+    wire [31:0] div_k = div_q ? sum[31:0] : a;                // what is kept
 
     // ---- the 32-bit shifts by n = b[4:0]: one shifter to the right for all five.
     // A left shift or rotate is a right one of the bits in reverse order. Above the
@@ -279,12 +275,7 @@ module alu (
                begin y_old = sh_y; if (n != 0) c = sh_c; v = (op == LSL) & lsl_v; end
         ROLC:  begin y_old = {a[30:0], cin}; c = a[31]; end
         RORC:  begin y_old = {cin, a[31:1]}; c = a[0];  end
-        MULS:  begin y_old = mul_w[32:1]; y2 = {31'h0, mul_w[0]}; end
-        LSL64: begin {y2, y_old} = {b[30:0], a, 1'b0};      c = b[31]; end
-        ROL64: begin {y2, y_old} = {b[30:0], a, cin};       c = b[31]; end
-        LSR64: begin {y2, y_old} = {1'b0, b, a[31:1]};      c = a[0];  end
-        ASR64: begin {y2, y_old} = {b[31], b, a[31:1]};     c = a[0];  end
-        ROR64: begin {y2, y_old} = {cin, b, a[31:1]};       c = a[0];  end
+        MULS:  begin y_old = sum[32:1]; y2 = {31'h0, sum[0]}; end
         CSUB:  begin c = sum[32]; y_old = c ? sum[31:0] : a; v = c & ovf; end
         DIVS:  begin y_old = {div_k[30:0], 1'b0}; y2 = {31'h0, div_q}; c = div_k[31]; end
         MUL, SMUL: begin y_old = prod[31:0]; y2 = prod[63:32]; end
@@ -305,7 +296,7 @@ module alu (
 
     always @* y = op[5] ? y_new : y_old;
 
-    wire wide = ((op >= LSL64) & (op <= ROR64)) | (op == MUL) | (op == SMUL);
+    wire wide = (op == MUL) | (op == SMUL);
     wire z    = wide ? ({y2, y_old} == 64'h0) : (y_old == 32'h0);
     wire neg  = wide ? y2[31] : y_old[31];
 

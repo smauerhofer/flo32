@@ -23,10 +23,14 @@
 // in, then goes first.
 //
 // ---------------------------------------------------------------- the slaves
-// They all answer with a whole line, rline: the cache gives the line it holds (its
-// cpu_rline), the block RAM puts its line together from two halves, the I/O gives its
-// word in all 4 places.
-// Stage 4 takes its word out of the line with d_addr[3:2].
+// The cache and the block RAM answer with a whole line, rline: the cache gives the line
+// it holds (its cpu_rline), the block RAM puts its line together from two halves.
+// Stage 4 takes its word out of the line with d_addr[3:2]. The I/O answers with one
+// word, io_rdata, which goes to stage 4 only (2026-12-15, to save LUTs: before, the
+// 128-bit line was a mux of the cache, the block RAM, the I/O word 4 times and 0).
+// So stage 1 gets the block RAM's line or else the cache's: a fetch from the I/O range
+// or from nothing gets the cache's line of that moment, not the I/O word or 0 (no
+// program runs code from there). Stage 4 reads as before, nothing included (0).
 //
 //   cache:  c_sel, c_we, c_be, c_addr[22:0], c_wdata   ->  c_rline, c_ready
 //   I/O:    io_sel, io_we, io_be, io_addr[15:0], io_wdata  ->  io_rdata, io_ready
@@ -160,12 +164,13 @@ module membus #(
     wire b_ready = started & ((slave == SL_SDRAM) ? c_ready :
                               (slave == SL_BRAM)  ? m_ready :
                               (slave == SL_IO)    ? io_ready : 1'b1);
-    wire [127:0] b_rline = (slave == SL_SDRAM) ? c_rline : (slave == SL_BRAM) ? m_rline :
-                           (slave == SL_IO)    ? {4{io_rdata}} : 128'h0;
+    wire [127:0] b_rline = (slave == SL_BRAM) ? m_rline : c_rline;    // stage 1: a line
+    wire [31:0]  b_word  = b_rline[{d_addr[3:2], 5'b00000} +: 32];
 
     assign d_ready    = (owner == DATA)  & b_ready;
     assign line_ready = (owner == FETCH) & b_ready;
-    assign d_rdata    = b_rline[{d_addr[3:2], 5'b00000} +: 32];
+    assign d_rdata    = (slave == SL_IO)   ? io_rdata :
+                        (slave == SL_NONE) ? 32'h0    : b_word;
     assign line_data  = b_rline;
 
     // the owner keeps the bus until its ready

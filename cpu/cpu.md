@@ -87,7 +87,8 @@ The block RAM's base and size are parameters of `stage4/membus.v`.
   15, written with `d_lim_we` bits 4, 5.
   See isa.md, The stack limits.
 - TMPL and TMPH, 32 bits each (temp lo / temp hi), in stage 3 next to the ALU
-  (`stage3/tmplh.v`): the 64-bit value {TMPH, TMPL} for the ALU's 64-bit shifts.
+  (`stage3/tmplh.v`): TMPL is the quotient of DIVS and the multiplier of MULS, and
+  {TMPH, TMPL} can hold a 64-bit value (the ALU's 64-bit shifts are gone since 2026-12-15).
   Read and written by special opcodes.
 - TMP, 32 bits, an internal scratch register in stage 3 (`stage3/scratch.v`). No
   instruction can name it; it carries a value from the first step of ROT or DROT to
@@ -400,16 +401,15 @@ Test: `stage3/stackregs_tb.v`, run with `make test` in `stage3`.
   - LSL, LSR, ASR, ROR, ROL: 32-bit, by `b[4:0]`;
   - ROLC, RORC: rotate by one through the carry (33 bits {C, a});
   - ASL: by one, bit 31 kept (2* for signed numbers; V = it overflows);
-  - LSL64, LSR64, ASR64, ROL64, ROR64: the 64-bit value {b, a} (a = low word, b =
-    high word) shifted by one bit, ROL64 / ROR64 through the carry; `y` is the low
-    word of the result, `y2` the high word;
+  - (ops 12 .. 16, LSL64 .. ROR64, the 64-bit shifts by one bit: dropped 2026-12-15,
+    to save LUTs; no opcode ever made them. They give the adder's sum now.)
   - TADD, TSUB: ADD and SUB for LISP fixnums, V also set when the low 2 bits of a or
     b are not 00;
   - TTAG: y = (a ^ b[7:0]) & b[15:8] on the low 8 bits, so Z = the tag test.
   The 32-bit ops give `y2` = 0.
 - C: the carry out of an add; for a subtract 1 = no borrow (as the 6502); for a
   shift the last bit shifted out. Ops that do not set C (logic, a shift by 0) give
-  C = `cin`. Z: the result is 0 (all 64 bits for a 64-bit shift). N: bit 31 of the
+  C = `cin`. Z: the result is 0 (all 64 bits for MUL, SMUL). N: bit 31 of the
   result (bit 63). V: signed overflow of an add / subtract / ASL / LSL (for LSL by
   n: the top n + 1 bits of a are not all equal), bit 30 of the result for AND, OR,
   XOR, NOT, 0 for all other ops.
@@ -418,12 +418,17 @@ Test: `stage3/stackregs_tb.v`, run with `make test` in `stage3`.
 - `flags.v`: the flags register. Decode gives each opcode a 4-bit mask of the flags
   it updates; they are written as the instruction leaves execute, so the next
   instruction sees them with no forwarding. Reset clears them. Carry in: chosen by
-  decode, normally the C flag (for ADC, SBC, ROL64, ROR64, and to keep C for ops that
+  decode, normally the C flag (for ADC, SBC, ROLC, RORC, and to keep C for ops that
   do not set it).
 - **Two b inputs, two results** (for timing): `b` (operand B, or a register of stage 3,
-  or `d_imm`) goes only to the adder, the logic ops and the 64-bit shifts; `bo` (operand
-  B itself) to the shifter's amount, the divider, the multiply step, the multiplier and
-  TTAG, which never take a register of stage 3. `ya` / `flags_a` are y and the flags of
+  or `d_imm`) goes only to the adder and the logic ops; `bo` (operand B itself) to the
+  shifter's amount, the multiplier and TTAG, which never take a register of stage 3.
+  DIVS and MULS use the adder since 2026-12-15 (they had their own 34- and 33-bit
+  adders on `bo`): DIVS as a - b, with q = cin | the carry, MULS as a + (cin ? b : 0).
+  For them decode never puts a register of stage 3 or `d_imm` on `b` (proved on
+  `decoder.v` with yosys `sat`), so `b` = `bo` and the path from a register of stage 3
+  still does not go through them; nor does execute read `ya`, `flags_a`, `flags_s` for
+  them (proved the same way), which now carry their sums. `ya` / `flags_a` are y and the flags of
   the adder and logic ops alone: execute writes the registers of stage 3 (PSP, RSP, FP,
   TMPL, TMPH, ST, HLIM), jumps through the ALU and forms ALU addresses from them (its
   short result `rs`), so no path runs from a register of stage 3 through the divider or
@@ -433,13 +438,15 @@ Test: `stage3/stackregs_tb.v`, run with `make test` in `stage3`.
 - `mul.v`: one MULT36X36 of the GW2AR with all its registers bypassed (the product in
   the same tick); signed or unsigned (`sgn`). In simulation (`-DFLO32_SIM`, set by the
   Makefile) a plain multiply stands in for it.
-- Size: about 910 LUTs, 77 carry cells and 1 MULT36X36 (MUL and SMUL share it);
+- Size: about 1,180 LUTs, 39 carry cells and 1 MULT36X36 (MUL and SMUL share it;
+  yosys alone, 2026-12-15: 1,197 LUTs and 106 carry cells before the trim);
   `make size` in `stage3`.
 
 Tests: `stage3/mul_tb.v`: the multiplier, signed and unsigned, against 64-bit
 integer arithmetic. `stage3/alu_tb.v`: every op against a reference written another way (64-bit
 integer arithmetic, shifts one bit at a time), on edge values with both carries, at
-every shift amount and on 200,000 random cases; 3,000 divisions done with ROL64 and
+every shift amount and on 200,000 random cases (ops 12 .. 16 skipped: free); 3,000
+divisions done with ROLC and
 CSUB as a program would; and the flags register with random
 masks, `en` and reset.
 
@@ -601,17 +608,14 @@ the compare conditions after CMP's flags against integer compares (edge values a
   TMPL}. For DIVS, TMPL shifts left with the quotient bit (the ALU's `y2[0]`)
   coming in (`sh_l`, `sh_bit`), and TMPL[31] goes into bit 0 of the new T. For MULS,
   TMPL shifts right with the ALU's `y2[0]` coming in at the top (`sh_r`), and TMPL[0]
-  is the ALU's carry in (add S or not). A 64-bit shift takes `a` = TMPL, `b` = TMPH and writes `y` into TMPL, `y2`
-  into TMPH. Special opcodes read them (into a register, through the result) and
+  is the ALU's carry in (add S or not). Special opcodes read them (into a register, through the result) and
   write them (from an operand).
 - In execute, so the next instruction always sees what the one before wrote: no
   forwarding. Written as the instruction leaves execute (`en`); `we_l`, `we_h` say
   which. Reset clears them.
 - Visible, so an interrupt handler that uses them must save them (unlike TMP).
 
-Test: `stage3/tmplh_tb.v`: the registers against a model, then with the ALU: a
-64-bit value rotated 65 times through the carry with ROL64 (it comes back), and
-2,000 random runs of 64-bit shifts against 64-bit arithmetic, carry included; and
+Test: `stage3/tmplh_tb.v`: the registers against a model, then with the ALU:
 5,000 64 / 32 divisions with DIVS (33 steps), divisors up to 0xFFFFFFFF; and 5,000
 32 x 32 multiplies with MULS (32 steps), half of them adding a start value of T.
 
@@ -707,6 +711,13 @@ against a reference running one instruction at a time.
   going on is never broken off. Three slaves picked by the address map: the cache
   (`c_*`, with the new `cpu_rline` output of `cache.v`, the whole line of a read),
   the block RAM (inside the bus) and the I/O (`io_*`, 32-bit, same handshake).
+  Since 2026-12-15 (to save LUTs, 499 -> 403) the 128-bit line is the block RAM's or
+  else the cache's; the I/O word and the 0 of an address with nothing go only to
+  stage 4's `d_rdata`, which reads exactly as before. So a fetch from the I/O range or
+  from nothing gets the cache's line of that moment, not the I/O word or 0 (no
+  program runs code there). Proved with yosys `sat -tempinduct`: `d_rdata` and every
+  other output equal at all times, `line_data` whenever a line from the SDRAM or the
+  block RAM is handed over.
 - `bram.v`: the mapped block RAM, 64 bits wide with byte enables; it reads a line
   in two halves (low, then high) and hands it over whole, so fetch can run a program
   from it. 4 KB = 2 block RAMs (a 128-bit line would take 4 side by side whatever the
@@ -733,6 +744,7 @@ Tests, run with `make test` in `stage4`:
   store buffer: stores go on at once, loads read them back, forwarded or not).
 - `membus_tb.v`: both masters at once against a cache model, an I/O model and the
   real block RAM; checks every read, the priority, and that no access is broken off.
+  Fetch reads the SDRAM and the block RAM only (no I/O, no empty range).
 - `memsys_tb.v`: the memory system with the real cache and SDRAM controller and the
   SDRAM model, at 42 MHz: stage 4 (random reads and writes, words and bytes, in four
   SDRAM regions far apart so lines are evicted all the time, one write-through, the
@@ -929,11 +941,17 @@ the stack registers 940, the register file 825, forwarding 510, the bus 500, fet
 390, keyboard 690, iodec + irqc 680, Ethernet 600, HDMI 570. Two trims, both proved
 equal to what they replace: the decoder's constants from shared sources (-216) and
 the stack registers with three adders instead of six (-124); the whole design (yosys,
-flattened) 16,307 -> 15,944 LUT + ALU. Tried and dropped: `synth_gowin` without
+flattened) 16,307 -> 15,944 LUT + ALU; Stefan's build: LUT4 17,370 -> 17,010, ALU
+2,710 -> 2,636 (fill 97 % -> 94.7 %), `cpu_clk` routed 57.79 MHz. Then two more: the
+ALU (LSL64 .. ROR64 dropped, DIVS and MULS on the main adder: 1,303 -> 1,218) and the
+bus's read path (499 -> 403), both proved equal where it matters (see their
+sections); the whole design (yosys, flattened) 15,944 -> 15,735. iodec's read mux as
+a plain OR was dropped: the devices do not hold their read data at 0 when not
+selected (the SD card's is new every tick, the timer's, I2C's, extint's and video's
+are combinational), so each would need its own gate. Tried and dropped: `synth_gowin` without
 `-nowidelut` (wide muxes into the MUX2_LUT5 .. 8 cells) makes it bigger, 16,264 LUTs
-instead of 13,980. Next candidates: the ALU (the unused LSL64 .. ROR64, MULS and DIVS
-on the main adder: about 200 .. 300), the bus's 128-bit read mux (150 .. 200), iodec's
-read mux as a plain OR (about 100).
+instead of 13,980. Left as candidates: the register file's and forwarding's double
+pass-through of W2 (about 150), the ALU's wide result mux.
 
 **2026-12-12, a placement that broke the SD card** (`../sdcard/sdcard.v`). The
 bitstream of 11:40 (nextpnr PASS, `cpu_clk` 58.00 MHz routed) booted from the card
@@ -1141,8 +1159,7 @@ critical path is from TMPL / the stack pointers through the ALU's adder to
   flip-flops (128 of them the limits).
 - `make timing` with the interrupt logic (new near the critical part: `refuse` on the
   `stackregs` enable and on `x_wen`, the gate of `x_wen` on the forwarded operand).
-- The 64-bit shift opcodes (the ALU has LSL64 .. ROR64; no opcode uses them yet).
-  TMPL and TMPH are read and written with MOVR, MOV2 and the like; the remainder
+- TMPL and TMPH are read and written with MOVR, MOV2 and the like; the remainder
   after DIVS is RORC ({C, T} shifted right by one).
   The sequencer is done: ROT and DROT are two steps, all else one.
 - The other jumps (CJMPL, CBR, CBRL, UNEXT, NEXT2, NEXT3, RET, RTI, EXEC, INTR and EXC redirect from execute; the calls

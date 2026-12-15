@@ -6,11 +6,8 @@
 //   vvp tmplh_tb.vvp
 //
 // First the registers against a model: random writes of either or both, en, reset.
-// Then the use they are made for: the ALU's 64-bit shifts on {TMPH, TMPL}, one bit
-// per tick, with the carry fed back as the C flag would be. A 64-bit value is
-// rotated 65 times through the carry with ROL64 (it must come back), shifted with
-// LSL64 / LSR64 / ASR64 / ROR64 against 64-bit arithmetic, and so on at random.
-// Last, DIVS: 64 / 32 divisions, {T, TMPL} = the dividend, S = the divisor (any 32-bit
+// (The ALU's 64-bit shifts on {TMPH, TMPL} are gone since 2026-12-15, and their
+// tests with them.) Then DIVS: 64 / 32 divisions, {T, TMPL} = the dividend, S = the divisor (any 32-bit
 // value, with the high word below it), C = 0, 33 steps; TMPL must be the quotient and
 // {C, T} >> 1 the remainder (T bit 0 = 0).
 
@@ -20,8 +17,7 @@ module tmplh_tb;
     reg clk = 0;
     always #18.5 clk = ~clk;
 
-    localparam [5:0] LSL64 = 6'd12, LSR64 = 5'd13, ASR64 = 5'd14, ROL64 = 5'd15, ROR64 = 5'd16,
-                     DIVS = 5'd18, MULS = 5'd25;
+    localparam [5:0] DIVS = 6'd18, MULS = 6'd25;
 
     reg         reset = 1, en = 0, we_l = 0, we_h = 0, use_alu = 0, sh_l = 0, sh_r = 0;
     reg         multiply = 0;             // MULS: a = T, b = S, cin = TMPL[0]
@@ -29,7 +25,7 @@ module tmplh_tb;
     wire [31:0] tmpl, tmph;
 
     // the ALU on {TMPH, TMPL}
-    reg  [5:0]  op = LSL64;
+    reg  [5:0]  op = DIVS;
     reg         c = 0;                    // the C flag
     reg         divide = 0;               // DIVS: a = T, b = S, cin = C
     reg  [31:0] t_reg = 0, s_reg = 0;     // T and S, for DIVS
@@ -59,15 +55,6 @@ module tmplh_tb;
         end
     endtask
 
-    // one 64-bit shift: TMPH:TMPL from the ALU, C from the ALU's carry
-    task shift64(input [5:0] o);
-        begin
-            op = o; use_alu = 1; en = 1; we_l = 1; we_h = 1; #1;
-            @(posedge clk); c = fl[0]; #1;
-            en = 0; we_l = 0; we_h = 0; use_alu = 0;
-        end
-    endtask
-
     task load(input [63:0] x);
         begin
             en = 1; we_l = 1; we_h = 1; d_l = x[31:0]; d_h = x[63:32];
@@ -92,31 +79,6 @@ module tmplh_tb;
             expect({tmph, tmpl}, {mh, ml}, "registers");
         end
         reset = 0; en = 0; we_l = 0; we_h = 0;
-
-        // ---- ROL64 65 times through the carry brings the value back
-        start = {$random(seed), $random(seed)};
-        load(start); c = 0;
-        for (i = 0; i < 65; i = i + 1) shift64(ROL64);
-        expect({tmph, tmpl}, start, "ROL64 x 65");
-        expect(c, 0, "carry after ROL64 x 65");
-
-        // ---- random 64-bit shifts against 64-bit arithmetic
-        for (k = 0; k < 2000; k = k + 1) begin
-            v = {$random(seed), $random(seed)}; load(v); c = $random(seed); mc = c;
-            for (i = 0; i < 8; i = i + 1) begin
-                op = LSL64 + (($random(seed) & 32'h7FFF_FFFF) % 5);
-                case (op)
-                    LSL64: begin mc = v[63]; v = v << 1; end
-                    ROL64: begin {mc, v} = {v, mc}; end
-                    LSR64: begin mc = v[0];  v = v >> 1; end
-                    ASR64: begin mc = v[0];  v = {v[63], v[63:1]}; end
-                    ROR64: begin {v, mc} = {mc, v}; end
-                endcase
-                shift64(op);
-                expect({tmph, tmpl}, v, "64-bit shift");
-                expect(c, mc, "64-bit shift carry");
-            end
-        end
 
         // ---- DIVS: 64 / 32 division in 32 steps
         for (k = 0; k < 5000; k = k + 1) begin : divide64

@@ -244,7 +244,8 @@ module membus_tb;
             line_sel <= 0;
         end else if (!line_sel && running && ($random(seed) & 1)) begin
             fregion = $random(seed) & 3;
-            if (fregion == 2) fregion = 0;          // fetch reads no I/O
+            if (fregion >= 2) fregion = fregion - 2;  // fetch reads no I/O and nothing
+                                                      // (membus: they give the cache's line)
             fa = random_addr(fregion);
             line_sel  <= 1;
             line_addr <= fa[31:4];
