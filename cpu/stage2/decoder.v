@@ -17,8 +17,8 @@ module decoder (
     input  wire [1:0]  d_step,
     input  wire        f_inject,       // the instruction is not from memory (fetch.v)
 
-    output reg  [31:0] a_const,        // operand A's constant (when d_a_use = 0)
-    output reg  [31:0] b_const,        // operand B's constant (when d_b_use = 0)
+    output wire [31:0] a_const,        // operand A's constant (when d_a_use = 0)
+    output wire [31:0] b_const,        // operand B's constant (when d_b_use = 0)
     output reg         call,           // a call or a jump (JSRx, JMPx): decode redirects fetch
     output wire [31:0] target,         // the target of CBR, CBRL, the calls and jumps
     output reg         d_a_use,
@@ -31,7 +31,7 @@ module decoder (
     output reg         d_a_tmpl,
     output reg         d_b_s3,
     output reg         d_b_imm,
-    output reg  [31:0] d_imm,
+    output wire [31:0] d_imm,
     output reg  [3:0]  d_s3,
     output reg  [3:0]  d_res,
     output reg         d_wen,
@@ -313,6 +313,81 @@ module decoder (
 
     // a push or pop is checked against the stack's limits (d_chk[0]), unless the
     // instruction says otherwise (INTR, EXC; the second step of ROT, DROT)
+    // ================================================================ the constants
+    // (2026-12-15, to save LUTs) The case below does not write the 32-bit constants
+    // a_const, b_const and d_imm itself: it writes for each where it comes from, and the
+    // three values are made once, after it, from three shared sources:
+    //
+    //   K   one of 8 small constants (a_k, b_k, i_k: each output its own)
+    //   P   a value of the PC (p_sel): next, target, local_ (CJMPL, UNEXT), the PC itself
+    //   L   a literal of the instruction's bytes (l_sel): LIT8 .. LIT24, a signed byte
+    //       b2 or b3, 4 * an unsigned b1 / b2:b1 / b3:b2:b1, LITH, TTAG, SHI
+    //
+    // No instruction needs two different P values or two different L values (the
+    // constants it needs at once are P and L, or the same P twice, or two K), so one P
+    // and one L are enough. Before, every bit of each of the three outputs was a mux of
+    // a dozen values, chosen by the opcode bytes directly (about 660 LUTs with target).
+    localparam [1:0] SRC_K = 2'd0, SRC_P = 2'd1, SRC_L = 2'd2;
+    localparam [2:0] K_0 = 3'd0, K_1 = 3'd1, K_3 = 3'd2, K_4 = 3'd3, K_8 = 3'd4,
+                     K_M1 = 3'd5, K_MIN = 3'd6, K_MAX = 3'd7;     // -1, 8000_0000, 7FFF_FFFF
+    localparam [1:0] P_NEXT = 2'd0, P_TARGET = 2'd1, P_LOCAL = 2'd2, P_PC = 2'd3;
+    localparam [3:0] L_LIT8 = 4'd0, L_LIT16 = 4'd1, L_LIT24 = 4'd2,
+                     L_B2 = 4'd3, L_B3 = 4'd4,                       // signed b2, signed b3
+                     L_W1 = 4'd5, L_W2 = 4'd6, L_W3 = 4'd7,          // 4 * b1, b2:b1, b3:b2:b1
+                     L_LITH = 4'd8, L_TTAG = 4'd9, L_SHI = 4'd10;
+
+    reg [1:0] a_src, b_src, i_src;
+    reg [2:0] a_k, b_k, i_k;
+    reg [1:0] p_sel;
+    reg [3:0] l_sel;
+
+    task cak(input [2:0] k); begin a_src = SRC_K; a_k = k; end endtask
+    task cbk(input [2:0] k); begin b_src = SRC_K; b_k = k; end endtask
+    task cik(input [2:0] k); begin i_src = SRC_K; i_k = k; end endtask
+    task cap(input [1:0] p); begin a_src = SRC_P; p_sel = p; end endtask
+    task cbp(input [1:0] p); begin b_src = SRC_P; p_sel = p; end endtask
+    task cip(input [1:0] p); begin i_src = SRC_P; p_sel = p; end endtask
+    task cal(input [3:0] l); begin a_src = SRC_L; l_sel = l; end endtask
+    task cbl(input [3:0] l); begin b_src = SRC_L; l_sel = l; end endtask
+    task cil(input [3:0] l); begin i_src = SRC_L; l_sel = l; end endtask
+
+    reg [31:0] p_val, l_val;
+    always @*
+        case (p_sel)
+            P_NEXT:   p_val = next;
+            P_TARGET: p_val = target;
+            P_LOCAL:  p_val = local_;
+            default:  p_val = f_pc;
+        endcase
+    always @*
+        case (l_sel)
+            L_LIT8:  l_val = lit8;
+            L_LIT16: l_val = lit16;
+            L_LIT24: l_val = lit24;
+            L_B2:    l_val = imm8b2;
+            L_B3:    l_val = imm8;
+            L_W1:    l_val = {22'h0, b1, 2'b00};
+            L_W2:    l_val = {14'h0, b2, b1, 2'b00};
+            L_W3:    l_val = {6'h0, b3, b2, b1, 2'b00};
+            L_LITH:  l_val = {b1, 24'h0};
+            L_TTAG:  l_val = {16'h0, b1, b2};
+            default: l_val = {27'h0, b1[4:0]};                      // L_SHI
+        endcase
+    function [31:0] k_val(input [2:0] k);
+        case (k)
+            K_0:   k_val = 32'h0000_0000;  K_1:   k_val = 32'h0000_0001;
+            K_3:   k_val = 32'h0000_0003;  K_4:   k_val = 32'h0000_0004;
+            K_8:   k_val = 32'h0000_0008;  K_M1:  k_val = 32'hFFFF_FFFF;
+            K_MIN: k_val = 32'h8000_0000;  default: k_val = 32'h7FFF_FFFF;
+        endcase
+    endfunction
+    function [31:0] const_of(input [1:0] src, input [2:0] k);
+        const_of = (src == SRC_P) ? p_val : (src == SRC_L) ? l_val : k_val(k);
+    endfunction
+    assign a_const = const_of(a_src, a_k);
+    assign b_const = const_of(b_src, b_k);
+    assign d_imm   = const_of(i_src, i_k);
+
     task pop_(input [2:0] st);
         begin d_sp_sel = st; d_sp_op = SP_POP;  d_load = 1; d_chk[0] = 1; end
     endtask
@@ -338,7 +413,7 @@ module decoder (
     // a shift / rotate of T by one
     task shift1(input [4:0] aop);
         begin
-            ra(T_); b_const = 1; d_alu_op = aop; d_cin = CIN_C; d_fmask = 4'b1111;
+            ra(T_); cbk(K_1); d_alu_op = aop; d_cin = CIN_C; d_fmask = 4'b1111;
             rd_(T_, RES_Y);
         end
     endtask
@@ -371,9 +446,9 @@ module decoder (
 
     always @* begin
         // nothing, by default (a NOP)
-        d_a_use = 0; d_a_sel = 0; a_const = 0; d_b_use = 0; d_b_sel = 0; b_const = 0;
+        d_a_use = 0; d_a_sel = 0; a_src = SRC_K; a_k = K_0; d_b_use = 0; d_b_sel = 0; b_src = SRC_K; b_k = K_0;
         d_alu_op = A_ADD; d_cin = CIN_0; d_fmask = 0; d_a_tmpl = 0; d_b_s3 = 0; d_s3 = 0;
-        d_b_imm = 0; d_imm = 0;
+        d_b_imm = 0; i_src = SRC_K; i_k = K_0; p_sel = 2'bxx; l_sel = 4'bxxxx;
         d_res = RES_Y; d_wen = 0; d_rd = 0; d_x2_wen = 0; d_x2_sel = 0; d_x2 = 0;
         d_load = 0; d_store = 0; d_size = 2'b10; d_signed = 0; d_wdata = 0; d_addr = 0;
         d_sp_sel = PSP; d_sp_op = SP_BASE; d_tmp_we = 0; d_tmp_src = 0;
@@ -425,13 +500,13 @@ module decoder (
         8'h1A: binop(A_XOR, CIN_C);                                                // XOR
         8'h1B: begin ra(T_); d_alu_op = A_NOT; d_cin = CIN_C; d_fmask = 4'b1110;   // INV
                      rd_(T_, RES_Y); end
-        8'h1C: begin a_const = 0; rb(T_); d_alu_op = A_SUB; d_cin = CIN_1;         // NEG
+        8'h1C: begin cak(K_0); rb(T_); d_alu_op = A_SUB; d_cin = CIN_1;         // NEG
                      d_fmask = 4'b1111; rd_(T_, RES_Y); end
         8'h1D: begin ra(T_); rb(S_); d_alu_op = A_MULS; d_cin = CIN_TMPL0;         // MULS
                      d_tl_shr = 1; rd_(T_, RES_Y); end
         8'h1E: begin ra(S_); rb(T_); d_alu_op = A_SUB; d_cin = CIN_1;              // CMP
                      d_fmask = 4'b1111; end
-        8'h1F: begin ra(R_); b_const = next; jump_(ALWAYS, 0);                    // EXEC (next = PC + 1)
+        8'h1F: begin ra(R_); cbp(P_NEXT); jump_(ALWAYS, 0);                    // EXEC (next = PC + 1)
                      rd_(R_, RES_B); end
         // ---------------------------------------------------- shifts, rotates
         8'h20: shift1(A_ASL);   8'h21: shift1(A_ASR);   8'h22: shift1(A_LSL);
@@ -440,12 +515,12 @@ module decoder (
         // ---------------------------------------------------- LISP
         // the cons tag is 01: the car is at the pointer - 1, the cdr at + 3
         8'h2C, 8'h2D: begin                                                        // CAR, CDR
-                   ra(T_); b_const = op[0] ? 32'd3 : 32'hFFFF_FFFF;                // T = the word at T - 1 / T + 3
+                   ra(T_); cbk(op[0] ? K_3 : K_M1);                   // T = the word at T - 1 / T + 3
                    d_alu_op = A_ADD; d_cin = CIN_0; d_addr = 1;
                    d_load = 1; rd_(T_, RES_Y);
                end
         8'h2E, 8'h2F: begin                                                        // RPLACA, RPLACD
-                   ra(T_); d_b_imm = 1; d_imm = op[0] ? 32'd3 : 32'hFFFF_FFFF;     // the word at T - 1 / T + 3 = S
+                   ra(T_); d_b_imm = 1; cik(op[0] ? K_3 : K_M1);        // the word at T - 1 / T + 3 = S
                    d_alu_op = A_ADD; d_cin = CIN_0; d_addr = 1;
                    d_store = 1; rb(S_); d_wdata = 1;
                end
@@ -454,22 +529,22 @@ module decoder (
                    ra(L_); d_b_s3 = 1; d_s3 = 3'd7; d_alu_op = A_RSB; d_cin = CIN_1;
                    // if it traps (C = 0): exception 4. Execute sends fetch back to this
                    // CONS (d_imm), which injects EXC 4 there. Nothing else happens.
-                   d_trap = 1; d_imm = f_pc;
+                   d_trap = 1; cip(P_PC);
                    // and step 3's pop of PSP is checked here, before anything is done
                    d_chk = 3'b010;
                end
                2'd1: begin                                                         // the word at L - 1 = S (the car)
-                   ra(L_); d_b_imm = 1; d_imm = 32'hFFFF_FFFF;
+                   ra(L_); d_b_imm = 1; cik(K_M1);
                    d_alu_op = A_ADD; d_cin = CIN_0; d_addr = 1;
                    d_store = 1; rb(S_); d_wdata = 1;
                end
                2'd2: begin                                                         // the word at L + 3 = T (the cdr), T = L
-                   ra(L_); d_b_imm = 1; d_imm = 32'd3;
+                   ra(L_); d_b_imm = 1; cik(K_3);
                    d_alu_op = A_ADD; d_cin = CIN_0; d_addr = 1;
                    d_store = 1; rb(T_); d_wdata = 1; rd_(T_, RES_A);
                end
                default: begin                                                      // S = pop, L = L + 8
-                   ra(L_); d_b_imm = 1; d_imm = 32'd8; d_alu_op = A_ADD; d_cin = CIN_0;
+                   ra(L_); d_b_imm = 1; cik(K_8); d_alu_op = A_ADD; d_cin = CIN_0;
                    pop_(PSP); rd_(S_, RES_Y); x2_(X2_L, X2_Y); d_chk = 3'b000;    // (checked in step 0)
                end
                endcase
@@ -497,14 +572,14 @@ module decoder (
         // injected (the interrupted instruction). An injected INTR is checked again in
         // execute (d_hw): see execute.v.
         8'h49, 8'h4A: begin
-                   a_const = {22'h0, b1, 2'b00}; d_vec = 1;
+                   cal(L_W1); d_vec = 1;
                    d_hw = f_inject & !op[1];
                    rb(R_); push_(RSP, 1); d_chk = 3'b000;                            // never checked
-                   d_imm = (op[1] | f_inject) ? f_pc : next; rd_(R_, RES_IMM);
+                   cip((op[1] | f_inject) ? P_PC : P_NEXT); rd_(R_, RES_IMM);
                end
         // ---------------------------------------------------- SHI, TTAG
         8'h47: if (b1[7:5] <= 3'd4) begin                                          // SHI: T shifted by b1[4:0]
-                   ra(T_); b_const = {27'h0, b1[4:0]}; d_cin = CIN_C; d_fmask = 4'b1111;
+                   ra(T_); cbl(L_SHI); d_cin = CIN_C; d_fmask = 4'b1111;
                    case (b1[7:5])
                        3'd0: d_alu_op = A_LSL;  3'd1: d_alu_op = A_LSR;  3'd2: d_alu_op = A_ASR;
                        3'd3: d_alu_op = A_ROL;  default: d_alu_op = A_ROR;
@@ -512,7 +587,7 @@ module decoder (
                    rd_(T_, RES_Y);
                end
         8'h87: begin                                                               // TTAG: Z = ((T & mask) == value)
-                   ra(T_); b_const = {16'h0, b1, b2}; d_alu_op = A_TTAG; d_cin = CIN_C;
+                   ra(T_); cbl(L_TTAG); d_alu_op = A_TTAG; d_cin = CIN_C;
                    d_fmask = 4'b0010;
                end
         // ---------------------------------------------------- LEAVE, ENTER
@@ -525,30 +600,30 @@ module decoder (
                end
         8'h46, 8'h86, 8'hC6: begin                                                 // ENTER, ENTER2, ENTER3
                    d_sp_sel = RSP; d_sp_op = SP_ENTER;                             // RSP = RSP - 4 - 4n, FP = RSP - 4
-                   b_const = (op == 8'h46) ? {22'h0, b1, 2'b00} :                  // n words, unsigned:
-                             (op == 8'h86) ? {14'h0, b2, b1, 2'b00} :              // 4 * n bytes
-                                             {6'h0, b3, b2, b1, 2'b00};
+                   cbl((op == 8'h46) ? L_W1 :                  // n words, unsigned:
+                             (op == 8'h86) ? L_W2 :              // 4 * n bytes
+                                             L_W3);
                    ra(R_); d_store = 1; d_wdata = 0;                               // the word at RSP = R
                    d_s3 = 3'd6; rd_(R_, RES_S3);                                   // R = the old FP
-                   d_chk[0] = 1; d_imm = b_const;                                  // the check: RSP - 4n
+                   d_chk[0] = 1; cil(l_sel);                                  // the check: RSP - 4n
                end
         // ---------------------------------------------------- INC, DEC, INCW, DECW
         8'h28, 8'h29, 8'h2A, 8'h2B:                                                // T = T +- 1 / 4
-               begin ra(T_); b_const = op[1] ? 32'd4 : 32'd1;
+               begin ra(T_); cbk(op[1] ? K_4 : K_1);
                      d_alu_op = op[0] ? A_SUB : A_ADD; d_cin = op[0] ? CIN_1 : CIN_0;
                      d_fmask = 4'b1111; rd_(T_, RES_Y); end
         // ---------------------------------------------------- constants
-        8'h40: begin a_const = lit8;  rd_(T_, RES_A); end                          // LIT8
-        8'h80: begin a_const = lit16; rd_(T_, RES_A); end                          // LIT16
-        8'hC0: begin a_const = lit24; rd_(T_, RES_A); end                          // LIT24
-        8'h45: begin ra(T_); b_const = {b1, 24'h0}; d_alu_op = A_HIB;              // LITH: T[31:24] = b1;
+        8'h40: begin cal(L_LIT8); rd_(T_, RES_A); end                          // LIT8
+        8'h80: begin cal(L_LIT16); rd_(T_, RES_A); end                          // LIT16
+        8'hC0: begin cal(L_LIT24); rd_(T_, RES_A); end                          // LIT24
+        8'h45: begin ra(T_); cbl(L_LITH); d_alu_op = A_HIB;              // LITH: T[31:24] = b1;
                      rd_(T_, RES_Y); end                                           // no stack, no flags
         // ---------------------------------------------------- jumps and calls
-        8'h41: begin a_const = local_; rb(T_); jump_(b1[7:4], 0); end              // CJMPL
+        8'h41: begin cap(P_LOCAL); rb(T_); jump_(b1[7:4], 0); end              // CJMPL
         8'h81, 8'hC1:                                                              // CBR, CBRL
-               begin a_const = target; rb(T_); jump_(b1[7:4], 0); end
+               begin cap(P_TARGET); rb(T_); jump_(b1[7:4], 0); end
         8'h42, 8'h82, 8'hC2:                                                       // JSRS, JSR, JSRL
-               begin a_const = next; rb(R_); push_(RSP, 1); rd_(R_, RES_A); call = 1; end
+               begin cap(P_NEXT); rb(R_); push_(RSP, 1); rd_(R_, RES_A); call = 1; end
         // JMPS, JMP, JMPL (the calls + 1: a tail call is the call with bit 0 set): decode
         // redirects fetch as for a call; execute has nothing to do (a NOP).
         8'h43, 8'h83, 8'hC3: call = 1;
@@ -559,18 +634,18 @@ module decoder (
         // but for R the return stack is popped into R (the load and the stack op
         // happen only then). No flags.
         8'h48: if (b1[7:4] == 4'h0) begin                                          // UNEXT: R, in the line
-                   a_const = 1; rb(R_); d_alu_op = A_RSB; d_cin = CIN_1;
-                   d_imm = local_; d_loop = 1;
+                   cak(K_1); rb(R_); d_alu_op = A_RSB; d_cin = CIN_1;
+                   cip(P_LOCAL); d_loop = 1;
                    pop_(RSP); rd_(R_, RES_Y);                                      // R = R - 1, or the pop
                end
         8'h88, 8'hC8: if (b1[7:6] == 2'b00 && in_file) begin                       // NEXT2, NEXT3
-                   a_const = 1; rb(reg6); d_alu_op = A_RSB; d_cin = CIN_1;
-                   d_imm = target; d_loop = 1;
+                   cak(K_1); rb(reg6); d_alu_op = A_RSB; d_cin = CIN_1;
+                   cip(P_TARGET); d_loop = 1;
                    rd_(reg6, RES_Y);                                               // reg = reg - 1
                    if (reg6 == R_) pop_(RSP);                                      // R: dropped at the end
                end
         // ---------------------------------------------------- WAIT, PUSHF, POPF
-        8'h37: begin a_const = next; jump_(ALWAYS, 0); d_wait = 1; end             // WAIT: held, then on to next
+        8'h37: begin cap(P_NEXT); jump_(ALWAYS, 0); d_wait = 1; end             // WAIT: held, then on to next
         8'h38: begin ra(R_); push_(RSP, 0); d_s3 = 4'd3; rd_(R_, RES_S3); end      // PUSHF: push R, R = ST (with I)
         8'h3A: begin ra(R_); push_(RSP, 0); end                                    // RDUP: push R, R stays
         8'h3B: begin pop_(RSP); rd_(R_, RES_Y); end                                // RDROP: R = pop
@@ -588,28 +663,28 @@ module decoder (
                    if (b1[3] == 1'b0) begin                                        // C, Z, N, V
                        d_alu_op = A_ADD; d_cin = CIN_0;
                        d_fmask = 4'b0001 << b1[2:1];
-                       if (!b1[0])           begin a_const = 32'd1;          b_const = 32'd0; end // all 0
+                       if (!b1[0])           begin cak(K_1);  cbk(K_0); end // all 0
                        else case (b1[2:1])
-                           2'd0: begin a_const = 32'hFFFF_FFFF; b_const = 32'd1; end   // C = 1
-                           2'd1: begin a_const = 32'd0;         b_const = 32'd0; end   // Z = 1
-                           2'd2: begin a_const = 32'h8000_0000; b_const = 32'd0; end   // N = 1
-                           2'd3: begin a_const = 32'h7FFF_FFFF; b_const = 32'd1; end   // V = 1
+                           2'd0: begin cak(K_M1); cbk(K_1); end   // C = 1
+                           2'd1: begin cak(K_0);  cbk(K_0); end   // Z = 1
+                           2'd2: begin cak(K_MIN); cbk(K_0); end   // N = 1
+                           2'd3: begin cak(K_MAX); cbk(K_1); end   // V = 1
                        endcase
                    end else if (b1[2:1] == 2'd0)                                   // E
                        d_ie = b1[0] ? 2'b10 : 2'b01;
                end
         8'h4B: if (set_ok) begin
-                   a_const = b1[0] ? 32'd1 : 32'hFFFF_FFFF; rb(T_);
+                   cak(b1[0] ? K_1 : K_M1); rb(T_);
                    d_cond = b1[7:4]; rd_(T_, RES_SET);
                end
         8'h8B: if (set2_ok) begin
-                   a_const = b2[0] ? 32'd1 : 32'hFFFF_FFFF; rb(dst2);
+                   cak(b2[0] ? K_1 : K_M1); rb(dst2);
                    d_cond = b2[7:4]; rd_(dst2, RES_SET);
                end
         // ---------------------------------------------------- ADDI2, CMPI2
         // the constant on A, the register on B (as INCR): ADDI2 = A + B, CMPI2 = B - A (RSB)
         8'h8A: if (addi_ok) begin
-                   a_const = imm8b2; d_fmask = 4'b1111;
+                   cal(L_B2); d_fmask = 4'b1111;
                    d_alu_op = b1[6] ? A_RSB : A_ADD; d_cin = b1[6] ? CIN_1 : CIN_0;
                    if (in_file) begin
                        rb(reg6); if (!b1[6]) rd_(reg6, RES_Y);
@@ -623,9 +698,9 @@ module decoder (
                    ra(src2);
                    case (b1[7:6])
                        2'b00: if (!d_step) begin                                   // ABS, step 0: CMP src, 0
-                                  b_const = 0; d_alu_op = A_SUB; d_cin = CIN_1; d_fmask = 4'b1111;
+                                  cbk(K_0); d_alu_op = A_SUB; d_cin = CIN_1; d_fmask = 4'b1111;
                               end else begin                                       // step 1: dst = MI ? 0 - src : src
-                                  b_const = 0; d_alu_op = A_RSB; d_cin = CIN_1;
+                                  cbk(K_0); d_alu_op = A_RSB; d_cin = CIN_1;
                                   d_cond = 4'b0100; rd_(dst2, RES_ABS);
                               end
                        2'b01:   begin d_cin = CIN_C; rd_(dst2, RES_Y); d_alu_op = A_CLZ;  d_fmask = 4'b0110; end   // N Z
@@ -664,7 +739,7 @@ module decoder (
                    if (to_t) begin ra(reg6); rd_(T_,  RES_A); end                  // MOVR T, <reg>
                    else      begin ra(T_);   rd_(reg6, RES_A); end                 // MOVR <reg>, T
                end else if (s3w == 3) begin                                        // PC
-                   if (to_t) begin a_const = next; rd_(T_, RES_A); end             // MOVR T, PC
+                   if (to_t) begin cap(P_NEXT); rd_(T_, RES_A); end             // MOVR T, PC
                    else      begin ra(T_); jump_(ALWAYS, 0); end                   // MOVR PC, T
                end else if (s3w != NONE) begin                                        // PSP .. TMPH, ST
                    if (to_t) begin s3_read(s3w, alt_of(reg6)); rd_(T_, RES_S3); end              // MOVR T, <s3>
@@ -675,11 +750,11 @@ module decoder (
         // The register on operand B (where a register of stage 3 can come in), the
         // constant on A: inc = A + B, dec = B - A (RSB).
         8'h44: if (in_file | s3w != NONE) begin                                       // reg = reg +- 1 / 4
-                   a_const = b1[6] ? 32'd4 : 32'd1;
+                   cak(b1[6] ? K_4 : K_1);
                    d_alu_op = b1[7] ? A_RSB : A_ADD; d_cin = b1[7] ? CIN_1 : CIN_0;
                    d_fmask = 4'b1111;
                    if (in_file)          begin rb(reg6); rd_(reg6, RES_Y); end
-                   else if (s3w == 3)    begin b_const = next; jump_(ALWAYS, 1); end   // PC: a jump
+                   else if (s3w == 3)    begin cbp(P_NEXT); jump_(ALWAYS, 1); end   // PC: a jump
                    else                  begin d_b_s3 = 1; s3_read(s3w, alt_of(reg6)); d_res = RES_Y; s3_write(s3w, alt_of(reg6)); end
                end
         // ---------------------------------------------------- ADDR .. CMPR
@@ -690,7 +765,7 @@ module decoder (
                    if (cmpr) ;                                                     // flags only
                    else if (to_t) rd_(T_, RES_Y); else rd_(reg6, RES_Y);          // xR T, <reg> / <reg>, T
                end else if (s3w == 3) begin                                        // PC
-                   ra(T_); b_const = next; d_fmask = 4'b1111; d_alu_op = rop; d_cin = rcin;
+                   ra(T_); cbp(P_NEXT); d_fmask = 4'b1111; d_alu_op = rop; d_cin = rcin;
                    if (cmpr) ;
                    else if (to_t) rd_(T_, RES_Y);                                  // xR T, PC
                    else           jump_(ALWAYS, 1);                                // xR PC, T (a jump)
@@ -710,13 +785,13 @@ module decoder (
                    // destination is on B)
                    if (ss3) begin
                        d_b_s3 = 1; s3_read(sw, alt_of(src2));
-                       if (df) ra(dst2); else a_const = next;                      // dst: file or PC
+                       if (df) ra(dst2); else cap(P_NEXT);                      // dst: file or PC
                    end else if (ds3) begin
                        d_b_s3 = 1; s3_read(dw, alt_of(dst2));
-                       if (sf) ra(src2); else a_const = next;
+                       if (sf) ra(src2); else cap(P_NEXT);
                    end else begin
-                       if (df) ra(dst2); else a_const = next;
-                       if (sf) rb(src2); else b_const = next;
+                       if (df) ra(dst2); else cap(P_NEXT);
+                       if (sf) rb(src2); else cbp(P_NEXT);
                    end
                    // the destination
                    if (cmpr)     ;                                                 // CMP2: flags only
@@ -729,10 +804,10 @@ module decoder (
                if (op[0] ? str_ok : ldr_ok) begin
                    d_size = b1[7:6];
                    d_addr = 0; d_sp_op = SP_BASE;                                  // stackregs addr
-                   if (!alf && alw < 3) begin d_sp_sel = {1'b0, alw[1:0]}; d_walt = alt_of(al); b_const = 0; end  // PSP, RSP, FP
+                   if (!alf && alw < 3) begin d_sp_sel = {1'b0, alw[1:0]}; d_walt = alt_of(al); cbk(K_0); end  // PSP, RSP, FP
                    else begin
                        d_sp_sel = SP_NONE;                                         // none: 0 + offset
-                       if (alf) rb(al); else b_const = next;                       // register, PC
+                       if (alf) rb(al); else cbp(P_NEXT);                       // register, PC
                    end
                    if (!op[0]) begin d_load = 1; d_signed = b2[7]; rd_(ml, RES_Y); end   // LDR
                    else        begin d_store = 1; ra(ml); d_wdata = 0; end              // STR
@@ -744,16 +819,16 @@ module decoder (
                    d_alu_op = A_ADD; d_cin = CIN_0;                                // no flags
                    if (oss3) begin                                                 // offset in stage 3
                        d_b_s3 = 1; s3_read(osw, alt_of(os));
-                       if (bsf) ra(bs); else a_const = next;                       // base: register, PC
+                       if (bsf) ra(bs); else cap(P_NEXT);                       // base: register, PC
                    end else if (bss3) begin                                        // base in stage 3
                        d_b_s3 = 1; s3_read(bsw, alt_of(bs));
-                       if (ofsi) a_const = imm8; else ra(os);
+                       if (ofsi) cal(L_B3); else ra(os);
                    end else if (!op[0]) begin                                      // LDR3: both operands
-                       if (bsf) ra(bs); else a_const = next;
-                       if (ofsi) b_const = imm8; else rb(os);
+                       if (bsf) ra(bs); else cap(P_NEXT);
+                       if (ofsi) cbl(L_B3); else rb(os);
                    end else begin                                                  // STR3: the constant part on d_imm
                        d_b_imm = 1;
-                       d_imm = bspc ? (ofsi ? target : next) : (ofsi ? imm8 : 32'h0);
+                       if (bspc) cip(ofsi ? P_TARGET : P_NEXT); else if (ofsi) cil(L_B3); else cik(K_0);
                        if (bsf) ra(bs); else if (!ofsi) ra(os);                    // the register part (one)
                    end
                    if (!op[0]) begin d_load = 1; d_signed = b2[7]; rd_(ml, RES_Y); end   // LDR3
@@ -762,9 +837,9 @@ module decoder (
         // ---------------------------------------------------- MOV2, MOVI2
         8'h8C: if (mov_ok) begin                                                   // dst = src / imm8
                    d_alu_op = A_ADD; d_cin = CIN_0;                                // y = 0 + B; no flags
-                   if (movi)             b_const = {{24{b2[7]}}, b2};                 // imm8, sign-extended
+                   if (movi)             cbl(L_B2);                 // imm8, sign-extended
                    else if (smf)         rb(sm);
-                   else if (smw == 3)    b_const = next;                           // PC
+                   else if (smw == 3)    cbp(P_NEXT);                           // PC
                    else begin d_b_s3 = 1; s3_read(smw, alt_of(sm)); end                        // PSP .. ST
                    if (dmf)              rd_(dm, RES_Y);
                    else if (dmw == 3)    jump_(ALWAYS, 1);                         // MOV2 PC, ..: a jump
@@ -778,13 +853,13 @@ module decoder (
                    // operand A: the other source
                    if (s23s3) begin
                        d_b_s3 = 1; s3_read(s23w, alt_of(s23));
-                       if (s13f) ra(s13); else a_const = next;
+                       if (s13f) ra(s13); else cap(P_NEXT);
                    end else if (s13s3) begin                                       // rev
                        d_b_s3 = 1; s3_read(s13w, alt_of(s13));
-                       if (s23f) ra(s23); else a_const = next;
+                       if (s23f) ra(s23); else cap(P_NEXT);
                    end else begin
-                       if (s13f) ra(s13); else a_const = next;
-                       if (s23f) rb(s23); else b_const = next;
+                       if (s13f) ra(s13); else cap(P_NEXT);
+                       if (s23f) rb(s23); else cbp(P_NEXT);
                    end
                    // the destination (CMP3: the new flags, {V, N, Z, C})
                    if (d3f)       rd_(d3, res3);

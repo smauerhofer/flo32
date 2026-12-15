@@ -110,42 +110,38 @@ module stackregs (
     assign value = (i_s == 3'd7) ? 32'h0 : s_val;
 
     // ================================================================ the sums
-    // each its own adder, from registers only (see timing)
-    (* keep *) wire [31:0] v_dec  = value - 32'd4;          // PUSH
-    (* keep *) wire [31:0] v_inc  = value + 32'd4;          // POP
-    (* keep *) wire [31:0] v_off  = value + offset;         // BASE, SET, ADD
-    (* keep *) wire [31:0] r_dec  = r_val - 32'd4;          // ENTER: the push of R
-    (* keep *) wire [31:0] r_ent  = r_dec - offset;         // ENTER: then the frame
-    (* keep *) wire [31:0] f_inc  = p2 + 32'd4;             // LEAVE: FP + 4
+    // Three adders (2026-12-15, were six, to save LUTs). One shared adder does every
+    // sum but ENTER's: PUSH value - 4, POP value + 4, BASE / SET / ADD value + offset,
+    // LEAVE FP + 4. Its inputs are picked by op alone (a register, like the operands), so
+    // en is still not in front of it (see "timing" above). ENTER keeps its own two.
+    wire        leave = (op == LEAVE);
+    wire [31:0] s_a = leave ? p2 : value;
+    wire [31:0] s_b = (op == PUSH) ? 32'hFFFF_FFFC :
+                      (op == POP) | leave ? 32'h0000_0004 : offset;
+    (* keep *) wire [31:0] s_sum = s_a + s_b;               // PUSH, POP, BASE, SET, ADD, LEAVE
+    (* keep *) wire [31:0] r_dec = r_val - 32'd4;           // ENTER: the push of R
+    (* keep *) wire [31:0] r_ent = r_dec - offset;          // ENTER: then the frame
 
-    wire frame = (op == ENTER) | (op == LEAVE);
+    wire frame = (op == ENTER) | leave;
 
-    // the memory address
     always @*
         case (op)
             PUSH:    addr = value;
-            POP:     addr = v_inc;
             ENTER:   addr = r_val;
-            LEAVE:   addr = f_inc;
-            default: addr = v_off;                          // BASE, SET, ADD
+            default: addr = s_sum;                          // POP, LEAVE, BASE, SET, ADD
         endcase
 
-    // the new value of the register sel picks (not ENTER, LEAVE)
     reg [31:0] next;
     always @*
         case (op)
-            PUSH:    next = v_dec;
-            POP:     next = v_inc;
-            SET:     next = w_data;
-            ADD:     next = v_off;
-            default: next = value;
+            PUSH, POP, ADD: next = s_sum;
+            SET:            next = w_data;
+            default:        next = value;
         endcase
 
-    // the new values: RSP of the bank (ENTER, LEAVE), FP (ENTER, LEAVE), any other
-    wire [31:0] r_next = (op == ENTER) ? r_ent : f_inc;    // RSP = RSP - 4 - n / FP + 4
+    wire [31:0] r_next = (op == ENTER) ? r_ent : s_sum;    // RSP = RSP - 4 - n / FP + 4
     wire [31:0] f_next = (op == ENTER) ? r_dec : w_data;   // FP  = RSP - 4    / the old R
 
-    // which registers the instruction writes: from op, sel and bank only
     wire       w_any = !frame & (i_s != 3'd7);
     wire [5:0] we;
     assign we[0] = w_any & (i_s == 3'd0);

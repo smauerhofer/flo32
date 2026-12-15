@@ -264,6 +264,15 @@ control word of execute (see execute.v).
   made at the edge of the read (`byp_a`, `byp_b`) and one made in the tick. With
   `FLO32_SIM` decode checks every tick that they are what the decoder makes of the
   instruction in `f_*`.
+- **The constants (2026-12-15):** the decoder's case no longer writes the 32-bit
+  constants `a_const`, `b_const` and `d_imm` itself, only where each comes from: K,
+  one of 8 small constants (0, 1, 3, 4, 8, -1, 8000_0000, 7FFF_FFFF; a code for each
+  output), P, a value of the PC (next, target, CJMPL's / UNEXT's local target, the PC),
+  or L, a literal of the instruction's bytes (LIT8 .. LIT24, a signed b2 or b3, 4 * the
+  unsigned b1, b2:b1, b3:b2:b1, LITH, TTAG, SHI). One P and one L are shared by the
+  three outputs: no instruction needs two different P or two different L at once.
+  Proved equal to the decoder before (yosys `miter -equiv`, `sat -prove`, every input);
+  the decoder 1,534 -> 1,318 LUT + ALU (yosys, alone).
 - **LISP (0x2C .. 0x33, 0x47, 0x87):** CAR, CDR load into T from T - 1, T + 3 (the
   address through the ALU, as LDR3); RPLACA, RPLACD store S there (the offset on
   `d_imm`, as STR3). CONS is four steps (`d_step` 0 .. 3): 0 the check, L on A, HLIM
@@ -365,6 +374,11 @@ whose step 0 traps leaves the next instruction at step 0.
 - `offset` comes sign-extended from decode. `value` is the selected register now
   (to move it into a register). The register changes only when `en` is 1.
 - `psp`, `rsp`, `fp`, `lsp` are always on outputs.
+- Three adders (2026-12-15, were six): one shared adder, (LEAVE ? FP : value) +
+  (PUSH ? -4 : POP or LEAVE ? 4 : offset), makes every sum but ENTER's; ENTER keeps
+  RSP - 4 and RSP - 4 - offset. The adder's inputs are picked by `op` only, never
+  by `en`, which still only enables the registers (see Timing). Proved equal to the
+  six-adder version (yosys `equiv_induct`); 950 -> 826 LUT + ALU.
 
 Test: `stage3/stackregs_tb.v`, run with `make test` in `stage3`.
 
@@ -905,6 +919,21 @@ through the whole pipeline, minmax.s by hand), alu_tb, execute_tb, lisp_tb, lith
 loop_tb, irq_tb pass. (`decode_tb` and `sequencer_tb` fail with the same counts, 56,028
 and 954, on the sources before these changes too: they have been out of date since
 earlier opcodes.)
+
+**2026-12-15, LUTs.** On this chip an ALU (carry) cell takes a LUT's place, so the
+fill is LUT4 + ALU: 17,370 + 2,710 = 20,080 of 20,736 (97 %) on Stefan's build of
+that day. Where the logic is (yosys, LUT + ALU, flattened inside each block): the
+processor about 7,900 (decode with both decoders 1,900, execute 1,700, the ALU 1,300,
+the stack registers 940, the register file 825, forwarding 510, the bus 500, fetch
+450, memory access 320), video 1,090 + sprites 810, audio 870, the cache 730 + SDRAM
+390, keyboard 690, iodec + irqc 680, Ethernet 600, HDMI 570. Two trims, both proved
+equal to what they replace: the decoder's constants from shared sources (-216) and
+the stack registers with three adders instead of six (-124); the whole design (yosys,
+flattened) 16,307 -> 15,944 LUT + ALU. Tried and dropped: `synth_gowin` without
+`-nowidelut` (wide muxes into the MUX2_LUT5 .. 8 cells) makes it bigger, 16,264 LUTs
+instead of 13,980. Next candidates: the ALU (the unused LSL64 .. ROR64, MULS and DIVS
+on the main adder: about 200 .. 300), the bus's 128-bit read mux (150 .. 200), iodec's
+read mux as a plain OR (about 100).
 
 **2026-12-12, a placement that broke the SD card** (`../sdcard/sdcard.v`). The
 bitstream of 11:40 (nextpnr PASS, `cpu_clk` 58.00 MHz routed) booted from the card
