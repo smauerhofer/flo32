@@ -375,7 +375,8 @@ processor's 42 MHz / 896). The sound is stereo (left and right, 16 bits each); t
 speaker gets the two mixed, (L + R) / 2, on both slots; HDMI gets them as they are.
 Three sources, added, each channel on its own:
 
-- the queue: samples written to DATA one by one (64 wait; the write waits while it is full)
+- the queue: samples written to DATA one by one (64 wait; the write waits while it is full;
+  in a block RAM since 2026-12-15, before in LUT RAM)
 - the sample memory: two banks of block RAM, 512 stereo samples each (two block RAMs
   of 512 x 32: the even and the odd samples). The sound plays a bank to its end (BLEN
   samples), then the other one by itself, while the program fills the one not playing
@@ -393,9 +394,15 @@ the address space, no banking.
 512 stereo samples a bank, not 1024: 1024 took the chip's last two block RAMs (46 of
 46), and the design no longer placed (nextpnr: "Unable to find legal placement").
 (2026-12-13: the boot RAM went from 8 KB in 4 block RAMs to 4 KB in 2; 2026-12-15:
-the sprites' patterns from 64 in 8 block RAMs to 32 in 4. So 40 of 46 are used now;
-the six free ones are meant for the blitter; the 2-way cache of 2026-12-15 needs
-none of them: it is in the same 5 block RAMs as before.)
+the sprites' patterns from 64 in 8 block RAMs to 32 in 4. The 2-way cache of
+2026-12-15 needs none: it is in the same 5 block RAMs as before. Then three queues
+went from LUT RAM into block RAMs, to free logic: the sound's sample queue (64 x 32)
+and the receive queues of both serial ports (64 x 8; `../uart/fifo.v`, `BLOCK` = 1). A
+16 x 4 LUT RAM cell takes most of a logic block's LUTs, and those 48 cells (of 85) do
+not show in nextpnr's LUT4 count. So 43 of 46 are used now. On the build: LUT4
+17,310 -> 16,882, ALU 2,650 -> 2,674 (LUT4 + ALU 19,960 -> 19,556, 94.3 %), RAM16SDP4
+85 -> 37, `cpu_clk` routed 55.18 MHz. Tried and left: the HDMI
+sound queue (8 x 35, 9 cells): its bypass costs about as many LUTs as it frees.)
 
 CTRL bit 0 switches the amplifier on, bit 2 plays the banks. When a bank has been
 played to its end, its DONE bit in BSTATUS goes to 1 and, with CTRL bit 3 (BIE), the

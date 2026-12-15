@@ -99,7 +99,9 @@ module uart #(
     wire             rx_ready, rx_full, rx_take;
     wire [RX_BITS:0] rx_used;
 
-    fifo #(.BITS(RX_BITS)) rx_queue (
+    // the receiver's queue (64 bytes) in a block RAM (2026-12-15: LUT RAM took 8 of the
+    // chip's 16 x 4 cells, each most of a logic block); the transmitter's (16) stays
+    fifo #(.BITS(RX_BITS), .BLOCK(1)) rx_queue (
         .clk(clk), .reset(reset),
         .put(rx_valid), .data(rx_byte), .take(rx_take),
         .head(rx_head), .ready(rx_ready), .full(rx_full), .used(rx_used)

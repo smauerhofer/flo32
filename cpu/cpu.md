@@ -1001,7 +1001,27 @@ The Windows build with both did not place: LUT4 17,593 + ALU 2,718 = 20,311 of 2
 ALU), and the 2-way cache and the new memory map go in alone. That placed (16:50): LUT4
 17,310 + ALU 2,650 = 19,960 of 20,736 (96.3 %; before the 2-way cache 19,906, so it
 costs about 54 cells on the real build), BSRAM 40 of 46 (unchanged), DFF 7,438;
-`cpu_clk` routed at 56.04 MHz (before 53.77 MHz).
+`cpu_clk` routed at 56.04 MHz (before 53.77 MHz). Then three queues of the devices
+went from LUT RAM into block RAMs (`../computer/README.md`, the sound): LUT4 + ALU
+19,556 (94.3 %), RAM16SDP4 85 -> 37, BSRAM 43 of 46; so `PREFETCH` = 1 again in
+`computer.v`. That placed (18:00): LUT4 17,075 + ALU 2,726 = 19,801 of 20,736 (95.5 %;
+the PB about 245 cells), RAM16SDP4 37, BSRAM 43; `cpu_clk` routed 54.62 MHz.
+
+**2026-12-15, the decoder's control word from a block-RAM ROM: tried, not taken.**
+The idea: most opcodes' control word depends on byte 0 and the step alone, so it
+could come from a ROM (512 x 74 bits, 3 block RAMs, read at the same edge as the
+register file, with the pre-decode's address), with only the opcodes that depend on
+bytes 1 .. 3 or f_inject left in logic, to make room for fetch's prefetch buffer. Built
+and measured (yosys 0.33, `synth_gowin -nowidelut`, decode with regfile and
+sequencer): 2,501 LUT + ALU before, 2,554 with the ROM (+53, and 3 block RAMs);
+with the constants' selectors still from logic and only the rest from the ROM, 2,509.
+The logic it would remove is cheap (the opcodes the ROM can hold are the simple stack
+ops); what costs is the opcodes that look at their other bytes and the constants
+(`decoder_k`'s muxes), and with the selectors from a ROM yosys can no longer simplify
+those muxes for the combinations that occur. Dropped. Found on the way, and fixed:
+`const_of` in `decoder.v` read `p_val` and `l_val` itself in a continuous assign, which
+is evaluated again only when its arguments change, so in simulation a constant could
+be stale (LDR3's offset, ADD3 with PC); synthesis was right (same size after the fix).
 
 **2026-12-12, a placement that broke the SD card** (`../sdcard/sdcard.v`). The
 bitstream of 11:40 (nextpnr PASS, `cpu_clk` 58.00 MHz routed) booted from the card

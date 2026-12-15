@@ -381,12 +381,15 @@ module decoder (
             K_MIN: k_val = 32'h8000_0000;  default: k_val = 32'h7FFF_FFFF;
         endcase
     endfunction
-    function [31:0] const_of(input [1:0] src, input [2:0] k);
-        const_of = (src == SRC_P) ? p_val : (src == SRC_L) ? l_val : k_val(k);
+    // (p and l as arguments, 2026-12-15: a continuous assign is evaluated again only
+    // when its arguments change, so with const_of reading p_val and l_val itself the
+    // constants could be stale in simulation, e.g. LDR3's offset; synthesis was right)
+    function [31:0] const_of(input [1:0] src, input [2:0] k, input [31:0] p, input [31:0] l);
+        const_of = (src == SRC_P) ? p : (src == SRC_L) ? l : k_val(k);
     endfunction
-    assign a_const = const_of(a_src, a_k);
-    assign b_const = const_of(b_src, b_k);
-    assign d_imm   = const_of(i_src, i_k);
+    assign a_const = const_of(a_src, a_k, p_val, l_val);
+    assign b_const = const_of(b_src, b_k, p_val, l_val);
+    assign d_imm   = const_of(i_src, i_k, p_val, l_val);
 
     task pop_(input [2:0] st);
         begin d_sp_sel = st; d_sp_op = SP_POP;  d_load = 1; d_chk[0] = 1; end

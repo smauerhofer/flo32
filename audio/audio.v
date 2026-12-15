@@ -222,22 +222,32 @@ module audio #(
     reg [1:0]  done;                    // DONE1, DONE0: the bank has been played
 
     // ================================================================ the queue
-    // As uart/fifo.v, 32 bits wide (right, left): LUT RAM, the first sample shown at
-    // once. A mono sample goes in twice.
-    (* ram_style = "distributed" *)          // LUT RAM: the block RAMs are all taken
+    // As uart/fifo.v with BLOCK = 1, 32 bits wide (right, left): the first sample shown
+    // at once. A mono sample goes in twice. In a block RAM since 2026-12-15 (before: LUT
+    // RAM, 32 of the chip's 16 x 4 cells, each most of a logic block): it reads, at every
+    // edge, the place of the first sample after the edge (q_out + q_take), and a sample
+    // written at that edge into that place comes through a bypass register.
+    (* ram_style = "block", no_rw_check *)
     reg  [31:0]     samples [0:SIZE-1];
     reg  [BITS-1:0] q_in, q_out;
     reg  [BITS:0]   used;
+    reg  [31:0]     q_rd, q_byp_d;
+    reg             q_byp;
 
     wire        q_ready = (used != 0);
     wire        q_full  = (used == SIZE);
     wire        q_half  = (used <= SIZE / 2);
-    wire [31:0] q_head  = samples[q_out];
+    wire [31:0] q_head  = q_byp ? q_byp_d : q_rd;
     wire        q_put, q_take;
+    wire [31:0]     q_wdata = stereo ? io_wdata : {io_wdata[15:0], io_wdata[15:0]};
+    wire [BITS-1:0] q_out_n = reset ? {BITS{1'b0}} : q_out + q_take;
 
     always @(posedge clk) begin
         if (q_put)
-            samples[q_in] <= stereo ? io_wdata : {io_wdata[15:0], io_wdata[15:0]};
+            samples[q_in] <= q_wdata;
+        q_rd    <= samples[q_out_n];
+        q_byp   <= q_put & (q_in == q_out_n);
+        q_byp_d <= q_wdata;
         if (reset) begin
             q_in  <= 0;
             q_out <= 0;

@@ -64,8 +64,9 @@ module computer #(
     parameter        ETH_SLOTS    = 3,             // Ethernet: 2 ** 3 receive slots of 2 KB
     parameter        PERF         = 0,             // the performance counters (iodec.v): 1 = in (the chip is nearly full)
     parameter        BLIT         = 1,             // the blitter (../display/blitter.v): 0 = left out
-    parameter        PREFETCH     = 0              // fetch's prefetch buffer (../cpu/stage1/fetch.v):
-                                                   // 1 = in (about 290 LUT; 2026-12-15 it did not place)
+    parameter        PREFETCH     = 1              // fetch's prefetch buffer (../cpu/stage1/fetch.v):
+                                                   // 0 = left out (about 290 LUT; it did not place
+                                                   // until three queues went into block RAMs, 2026-12-15)
 ) (
     input  wire        clk,
     input  wire        pixel_clk,
