@@ -139,7 +139,8 @@ $FFFF0B00 CONSTANT SD-IO
 // (the buttons' interrupts)
 $FFFF0200 CONSTANT BOARD-IO
 // SOUND-IO ( -- a ) the sound: +0 DATA, +4 STATUS, +8 CTRL (bit 0 the speaker, bit 4
-// HDMI, bit 5 stereo), +12 DIV, +16 TONE, +20 LEN, +24 BSTATUS, +28 BLEN, +32 READY
+// HDMI, bit 5 stereo), +12 DIV, +16 TONE, +20 LEN, +24 BSTATUS, +28 BLEN, +32 READY,
+// +36 VOL
 $FFFF0300 CONSTANT SOUND-IO
 // IRQC-IO ( -- a ) the interrupt controller: +0 PENDING, +4 MASK, +8 NUMBER, +12 ISR /
 // EOI
@@ -428,6 +429,14 @@ VARIABLE SOUND-OUT  1 SOUND-OUT !
 // SAMPLE2 ( l r -- ) a stereo sample, left and right (-32768 .. 32767 each), into the
 // queue; waits while it is full (STEREO and SOUND-ON first)
 : SAMPLE2 ( l r -- )  16 LSHIFT SWAP $FFFF AND OR  SOUND-IO ! ;
+// GAIN ( l r -- ) the volume, left and right, 0 .. 65535 each: 32768 is 1.0 (as at
+// COLD), 16384 half as loud, 0 silent, 65535 almost twice (loud sounds held at the
+// limits). For all of the sound: the queue, the banks and the tone, on the speaker and
+// the HDMI cable (the hardware's two multipliers)
+: GAIN ( l r -- )
+    0 MAX $FFFF MIN 16 LSHIFT  SWAP 0 MAX $FFFF MIN OR  SOUND-IO 36 + ! ;
+// GAIN@ ( -- l r ) the volume, left and right (GAIN)
+: GAIN@ ( -- l r )  SOUND-IO 36 + @ DUP $FFFF AND SWAP 16 RSHIFT ;
 
 // ---- the banks: a long sound from a ring in RAM
 // SND-START gives the sound a ring of stereo samples (a cell each: the left sample in

@@ -806,6 +806,8 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `FRAME-WAIT` | `( -- )` | F | wait for the next frame interrupt (FRAMES + 1: the vertical blank starts); the other tasks run meanwhile |
 | `FRAMES` | `( -- a )` |  | Variable: the number of video frames since COLD (counted by the frame interrupt, VSYNC-RATE per second); JIFFIES is the same. |
 | `G-COL` | `( col -- )` |  | Make a column of blocks show graphics. |
+| `GAIN` | `( l r -- )` | F | the volume, left and right, 0 .. 65535 each: 32768 is 1.0 (as at COLD), 16384 half as loud, 0 silent, 65535 almost twice (loud sounds held at the limits); for all of the sound (queue, banks, tone), speaker and HDMI |
+| `GAIN@` | `( -- l r )` | F | the volume, left and right (GAIN) |
 | `G-RECT` | `( x y w h colour -- )` | F | a filled rectangle: x y its top left corner, w h its size; the blitter fills it (BFILL, waited for), else FILL a row at a time |
 | `G-ROW` | `( row -- )` |  | Make a row of 8x8 blocks show graphics. |
 | `G-XY` | `( col row -- )` |  | Make one 8x8 block show graphics. |
@@ -915,7 +917,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `SND-UNDER` | `( -- n )` | F | the samples played as silence since SND-START: the ring was empty |
 | `SND-VARS` | `( -- a )` | F | the ring's state (SNDVARS): +0 its address, +4 its size - 1, +8 its head (SND-PUT), +12 its tail (the handler), +16 the samples of silence |
 | `SND-WAIT` | `( -- )` | F | wait until the ring is empty and its last samples have been played |
-| `SOUND-IO` | `( -- a )` | F | the sound: +0 DATA, +4 STATUS, +8 CTRL (bit 0 the speaker, bit 4 HDMI, bit 5 stereo), +12 DIV, +16 TONE, +20 LEN, +24 BSTATUS, +28 BLEN, +32 READY |
+| `SOUND-IO` | `( -- a )` | F | the sound: +0 DATA, +4 STATUS, +8 CTRL (bit 0 the speaker, bit 4 HDMI, bit 5 stereo), +12 DIV, +16 TONE, +20 LEN, +24 BSTATUS, +28 BLEN, +32 READY, +36 VOL |
 | `SOUND-OFF` | `( -- )` | F | the tone stopped, the amplifier off (HDMI stays: silent) |
 | `SOUND-ON` | `( -- )` | F | the sound on, where SOUND-OUT says: the amplifier for SPEAKER, the sound in the picture for HDMI (TONE, NOTE do it) |
 | `SOUND-OUT` | `( -- a )` | F | where the sound goes: SPEAKER, HDMI or both (at COLD HDMI, or SPEAKER while S2 is held); SOUND-TO sets it |

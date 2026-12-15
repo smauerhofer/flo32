@@ -104,7 +104,7 @@ the answer).
 | `FFFF_0000` | serial port: +0 DATA, +4 STATUS, +8 DIV, +12 CTRL (`../uart/uart.v`) |
 | `FFFF_0100` | the second serial port (RX pin 20, LED5's; TX pin 26; 3.3 V TTL): +0 DATA, +4 STATUS, +8 DIV, +12 CTRL (`../uart/uart.v` again, `uart1`) |
 | `FFFF_0200` | the board: +0 reads 0 (no LEDS register: LED0 .. LED3's pins are the interrupt inputs, LED4's the RTC's SQW, LED5's the second serial port's RX), +4 BUTTONS (bit 0 S1, bit 1 S2), +8 TICKS, +12 CTRL (the buttons: bit 0 S1INT, 1 S1IE, 2 S2IE, 8 S1F, 9 S2F; see below) |
-| `FFFF_0300` | sound: +0 DATA, +4 STATUS, +8 CTRL (bit 0 speaker, bit 4 HDMI, bit 5 stereo), +12 DIV, +16 TONE, +20 LEN, +24 BSTATUS, +28 BLEN, +32 READY (`../audio/audio.v`) |
+| `FFFF_0300` | sound: +0 DATA, +4 STATUS, +8 CTRL (bit 0 speaker, bit 4 HDMI, bit 5 stereo), +12 DIV, +16 TONE, +20 LEN, +24 BSTATUS, +28 BLEN, +32 READY, +36 VOL (left 15..0, right 31..16, $8000 = 1.0) (`../audio/audio.v`) |
 | `FFFF_0400` | interrupt controller: +0 PENDING (read), +4 MASK, +8 NUMBER (read), +12 ISR (read) / EOI (write) (`../cpu/irqc.v`) |
 | `FFFF_0500` | SPI flash: +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE (`../sdcard/sdcard.v`: the card's SPI engine, shared, see there; 21 MHz) |
 | `FFFF_0600` | keyboard and mouse: +0 STATUS, +4 KEYS0, +8 KEYS1, +12 MOUSE, +16 BUTTONS, +20 LEDS, +24 CTRL (`../keyboard/keyboard.v`) |
@@ -408,6 +408,9 @@ CTRL bit 0 switches the amplifier on, bit 2 plays the banks. When a bank has bee
 played to its end, its DONE bit in BSTATUS goes to 1 and, with CTRL bit 3 (BIE), the
 sound's irq: the handler fills that bank, writes READY and clears DONE. The irq is
 line 2 of the interrupt controller: vector 18. All the registers are described in `audio.v`.
+The volume (VOL, +36) scales the sum of the queue, the banks and the tone, left and right
+each on one of the chip's 18 x 18 multipliers (two MULT18X18; the CPU's multiplier takes
+four): 32768 is 1.0, from reset. FORTH: `GAIN ( l r -- )`, `GAIN@`.
 The FORTH kernel's handler (`irq_sound` in `../forth/forth.s`) refills the banks from a
 ring in RAM: `SND-START`, `SND-PUT2`, `SND-WAIT`, `SND-STOP`, and `PLAY` for a file.
 

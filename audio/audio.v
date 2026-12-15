@@ -65,6 +65,18 @@
 //               fills a bank, says so (READY), and fills the other while that plays.
 //   the tone    a square wave, made here, for a beep without a program (both channels)
 //
+// ---------------------------------------------------------------- the volume
+//   The sum then goes through the volume (VOL), left and right each on its own
+//   multiplier of the chip (two MULT18X18, see gain below), before it goes to the
+//   speaker and the HDMI cable:
+//
+//       out = sum * VOL / 32768, held at -32768 .. 32767
+//
+//   VOL 32768 ($8000, from reset) is 1.0: the sound as before; 0 is silent, 16384 half
+//   as loud (-6 dB), 65535 almost twice (+6 dB, louder sounds held at the limits). It
+//   takes two ticks after the sum: the speaker's frame takes its word at the start of
+//   the frame (slot 0), long after.
+//
 // ---------------------------------------------------------------- the sample memory
 //   At io_addr[13] = 1 the I/O decoder maps it to $FFFF_2000 - $FFFF_2FFF: all 4 KB
 //   of the two banks, no banking. Write only (reads give 0); a write never waits.
@@ -166,6 +178,10 @@
 //
 //     +32  READY   write: a 1 in bit 0 makes bank 0 FULL, in bit 1 bank 1. read: 0
 //
+//     +36  VOL     bits 15..0 the left volume, bits 31..16 the right one, unsigned:
+//                  32768 = 1.0 (see "the volume"). From reset $8000_8000. It applies
+//                  from the next sample
+//
 // ---------------------------------------------------------------- handshake
 //   The cache's handshake (see membus.v), as in uart.v: io_sel and the rest are held
 //   until io_ready is 1; that tick ends the access, and io_rdata is valid in it.
@@ -204,7 +220,7 @@ module audio #(
 );
     localparam R_DATA = 4'd0, R_STATUS = 4'd1, R_CTRL = 4'd2, R_DIV = 4'd3,
                R_TONE = 4'd4, R_LEN = 4'd5, R_BSTATUS = 4'd6, R_BLEN = 4'd7,
-               R_READY = 4'd8;
+               R_READY = 4'd8, R_VOL = 4'd9;
     localparam SIZE    = 1 << BITS;
     localparam FOREVER = 24'hFF_FFFF;
 
@@ -220,6 +236,7 @@ module audio #(
     reg [10:0] blen;
     reg [1:0]  full;                    // FULL1, FULL0
     reg [1:0]  done;                    // DONE1, DONE0: the bank has been played
+    reg [15:0] vol_l, vol_r;            // VOL: 32768 = 1.0
 
     // ================================================================ the queue
     // As uart/fifo.v with BLOCK = 1, 32 bits wide (right, left): the first sample shown
@@ -355,9 +372,9 @@ module audio #(
 
     // ================================================================ the next sample
     // In the tick of due: the queue's next sample, the bank's and the tone, added and
-    // held to 16 bits, each channel on its own; the pair to hdmi.v, the mono mix of it
-    // into now (for the speaker); the queue gives its sample; the bank, the tone and
-    // LEN go on.
+    // held to 16 bits, each channel on its own, into the volume (raw_l, raw_r; two
+    // ticks later to hdmi.v and, mixed to mono, into now for the speaker); the queue
+    // gives its sample; the bank, the tone and LEN go on.
     reg  [15:0] phase;                  // samples into the tone's half period
     reg         high;                   // the tone's half: 1 = +height
     reg         from_queue;             // the last sample came from the queue
@@ -379,8 +396,40 @@ module audio #(
                                  high    ? {3'b000, tone_height} : -{3'b000, tone_height};
     wire        [15:0] held_l  = mix(q_head[15:0],  q_ready, b_left,  b_plays, t_value);
     wire        [15:0] held_r  = mix(q_head[31:16], q_ready, b_right, b_plays, t_value);
-    wire        [16:0] both    = {held_l[15], held_l} + {held_r[15], held_r};
-    wire        [15:0] held    = both[16:1];             // (L + R) / 2, for the speaker
+
+    // ================================================================ the volume
+    // due:   raw <= the sum (held_l, held_r)
+    // +1:    prod <= raw * VOL, on the two multipliers (v1)
+    // +2:    prod / 32768, held to 16 bits: to hdmi.v, and (L + R) / 2 into now (v2)
+    reg  [15:0] raw_l, raw_r;
+    reg  [33:0] prod_l, prod_r;
+    reg         v1, v2;
+    wire [33:0] p_l, p_r;
+
+    gain g_l (.s(raw_l), .v(vol_l), .p(p_l));
+    gain g_r (.s(raw_r), .v(vol_r), .p(p_r));
+
+    // p / 32768 = p[33:15]; it fits in 16 bits when bits 33..30 are all the same
+    function [15:0] sat(input [33:0] p);
+        sat = (p[33:30] == 4'b0000 || p[33:30] == 4'b1111) ? p[30:15] :
+              p[33] ? 16'h8000 : 16'h7FFF;
+    endfunction
+
+    wire        [15:0] out_l   = sat(prod_l);
+    wire        [15:0] out_r   = sat(prod_r);
+    wire        [16:0] both    = {out_l[15], out_l} + {out_r[15], out_r};
+    wire        [15:0] mono    = both[16:1];             // (L + R) / 2, for the speaker
+
+    always @(posedge clk) begin
+        if (due) begin
+            raw_l <= held_l;
+            raw_r <= held_r;
+        end
+        prod_l <= p_l;
+        prod_r <= p_r;
+        v1     <= ~reset & due;
+        v2     <= ~reset & v1;
+    end
 
     assign q_take = due & q_ready;
 
@@ -412,6 +461,7 @@ module audio #(
                 R_LEN:     io_rdata <= {8'd0, len};
                 R_BSTATUS: io_rdata <= {6'd0, pos, 9'd0, done, b_plays, bunder, bank, full};
                 R_BLEN:    io_rdata <= {21'd0, blen};
+                R_VOL:     io_rdata <= {vol_r, vol_l};
                 default:   io_rdata <= 32'd0;
             endcase
         end
@@ -443,16 +493,23 @@ module audio #(
             stereo      <= 0;
             hdmi_sample <= 0;
             hdmi_new    <= 0;
+            vol_l       <= 16'h8000;
+            vol_r       <= 16'h8000;
         end else begin
-            // the speaker's frame takes the newest sample (made in this tick, or before)
-            if (frame_due)
-                word <= due ? held : now;
-            if (due) begin
-                now        <= held;
+            // the speaker's frame takes the newest sample at its start (slot 0): the
+            // sample due at slot 62 is through the volume by then (2 ticks; a BCLK is
+            // at least 4)
+            if (fall & (slot == 6'd63))
+                word <= now;
+            // the sample through the volume: to the speaker and the HDMI cable
+            if (v2) begin
+                now <= mono;
                 if (hdmi) begin
-                    hdmi_sample <= {held_r, held_l};
+                    hdmi_sample <= {out_r, out_l};
                     hdmi_new    <= ~hdmi_new;
                 end
+            end
+            if (due) begin
                 from_queue <= q_ready;
                 if (!q_ready & from_queue)
                     under <= 1;
@@ -504,6 +561,7 @@ module audio #(
                 R_BSTATUS: if (io_wdata[3]) bunder <= 0;
                 R_BLEN:    blen <= (io_wdata[10:0] == 11'd0 || io_wdata[10:0] > 11'd512)
                                    ? 11'd512 : io_wdata[10:0];
+                R_VOL:     begin vol_l <= io_wdata[15:0]; vol_r <= io_wdata[31:16]; end
                 default:   ;
             endcase
         end
@@ -512,4 +570,40 @@ module audio #(
     assign pa_en   = on;
     assign hdmi_on = hdmi;
     assign irq   = (ie & q_half) | (bie & (done != 2'b00));
+endmodule
+
+// ---------------------------------------------------------------- gain
+// p = s * v: a signed 16-bit sample times an unsigned 16-bit volume, 34 bits signed,
+// on one of the GW2AR's 18 x 18 multipliers (MULT18X18), as mul.v: no clock, all the
+// primitive's registers bypassed (audio.v registers the product). The CPU's multiplier
+// takes 4 of the 48, the sound 2.
+//
+// Simulation: iverilog has no model of MULT18X18, so with FLO32_SIM defined the same
+// product is written as a plain multiply.
+module gain (
+    input  wire [15:0] s,               // signed
+    input  wire [15:0] v,               // unsigned
+    output wire [33:0] p                // signed
+);
+`ifdef FLO32_SIM
+    wire signed [17:0] sa = $signed({{2{s[15]}}, s});
+    wire signed [17:0] sb = $signed({2'b00, v});
+    wire signed [35:0] sp = sa * sb;
+    assign p = sp[33:0];
+`else
+    wire [35:0] dout;
+
+    MULT18X18 #(
+        .AREG(1'b0), .BREG(1'b0), .OUT_REG(1'b0), .PIPE_REG(1'b0),
+        .ASIGN_REG(1'b0), .BSIGN_REG(1'b0), .SOA_REG(1'b0),
+        .MULT_RESET_MODE("SYNC")
+    ) dsp (
+        .A({{2{s[15]}}, s}), .B({2'b00, v}), .ASIGN(1'b1), .BSIGN(1'b1),
+        .ASEL(1'b0), .BSEL(1'b0), .SIA(18'd0), .SIB(18'd0),
+        .CE(1'b1), .CLK(1'b0), .RESET(1'b0),
+        .DOUT(dout), .SOA(), .SOB()
+    );
+
+    assign p = dout[33:0];
+`endif
 endmodule
