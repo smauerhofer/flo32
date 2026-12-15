@@ -5,7 +5,11 @@
     font 2   PETSCII, the PET's text set (small letters and capitals)
     font 3   the book's font: font.hex as it is (font8x8_basic, ASCII; 128 .. 255 the
              same characters, inverted)
-    font 4 .. 7  blank: not assigned, free for programs to fill (a game's own
+    font 4   LCARS (tools/lcars_font.py): tall, narrow, heavy capitals after the type
+             of the Star Trek computer screens, the small letters as small capitals,
+             frame pieces at $80 .. $8F, $A0 .. $FF the characters inverted; the
+             GUI LCARS draws its bars' text and its panes with it
+    font 5 .. 7  blank: not assigned, free for programs to fill (a game's own
              characters, ...)
 
 Fonts 0 and 3 hold ASCII and Latin-1 by their codes. Font 0, Latin-1:
@@ -38,14 +42,16 @@ each character is, not their ROM bit for bit.
 
 2,048 bytes a font, bit 7 the pixel on the left, the top row first. startfonts.hex
 holds words, one a line, the way the font RAM holds them: 4 rows of a character a word,
-the top row in bits 7..0 (512 words a font, 4,096 for the 8 fonts, 4 .. 7 all 0).
+the top row in bits 7..0 (512 words a font, 4,096 for the 8 fonts, 5 .. 7 all 0).
 
 Usage: python3 tools/make_startfonts.py font.hex font8x8_ext_latin.h startfonts.hex
                                         [startfonts.bin]
-       startfonts.bin: fonts 0 .. 3 as 8,192 raw bytes (for the SD card)
+       startfonts.bin: fonts 0 .. 4 as 10,240 raw bytes (for the SD card)
 """
 import re
 import sys
+
+from lcars_font import LCARS_FONT       # font 4, in the same folder
 
 ascii_font = [int(l, 16) for l in open(sys.argv[1]) if l.strip()]
 assert len(ascii_font) == 2048, len(ascii_font)
@@ -322,15 +328,15 @@ text[0x7A] = picture(                                    # check mark
     "..#.....")
 pet_text = with_reverse(text)
 
-fonts = latin1 + pet_graphics + pet_text + ascii_font
-assert len(fonts) == 8192
-FREE_FONTS = 4                          # fonts 4 .. 7: blank, free to use
+fonts = latin1 + pet_graphics + pet_text + ascii_font + LCARS_FONT
+assert len(fonts) == 5 * 2048
+FREE_FONTS = 3                          # fonts 5 .. 7: blank, free to use
 words = [fonts[i] | fonts[i + 1] << 8 | fonts[i + 2] << 16 | fonts[i + 3] << 24
          for i in range(0, len(fonts), 4)]
 words += [0] * (512 * FREE_FONTS)
 with open(sys.argv[3], "w") as f:
     f.writelines(f"{w:08X}\n" for w in words)
-print(f"{sys.argv[3]}: {len(words)} words: font 0 Latin-1, 1 PETSCII, 2 PETSCII text, 3 the book's, 4 .. 7 blank")
+print(f"{sys.argv[3]}: {len(words)} words: font 0 Latin-1, 1 PETSCII, 2 PETSCII text, 3 the book's, 4 LCARS, 5 .. 7 blank")
 
 if len(sys.argv) > 4:
     with open(sys.argv[4], "wb") as f:

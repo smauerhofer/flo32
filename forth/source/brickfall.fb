@@ -14,13 +14,13 @@ brick would land. The tune is the Russian folk song Korobeiniki.
 The screen mixes text and graphics block by block (the mode RAM):
   - the background is graphics: bands of blue and purple, stars and
     faint bricks
-  - the well is text: a square of the well is 2 x 2 cells of font 4 (a
+  - the well is text: a square of the well is 2 x 2 cells of font 5 (a
     brick: its paper the brick's colour, its ink the light edge); a
     move changes only characters, no pixel is drawn
   - the frame, the panel (NEXT, SCORE, LINES, LEVEL, HIGH SCORE), the
     keys and the title are text cells over the background
   - "BRICKFALL", "READY", "PAUSED", "GAME OVER" are big letters (font
-    0's, doubled into font 4)
+    0's, doubled into font 5)
 
 Keys (held keys, from the keyboard's last report): Left Right or A D
 move, Up, W or X turn, Z turns back, Down or S drop faster, Space drops
@@ -38,7 +38,7 @@ VOCABULARY FALLING
 ALSO FALLING DEFINITIONS            // the game's words into FALLING
 
 $770C00 CONSTANT KEYS-HELD     // the keyboard's last report (DRIVERS)
-4 CONSTANT BF                  // font 4: bricks, frame, big letters
+5 CONSTANT BF                  // font 5: bricks, frame, big letters
 233 CONSTANT WELL-P   238 CONSTANT DOT-I   // the well: paper, its dots
 236 CONSTANT PANEL-P  17 CONSTANT TOP-P    // the panel, the top band
 
@@ -77,7 +77,7 @@ KEYS-HELD  the keyboard's last report: bytes 2 .. 7 the USB codes held
            now: Right $4F, Left $50, Down $51, Up $52, A $04, D $07,
            S $16, W $1A, X $1B, Z $1D, Space $2C, Enter $28, P $13,
            M $10, ESC $29
-BF         font 4 of the font RAM (4 .. 7 are free for programs)
+BF         font 5 of the font RAM (5 .. 7 are free for programs)
 WELL-P DOT-I  the well's paper (nearly black) and its faint dots
 PANEL-P    the panel's paper (dark grey);  TOP-P the top band's blue:
            the title's paper, so its cells do not show
@@ -136,8 +136,8 @@ BOX      ( col row w h -- ) a box of blank cells in PEN's paper, made
 SAY      ( a n row ink -- ) a string in the middle of the well's row,
          on the well's paper
 
-@block title="Brickfall: font 4" type=part
-// font 4 is made in GLY, then copied into the font RAM
+@block title="Brickfall: font 5" type=part
+// font 5 is made in GLY, then copied into the font RAM
 CREATE GLY 2048 ALLOT      // 256 characters of 8 bytes
 : GLY-ROW ( c r -- a )  SWAP 8 * + GLY + ;
 : GPIX ( c x y -- )   // pixel x y (0 .. 7) of character c on
@@ -175,7 +175,7 @@ VARIABLE BX  VARIABLE BY
 : BIG-MSG ( a n row ink -- )   // big letters in the well's middle
     WELL-P BF PEN!  >R  DUP 40 SWAP -  R> BIG-TXT ;
 @shadow
-Font 4: GLYPHS (the next block) makes it in GLY and copies it into the
+Font 5: GLYPHS (the next block) makes it in GLY and copies it into the
 font RAM (FONT-ADDR). Its characters:
   0          blank (every character not made is)
   1 2 3 4    a brick: a 16 x 16 square (top left, top right, bottom
@@ -240,7 +240,7 @@ BRICK-ART the brick: its top row and left column in the ink (the light
 GHOST-ART the shadow's outline, its corners cut
 FRAME-CH  character 10: the top row and the left column, a line in the
           middle (the frame looks like a rail)
-GLYPHS    ( -- ) font 4: the brick, the shadow, the dot, the frame, the
+GLYPHS    ( -- ) font 5: the brick, the shadow, the dot, the frame, the
           big letters; then GLY into the font RAM
 
 @block title="Brickfall: the bricks" type=part
@@ -428,7 +428,7 @@ the rows 10 .. 49.
 BRICK-XY ( x y -- col row ) the square's top left cell
 QUAD     ( c col row -- ) the characters c, c + 1, c + 2, c + 3 of
          PEN's font into the 4 cells
-KIND-PEN ( k -- ) PEN: kind k's colours, font 4
+KIND-PEN ( k -- ) PEN: kind k's colours, font 5
 SOLID-AT ( k col row -- ) a brick of kind k
 GHOST-AT ( k col row -- ) the shadow's outline in kind k's colour
 FLASH-AT ( col row -- ) a white brick (a full row blinking)
@@ -712,7 +712,7 @@ NEW-GAME  the score 0, level 1, a new bag, an empty well, READY (stage
 GAME      frames until the game is over (or ESC)
 ATTRACT   ( -- f ) "PRESS SPACE TO PLAY" over the well
 SETUP     the screen: graphics, then the text cells over it (the frame,
-          the well, the panel, the title), font 4, the bricks' turns
+          the well, the panel, the title), font 5, the bricks' turns
 END-GAME  no sound, the screen all text, blank
 BRICKFALL in FORTH: the game, round and round; whatever happens (an
           error too) the screen is text after it. The block's last line

@@ -8,8 +8,8 @@ and, when LCARS is loaded (10000 LOAD), its LCARS screen too (1332, once);
 then it starts it: LCHESS in the LCARS GUI, else CHESS on the whole
 screen.
 
-The board is text: 4 x 4 characters a square, 32 x 32 pixels, in font 4
-(made at the start, GLYPHS: the font RAM's fonts 4 .. 7 are free). Its
+The board is text: 4 x 4 characters a square, 32 x 32 pixels, in font 5
+(made at the start, GLYPHS: the font RAM's fonts 5 .. 7 are free). Its
 frame is text too: round corners, the files a .. h and the ranks 1 .. 8
 drawn across two characters each, in the middle of a square's side.
 Beside it the info panel: the players with their clocks, the move, the
@@ -66,8 +66,8 @@ DECIMAL
 VOCABULARY CHESSV
 ALSO CHESSV DEFINITIONS
 
-// font 4: the board's characters (GLYPHS makes them)
-4 CONSTANT CH-FONT
+// font 5: the board's characters (GLYPHS makes them)
+5 CONSTANT CH-FONT
 $10 CONSTANT HOL-BASE    // hollow pieces, 32 x 32: 16 characters each
 $70 CONSTANT SOL-BASE    // solid pieces
 $D0 CONSTANT FILE-BASE   // the files a .. h: 2 characters each
@@ -111,7 +111,7 @@ Chess's words: blocks 1302 .. 1330 (1300 LOADs them, once); LOAD goes
 on with 1304, 1306, ... 1330 (the last one, next=0). Block 1332 is the
 game's LCARS screen, loaded when LCARS is.
 
-Font 4 (GLYPHS): the pieces 32 x 32, each 16 characters (4 rows of 4,
+Font 5 (GLYPHS): the pieces 32 x 32, each 16 characters (4 rows of 4,
 the top row first) from its base + 16 (p - 1): hollow ones from
 HOL-BASE ($10 .. $6F), solid ones from SOL-BASE ($70 .. $CF). On the
 board the white pieces are hollow, the black ones solid, both in the
@@ -144,7 +144,7 @@ THEME    the colours (a table of palette numbers, COL ( i -- n )):
          the panel's paper, CO-HEAD CO-TEXT CO-VALUE CO-ACCENT its inks
 
 @block title="Chess: font tools" type=part
-// font 4 is made in GLY, then copied into the font RAM
+// font 5 is made in GLY, then copied into the font RAM
 CREATE GLY 2048 ALLOT      // 256 characters of 8 bytes
 CREATE F0 2048 ALLOT       // font 0, for the labels' letters
 : GLY-ROW ( c r -- a )  SWAP 8 * + GLY + ;
@@ -186,7 +186,7 @@ VARIABLE HB  VARIABLE SB
 : SET32 ( p -- )  1- 16 * DUP HOL-BASE + SWAP SOL-BASE + MAKE ;
 : SET8 ( p -- )  1- DUP MHOL-BASE + SWAP MSOL-BASE + MAKE ;
 @shadow
-GLY      font 4 as it is made: 8 bytes a character, the top row first,
+GLY      font 5 as it is made: 8 bytes a character, the top row first,
          bit 7 the pixel on the left (as the font RAM holds a font)
 F0       font 0 (Latin-1), copied from the font RAM once (it is slow
          to read): the labels take their letters and digits from it
@@ -502,7 +502,7 @@ PIECES   ( -- ) all six pieces, hollow and solid: 192 characters
         RND-BASE I J GLY-PIX          RND-BASE 1+ 7 I - J GLY-PIX
         RND-BASE 2 + I 7 J - GLY-PIX  RND-BASE 3 + 7 I - 7 J - GLY-PIX
     THEN LOOP LOOP ;
-: GLYPHS ( -- )   // font 4 made, into the font RAM
+: GLYPHS ( -- )   // font 5 made, into the font RAM
     GLY 2048 0 FILL  FONT-RAM F0 2048 MOVE
     PIECES MINIS LABELS ROUNDS
     GLY CH-FONT FONT-ADDR 2048 MOVE ;
@@ -520,10 +520,10 @@ ROUND?   ( x y -- f ) pixel x y of a character lies in the circle of
 ROUNDS   ( -- ) the four corners: RND-BASE top left, + 1 top right,
          + 2 bottom left, + 3 bottom right; each the frame's colour on
          the background, round on the outside
-GLYPHS   ( -- ) font 4: GLY blank, font 0 into F0, the pieces, the small
-         ones, the labels and the corners, then GLY into font 4 of the
+GLYPHS   ( -- ) font 5: GLY blank, font 0 into F0, the pieces, the small
+         ones, the labels and the corners, then GLY into font 5 of the
          font RAM (FONT-ADDR). The other characters stay blank: code 0
-         is a blank of font 4.
+         is a blank of font 5.
 
 @block title="Chess: the board" type=part
 // the text cells: code, font, paper, ink (TEXT-RAM, all 60 rows)
@@ -648,7 +648,7 @@ I-CLEAR  ( y -- ) row y blank, the place at its start, ink CO-TEXT
 I-NUM    ( n w -- ) a number, right-aligned in w places
 0NUM     ( n w -- ) a number in w digits, leading 0s
 HEADING  ( a n y -- ) row y anew with a heading
-I-PIECE  ( p -- ) a small piece (font 4): white ones solid, black
+I-PIECE  ( p -- ) a small piece (font 5): white ones solid, black
          ones hollow, as they look on a dark paper
 
 The clocks run down from GAME-MS (10 minutes); the side to move's
@@ -670,7 +670,7 @@ CREATE MSG$ 40 ALLOT  VARIABLE MSG#
 : PLAYER ( side -- )   // row 2 + side: the turn, the king, name, clock
     DUP 2 + I-CLEAR
     DUP SIDE = IF CO-ACCENT I-PEN [CHAR] > ELSE BL THEN I-CH  BL I-CH
-    KING OVER IF BLACK + THEN I-PIECE  0 I-CH   // 0: font 4's blank
+    KING OVER IF BLACK + THEN I-PIECE  0 I-CH   // 0: font 5's blank
     CO-TEXT I-PEN  DUP IF S" BLACK" ELSE S" WHITE" THEN I-TYPE
     IW @ 6 - I-X !  CO-VALUE I-PEN  CLOCK. ;
 : TURN-LINE ( -- )   // row 5: the move's number, who moves
@@ -871,7 +871,7 @@ TICK     ( -- ) when the side to move's clock shows another second:
 SETUP    ( -- ) no sprites, the text window all 60 rows, the screen all
          text and blank; the cursor (KEY? EKEY show it) in a black
          cell at the bottom right; the mouse followed and its pointer
-         shown; font 4 made, a new game drawn
+         shown; font 5 made, a new game drawn
 CH-END   ( -- ) the mouse as it was, the screen all text and blank
 (CHESS)  ( -- ) the game's loop: the keys, the clicks, the clock, until
          ESC (QUIT?); PAUSE lets the other tasks run
@@ -926,7 +926,7 @@ M-CHESS  the menu: NEW (RESTART), FLIP (TURN-BOARD), UNDO, BACK; F1
          .. F4 or a click; the letters are the game's keys (N, F, U)
 S-CHESS  the screen: title CHESS
 LCHESS   ( -- ) in FORTH: the game in the GUI with the layout single
-         (G-LAYOUT 0, the old one again after it); font 4 made, a new
+         (G-LAYOUT 0, the old one again after it); font 5 made, a new
          game. Not while a GUI runs already (GUI-CODE). The clocks show
          what is left at each key or click (the GUI waits for events,
          it does not tick).

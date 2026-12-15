@@ -15,12 +15,12 @@ Each landing is a new level: a new moonscape, stronger gravity.
 
 The screen mixes text and graphics block by block (the mode RAM):
   - the rows 0 .. 3 are text: the instruments (score, time, fuel gauge,
-    altitude, speeds with arrows: font 4 characters), the message row
+    altitude, speeds with arrows: font 5 characters), the message row
   - the rows 4 .. 58 are graphics: the stars, the Earth, the ground
   - the pads' multipliers (x2 x3 x5) are text cells in the ground under
     each pad, their paper the ground's colour
   - "LANDED", "CRASHED", "GAME OVER" are big letters (font 0's, doubled
-    into font 4) in text cells over the sky, their paper the sky's black;
+    into font 5) in text cells over the sky, their paper the sky's black;
     the stars under them come back when the blocks are graphics again
   - row 59 is text on the ground's colour: the keys
 The lander, its flame (turned with it: 13 angles, images made by turning
@@ -45,7 +45,7 @@ VOCABULARY LUNAR
 ALSO LUNAR DEFINITIONS               // the game's words into LUNAR
 
 $770C00 CONSTANT KEYS-HELD     // the keyboard's last report (DRIVERS)
-4 CONSTANT LL-FONT             // font 4: arrows, gauge, big letters
+5 CONSTANT LL-FONT             // font 5: arrows, gauge, big letters
 27 CONSTANT BEACON-C           // a palette entry borrowed: the beacons
 $FF5F00 CONSTANT BEACON-OLD    // entry 27 as the computer starts it
 238 CONSTANT GROUND-C  250 CONSTANT RIDGE-C  236 CONSTANT DUST-C
@@ -86,7 +86,7 @@ Lunar Lander: block 1500 starts it, LOAD goes on with 1502, 1504, ...
 KEYS-HELD  the keyboard's last report (DRIVERS + D_PREV): bytes 2 .. 7
            the USB codes held now: Right $4F, Left $50, Up $52, D $07,
            A $04, W $1A, Space $2C, Enter $28, P $13, M $10, ESC $29
-LL-FONT    font 4 of the font RAM (4 .. 7 are free for programs)
+LL-FONT    font 5 of the font RAM (5 .. 7 are free for programs)
 BEACON-C   the palette entry the pads' beacons are in: it blinks red;
            BEACON-OLD its colour, given back when the game ends
 GROUND-C RIDGE-C DUST-C LIT-C  the ground, its edge, the specks in it,
@@ -280,8 +280,8 @@ LABELS   the multiplier under each pad: 2 text cells ("x" and its
 HELP     row 59 (always ground: the ground is no lower than y 440):
          the keys, grey on the ground's colour
 
-@block title="Lunar Lander: font 4" type=part
-// font 4 is made in GLY, then copied into the font RAM
+@block title="Lunar Lander: font 5" type=part
+// font 5 is made in GLY, then copied into the font RAM
 CREATE GLY 2048 ALLOT      // 256 characters of 8 bytes
 : GLY-ROW ( c r -- a )  SWAP 8 * + GLY + ;
 : GPIX ( c x y -- )   // pixel x y (0 .. 7) of character c on
@@ -317,7 +317,7 @@ VARIABLE BX  VARIABLE BY
       LOOP DROP  2 TCX +!
     LOOP DROP ;
 @shadow
-Font 4: GLYPHS (the next block) makes it in GLY and copies it into the
+Font 5: GLYPHS (the next block) makes it in GLY and copies it into the
 font RAM (FONT-ADDR). Its characters:
   0          blank (every character not made is)
   1 2 3 4    arrows: right, left, up, down (the speeds' directions)
@@ -382,7 +382,7 @@ GPLOT    ( ch x y -- ) a pixel of character GCH; GMODE turns the
 ARROW-CH the characters of the four ways: 1 right, 2 left, 4 down, 3 up
 GAUGE-CH ( k -- ) character 16 + k: its k left columns filled, the rows
          1 .. 6 (the paper shows above and below: the gauge is a bar)
-GLYPHS   ( -- ) font 4: the arrows, the gauge, the big letters, then
+GLYPHS   ( -- ) font 5: the arrows, the gauge, the big letters, then
          GLY into the font RAM
 
 @block title="Lunar Lander: pictures" type=part
@@ -623,12 +623,12 @@ V10      ( v -- n ) a speed in 1/4096 pixel a frame as 0.1 m/s: v x 60
 ALT      ( -- m ) the altitude: from the feet (PY + 16) to the highest
          ground under the lander (every 4th x of its width), metres
 M/S      ( n10 col ink -- ) a speed at col of row 2, right-justified
-ARROW-AT ( c col ink -- ) a font 4 arrow at col of row 2
+ARROW-AT ( c col ink -- ) a font 5 arrow at col of row 2
 SAFE-INK ( n10 limit -- ink ) light red over the limit, else green
 H-SPEED V-SPEED  the speeds and their arrows (none when 0.0): green
          while a landing would be safe, red when not
 FUEL-INK the gauge's colour: green, yellow under 300, red under 150
-GAUGE    the fuel: 25 cells of font 4's gauge characters on dark grey,
+GAUGE    the fuel: 25 cells of font 5's gauge characters on dark grey,
          blinking under 150; the units as a number (2000 fill it)
 CLOCK.   the flight's time (FTIME), stopped on the ground
 INSTRUMENTS  all of them (every 4th frame: FRAME)
@@ -961,7 +961,7 @@ NEW-GAME  2000 units of fuel, level 1, the score 0, a new moonscape
 GAME      frames until the game is over (or ESC)
 ATTRACT   ( -- f ) "PRESS SPACE TO PLAY" over the last picture
 SETUP     the screen: graphics, the rows 0 .. 3 and 59 text (T-ROW),
-          font 4, the patterns, the panel,
+          font 5, the patterns, the panel,
           a moonscape with the title
 END-GAME  no sprites, no sound, the palette entry back, the screen all
           text, blank

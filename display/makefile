@@ -12,8 +12,8 @@
 #                      pixels.hex and modes.hex again
 #
 # The fonts: startfonts.hex is what the computer starts with (font 0 Latin-1, 1 PETSCII,
-# 2 PETSCII's text set, 3 the book's font.hex; tools/make_startfonts.py, the Latin-1
-# signs from font8x8_ext_latin.h). fonts.hex (normal, bold, italic, underlined
+# 2 PETSCII's text set, 3 the book's font.hex, 4 LCARS; tools/make_startfonts.py, the
+# Latin-1 signs from font8x8_ext_latin.h, the LCARS font from tools/lcars_font.py). fonts.hex (normal, bold, italic, underlined
 # from font.hex, tools/make_fonts.py) is kept for this test bench and for the SD card
 # (../computer: make fonts-sd), from where FORTH can load them.
 #   make clean
@@ -64,7 +64,7 @@ palette.hex: tools/make_palette.py
 fonts.hex: font.hex tools/make_fonts.py
 	python3 tools/make_fonts.py font.hex $@
 
-startfonts.hex: font.hex font8x8_ext_latin.h tools/make_startfonts.py
+startfonts.hex: font.hex font8x8_ext_latin.h tools/make_startfonts.py tools/lcars_font.py
 	python3 tools/make_startfonts.py font.hex font8x8_ext_latin.h $@
 
 text.hex pixels.hex modes.hex: tools/make_demo.py

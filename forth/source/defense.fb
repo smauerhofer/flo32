@@ -21,7 +21,7 @@ The screen mixes text and graphics block by block (the mode RAM):
   - the missiles left in each base are text cells in the ground under
     it, their paper the ground's colour
   - "WAVE", "GAME OVER" and the bonus are text cells over the sky (big
-    letters: font 0's, doubled into font 4)
+    letters: font 0's, doubled into font 5)
   - row 59 is text: the keys
 The balls of fire are sprites: each is 4 sprites (a quarter of a disc,
 flipped for the other three), up to 64 pixels across, 7 at once; their
@@ -44,7 +44,7 @@ VOCABULARY DEFEND
 ALSO DEFEND DEFINITIONS              // the game's words into DEFEND
 
 $770C00 CONSTANT KEYS-HELD     // the keyboard's last report (DRIVERS)
-4 CONSTANT DF                  // font 4: the big letters
+5 CONSTANT DF                  // font 5: the big letters
 29 CONSTANT EXPL-C             // a palette entry borrowed: the fire
 $5F8700 CONSTANT EXPL-OLD      // entry 29 as the computer starts it
 136 CONSTANT GROUND-C  94 CONSTANT DEAD-C   39 CONSTANT CITY-C
@@ -84,7 +84,7 @@ City Defense: block 1700 starts it, LOAD goes on with 1702, 1704, ...
 KEYS-HELD  the keyboard's last report: bytes 2 .. 7 the USB codes held
            now: Right $4F, Left $50, Down $51, Up $52, A $04, S $16,
            D $07, Space $2C, Enter $28, P $13, M $10, ESC $29
-DF         font 4 of the font RAM (4 .. 7 are free for programs)
+DF         font 5 of the font RAM (5 .. 7 are free for programs)
 EXPL-C     the palette entry of the balls of fire: it flashes through
            eight colours; EXPL-OLD its colour, given back at the end
 GROUND-C DEAD-C  the ground (yellow-brown), a base that was hit
@@ -146,8 +146,8 @@ UNSAY    the rows 12 .. 32 graphics again: the sky, the trails under
          the words show again (their pixels were never changed)
 MBUF MLEN M0 M+ M# M$  a message put together from pieces
 
-@block title="City Defense: font 4" type=part
-// big letters: font 0's, each pixel 2 x 2, in font 4
+@block title="City Defense: font 5" type=part
+// big letters: font 0's, each pixel 2 x 2, in font 5
 CREATE GLY 2048 ALLOT      // 256 characters of 8 bytes
 : GLY-ROW ( c r -- a )  SWAP 8 * + GLY + ;
 : GPIX ( c x y -- )   // pixel x y (0 .. 7) of character c on
@@ -189,7 +189,7 @@ VARIABLE BX  VARIABLE BY
     BIGSET 0 DO DUP I + C@ BIG-LETTER LOOP DROP
     GLY DF FONT-ADDR 2048 MOVE ;
 @shadow
-Font 4 holds the big letters only: those of BIGSET, 4 characters each
+Font 5 holds the big letters only: those of BIGSET, 4 characters each
 from 32 (as in Lunar Lander). A 16 x 16 picture is 4 characters: b top
 left, b + 1 top right, b + 2 bottom left, b + 3 bottom right.
 
@@ -203,7 +203,7 @@ BIG-LETTER ( ch -- ) a letter of font 0 doubled into its 4 characters
 BIG-TXT  ( a n col row -- ) a string in big letters, each 2 cells wide
          and 2 high, in PEN's colours (font DF); the cells made text
 BIG-MSG  ( a n row ink -- ) big letters in the middle, on black
-GLYPHS   ( -- ) font 4 made, then copied into the font RAM
+GLYPHS   ( -- ) font 5 made, then copied into the font RAM
 
 @block title="City Defense: patterns" type=part
 // the fire's quarter discs, the bomber, the cross hair
@@ -833,7 +833,7 @@ CLICKS-OFF  the clicks counted so far forgotten (MOUSE-CLICK?)
 NEW-GAME  the score 0, all cities standing, wave 1
 GAME      frames until the game is over (or ESC)
 ATTRACT   ( -- f ) "PRESS SPACE OR CLICK TO PLAY" over the picture
-SETUP     the screen: graphics, rows 0 and 59 text, font 4, the
+SETUP     the screen: graphics, rows 0 and 59 text, font 5, the
           patterns, the panel, the scene with the title; MOUSE-ON
           first (it sets how far MOUSE-X and MOUSE-Y go, 639 and 479:
           COLD leaves them 0, the pointer would stay at 0 0), then the

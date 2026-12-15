@@ -15,14 +15,14 @@ are half tiles, so the maze is 480 pixels high:
   - a wall tile is graphics: its 4 blocks show the pixels of the hedge,
     drawn into PIXEL-RAM from the tile and its 8 neighbours (lines 2
     pixels wide along the paths, round corners)
-  - a path tile is text: its 4 blocks are characters of font 4 (a seed,
+  - a path tile is text: its 4 blocks are characters of font 5 (a seed,
     a lantern that blinks by the hardware's BLINK, or blanks); eating a
     seed writes 4 blank characters, nothing is drawn
   - "READY!" and "GAME OVER" are big letters (font 0's, doubled into font
     4) in the path tiles under the nest
   - the points of a spider or a bonus are text over the maze: the blocks
     under them turn text for a moment (T-XY), walls too, and back (G-XY)
-  - the panel (columns 56 .. 79) is text, its firefly icons are font 4
+  - the panel (columns 56 .. 79) is text, its firefly icons are font 5
     characters, its spiders sprites
 The firefly, the spiders (a body and its eyes) and the bonus are sprites,
 16 x 16 patterns shown twice as big (S-X2 S-Y2).
@@ -42,7 +42,7 @@ VOCABULARY FLY
 ALSO FLY DEFINITIONS                 // the game's words into FLY
 
 $770C00 CONSTANT KEYS-HELD     // the keyboard's last report (DRIVERS)
-4 CONSTANT FF-FONT             // font 4: the maze, the big letters
+5 CONSTANT FF-FONT             // font 5: the maze, the big letters
 26 CONSTANT WALL-C             // the hedge's palette entry (borrowed)
 $D75F00 CONSTANT WALL-OLD      // entry 26 as the computer starts it
 $005AC828 CONSTANT WALL-RGB    // the hedge: green ($00BBGGRR)
@@ -80,7 +80,7 @@ KEYS-HELD  the keyboard's last report, kept by the kernel's keyboard
            7 the USB codes of the keys held down now: Right $4F, Left
            $50, Down $51, Up $52, D $07, A $04, S $16, W $1A, Space
            $2C, Enter $28, P $13, M $10, ESC $29
-FF-FONT    font 4 of the font RAM (4 .. 7 are free for programs)
+FF-FONT    font 5 of the font RAM (5 .. 7 are free for programs)
 WALL-C     the palette entry the hedge is drawn in; the game sets it to
            WALL-RGB, flashes it at the end of a level (FLASH-RGB) and
            gives it back (WALL-OLD) when it ends
@@ -244,7 +244,7 @@ WALL-TILE ( tx ty -- ) the tile's pixels in WALL-C (into PIXEL-RAM; the
          stays blank
 
 @block title="Firefly: tiles as text" type=part
-// the paths are text: 4 characters of font 4 in a tile's 4 blocks
+// the paths are text: 4 characters of font 5 in a tile's 4 blocks
 VARIABLE PEN    // a text cell's upper three bytes, as PUT writes them
 : PEN! ( ink paper font -- )
     8 LSHIFT SWAP 16 LSHIFT OR SWAP 24 LSHIFT OR PEN ! ;
@@ -285,7 +285,7 @@ PEN!     ( ink paper font -- ) set PEN;  BLINKING: PEN blinks too
 PUT      ( c col row -- ) a character into the text cell col row
 
 A path tile's blocks are the cells 2 tx, 2 tx + 1 of the rows 2 ty - 1
-and 2 ty: font 4's characters 1 .. 4 a seed, 5 .. 8 a lantern (top
+and 2 ty: font 5's characters 1 .. 4 a seed, 5 .. 8 a lantern (top
 left, top right, bottom left, bottom right; GLYPHS makes them).
 TILE-CELLS ( c tx ty -- ) the 4 characters into the 4 cells, which are
          made text (T-XY)
@@ -297,8 +297,8 @@ CELL-AGAIN ( col row -- ) a block that showed something else (points,
          a message) as the maze has it: a path tile again, or a hedge
          block made graphics again (its pixels were never changed)
 
-@block title="Firefly: font 4" type=part
-// font 4 is made in GLY, then copied into the font RAM
+@block title="Firefly: font 5" type=part
+// font 5 is made in GLY, then copied into the font RAM
 CREATE GLY 2048 ALLOT      // 256 characters of 8 bytes
 : GLY-ROW ( c r -- a )  SWAP 8 * + GLY + ;
 : GPIX ( c x y -- )   // pixel x y (0 .. 7) of character c on
@@ -330,7 +330,7 @@ VARIABLE BX  VARIABLE BY
       LOOP DROP
     LOOP 2DROP ;
 VARIABLE CX  VARIABLE CY
-: BIG-TXT ( a n col row -- )   // big letters in PEN (font 4)
+: BIG-TXT ( a n col row -- )   // big letters in PEN (font 5)
     CY ! CX !
     0 ?DO
       DUP I + C@ BIG-CODE
@@ -339,7 +339,7 @@ VARIABLE CX  VARIABLE CY
       LOOP DROP  2 CX +!
     LOOP DROP ;
 @shadow
-Font 4: GLYPHS (the patterns' block) makes it in GLY and copies it
+Font 5: GLYPHS (the patterns' block) makes it in GLY and copies it
 into the font RAM (FONT-ADDR). Its characters:
   0          blank (every character not made is)
   1 .. 4     a seed: 4 x 4 pixels in the middle of the tile
@@ -537,7 +537,7 @@ DEATH-PAT ( k -- ) frame k: the glow shrinks, 8 sparks fly out (SPARKS:
          the 8 directions, x 10)
 
 @block title="Firefly: glyphs, sound" type=part
-// font 4 made; the sounds: a tune is pairs of hz, frames
+// font 5 made; the sounds: a tune is pairs of hz, frames
 : GPLOT ( ch x y -- )  ROT DROP 9 -ROT BIG-PIX ;   // the icon
 : GLYPHS ( -- )
     GLY 2048 0 FILL  SEED-GLYPH LAMP-GLYPH
@@ -565,7 +565,7 @@ VARIABLE TUNE  VARIABLE TUNE-T
 : PAL! ( x n -- )  CELLS PALETTE + ! ;
 @shadow
 GPLOT    ( ch x y -- ) a pixel of the life's icon (characters 9 .. 12)
-GLYPHS   ( -- ) font 4: the seed, the lantern, the icon (FLY-A, every
+GLYPHS   ( -- ) font 5: the seed, the lantern, the icon (FLY-A, every
          pixel), the big letters, then GLY into the font RAM
 
 A tune is pairs of cells: a frequency (0 a rest) and its frames (60 a
@@ -590,7 +590,7 @@ PAL!     ( x n -- ) palette entry n ($00BBGGRR)
 : SHOW-SCORE ( -- )  SCORE @ 10 SHOW-NUM ;
 : SHOW-HI ( -- )     HI @ 15 SHOW-NUM ;
 : SHOW-LEVEL ( -- )  LEVEL @ 26 SHOW-NUM ;
-: SHOW-LIVES ( -- )   // the fireflies in reserve, font 4's icon
+: SHOW-LIVES ( -- )   // the fireflies in reserve, font 5's icon
     20 BLANK-ROW  21 BLANK-ROW  GLOW-C PP FF-FONT PEN!
     LIVES @ 1- 0 MAX 6 MIN  DUP 3 * 1- 2/ 68 SWAP - CX !
     0 ?DO
@@ -627,8 +627,8 @@ SHOW-NUM ( n row -- ) a number centred in its row, light green
 MSG      ( a n -- ) the message row (57), yellow
 SHOW-SCORE SHOW-HI SHOW-LEVEL  the numbers of the panel again
 SHOW-LIVES  the fireflies in reserve (LIVES - 1, 6 at most): each 4
-         characters of font 4 (9 .. 12), 2 x 2 cells, a cell apart
-PANEL    the whole panel: the title in big letters (font 4), the
+         characters of font 5 (9 .. 12), 2 x 2 cells, a cell apart
+PANEL    the whole panel: the title in big letters (font 5), the
          labels, the spiders' names, the keys
 LOOK     ( p flags n -- ) sprite n shows pattern p, on, twice as wide
          and high (a pattern pixel is a tile pixel, 2 x 2 screen
@@ -1175,7 +1175,7 @@ NEW-GAME  3 fireflies, level 1, the score 0, READY! with the jingle
 GAME      frames until the game is over (or ESC)
 ATTRACT   ( -- f ) "PRESS SPACE TO PLAY" under the maze of the last game
 SETUP     the screen: graphics, the columns 56 .. 79 text (T-COL), the
-          hedge's colour, font 4, the patterns, the panel, the maze
+          hedge's colour, font 5, the patterns, the panel, the maze
 END-GAME  no sprites, no sound, the palette entry back, the screen all
           text, blank
 FIREFLY   in FORTH: the game, round and round; whatever happens (an

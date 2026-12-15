@@ -66,7 +66,8 @@ before is not kept.
 ## How it is drawn
 
 - **The bars and the elbows are graphics blocks**, their text drawn into the pixels
-  from font 0 (copied once into memory: the font RAM is slow to read). A horizontal
+  from font 4, the LCARS font (copied once into memory: the font RAM is slow to
+  read). A horizontal
   bar is 12 high, its free end round. Each frame (everything that hangs together)
   is one colour.
 - **The title and the status are inside the bars**: black text, 2 pixels above and
@@ -86,6 +87,16 @@ before is not kept.
   and scrolls by itself (the screen's text window is all 60 rows; the rows of text
   under the bars are hidden by their graphics blocks). The blitter scrolls it (`BLIT`
   on the text cells) and blanks it (`BFILL`).
+- **The LCARS font** is font 4 of the font RAM (`L-FONT`), which the computer starts
+  with (`../../display/tools/lcars_font.py`, `../../display/preview-lcarsfont.png`):
+  capitals 5 x 7 with upright strokes 2 pixels wide, like the screens' tall, narrow,
+  heavy type; the small letters are small capitals (5 high), as LCARS sets them. The
+  bars' text (`GLYPH`) and the panes' text (`P-PEN`: font 4 in byte 1) use it; LEDIT's
+  block text stays in font 0 (source wants its small letters). Its `$80 - $8F` are
+  frame pieces for text cells (round bar ends, an elbow's corners), `$A0 - $FF` the
+  characters inverted (a label in the ink's colour, black letters). Programs use fonts
+  5 .. 7 (the games: 5), so nothing overwrites it; a bitstream from before 2026-12-15
+  has font 4 blank (the bars' text is then missing): `make burn`.
 - **The bars and boxes** are `G-RECT`s, which the blitter fills.
 - **A pop-up** is drawn into the pixels; the blocks under it become graphics, and what
   was there (the pixels, the mode RAM) goes back when it closes. The text under it

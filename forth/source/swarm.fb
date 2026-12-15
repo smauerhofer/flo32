@@ -21,7 +21,7 @@ fall (each frame a pixel off, a pixel on); the ship, its two shots, the
 twenty insects and six bullets are sprites (16 x 16, twice as big:
 S-X2 S-Y2). The insects do not turn: they flap. "STAGE", "READY" and
 "GAME OVER" are text cells over the field (big letters: font 0's,
-doubled into font 4), the stars under them hidden.
+doubled into font 5), the stars under them hidden.
 
 Keys (held keys, from the keyboard's last report) and the mouse: Left
 Right or A D move, or the mouse (the ship follows it); Space, Up or W
@@ -39,7 +39,7 @@ VOCABULARY SWARMING
 ALSO SWARMING DEFINITIONS            // the game's words into SWARMING
 
 $770C00 CONSTANT KEYS-HELD     // the keyboard's last report (DRIVERS)
-4 CONSTANT SF                  // font 4: the big letters
+5 CONSTANT SF                  // font 5: the big letters
 233 CONSTANT PANEL-P           // the panel's paper
 440 CONSTANT SHIP-Y            // the ship's middle, y
 
@@ -75,7 +75,7 @@ Star Swarm: block 1800 starts it, LOAD goes on with 1802, 1804, ...
 KEYS-HELD  the keyboard's last report: bytes 2 .. 7 the USB codes held
            now: Right $4F, Left $50, Up $52, A $04, D $07, W $1A,
            Space $2C, Enter $28, P $13, M $10, ESC $29
-SF         font 4 of the font RAM (4 .. 7 are free for programs)
+SF         font 5 of the font RAM (5 .. 7 are free for programs)
 PANEL-P    the panel's paper;  SHIP-Y the ship's height (its middle)
 
 SCORE HI LIVES (the ships left) LEVEL (the stage); STAGE what the game
@@ -131,8 +131,8 @@ UNSAY    the field's rows 18 .. 35 graphics again (only the columns
          0 .. 55: the panel stays text); the stars show again
 MBUF MLEN M0 M+ M# M$  a message put together from pieces
 
-@block title="Star Swarm: font 4" type=part
-// big letters: font 0's, each pixel 2 x 2, in font 4
+@block title="Star Swarm: font 5" type=part
+// big letters: font 0's, each pixel 2 x 2, in font 5
 CREATE GLY 2048 ALLOT      // 256 characters of 8 bytes
 : GLY-ROW ( c r -- a )  SWAP 8 * + GLY + ;
 : GPIX ( c x y -- )   // pixel x y (0 .. 7) of character c on
@@ -174,7 +174,7 @@ VARIABLE BX  VARIABLE BY
     BIGSET 0 DO DUP I + C@ BIG-LETTER LOOP DROP
     GLY SF FONT-ADDR 2048 MOVE ;
 @shadow
-Font 4 holds the big letters only: those of BIGSET, 4 characters each
+Font 5 holds the big letters only: those of BIGSET, 4 characters each
 from 32 (as in Lunar Lander). A 16 x 16 picture is 4 characters: b top
 left, b + 1 top right, b + 2 bottom left, b + 3 bottom right.
 
@@ -188,7 +188,7 @@ BIG-LETTER ( ch -- ) a letter of font 0 doubled into its 4 characters
 BIG-TXT  ( a n col row -- ) a string in big letters, each 2 cells wide
          and 2 high, in PEN's colours (font SF); the cells made text
 BIG-MSG  ( a n row ink -- ) big letters in the field's middle, on black
-GLYPHS   ( -- ) font 4 made, then copied into the font RAM
+GLYPHS   ( -- ) font 5 made, then copied into the font RAM
 
 @block title="Star Swarm: pictures 1" type=part
 // the pictures: strings, a row each; a character not . is a pixel
@@ -843,7 +843,7 @@ GAME      frames until the game is over (or ESC)
 ATTRACT   ( -- f ) "PRESS SPACE OR CLICK" over the field, the stars
           falling; Space, Enter or the left button start a game
 SETUP     the screen: the field graphics with its stars, the panel text,
-          font 4, the patterns, the title over the field; the mouse
+          font 5, the patterns, the title over the field; the mouse
           followed (MOUSE-ON: it also sets how far MOUSE-X goes), its
           pointer hidden (MOUSE-HIDE): the ship is the pointer
 END-GAME  no sprites (SPRITES-SHOW: after an error in a FRAME the table

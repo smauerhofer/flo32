@@ -119,7 +119,7 @@ the answer).
 | `FFFF_1800 - FFFF_1FFF` | Ethernet's send window: the frame to send next (write only) |
 | `FFFF_2000 - FFFF_2FFF` | the sound's sample memory (write only), 512 samples a bank: stereo, bank 0 at `2000`, bank 1 at `2800`, a stereo sample a word (32-bit stores); mono, bank 0 at `2000`, bank 1 at `2400`, two to a word |
 | `FFFF_4000 - FFFF_7FFF` | the sprites' patterns: 64 of 16 x 16 bytes, pattern p row r column c at `FFFF_4000 + 256 p + 16 r + c` (write only; `../display/sprites.v`) |
-| `FFFF_8000 - FFFF_BFFF` | the video unit's font RAM, fonts 0 .. 7 (2 KB each), font f at `FFFF_8000 + 2048 f`; after reset: 0 Latin-1, 1 PETSCII, 2 PETSCII text, 3 the book's font, 4 .. 7 blank, free for programs |
+| `FFFF_8000 - FFFF_BFFF` | the video unit's font RAM, fonts 0 .. 7 (2 KB each), font f at `FFFF_8000 + 2048 f`; after reset: 0 Latin-1, 1 PETSCII, 2 PETSCII text, 3 the book's font, 4 LCARS, 5 .. 7 blank, free for programs |
 | `FFFF_C000 - FFFF_CFFF` | its registers: `C020` text_base, `C024` pixel_base, `C028` IRQ_LINE, `C02C` IRQ_CTRL, `C030` IRQ_STATUS, `C034` LINE, `C038` SCROLL (the text window: TOP, ROWS << 8, OFFSET << 16), `C03C` BLINK (RATE: frames shown, then hidden, 30 after reset, 0 no blinking; bit 8 HIDDEN, read only; a FLASH cell is inverted while HIDDEN is 0), `C040` SPR_CTRL, `C044` SPR_STATUS, `C048` SS_COLL, `C04C` SB_COLL (the sprites), `C400 - C7FF` palette, `C800 - C8FF` the sprite table (sprite n: POS at `C800 + 8n`, LOOK at `+4`) |
 | `FFFF_D000 - FFFF_DFFF` | its mode RAM (which blocks are graphics) |
 
@@ -529,7 +529,8 @@ A cell's byte 1 picks the font (bits 2..0):
 | 1 | PETSCII, the PET's graphics set: capitals and the 64 graphics characters | a PET screen code |
 | 2 | PETSCII, the PET's text set: small letters and capitals | a PET screen code |
 | 3 | the book's font (`../display/font.hex`): ASCII, `$80 - $FF` the same inverted | the character |
-| 4 .. 7 | blank: not assigned, free for programs (a game's own characters); at `FFFF_8000 + 2048 f` like the others | as the program wants |
+| 4 | **LCARS** (`../display/tools/lcars_font.py`): tall, narrow, heavy capitals after the Star Trek screens' type (5 x 7, upright strokes 2 pixels), the small letters as small capitals; `$80 - $8F` frame pieces (block, round bar ends, halves, a pill, an elbow's outer and inner corners); `$A0 - $FF` `$20 - $7F` inverted (a button's label in one cell) | the character |
+| 5 .. 7 | blank: not assigned, free for programs (a game's own characters: the games use font 5); at `FFFF_8000 + 2048 f` like the others | as the program wants |
 
 The PET's screen codes (fonts 1 and 2):
 
@@ -549,7 +550,10 @@ ASCII and the PET's letters come from `../display/font.hex` (font8x8_basic, Dani
 Hepper, public domain), the Latin-1 characters from `../display/font8x8_ext_latin.h`
 (the same author, public domain); £, the arrows and the graphics characters are drawn
 in `make_startfonts.py`, after the PET's sets (what each character is, not its ROM bit
-for bit). `../display/preview-startfonts.png` shows the four fonts.
+for bit). `../display/preview-startfonts.png` shows fonts 0 .. 3,
+`../display/preview-lcarsfont.png` font 4. Font 4, LCARS, is drawn in
+`../display/tools/lcars_font.py` (`make_startfonts.py` takes it from there); the GUI
+LCARS (`../gui/lcars`) writes its bars and its panes with it.
 
 **The old fonts** (`../display/fonts.hex`: normal, bold, italic, underlined, from
 `font.hex` with `make_fonts.py`) are no longer in the bitstream; the video unit's own
@@ -557,7 +561,7 @@ test bench still uses them. They go onto the SD card, for FORTH to load into the
 RAM:
 
     make fonts-sd       build/fonts.bin: the four fonts, raw, 8 KB (16 blocks)
-                        (and build/startfonts.bin: the four fonts the computer
+                        (and build/startfonts.bin: the fonts the computer
                         starts with)
 
 On the card they are in FORTH's range `FONTS` (FORTH's block 256 on, the card's

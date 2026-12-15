@@ -438,8 +438,9 @@ boots), and `COLD` does not load the startup block: a way out of a bad image or 
 startup block that hangs.
 
 The screen starts with font 0, Latin-1; font 1 is PETSCII, font 2 PETSCII's text set
-(small letters), font 3 the book's font (`../computer/README.md`, the fonts). Fonts
-4 .. 7 are blank: not assigned, free for programs (a game's own characters). `FONT`
+(small letters), font 3 the book's font, font 4 LCARS (the GUI's: tall narrow
+capitals; `../computer/README.md`, the fonts). Fonts 5 .. 7 are blank: not assigned,
+free for programs (a game's own characters; the games use font 5). `FONT`
 loads one from the card over any of the 8:
 
     FONT ( n f -- )      font n of the card into font f of the font RAM
