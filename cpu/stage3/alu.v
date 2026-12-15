@@ -261,29 +261,62 @@ module alu (
     // put together at the end. The flags of the new ops are worked out from their inputs
     // (flags_new), not from y: so they stay off the path through all the ops' results
     // into Z and N, the long path into the flags register.
-    reg [31:0] y_old, y_new;
+    // The result y_old is an AND-OR of a few shared sources (2026-12-15, to save LUTs;
+    // before, a case of 20 items over the opcode): the adder's sum; the logic ops in
+    // one LUT a bit (op[1:0]: AND, OR, XOR, NOT); the shifter; a itself (CSUB not
+    // taken, HIB's low 24 bits); one source shifted left by one (ROLC, ASL, DIVS) and
+    // one shifted right by one (RORC, MULS); the product; HIB's top byte; TTAG.
+    // C, V and y2 stay a case as before.
+    wire g_sum   = (op <= SBC) | (op == RSB) | (op == RSC) | (op == TADD) | (op == TSUB)
+                 | ((op >= 6'd12) & (op <= 6'd16)) | ((op == CSUB) & sum[32]);
+    wire g_logic = (op >= AND) & (op <= NOT);
+    wire g_sh    = (op >= LSL) & (op <= ROR) | (op == ROL);
+    wire g_a     = (op == CSUB) & !sum[32];
+    wire g_sl    = (op == ROLC) | (op == ASL) | (op == DIVS);
+    wire g_sr    = (op == RORC) | muls;
+    wire g_mul   = (op == MUL) | (op == SMUL);
+    wire g_hib   = (op == HIB);
+    wire g_ttag  = (op == TTAG);
+
+    reg  [31:0] logic_y;
+    always @*
+        case (op[1:0])
+            2'd0: logic_y = a & b;   2'd1: logic_y = a | b;
+            2'd2: logic_y = a ^ b;   default: logic_y = ~a;
+        endcase
+    wire [31:0] sl_src = ((op == DIVS) & div_q) ? sum[31:0] : a;     // DIVS: div_k
+    wire [31:0] sl_y   = {(op == ASL) ? a[31] : sl_src[30], sl_src[29:0], (op == ROLC) & cin};
+    wire [31:0] sr_y   = muls ? sum[32:1] : {cin, a[31:1]};
+
+    wire [31:0] y_old = ({32{g_sum}}   & sum[31:0])
+                      | ({32{g_logic}} & logic_y)
+                      | ({32{g_sh}}    & sh_y)
+                      | ({32{g_a}}     & a)
+                      | ({32{g_hib}}   & {bo[31:24], a[23:0]})
+                      | ({32{g_sl}}    & sl_y)
+                      | ({32{g_sr}}    & sr_y)
+                      | ({32{g_mul}}   & prod[31:0])
+                      | ({32{g_ttag}}  & {24'h0, (a[7:0] ^ bo[7:0]) & bo[15:8]});
+
+    reg [31:0] y_new;
     reg c, v;
     always @* begin
-        y_old = 32'h0; y2 = 32'h0; c = cin; v = 1'b0;
+        y2 = 32'h0; c = cin; v = 1'b0;
         case (op)
-        ADD, ADC, SUB, SBC, RSB, RSC: begin y_old = sum[31:0]; c = sum[32]; v = ovf; end
-        AND:   begin y_old = a & b; v = y_old[30]; end
-        OR:    begin y_old = a | b; v = y_old[30]; end
-        XOR:   begin y_old = a ^ b; v = y_old[30]; end
-        NOT:   begin y_old = ~a; v = y_old[30]; end
+        ADD, ADC, SUB, SBC, RSB, RSC: begin c = sum[32]; v = ovf; end
+        AND, OR, XOR, NOT: v = logic_y[30];
         LSL, LSR, ASR, ROR, ROL:
-               begin y_old = sh_y; if (n != 0) c = sh_c; v = (op == LSL) & lsl_v; end
-        ROLC:  begin y_old = {a[30:0], cin}; c = a[31]; end
-        RORC:  begin y_old = {cin, a[31:1]}; c = a[0];  end
-        MULS:  begin y_old = sum[32:1]; y2 = {31'h0, sum[0]}; end
-        CSUB:  begin c = sum[32]; y_old = c ? sum[31:0] : a; v = c & ovf; end
-        DIVS:  begin y_old = {div_k[30:0], 1'b0}; y2 = {31'h0, div_q}; c = div_k[31]; end
-        MUL, SMUL: begin y_old = prod[31:0]; y2 = prod[63:32]; end
-        ASL:   begin y_old = {a[31], a[29:0], 1'b0}; c = a[30]; v = a[31] ^ a[30]; end
-        TADD, TSUB: begin y_old = sum[31:0]; c = sum[32]; v = ovf | (|{a[1:0], b[1:0]}); end
-        TTAG:  begin y_old = {24'h0, (a[7:0] ^ bo[7:0]) & bo[15:8]}; end
-        HIB:   begin y_old = {bo[31:24], a[23:0]}; end
-        default: begin y_old = sum[31:0]; c = sum[32]; v = ovf; end
+               begin if (n != 0) c = sh_c; v = (op == LSL) & lsl_v; end
+        ROLC:  c = a[31];
+        RORC:  c = a[0];
+        MULS:  y2 = {31'h0, sum[0]};
+        CSUB:  begin c = sum[32]; v = c & ovf; end
+        DIVS:  begin y2 = {31'h0, div_q}; c = div_k[31]; end
+        MUL, SMUL: y2 = prod[63:32];
+        ASL:   begin c = a[30]; v = a[31] ^ a[30]; end
+        TADD, TSUB: begin c = sum[32]; v = ovf | (|{a[1:0], b[1:0]}); end
+        TTAG, HIB: ;
+        default: begin c = sum[32]; v = ovf; end
         endcase
     end
 
@@ -305,10 +338,8 @@ module alu (
     // the short result: the adder and the logic ops
     always @*
         case (op)
-            AND:     ya = a & b;
-            OR:      ya = a | b;
-            XOR:     ya = a ^ b;
-            default: ya = sum[31:0];
+            AND, OR, XOR: ya = logic_y;
+            default:      ya = sum[31:0];
         endcase
     assign flags_a = {ovf, sum[31], sum[31:0] == 32'h0, sum[32]};
     wire   logic_op = (op == AND) | (op == OR) | (op == XOR);

@@ -438,8 +438,14 @@ Test: `stage3/stackregs_tb.v`, run with `make test` in `stage3`.
 - `mul.v`: one MULT36X36 of the GW2AR with all its registers bypassed (the product in
   the same tick); signed or unsigned (`sgn`). In simulation (`-DFLO32_SIM`, set by the
   Makefile) a plain multiply stands in for it.
-- Size: about 1,180 LUTs, 39 carry cells and 1 MULT36X36 (MUL and SMUL share it;
-  yosys alone, 2026-12-15: 1,197 LUTs and 106 carry cells before the trim);
+- The result `y` (2026-12-15): an AND-OR of a few shared sources instead of a case of
+  20 items: the sum; the logic ops in one LUT a bit (op[1:0]: AND, OR, XOR, NOT, also
+  for `ya`); the shifter; a (CSUB not taken, HIB's low 24 bits); one source shifted
+  left by one (ROLC, ASL, DIVS: a, or for DIVS the kept remainder) and one shifted
+  right by one (RORC: {cin, a}, MULS: the sum); the product; HIB's top byte; TTAG.
+  Proved equal to the case version for every input (yosys `sat`).
+- Size: about 1,090 LUTs, 50 carry cells and 1 MULT36X36 (MUL and SMUL share it;
+  yosys alone, 2026-12-15: 1,197 LUTs and 106 carry cells before the trims);
   `make size` in `stage3`.
 
 Tests: `stage3/mul_tb.v`: the multiplier, signed and unsigned, against 64-bit
@@ -945,13 +951,20 @@ flattened) 16,307 -> 15,944 LUT + ALU; Stefan's build: LUT4 17,370 -> 17,010, AL
 2,710 -> 2,636 (fill 97 % -> 94.7 %), `cpu_clk` routed 57.79 MHz. Then two more: the
 ALU (LSL64 .. ROR64 dropped, DIVS and MULS on the main adder: 1,303 -> 1,218) and the
 bus's read path (499 -> 403), both proved equal where it matters (see their
-sections); the whole design (yosys, flattened) 15,944 -> 15,735. iodec's read mux as
+sections); the whole design (yosys, flattened) 15,944 -> 15,735; Stefan's build:
+LUT4 16,789, ALU 2,536, so the fill is 19,325 of 20,736 (93.2 %, was 97 % that
+morning), `cpu_clk` routed 56.39 MHz. iodec's read mux as
 a plain OR was dropped: the devices do not hold their read data at 0 when not
 selected (the SD card's is new every tick, the timer's, I2C's, extint's and video's
-are combinational), so each would need its own gate. Tried and dropped: `synth_gowin` without
+are combinational), so each would need its own gate. Last, the ALU's result as an
+AND-OR of shared sources (1,218 -> 1,138; the whole design 15,735 -> 15,596). The
+register file's pass-through of W and W2 is not done twice, as first thought:
+forwarding covers the instructions 1 and 2 ahead (in execute, in memory access), the
+register file the one in writeback and the write at the edge of its read; all are
+needed. Its read mux as an AND-OR instead of ?: came out bigger (822 -> 874): kept.
+Tried and dropped: `synth_gowin` without
 `-nowidelut` (wide muxes into the MUX2_LUT5 .. 8 cells) makes it bigger, 16,264 LUTs
-instead of 13,980. Left as candidates: the register file's and forwarding's double
-pass-through of W2 (about 150), the ALU's wide result mux.
+instead of 13,980.
 
 **2026-12-12, a placement that broke the SD card** (`../sdcard/sdcard.v`). The
 bitstream of 11:40 (nextpnr PASS, `cpu_clk` 58.00 MHz routed) booted from the card
