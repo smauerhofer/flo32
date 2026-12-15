@@ -107,20 +107,20 @@ SND       ( hz ms -- ) a TONE, unless the sound is off (M)
 
 @block title="Space Invaders: field" type=part
 // the field: 224 x 240 field pixels, each 2 x 2 screen pixels (x 0 ..
-// 447); the invaders' images pre-scaled, 32 x 16 bytes each
-CREATE IMGS 7 512 * ALLOT
+// 447); the invaders' images pre-scaled, 32 x 16 bytes each, in the
+// screen's spare memory, for the blitter
+SPARE-RAM CONSTANT IMGS                  // 7 images: 3584 bytes
 : LADDR ( x y -- a )  1280 * SWAP 2* + PIXEL-RAM + ;
-: LP@ ( x y -- c )  LADDR C@ ;
+: LP@ ( x y -- c )  BLIT-WAIT LADDR C@ ;
 : LP! ( x y c -- )   // a field pixel: 2 x 2 screen pixels
-    -ROT LADDR  2DUP C!  2DUP 1+ C!  640 +  2DUP C!  1+ C! ;
+    BLIT-WAIT -ROT LADDR  2DUP C!  2DUP 1+ C!  640 +  2DUP C!  1+ C! ;
 : ON-FIELD? ( x y -- f )  240 U< SWAP 224 U< AND ;
 : LBOX ( x y w h c -- )   // a filled box of field pixels
     >R 2SWAP 2* SWAP 2* SWAP 2SWAP 2* SWAP 2* SWAP R> G-RECT ;
-: BLIT ( k x y -- )   // image k into the cell of 16 x 8 at x y
-    LADDR SWAP 512 * IMGS + SWAP
-    16 0 DO 2DUP 32 MOVE 640 + SWAP 32 + SWAP LOOP 2DROP ;
+: IMG-SHOW ( k x y -- )   // image k into the cell of 16 x 8 at x y
+    LADDR SWAP 512 * IMGS + SWAP  32 16 32 640 BLIT ;
 : WIPE ( x y -- )   // the cell of 16 x 8 at x y black
-    LADDR 16 0 DO DUP 32 0 FILL 640 + LOOP DROP ;
+    LADDR 32 16 640 0 BFILL ;
 
 VARIABLE IK  VARIABLE IOFF  VARIABLE PC   // image, column, colour
 : IPIX ( col row -- )   // a pixel of image IK, 2 x 2 bytes
@@ -132,21 +132,23 @@ VARIABLE IK  VARIABLE IOFF  VARIABLE PC   // image, column, colour
       DUP I + C@ [CHAR] # = IF I IOFF @ + 2 PICK IPIX THEN
     LOOP 2DROP ;
 : IMAGE ( k off c -- )   // image k blank; IROW draws from column off
-    PC ! IOFF !  DUP IK !  512 * IMGS + 512 0 FILL ;
+    PC ! IOFF !  BLIT-WAIT  DUP IK !  512 * IMGS + 512 0 FILL ;
 @shadow
 The field is the original's screen turned upright, 224 x 240 (the
 original 256 high: the score rows are on the panel now). A field pixel
 x y is the screen's 2x 2y .. 2x+1 2y+1, at PIXEL-RAM + 1280 y + 2 x.
 
 LADDR    ( x y -- a ) the top left byte of field pixel x y
-LP@ LP!  a field pixel's colour, read and written (the four bytes)
+LP@ LP!  a field pixel's colour, read and written (the four bytes),
+         after BLIT-WAIT (the blitter may be drawing there)
 ON-FIELD? ( x y -- f ) x y is on the field
 LBOX     ( x y w h c -- ) a box of field pixels (G-RECT, doubled)
-BLIT     ( k x y -- ) image k into the cell at x y: 16 screen lines of
-         32 bytes, MOVE each. The images have 2 blank pixels left and
-         right, so an invader moved 2 pixels sideways overwrites its
-         old place: no erasing needed
-WIPE     ( x y -- ) a cell black (FILL), before an invader steps down
+IMG-SHOW ( k x y -- ) image k into the cell at x y: 16 screen lines of
+         32 bytes, the blitter copies them (BLIT; IMGS is SPARE-RAM)
+         while the game goes on. The images have 2 blank pixels
+         left and right, so an invader moved 2 pixels sideways
+         overwrites its old place: no erasing needed
+WIPE     ( x y -- ) a cell black (BFILL), before an invader steps down
 
 IMGS     7 images of a cell, pre-scaled (512 bytes: 16 lines of 32):
          0 1 the squid's two frames, 2 3 the crab's, 4 5 the
@@ -374,7 +376,7 @@ ICONS    the UFO, the squid, the crab and the octopus beside their
 : PLACE ( n -- )   // invader n drawn where the rack has it now
     >R  REFX @ R@ 11 MOD 16 * +  REFY @ R@ 11 / 16 * -
     2DUP R@ CELLS IY + !  R@ CELLS IX + !
-    R@ ITYPE 2* ANIM @ +  -ROT BLIT  R> DROP ;
+    R@ ITYPE 2* ANIM @ +  -ROT IMG-SHOW  R> DROP ;
 : DRAW-RACK ( -- )  55 0 DO I PLACE LOOP ;
 @shadow
 SROW     ( a n x y -- ) a row of a shield from a string: # a pixel
@@ -412,7 +414,7 @@ ALIGN
 : KILL ( n -- )   // invader n shot: its points, its explosion
     0 OVER ALIVE + C!  -1 NLEFT +!
     DUP ITYPE 3 SWAP - 10 * ADD-SCORE
-    DUP IX@ EX !  IY@ EY !  6 EX @ EY @ BLIT
+    DUP IX@ EX !  IY@ EY !  6 EX @ EY @ IMG-SHOW
     16 EXPL-T !  400 60 SND ;
 : HIT-INV ( x y -- )   // the invader at x y, if one is there
     55 0 DO

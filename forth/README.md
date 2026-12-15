@@ -225,7 +225,11 @@ rectangles of bytes in the screen's region by itself: a rectangle is w bytes wid
 (1 .. 1023), h rows high (1 .. 1023), its rows stride bytes apart (640 for the pixels,
 320 for the text, a picture's width in `SPARE-RAM`). `BFILL BLIT BLIT-KEY` wait until
 it has finished the one before, start it and go on at once: `BLIT-WAIT` before the
-processor writes the bytes it works on.
+processor writes the bytes it works on. On a computer built without it (`BLIT=0`) the
+same words work: the processor does the job at once, a row at a time (`(SOFT)`).
+The apps use it: LCARS keeps what a pop-up covers in `SPARE-RAM` and scrolls its
+panes, Entris and Grenchen move their tickers, Space Invaders draws its invaders,
+and every `G-RECT`.
 
 | word | stack | what |
 |---|---|---|
@@ -234,7 +238,7 @@ processor writes the bytes it works on.
 | `BFILL` | ( a w h stride x -- ) | fill the rectangle at a with the pattern x: byte k of each aligned word gets byte k of x (a pixel colour c: `c $01010101 *`; a text cell: the cell) |
 | `BLIT` | ( src dst w h sstride dstride -- ) | copy the rectangle at src to dst, from and to any bytes; dst above src and inside it (scrolling down or right): a row at a time from the last, waited for (the same stride then) |
 | `BLIT-KEY` | ( src dst w h sstride dstride -- ) | the same, but the bytes 0 of src are transparent; src and dst must not overlap |
-| `SPARE-RAM` | ( -- a ) | `$7DB000`: the region's free 147 KB after the pixels, for tiles and pictures |
+| `SPARE-RAM` | ( -- a ) | `$7DB000`: the region's free 147 KB after the pixels, for tiles and pictures (Space Invaders' images at its start, LCARS's `UNDER` in its last 76,800 bytes) |
 
     > SPARE-RAM 16 16 16 7 $01010101 * BFILL     // a 16 x 16 tile of colour 7, 16 bytes a row
     > SPARE-RAM PIXEL-RAM 100 640 * + 50 + 16 16 16 640 BLIT   // onto the screen at 50 100

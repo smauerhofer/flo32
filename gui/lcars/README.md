@@ -84,10 +84,15 @@ before is not kept.
   width (24 at most), the inner one with 12, turned any of four ways.
 - **The panes** are whole 8 x 8 blocks, text or graphics. A text pane has its own cursor
   and scrolls by itself (the screen's text window is all 60 rows; the rows of text
-  under the bars are hidden by their graphics blocks).
+  under the bars are hidden by their graphics blocks). The blitter scrolls it (`BLIT`
+  on the text cells) and blanks it (`BFILL`).
+- **The bars and boxes** are `G-RECT`s, which the blitter fills.
 - **A pop-up** is drawn into the pixels; the blocks under it become graphics, and what
   was there (the pixels, the mode RAM) goes back when it closes. The text under it
-  stays in the text RAM all the while.
+  stays in the text RAM all the while. The pixels are kept in `UNDER`, the last 76,800
+  bytes of the screen's spare memory (`SPARE-RAM`, `../../forth/memory.md`), so the
+  blitter copies them both ways (until 2026-12-15 a buffer in the dictionary, copied
+  a line at a time with `MOVE`).
 - **FORTH's output into a pane**: the task's `'EMIT` (UP + 16, `../../forth/memory.md`)
   points at the pane's `P-EMIT` while a word runs (`CAPTURE`).
 

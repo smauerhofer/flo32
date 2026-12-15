@@ -729,7 +729,8 @@ VARIABLE RTC-FOUND
 
 // ================================================================ the blitter
 // The blitter (../display/blitter.v) fills and copies rectangles of bytes in the
-// screen's region, $780000 .. $7FFFFF, by itself: FILL about 75 MB/s, COPY about
+// screen's region, $780000 .. $7FFFFF, by itself (a computer built without it: the
+// processor does the same, at once, slower): FILL about 75 MB/s, COPY about
 // 27 MB/s, from and to any bytes. A rectangle: a w bytes wide (1 .. 1023), h rows high
 // (1 .. 1023), its rows stride bytes apart (640 for the pixels, 320 for the text:
 // 4 bytes a cell; a picture in SPARE-RAM: its width). BFILL BLIT BLIT-KEY start it
@@ -749,9 +750,34 @@ $7DB000 CONSTANT SPARE-RAM
 : BLIT? ( -- f )  BLIT-IO @ 8 AND 0<> ;
 // BLIT-WAIT ( -- ) wait until the blitter has finished (PAUSE meanwhile)
 : BLIT-WAIT ( -- )  BEGIN BLIT-IO @ 1 AND WHILE PAUSE REPEAT ;
+// B-W ( -- a ) the processor's blitter, without one: a row's width
+VARIABLE B-W
+// B-SS ( -- a ) its source stride
+VARIABLE B-SS
+// B-DS ( -- a ) its destination stride
+VARIABLE B-DS
+// B-OP ( -- a ) its operation
+VARIABLE B-OP
+// B-X ( -- a ) the pattern of FILL (BFILL keeps it here too)
+VARIABLE B-X
+// (SOFT-ROW) ( src dst -- ) one row of B-W bytes, as the blitter does it
+: (SOFT-ROW) ( src dst -- )
+    B-OP @ 0= IF                             // FILL: the byte of the word
+        NIP B-W @ 0 ?DO  B-X @ OVER I + 3 AND 8 * RSHIFT  OVER I + C!  LOOP
+        DROP EXIT
+    THEN
+    B-OP @ 1 = IF B-W @ MOVE EXIT THEN       // COPY
+    B-W @ 0 ?DO OVER I + C@ ?DUP IF OVER I + C! THEN LOOP 2DROP ;  // KEY
+// (SOFT) ( src dst w h sstride dstride op -- ) the blitter's work done by the
+// processor, a row at a time from the first (a computer built without it)
+: (SOFT) ( src dst w h sstride dstride op -- )
+    B-OP ! B-DS ! B-SS ! SWAP B-W !
+    0 ?DO  2DUP (SOFT-ROW)  B-DS @ + SWAP B-SS @ + SWAP  LOOP 2DROP ;
 // (BLIT) ( src dst w h sstride dstride op -- ) wait for the blitter, then start
-// operation op (0 FILL, 1 COPY, 2 COPY-KEY) with these registers
+// operation op (0 FILL, 1 COPY, 2 COPY-KEY) with these registers; without a
+// blitter the processor does it at once ((SOFT))
 : (BLIT) ( src dst w h sstride dstride op -- )
+    BLIT? 0= IF (SOFT) EXIT THEN
     >R BLIT-WAIT
     16 LSHIFT SWAP $FFFF AND OR  BLIT-IO 12 + !
     $3FF AND 16 LSHIFT SWAP $3FF AND OR  BLIT-IO 8 + !
@@ -760,7 +786,7 @@ $7DB000 CONSTANT SPARE-RAM
 // x: byte k of every aligned word gets byte k of x (a colour c of the pixels: c
 // $01010101 *; a text cell: the cell)
 : BFILL ( a w h stride x -- )
-    BLIT-WAIT  BLIT-IO 16 + !  >R 2>R 0 SWAP 2R> 0 R> 0 (BLIT) ;
+    BLIT-WAIT  DUP B-X !  BLIT-IO 16 + !  >R 2>R 0 SWAP 2R> 0 R> 0 (BLIT) ;
 // BLIT-ROW ( -- a ) where BLIT puts a row that overlaps itself: the region's last
 // 1,040 bytes
 $7FFBF0 CONSTANT BLIT-ROW

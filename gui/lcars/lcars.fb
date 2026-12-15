@@ -299,19 +299,21 @@ VARIABLE BD-XT
     0 ?DO DUP 0 ?DO 2 PICK I +  2 PICK J +  BD-XT @ EXECUTE LOOP LOOP
     DROP 2DROP ;
 
-// what a pop-up covers: its pixels and the mode RAM, kept
+// what a pop-up covers: its pixels (in the screen's spare memory, by
+// the blitter) and the mode RAM, kept
 76800 CONSTANT #UNDER
-CREATE UNDER  #UNDER ALLOT
+BLIT-ROW #UNDER - CONSTANT UNDER     // the top of SPARE-RAM
 CREATE MODES  180 CELLS ALLOT
 VARIABLE U-X  VARIABLE U-Y  VARIABLE U-W  VARIABLE U-H
 : U-LINE ( i -- a )  U-Y @ + 640 * U-X @ + PIXEL-RAM + ;
 : UNDER-SAVE ( x y w h -- )   // multiples of 8; then graphics
     U-H ! U-W ! U-Y ! U-X !
-    U-H @ 0 ?DO  I U-LINE  UNDER U-W @ I * +  U-W @ MOVE  LOOP
+    0 U-LINE UNDER U-W @ U-H @ 640 U-W @ BLIT
     180 0 DO  MODE-RAM I CELLS + @  MODES I CELLS + !  LOOP
-    U-X @ 8 / U-Y @ 8 / U-W @ 8 / U-H @ 8 / ['] G-XY BLOCKS-DO ;
+    U-X @ 8 / U-Y @ 8 / U-W @ 8 / U-H @ 8 / ['] G-XY BLOCKS-DO
+    BLIT-WAIT ;
 : UNDER-RESTORE ( -- )
-    U-H @ 0 ?DO  UNDER U-W @ I * +  I U-LINE  U-W @ MOVE  LOOP
+    UNDER 0 U-LINE U-W @ U-H @ U-W @ 640 BLIT  BLIT-WAIT
     180 0 DO  MODES I CELLS + @  MODE-RAM I CELLS + !  LOOP ;
 @shadow
 Hot areas: the menu's buttons, the elbows, a pop-up's buttons; a click
@@ -327,8 +329,9 @@ BLOCKS-DO ( col row cols rows xt -- ) xt ( col row -- ) for every
 
 A pop-up is drawn into the pixels; the blocks it covers become
 graphics. What was there goes back when it closes: the pixels (up to
-#UNDER bytes: 76,800, 320 x 240) and the mode RAM (180 cells). The
-text below it stays in the text RAM all the while.
+#UNDER bytes: 76,800, 320 x 240, in UNDER: the top of SPARE-RAM, so
+the blitter copies them) and the mode RAM (180 cells). The text below
+it stays in the text RAM all the while.
 UNDER-SAVE ( x y w h -- ) keep the area (multiples of 8), make its
          blocks graphics
 UNDER-RESTORE ( -- ) the area and the mode RAM as they were
@@ -347,12 +350,15 @@ VARIABLE PANE#  VARIABLE P-INK  VARIABLE P-PAPER
 : P-PW ( -- w )  P-COLS @ 8 * ;   : P-PH ( -- h )  P-ROWS @ 8 * ;
 : P-INK! ( c -- )  FULL P-INK ! ;
 : P-CELL ( x y -- a )  1 PF @ + 80 * SWAP 0 PF @ + + CELLS TEXT-RAM + ;
-: P-PUT ( c x y -- )
-    >R >R P-INK @ 24 LSHIFT OR P-PAPER @ 16 LSHIFT OR R> R> P-CELL ! ;
-: P-BLANK ( y -- )  P-COLS @ 0 ?DO BL I 2 PICK P-PUT LOOP DROP ;
-: P-PAGE ( -- )  P-ROWS @ 0 ?DO I P-BLANK LOOP  0 P-X ! 0 P-Y ! ;
-: P-SCROLL ( -- )
-    P-ROWS @ 1 ?DO  0 I P-CELL  0 I 1- P-CELL  P-COLS @ CELLS MOVE  LOOP
+: P-PEN ( -- x )  P-INK @ 24 LSHIFT P-PAPER @ 16 LSHIFT OR ;
+: P-PUT ( c x y -- )  >R >R P-PEN OR R> R> P-CELL ! ;
+: P-BLANKS ( y n -- )   // n rows from y blank (the blitter)
+    >R 0 SWAP P-CELL  P-COLS @ CELLS R> 320  BL P-PEN OR
+    BFILL BLIT-WAIT ;
+: P-BLANK ( y -- )  1 P-BLANKS ;
+: P-PAGE ( -- )  0 P-ROWS @ P-BLANKS  0 P-X ! 0 P-Y ! ;
+: P-SCROLL ( -- )   // the rows up one (the blitter), the last blank
+    0 1 P-CELL  0 0 P-CELL  P-COLS @ CELLS  P-ROWS @ 1-  320 320 BLIT
     P-ROWS @ 1- P-BLANK ;
 : P-NL ( -- )
     0 P-X !  P-Y @ 1+ DUP P-ROWS @ < IF P-Y ! ELSE DROP P-SCROLL THEN ;
@@ -384,9 +390,12 @@ PANE!    ( col row cols rows n -- ) pane n's place (the layouts)
 P-PX0 P-PW P-PH  the pane in pixels: ( -- x y ), ( -- w ), ( -- h )
 P-INK!   ( c -- ) what P-EMIT writes from now on: colour c on black
 P-CELL   ( x y -- a ) the text cell of column x, row y of the pane
+P-PEN    ( -- x ) a cell's colours: P-INK << 24, P-PAPER << 16
 P-PUT    ( c x y -- ) a character there, P-INK on P-PAPER (0:
          black)
+P-BLANKS ( y n -- ) n rows from row y blank (BFILL); P-BLANK one
 P-PAGE   ( -- ) the pane blank, its cursor top left
+P-SCROLL ( -- ) the rows up one (BLIT), the last one blank
 P-EMIT   ( c -- ) a character at the cursor: CR, LF, backspace as on
          a terminal; past the last column the next line, past the
          last row the pane scrolls (P-SCROLL)

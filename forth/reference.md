@@ -1,6 +1,6 @@
 # flo32 FORTH word reference
 
-Every word, 1145 in all, by vocabulary: FORTH (372), ASSEMBLER (311), COMPUTER (249), EDITOR (102), FILE (74), ROOT (11), SYSTEM (26).
+Every word, 1152 in all, by vocabulary: FORTH (372), ASSEMBLER (311), COMPUTER (256), EDITOR (102), FILE (74), ROOT (11), SYSTEM (26).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `wordlists.fs`, `asm.fs`, `editor.fs` and `source/file.fb`
@@ -716,13 +716,13 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## COMPUTER
 
-249 words.
+256 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
 | `(.DATE)` | `( day month year -- )` | F | a date: yyyy-mm-dd |
 | `(ARROW)` | `( -- a )` | F | the arrow: 16 rows of two cells, the white pixels and the black edge, bit 15 the column 0 |
-| `(BLIT)` | `( src dst w h sstride dstride op -- )` | F | wait for the blitter, then start operation op (0 FILL, 1 COPY, 2 COPY-KEY) with these registers |
+| `(BLIT)` | `( src dst w h sstride dstride op -- )` | F | wait for the blitter, then start operation op (0 FILL, 1 COPY, 2 COPY-KEY) with these registers; without a blitter the processor does it at once ((SOFT)) |
 | `(BLIT-ROW)` | `( src dst w -- )` | F | copy one row; when its destination lies inside its source (dst - src below w), through BLIT-ROW |
 | `(BLIT-UP)` | `( src dst w h sstride dstride -- )` | F | copy a row at a time, the last row first (h at least 1; each row through (BLIT-ROW)) |
 | `(DATE!)` | `( day month year -- )` | F | set the date only (DATE! sets the DS3231 too); the time stays |
@@ -738,6 +738,8 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `(RTC-BUF!)` | `( sec min hour day month year -- )` | F | a time and a date into RTC-BUF, as the DS3231's registers 0 .. 6 (24-hour mode; the day of the week 1 Monday .. 7 Sunday; the years 2000 .. 2199) |
 | `(S11)` | `( u -- n )` | F | the low 11 bits of u, signed |
 | `(SND-STEREO)` | `( -- a )` | F | Variable: STEREO was on before SND-START (SND-STOP restores it) |
+| `(SOFT)` | `( src dst w h sstride dstride op -- )` | F | the blitter's work done by the processor, a row at a time from the first (a computer built without it) |
+| `(SOFT-ROW)` | `( src dst -- )` | F | one row of B-W bytes, as the blitter does it |
 | `(SQW-WAIT)` | `( -- f )` | F | wait for the DS3231's next second (SQW falls), 1.25 s at most; false: no tick came (SQW not wired, or not a square wave) |
 | `(TIME!)` | `( sec min hour -- )` | F | set the clock only (TIME! sets the DS3231 too); the second starts now |
 | `(UART1-HEAD)` | `( -- a )` | F | where the handler puts the next byte (S1VARS + 8) |
@@ -752,6 +754,11 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `.STAMP` | `( secs -- )` | F | a time stamp (the seconds since 2020-01-01): yyyy-mm-dd hh:mm |
 | `.TIME` | `( -- )` | F | the time of day: hh:mm:ss |
 | `>BCD` | `( u -- x )` | F | a number 0 .. 99 as a BCD byte |
+| `B-DS` | `( -- a )` | F | its destination stride |
+| `B-OP` | `( -- a )` | F | its operation |
+| `B-SS` | `( -- a )` | F | its source stride |
+| `B-W` | `( -- a )` | F | the processor's blitter, without one: a row's width |
+| `B-X` | `( -- a )` | F | the pattern of FILL (BFILL keeps it here too) |
 | `BCD>` | `( x -- u )` | F | a BCD byte as a number (0 .. 99) |
 | `BEEP` | `( -- )` | F | a short beep: 880 Hz, 100 ms (the program goes on) |
 | `BFILL` | `( a w h stride x -- )` | F | start filling the rectangle at a with the 32-bit pattern x: byte k of every aligned word gets byte k of x (a colour c of the pixels: c $01010101 *; a text cell: the cell) |

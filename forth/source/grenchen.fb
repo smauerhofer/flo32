@@ -605,6 +605,7 @@ LINKS    ( -- ) all of them, through T-PART
 16384 CONSTANT STRIP-MAX                // the strip: pixels wide
 20 CONSTANT TH                          // its height (rows)
 VARIABLE STRIP  VARIABLE SW  VARIABLE TOFF   // where, width, shown
+VARIABLE TFULL                          // drawn whole next
 : BUILD-TICKER ( -- )   // the strip from the heap, the text on it
     TRUE MEASURE !  0 TW !  1 BS !  LINKS
     TW @ STRIP-MAX MIN  WW MAX SW !
@@ -612,13 +613,27 @@ VARIABLE STRIP  VARIABLE SW  VARIABLE TOFF   // where, width, shown
     STRIP @ SW @ TH * BAR-C FILL
     STRIP @ CANVAS !  SW @ CW !  TH CH !
     FALSE MEASURE !  0 BX !  4 BY !  LINKS
-    ON-SCREEN  0 TOFF ! ;
+    ON-SCREEN  0 TOFF !  TRUE TFULL ! ;
 : ROW ( src dst -- )   // a row of the window, the strip round
     SW @ TOFF @ - WW MIN                ( src dst n1 )
     >R  OVER TOFF @ + OVER R@ MOVE
     R@ WW < IF  R@ + WW R@ - MOVE  ELSE 2DROP THEN  R> DROP ;
-: TICK ( n -- )   // the text on by n pixels, shown
-    TOFF @ + SW @ MOD TOFF !
+: WIN ( -- a )  PIXEL-RAM WY 640 * + WX + ;
+: NEW-COLS ( n -- )   // the window's last n columns from the strip
+    WW SWAP - WW SWAP ?DO
+        TOFF @ I + SW @ MOD                          ( col )
+        TH 0 DO
+            STRIP @ I SW @ * + OVER + C@  WIN I 640 * + J + C!
+        LOOP
+        DROP
+    LOOP ;
+: TICK ( n -- )   // the ticker on by n pixels, shown
+    DUP TOFF @ + SW @ MOD TOFF !
+    DUP WW <  TFULL @ 0= AND IF       // the window left n (blitter)
+        WIN OVER +  WIN  WW 3 PICK -  TH 640 640 BLIT  BLIT-WAIT
+        NEW-COLS EXIT
+    THEN
+    DROP  FALSE TFULL !
     TH 0 DO
         STRIP @ I SW @ * +  PIXEL-RAM WY I + 640 * + WX +  ROW
     LOOP ;
@@ -641,7 +656,7 @@ VARIABLE T-TASK                         // the task, 0: none
 The bottom row's middle shows the links scrolling by, a pixel a frame
 (60 a second). The text is drawn once, smooth, into a strip of its own
 from the FORTH heap (on BAR-C, the bottom row's colour); each frame a
-window of it is copied to the screen: 20 rows (MOVE), no letters drawn.
+window of it is shown: the blitter moves it on, the new columns copied.
 A task of its own does that, SCROLLING: it waits for each frame
 (FRAME-WAIT, the other tasks run meanwhile), so it goes on while the
 show pauses (S2, P) or waits, from slide to slide. The slides PAUSE
@@ -653,7 +668,13 @@ BUILD-TICKER ( -- ) the text measured, the strip filled with BAR-C, the
          text drawn into it (the capitals' top at row 4)
 ROW      ( src dst -- ) a row of the window: from TOFF to the strip's
          end, then on from its start (the text goes round)
-TICK     ( n -- ) n pixels on (round), the window copied to the screen
+TFULL    the next TICK draws the whole window (a new strip)
+WIN      ( -- a ) the window's top left pixel
+NEW-COLS ( n -- ) the window's last n columns from the strip
+TICK     ( n -- ) n pixels on (round): the blitter moves the window
+         left by n (BLIT-WAIT lets the slides run), the last n columns
+         come from the strip; after TFULL or n >= WW the whole window,
+         a row at a time (ROW)
 SCROLLING  the task's code: TICK by the frames gone, after each frame
 T-TASK   the scrolling task while the show runs, else 0
 NEW-TASK ( -- task ) a background task as TASK makes one (editor.fs:

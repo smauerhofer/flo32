@@ -40,6 +40,7 @@ VARIABLE E-QUIT  VARIABLE E-NEXT  VARIABLE E-STEP  VARIABLE SEED
 VARIABLE E-PAUSED                   // P: the show stands still
 VARIABLE 'HINT                      // shows PAUSE (HINT, later)
 VARIABLE 'TICK  ' DROP 'TICK !      // the ticker on (TICK, later)
+VARIABLE TFULL                      // the ticker drawn whole next
 
 : TOGGLE ( -- )  E-PAUSED @ 0= E-PAUSED !  'HINT @ EXECUTE ;
 : E-KEY ( -- )   // a key? P, S2: pause; ESC: the end, Left: back
@@ -78,6 +79,8 @@ E-STEP   where the key goes: 1 the next slide, -1 (Left) the one before
 E-PAUSED P was pressed (an odd number of times): WAIT counts no
          frames, so the slide and its animation stand still
 'HINT    the xt of HINT (defined later): PAUSE in the bottom row
+TFULL    the next TICK draws the whole window (FOOT has painted over
+         it, or the strip is new)
 'TICK    the xt of TICK (defined later; DROP until then): WAIT moves
          the ticker of the clients on by the frames gone, paused or not
 TOGGLE   ( -- ) pause, or go on: E-PAUSED toggled, shown (HINT)
@@ -412,7 +415,7 @@ SIN COS  ( i -- n ) the sine and cosine of i 16ths of a turn, * 100
     ELSE  S" Entris Banking AG" 12 462 SILVER 26 + SAY  THEN ;
 ' HINT 'HINT !
 : FOOT ( -- )   // the bottom row: who we are, the ticker, the page
-    0 452 640 28 NAVY G-RECT  0 639 452 SKY P-HLINE
+    0 452 640 28 NAVY G-RECT  0 639 452 SKY P-HLINE  TRUE TFULL !
     HINT
     SLIDE @ 1+ N>S 586 462 WHITE SAY
     [CHAR] / GLYPH  #SLIDES N>S (BIG) ;
@@ -513,14 +516,26 @@ VARIABLE SW   VARIABLE TOFF             // its width, where it shows
     STRIP SW @ TH * NAVY FILL
     STRIP CANVAS !  SW @ CW !  TH CH !
     FALSE MEASURE !  0 BX !  4 BY !  CLIENTS
-    ON-SCREEN  0 TOFF ! ;
+    ON-SCREEN  0 TOFF !  TRUE TFULL ! ;
 : ROW ( src dst -- )   // a row of the window, the strip round
     SW @ TOFF @ - WW MIN                ( src dst n1 )
     >R  OVER TOFF @ + OVER R@ MOVE
     R@ WW < IF  R@ + WW R@ - MOVE  ELSE 2DROP THEN  R> DROP ;
+: WIN ( -- a )  PIXEL-RAM WY 640 * + WX + ;
+: NEW-COLS ( n -- )   // the window's last n columns from the strip
+    WW SWAP - WW SWAP ?DO
+        TOFF @ I + SW @ MOD                          ( col )
+        TH 0 DO  STRIP I SW @ * + OVER + C@  WIN I 640 * + J + C!  LOOP
+        DROP
+    LOOP ;
 : TICK ( n -- )   // the ticker on by n pixels, shown
     SW @ 0= IF DROP EXIT THEN
-    TOFF @ + SW @ MOD TOFF !
+    DUP TOFF @ + SW @ MOD TOFF !
+    DUP WW <  TFULL @ 0= AND IF       // the window left n (the blitter)
+        WIN OVER +  WIN  WW 3 PICK -  TH 640 640 BLIT  BLIT-WAIT
+        NEW-COLS EXIT
+    THEN
+    DROP  FALSE TFULL !
     TH 0 DO
         STRIP I SW @ * +  PIXEL-RAM WY I + 640 * + WX +  ROW
     LOOP ;
@@ -529,7 +544,7 @@ VARIABLE SW   VARIABLE TOFF             // its width, where it shows
 The bottom row's middle shows the clients scrolling by, a pixel a
 frame (60 a second). The text is drawn once, smooth, into a strip of
 its own (on NAVY, the bottom row's colour); each frame shows another
-window of it: no letters drawn again, only 20 rows copied (MOVE).
+window of it: the blitter moves it on, only the new columns copied.
 WAIT moves it (through 'TICK) by the frames gone, also while the show
 is paused (P), from slide to slide: it never stops, only while a slide
 draws (between two WAITs) it waits a moment.
@@ -543,7 +558,12 @@ BUILD-TICKER ( -- ) the text measured, the strip filled with NAVY, the
          back to the screen
 ROW      ( src dst -- ) a row of the window: from TOFF to the strip's
          end, then on from its start (the text goes round)
-TICK     ( n -- ) n pixels on (round), the window copied to the screen
+WIN      ( -- a ) the window's top left pixel
+NEW-COLS ( n -- ) the window's last n columns from the strip
+TICK     ( n -- ) n pixels on (round): the blitter moves the window
+         left by n, the last n columns come from the strip; after
+         TFULL (FOOT drew the bottom row, a new strip) or n >= WW the
+         whole window copied from the strip, a row at a time (ROW)
 
 @block title="Entris: title, competences" type=part
 // slide 1, the title: a bank building; slide 2, the six competences

@@ -373,7 +373,7 @@ The blitter (`../display/blitter.v`; `BFILL BLIT BLIT-KEY` in COMPUTER) works on
 | `0078_0000 - 0078_4AFF` | the text: 60 rows of 80 cells (19,200 bytes) |
 | `0078_4B00 - 0078_FFFF` | free (45 KB): e.g. a second text page (text_base is a register) |
 | `0079_0000 - 007D_AFFF` | the pixels: 480 lines of 640 bytes |
-| `007D_B000 - 007F_FBEF` | free (147 KB): `SPARE-RAM`, for tiles and pictures off the screen that the blitter copies onto it |
+| `007D_B000 - 007F_FBEF` | free (147 KB): `SPARE-RAM`, for tiles and pictures off the screen that the blitter copies onto it; Space Invaders keeps its images at the start (3,584 bytes), LCARS what a pop-up covers at the end (`UNDER`, `007E_D3F0`, 76,800 bytes) |
 | `007F_FBF0 - 007F_FFFF` | `BLIT-ROW`: where `BLIT` puts a row that overlaps itself; before that, the boot loader's stacks are at `007F_FE00 - 007F_FFFF` until the kernel has set up its own |
 
 ## The SD card
