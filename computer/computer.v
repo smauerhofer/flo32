@@ -62,7 +62,7 @@ module computer #(
     parameter        RD_LAT       = 3,
     parameter        RD_NEG       = 0,
     parameter        ETH_SLOTS    = 3,             // Ethernet: 2 ** 3 receive slots of 2 KB
-    parameter        PERF         = 0,             // the performance counters (iodec.v): 1 = in (the chip is nearly full)
+    parameter        PERF         = 1,             // the performance counters (iodec.v): 1 = in (the default since 2026-12-16), 0 = left out
     parameter        BLIT         = 1,             // the blitter (../display/blitter.v): 0 = left out
     parameter        PREFETCH     = 1              // fetch's prefetch buffer (../cpu/stage1/fetch.v):
                                                    // 0 = left out (about 290 LUT; it did not place

@@ -811,7 +811,8 @@ pre-counters emptied one a tick in turn by one 32-bit adder into totals in RAM16
 stopped.) A clear drops the events of its own tick. FORTH: `PERF-START`,
 `PERF-STOP`, `PERF@`, `.PERF`, `PERF` (`xt PERF` runs a word and shows the counts;
 editor.fs). Test: `perf_tb.v` (`make test-perf` in cpu) against ten plain counters,
-with reads, a clear and a stop. `make board PERF=0` (in computer) leaves them out.
+with reads, a clear and a stop. In the computer by default since 2026-12-16 (on the
+DSPs they fit: 16,832 LUT4, 81 %); `make board PERF=0` (in computer) leaves them out.
 
 ### Stage 5: writeback (`stage5/writeback.v`)
 
@@ -985,6 +986,11 @@ ALU -> 428 + 0, blitter 341 + 131 -> 314 + 50. Each ALU54D is behind a small wra
 (`perf_add54`, `timer_add54`, `blit_add54`): `yosys -D FLO32_NODSP` puts the same in
 LUTs again. Not yet placed and routed (Stefan's build decides): the shifts now go
 through a multiplier as MUL does, so their path is about as long as MUL's.
+
+On the board (Stefan's Windows build, 2026-12-16, nextpnr routed): without the counters
+16,517 LUT4 (79 %), 2,526 ALU, 43 BSRAM, 5 ALU54D, 2 MULT36X36, 2 MULT18X18; `cpu_clk`
+52.85 MHz (best of four seeds 54.61). With them (`PERF` = 1, now the default): 16,832
+LUT4 (81 %), 15 ALU54D, `cpu_clk` 57.86 MHz; it boots and `xt PERF` works.
 
 **2026-12-15, LUTs.** On this chip an ALU (carry) cell takes a LUT's place, so the
 fill is LUT4 + ALU: 17,370 + 2,710 = 20,080 of 20,736 (97 %) on Stefan's build of

@@ -12,10 +12,11 @@
 #                   2026), too slow for now (../cpu/cpu.md, Timing). Make clean
 #                   first when switching, so it is synthesized again (also for
 #                   CPU_PLL, RD_LAT and RD_NEG: see top.v)
-#   make board PERF=1
-#                   the same with the performance counters (../cpu/perf.v: about 300
-#                   LUTs, which the nearly full chip may not have; without them, the
-#                   default, their registers read 0). Make clean first when switching,
+#   make board PERF=0
+#                   the same without the performance counters (../cpu/perf.v: about
+#                   315 LUTs and 10 of the 24 ALU54D; with them, the default since
+#                   2026-12-16: 81 % of the LUTs, cpu_clk routed at 57.9 MHz; without
+#                   them their registers read 0). Make clean first when switching,
 #                   so it is synthesized again
 #   make board BLIT=0
 #                   the same without the blitter (../display/blitter.v: its registers
@@ -68,7 +69,7 @@ FREQ     = $(CPU_MHZ)
 CPU_PLL ?= 0
 RD_LAT  ?= 3
 RD_NEG  ?= 1
-PERF    ?= 0
+PERF    ?= 1
 BLIT    ?= 1
 # the placer's seed (make board SEED=n; empty: nextpnr's own), and the ones make seeds tries
 SEED    ?=
