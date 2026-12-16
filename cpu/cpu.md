@@ -196,6 +196,17 @@ The block RAM's base and size are parameters of `stage4/membus.v`.
   off, so a load that comes during a prefetch waits for it.
   `PREFETCH` = 0 leaves the PB out (`computer.v`: 0 since 2026-12-15, the chip is
   full; see Timing).
+- **UNEXT predicted** (2026-12-16): an UNEXT (0x48, byte 1 bits 7..4 = 0) is taken as a
+  jump in fetch: as it goes into `f_*` the PC becomes its target in the same line,
+  `{PC[31:4], byte 1 bits 3..0}`, and `f_pred` = 1 goes with it to decode and execute
+  (`d_pred`, `e_pred`). For a predicted UNEXT decode puts the next instruction's address
+  into `d_imm`, and execute redirects there when the loop ends (R = 0) instead of to the
+  target when it goes on. So a loop that goes on costs no tick (before: 2, the redirect
+  from execute); its end costs the usual 2. Writes, the pop of R and the stack check are
+  as before (they follow R, not the redirect). JUMPS (the counters) now counts an UNEXT
+  loop once, at its end. NEXT2, NEXT3 are not predicted (their target needs an adder).
+  `PREDICT` = 0 (fetch's parameter) leaves it out. Measured in FORTH (`FOR R@ DROP NEXT`):
+  7 ticks a pass before, 2 of them EMPTY. Size: fetch about 86 LUTs more (yosys 0.33).
 - Gives decode `f_pc`, `f_instr` (4 bytes from the PC, 0 past the end of the line)
   and `f_len`, one instruction per tick while the PC stays in the IB's line.
 - `stall` from decode holds the outputs; `redirect`/`redirect_pc` from a later stage

@@ -46,7 +46,7 @@ module fetch_tb;
     wire         f_valid;
     wire [31:0]  f_pc, f_instr;
     wire [2:0]   f_len;
-    wire         f_inject;
+    wire         f_inject, f_pred;
     wire [31:0]  pc;
     wire         line_sel;
     wire [31:4]  line_addr;
@@ -60,7 +60,7 @@ module fetch_tb;
         .redirect_exc(redirect_exc), .redirect_exc_n(redirect_exc_n),
         .irq_pending(irq_pending), .irq_num(irq_num),
         .stall(stall), .f_valid(f_valid), .f_pc(f_pc), .f_instr(f_instr), .f_len(f_len),
-        .f_inject(f_inject), .f_next_instr(), .f_load(),
+        .f_inject(f_inject), .f_pred(f_pred), .f_next_instr(), .f_load(),
         .line_sel(line_sel), .line_addr(line_addr), .line_data(line_data),
         .line_ready(line_ready), .pc(pc)
     );
@@ -81,6 +81,14 @@ module fetch_tb;
             l = 1 + ($random(seed) & 3);
             mem[a] = {l[1:0] - 2'd1, 6'h00} | ($random(seed) & 8'h3F);
             for (i = 1; i < l; i = i + 1) mem[a + i] = $random(seed);
+            // no UNEXT (0x48, byte 1 bits 7..4 = 0): fetch takes its jump (2026-12-16),
+            // and this program runs straight through (loop_tb tests UNEXT's jump)
+            // (nor one at offset 15, whose byte 1 is read as 0: the assembler never puts
+            // one there)
+            if (mem[a] == 8'h48) begin
+                mem[a + 1] = mem[a + 1] | 8'h80;
+                if ((a & 15) == 15) mem[a] = 8'h49;
+            end
             if ((a % 16) + l > 16) crossings = crossings + 1;
             exp_pc[n_ins]  = a;
             exp_len[n_ins] = l;

@@ -16,6 +16,7 @@ module decoder (
     input  wire [2:0]  f_len,
     input  wire [1:0]  d_step,
     input  wire        f_inject,       // the instruction is not from memory (fetch.v)
+    input  wire        f_pred,         // an UNEXT whose jump fetch has taken: d_imm = next
 
     output wire [31:0] a_const,        // operand A's constant (when d_a_use = 0)
     output wire [31:0] b_const,        // operand B's constant (when d_b_use = 0)
@@ -638,8 +639,8 @@ module decoder (
         // happen only then). No flags.
         8'h48: if (b1[7:4] == 4'h0) begin                                          // UNEXT: R, in the line
                    cak(K_1); rb(R_); d_alu_op = A_RSB; d_cin = CIN_1;
-                   cip(P_LOCAL); d_loop = 1;
-                   pop_(RSP); rd_(R_, RES_Y);                                      // R = R - 1, or the pop
+                   cip(f_pred ? P_NEXT : P_LOCAL); d_loop = 1;                     // predicted (fetch
+                   pop_(RSP); rd_(R_, RES_Y);                                      // took it): the exit; R = R - 1, or the pop
                end
         8'h88, 8'hC8: if (b1[7:6] == 2'b00 && in_file) begin                       // NEXT2, NEXT3
                    cak(K_1); rb(reg6); d_alu_op = A_RSB; d_cin = CIN_1;

@@ -219,6 +219,7 @@ module execute #(
     input  wire        d_trap,
     input  wire        d_hl_we,
     input  wire        d_loop,
+    input  wire        d_pred,         // a predicted UNEXT (fetch took its jump; d_imm = next)
     input  wire        d_vec,
     input  wire        d_hw,
     input  wire [1:0]  d_ie,
@@ -310,7 +311,7 @@ module execute #(
     reg [2:0]  e_sp_sel;   reg [2:0] e_sp_op;
     reg        e_tmp_we, e_tmp_src, e_tl_we, e_th_we, e_th_y2, e_tl_shl, e_tl_shr, e_st_we;
     reg        e_jump, e_tgt;                  reg [3:0] e_cond;
-    reg        e_trap, e_hl_we, e_loop;
+    reg        e_trap, e_hl_we, e_loop, e_pred;
     reg        e_bsel;                 // ALU input b = s3 (a register of stage 3, or d_imm)
     reg        e_short;                // an adder or logic op: its results from ya, flags_s
     reg [15:0] e_s3h;                  // d_s3 one-hot: bit k = s3 is source k (timing)
@@ -350,7 +351,7 @@ module execute #(
             e_tl_we <= d_tl_we;    e_th_we <= d_th_we;    e_th_y2 <= d_th_y2;
             e_tl_shl <= d_tl_shl;  e_tl_shr <= d_tl_shr;  e_st_we <= d_st_we;
             e_jump <= d_jump;      e_cond <= d_cond;      e_tgt <= d_tgt;
-            e_trap <= d_trap;      e_hl_we <= d_hl_we;    e_loop <= d_loop;
+            e_trap <= d_trap;      e_hl_we <= d_hl_we;    e_loop <= d_loop;     e_pred <= d_pred;
             e_vec <= d_vec;        e_hw <= d_hw;          e_ie <= d_ie;     e_vec_we <= d_vec_we;
             e_rti <= d_rti;        e_ralt <= d_ralt;      e_walt <= d_walt;
             e_lim_we <= d_lim_we;  e_chk <= d_chk;        e_wait <= d_wait; e_pc <= d_pc;
@@ -383,6 +384,10 @@ module execute #(
     // branch, and only the load into R (a pop) is written; another register stays 0.
     wire tz = (e_b == 32'h0);
     wire ltake = e_loop & !tz;
+    // the redirect of a loop: when it goes on (ltake), to the target; a predicted UNEXT
+    // (fetch has already jumped) redirects instead when it ends, to the next instruction
+    // (e_imm holds that then)
+    wire lredir = e_pred ? (e_loop & tz) : ltake;
 
     // the stack check (see above): strap = the instruction fails it, exception strap_n
     wire        strap;
@@ -659,7 +664,7 @@ module execute #(
     cond cnd (.cond(e_cond), .f(f), .tz(tz), .take(take));
 
     assign trap        = e_trap & !flags_a[0];
-    assign redirect    = go & (e_jump & take | trap | ltake | e_vec | strap);
+    assign redirect    = go & (e_jump & take | trap | lredir | e_vec | strap);
     // exceptions found here: a stack limit (8 .. 13), CONS's (4)
     assign redirect_exc   = strap | e_trap;
     assign redirect_exc_n = strap ? strap_n : 8'd4;

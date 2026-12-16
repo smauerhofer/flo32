@@ -64,6 +64,16 @@
 // A fill that has started is always finished, even after a redirect (the handshake
 // does not allow giving up halfway); then, if the PC has moved on, the next fill starts.
 //
+// ---------------------------------------------------------------- UNEXT, predicted
+// (2026-12-16) An UNEXT (0x48, byte 1 bits 7..4 = 0) is taken as a jump here, in fetch:
+// as it goes into f_*, the PC becomes its target in the same line, {PC[31:4], byte 1
+// bits 3..0}, instead of PC + 2, and f_pred = 1 goes with it. So a loop that goes on
+// costs no tick (before: 2, the redirect from execute). Execute checks it: when R is 0
+// the loop ends, and execute redirects to the instruction after the UNEXT (decode puts
+// that address into d_imm for a predicted UNEXT): the end of the loop costs the 2 ticks
+// a taken branch costs. The target is in the IB's line, so it is a hit. PREDICT = 0
+// leaves it out (fetch as before, f_pred always 0).
+//
 // ---------------------------------------------------------------- interrupts, exceptions
 // Stage 1 takes an interrupt or an exception by handing decode one instruction that is
 // not in memory (irq_sequence.v), with f_inject = 1 and f_pc = the PC. The PC does not
@@ -95,8 +105,9 @@
 
 module fetch #(
     parameter [31:0] RESET_PC = 32'hF000_0000,    // the mapped block RAM: boot from it
-    parameter        PREFETCH = 1                 // the prefetch buffer: 0 = left out (the
+    parameter        PREFETCH = 1,                // the prefetch buffer: 0 = left out (the
                                                   // PB never fills, so synthesis drops it)
+    parameter        PREDICT  = 1                 // UNEXT taken in fetch: 0 = left out
 ) (
     input  wire         clk,
     input  wire         reset,          // synchronous, active high
@@ -116,6 +127,7 @@ module fetch #(
     output reg  [31:0]  f_instr,
     output reg  [2:0]   f_len,          // 1..4
     output reg          f_inject,       // from the interrupt sequence, not from memory
+    output reg          f_pred,         // an UNEXT whose jump fetch has taken (see above)
     output wire [31:0]  f_next_instr,   // what f_instr becomes at the next edge ...
     output wire         f_load,         // ... if f_load (for decode's pre-decode)
 
@@ -224,14 +236,19 @@ module fetch #(
 
     // an instruction from memory goes into f_*
     wire        from_mem = hit & !inject & !irq_busy;
-    assign      step_out = take & from_mem & pc_end[4];
+
+    // an UNEXT going into f_*: the PC goes to its target in the line (it stays in the IB)
+    wire        unext    = (PREDICT != 0) & (window[7:0] == 8'h48) & (window[15:12] == 4'h0);
+    wire        pred_go  = take & from_mem & unext;
+    wire [31:0] pred_pc  = {pc[31:4], window[11:8]};
+    assign      step_out = take & from_mem & pc_end[4] & !unext;
 
     // ================================================================ the PC
     // It moves on when an instruction from memory goes into f_*; a redirect wins, and
     // it stays while an interrupt is pending or being taken.
     pc #(.RESET_PC(RESET_PC)) program_counter (
         .clk(clk), .reset(reset),
-        .load(redirect), .load_value(redirect_pc),
+        .load(redirect | pred_go), .load_value(redirect ? redirect_pc : pred_pc),
         .irq_pending(inject | irq_busy),
         .step(take & from_mem), .len(len),
         .value(pc)
@@ -255,6 +272,7 @@ module fetch #(
                 f_instr   <= seq_instr;
                 f_len     <= 3'd2;
                 f_inject  <= 1'b1;
+                f_pred    <= 1'b0;
                 irq_busy  <= 1'b1;
                 exc_req   <= 1'b0;
             end else begin
@@ -264,6 +282,7 @@ module fetch #(
                     f_instr  <= window;
                     f_len    <= len;
                     f_inject <= 1'b0;
+                    f_pred   <= unext;
                 end
             end
         end

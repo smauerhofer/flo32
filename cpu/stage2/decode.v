@@ -71,6 +71,7 @@ module decode (
     input  wire [31:0] f_instr,
     input  wire [2:0]  f_len,
     input  wire        f_inject,       // f_* is an INTR / EXC from fetch, not from memory
+    input  wire        f_pred,         // f_* is an UNEXT whose jump fetch has taken
     input  wire [31:0] f_next_instr,   // what f_instr becomes at the next edge, if f_load
     input  wire        f_load,         // fetch loads f_* at the next edge
     output wire        stall,          // to fetch: keep f_*
@@ -142,6 +143,7 @@ module decode (
     output wire        d_trap,         // CONS step 0: trap unless L <= HLIM
     output wire        d_hl_we,        // HLIM = r
     output wire        d_loop,         // UNEXT, NEXT2, NEXT3
+    output wire        d_pred,         // a predicted UNEXT: d_imm is the next instruction
     output wire        d_vec,          // INTR, EXC: a call through the vector table
     output wire        d_hw,           // an INTR from fetch (checked again in execute)
     output wire [1:0]  d_ie,           // the E flag: 01 = 0 (CLRE), 10 = 1 (SETE, RTI), 11 POPF
@@ -182,6 +184,7 @@ module decode (
 
     decoder now (
         .f_pc(f_pc), .f_instr(f_instr), .f_len(f_len), .d_step(d_step), .f_inject(f_inject),
+        .f_pred(f_pred),
         .a_const(a_const), .b_const(b_const), .call(call), .target(target),
         .d_a_use(now_a_use), .d_a_sel(now_a_sel), .d_b_use(now_b_use), .d_b_sel(now_b_sel),
         .d_alu_op(d_alu_op), .d_cin(d_cin), .d_fmask(d_fmask), .d_a_tmpl(d_a_tmpl),
@@ -197,6 +200,7 @@ module decode (
     );
 
     assign d_pc = f_pc;
+    assign d_pred = f_pred;
 
     // ================================================================ the pre-decode
     // After the next edge f_* holds either a new instruction from fetch (f_load), at
@@ -210,6 +214,7 @@ module decode (
 
     decoder next_instr (                                   // the new instruction, step 0
         .f_pc(32'h0), .f_instr(f_next_instr), .f_len(3'd0), .d_step(2'd0), .f_inject(1'b0),
+        .f_pred(1'b0),
         .a_const(), .b_const(), .call(), .target(),
         .d_a_use(l_a_use), .d_a_sel(l_a_sel), .d_b_use(l_b_use), .d_b_sel(l_b_sel),
         .d_alu_op(), .d_cin(), .d_fmask(), .d_a_tmpl(), .d_b_s3(), .d_b_imm(), .d_imm(),

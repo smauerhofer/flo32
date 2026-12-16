@@ -39,7 +39,7 @@ module sequencer_tb;
     reg          irq_pending = 0;
     reg          hold = 0;
 
-    wire         f_valid, f_inject;
+    wire         f_valid, f_inject, f_pred;
     wire [31:0]  f_pc, f_instr;
     wire [2:0]   f_len;
     wire         line_sel;
@@ -57,7 +57,7 @@ module sequencer_tb;
         .redirect_exc(1'b0), .redirect_exc_n(8'h0),
         .irq_pending(irq_pending), .irq_num(8'h10),
         .stall(stall), .f_valid(f_valid), .f_pc(f_pc), .f_instr(f_instr), .f_len(f_len),
-        .f_inject(f_inject), .f_next_instr(), .f_load(),
+        .f_inject(f_inject), .f_pred(f_pred), .f_next_instr(), .f_load(),
         .line_sel(line_sel), .line_addr(line_addr), .line_data(line_data),
         .line_ready(line_ready), .pc(pc)
     );

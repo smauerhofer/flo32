@@ -2364,7 +2364,12 @@ No flags change (a loop does not disturb a compare made in its body).
 The branch is decided on operand B itself, not on the result of the decrement, so
 the adder is not in the path to `redirect` (the same path as CJMPL TZ). A branch
 taken costs 2 ticks, as CJMPL, CBR (the two instructions behind it are thrown away),
-and for NEXT2, NEXT3 to another line the fill of the line. The counter is read on
+and for NEXT2, NEXT3 to another line the fill of the line. **UNEXT is predicted**
+(2026-12-16): fetch takes its jump as it fetches it (the target is in the instruction
+buffer), so an UNEXT that goes on costs nothing; when the loop ends, execute redirects
+to the next instruction (decode puts its address into `d_imm` for a predicted UNEXT),
+which costs the 2 ticks. So `FOR .. NEXT` compiled as UNEXT costs 2 ticks once per loop,
+not per pass. The counter is read on
 port B and forwarded like any operand, so it may be written by the instruction right
 before the loop instruction.
 
