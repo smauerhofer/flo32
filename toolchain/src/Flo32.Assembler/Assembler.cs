@@ -16,8 +16,10 @@ public sealed class AssemblerOptions
 /// The flo32 assembler: reads a source file and makes an object module.
 /// Pass 1 reads the source (includes, macros, conditionals) into statements; then
 /// the layout is repeated, growing LIT / CALL / B to the length they need and
-/// padding instructions with NOPs so none crosses a 16-byte line, until nothing
-/// changes; the last pass writes the bytes and the relocations.
+/// padding instructions so none crosses a 16-byte line, until nothing changes; the
+/// last pass writes the bytes and the relocations. Padding the program runs into
+/// starts with a SKIP (0x3C, the rest 0): fetch goes on at the next line in 1 tick.
+/// A SKIP written in the source ends its line: what follows starts at the next one.
 /// </summary>
 public sealed class Assembler(AssemblerOptions? options = null) : IEvalContext
 {
@@ -449,7 +451,7 @@ public sealed class Assembler(AssemblerOptions? options = null) : IEvalContext
                 if (fill is < 0 or > 255) throw new AsmException("fill must be a byte", t[ops[1].Start].Column);
                 var sec = CurrentSection;
                 sec.Align = Math.Max(sec.Align, (int)a);
-                AddStmt(new AlignStmt { Src = sl, Sec = sec, Align = (int)a, Fill = (byte)fill });
+                AddStmt(new AlignStmt { Src = sl, Sec = sec, Align = (int)a, Fill = (byte)fill, HasFill = ops.Count == 2 });
                 break;
             }
             case ".incbin":
@@ -1077,6 +1079,8 @@ public sealed class Assembler(AssemblerOptions? options = null) : IEvalContext
                     else
                         i.Pad = inLine + i.Size > Isa.LineSize ? Isa.LineSize - inLine : 0;
                     Place(st, sec.Pos + i.Pad, i.Size);
+                    if (IsSkip(i))      // the rest of the line is not fetched: go on at the next
+                        sec.Pos = (sec.Pos + Isa.LineSize - 1) & -Isa.LineSize;
                     break;
                 }
                 case DataStmt d:
@@ -1207,6 +1211,7 @@ public sealed class Assembler(AssemblerOptions? options = null) : IEvalContext
         }
         AssignObjIndices();
 
+        var codeBefore = new Dictionary<Section, bool>();   // the last statement was an instruction
         foreach (var st in _stmts)
         {
             try
@@ -1214,20 +1219,42 @@ public sealed class Assembler(AssemblerOptions? options = null) : IEvalContext
                 _evalLine = st.Src;
                 switch (st)
                 {
-                    case InstrStmt i: EmitInstr(i); break;
+                    case InstrStmt i:
+                        if (i.Pad > 0) FillSkips(i.Sec.Data, i.Addr - i.Pad, i.Pad);
+                        EmitInstr(i);
+                        break;
                     case DataStmt d: EmitData(d); break;
                     case BytesStmt b: b.Bytes.CopyTo(b.Sec.Data, b.Addr); break;
                     case ResStmt r: EmitRes(r); break;
                     case AlignStmt a:
-                        if (!a.Sec.IsBss) Array.Fill(a.Sec.Data, a.Fill, a.Addr, a.Pad);
+                        if (a.Sec.IsBss) break;
+                        Array.Fill(a.Sec.Data, a.Fill, a.Addr, a.Pad);
+                        if (!a.HasFill && codeBefore.GetValueOrDefault(a.Sec))
+                            FillSkips(a.Sec.Data, a.Addr, a.Pad);   // the program runs into it
                         break;
                 }
+                if (st is not (LabelStmt or AlignStmt)) codeBefore[st.Sec] = st is InstrStmt;
             }
             catch (AsmException ex)
             {
                 Report(st.Src, ex.Message, ex.Column);
             }
         }
+    }
+
+    private static bool IsSkip(InstrStmt i) =>
+        i.Form == OperandForm.None && i.Op is { Opcode: Isa.Skip };
+
+    /// <summary>
+    /// Padding of 0s at addr the program runs into: a SKIP at its start and at each line
+    /// start in it, wherever the padding goes on to that line's end (a SKIP goes to the
+    /// next line, so it must not jump over what follows the padding).
+    /// </summary>
+    private static void FillSkips(byte[] data, int addr, int count)
+    {
+        int end = addr + count;
+        for (int p = addr; p < end; p = (p | (Isa.LineSize - 1)) + 1)
+            if ((p | (Isa.LineSize - 1)) + 1 <= end) data[p] = Isa.Skip;
     }
 
     private void EmitRes(ResStmt r)

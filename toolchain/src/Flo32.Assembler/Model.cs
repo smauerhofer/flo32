@@ -75,7 +75,7 @@ internal sealed class InstrStmt : Stmt
     public OperandForm Form { get; init; }
     /// <summary>The length chosen; only grows while the assembler relaxes.</summary>
     public int Size { get; set; }
-    /// <summary>NOPs put before the instruction so it does not cross a 16-byte line.</summary>
+    /// <summary>Padding put before the instruction so it does not cross a 16-byte line (a SKIP, then 0s, when it reaches the line's end).</summary>
     public int Pad { get; set; }
     public int Cond { get; init; }
     public int Register { get; init; }
@@ -109,6 +109,7 @@ internal sealed class AlignStmt : Stmt
 {
     public int Align { get; init; }
     public byte Fill { get; init; }
+    public bool HasFill { get; init; }       // a fill byte was given: no SKIP in the padding
     public int Pad { get; set; }
 }
 

@@ -1,6 +1,6 @@
 # flo32 FORTH word reference
 
-Every word, 1152 in all, by vocabulary: FORTH (372), ASSEMBLER (311), COMPUTER (256), EDITOR (102), FILE (74), ROOT (11), SYSTEM (26).
+Every word, 1155 in all, by vocabulary: FORTH (372), ASSEMBLER (312), COMPUTER (258), EDITOR (102), FILE (74), ROOT (11), SYSTEM (26).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `wordlists.fs`, `asm.fs`, `editor.fs` and `source/file.fb`
@@ -281,7 +281,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `NUMBER?` | `( a n -- x -1 \| 0 )` |  | Convert a string to a number: in BASE, with - in front, $ # % prefixes for hex, decimal, binary, or 'c' for a character. |
 | `OF` | `( -- orig )` | F | at run time ( x1 x2 -- \| x1 ): x1 = x2: both dropped, the part up to ENDOF runs; else x1 stays, on to the next OF |
 | `OPEN` | `( "path" -- u n len kind format )` | F | a file's entry: its first block, how many blocks, its length in bytes, kind, format (none: -266) |
-| `OPERATOR` | `( -- task )` | F | the task COLD makes: the interpreter on the screen and the serial port; its user area is in the system area, at SYSTEM + $1A00 |
+| `OPERATOR` | `( -- task )` | F | the task COLD makes: the interpreter on the screen and the serial port; its user area is in the system area, at SYSTEM + $1A00 (memmap.inc; until 2026-12-15 at SYSTEM + $1000) |
 | `OR` | `( x1 x2 -- x3 )` |  | Bitwise or. |
 | `OVER` | `( a b -- a b a )` |  | Copy the second item to the top. |
 | `PAD` | `( -- a )` |  | A scratch buffer of the task (512 bytes for OPERATOR). |
@@ -398,7 +398,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## ASSEMBLER
 
-311 words.
+312 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -434,7 +434,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `ASR2,` | `( dst src -- )` | F | ASR2 ($9A): dst = dst >> (the sign kept) src[4:0] |
 | `ASR3,` | `( dst src1 src2 -- )` | F | ASR3 ($DA): dst = src1 >> (the sign kept) src2[4:0] |
 | `ASRI,` | `( n -- )` | F | ASRI ($47): T = T >> n, the sign kept (n 0 .. 31) |
-| `AT` | `( n -- a )` | F | where an instruction of n bytes would start (after ROOM's NOPs) |
+| `AT` | `( n -- a )` | F | where an instruction of n bytes would start (after ROOM's padding) |
 | `B,` | `( x -- )` | F | the low byte of x at HERE |
 | `BEGIN,` | `( -- a )` | F | where UNTIL, AGAIN, REPEAT, go back to |
 | `BR,` | `( cond a -- )` | F | CBR, or CBRL, when CBR, does not reach |
@@ -532,7 +532,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `LE` | `( -- cond )` | F | the condition 13: Z = 1 or N <> V (signed <=) |
 | `LE,` | `( x n -- )` | F | the n low bytes of x at HERE, the lowest first (little-endian) |
 | `LEAVE,` | `( -- )` | F | LEAVE ($30): RSP = FP, pop FP (drops ENTER's frame) |
-| `LINE,` | `( -- )` | F | NOPs up to the start of the next line (nothing at a line's start) |
+| `LINE,` | `( -- )` | F | a SKIP ($3C) and 0s up to the start of the next line (nothing at a line's start): fetch goes on at the next line, 1 tick however long the padding |
 | `LIT,` | `( x -- )` | F | T = x, the shortest way: LIT8, LIT16, LIT24, or LIT24 and LITH (T replaced: DUP, first to push) |
 | `LIT16,` | `( n -- )` | F | LIT16 ($80): T = n, -32768 .. 32767 |
 | `LIT24,` | `( n -- )` | F | LIT24 ($C0): T = n, a signed 24-bit constant |
@@ -648,7 +648,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `ROL3,` | `( dst src1 src2 -- )` | F | ROL3 ($DB): dst = src1 rotated left by src2[4:0] |
 | `ROLC,` | `( -- )` | F | ROLC ($26): T rotated left through C |
 | `ROLI,` | `( n -- )` | F | ROLI ($47): T rotated left by n (n 0 .. 31) |
-| `ROOM` | `( n -- )` | F | room for an instruction of n bytes in this line: NOPs to the line's end first if it would cross it (the line rule) |
+| `ROOM` | `( n -- )` | F | room for an instruction of n bytes in this line: LINE, first if it would cross the line's end (the line rule) |
 | `ROR,` | `( -- )` | F | ROR ($25): T rotated right |
 | `ROR2,` | `( dst src -- )` | F | ROR2 ($9C): dst = dst rotated right by src[4:0] |
 | `ROR3,` | `( dst src1 src2 -- )` | F | ROR3 ($DC): dst = src1 rotated right by src2[4:0] |
@@ -677,6 +677,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `SETV,` | `( -- )` | F | SETV ($7F $07): V = 1 |
 | `SETZ,` | `( -- )` | F | SETZ ($7F $03): Z = 1 |
 | `SHI:` | `( op "name" -- )` | F | a shift of T by a constant (SHI, $47) named name |
+| `SKIP,` | `( -- )` | F | SKIP ($3C): go on at the start of the next line (the rest of this line is not fetched); HERE moves on to the next line too, as LINE, |
 | `SMUL,` | `( -- )` | F | SMUL ($17): {S, T} = S * T, signed |
 | `ST` | `( -- reg )` | F | register ST, the status register: bits 3..0 V N Z C (stage 3) |
 | `STEP:` | `( b1 "name" -- )` | F | INCR .. DECWR ($44) named name: ( reg -- ) |
@@ -716,7 +717,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## COMPUTER
 
-256 words.
+258 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -806,11 +807,11 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `FRAME-WAIT` | `( -- )` | F | wait for the next frame interrupt (FRAMES + 1: the vertical blank starts); the other tasks run meanwhile |
 | `FRAMES` | `( -- a )` |  | Variable: the number of video frames since COLD (counted by the frame interrupt, VSYNC-RATE per second); JIFFIES is the same. |
 | `G-COL` | `( col -- )` |  | Make a column of blocks show graphics. |
-| `GAIN` | `( l r -- )` | F | the volume, left and right, 0 .. 65535 each: 32768 is 1.0 (as at COLD), 16384 half as loud, 0 silent, 65535 almost twice (loud sounds held at the limits); for all of the sound (queue, banks, tone), speaker and HDMI |
-| `GAIN@` | `( -- l r )` | F | the volume, left and right (GAIN) |
 | `G-RECT` | `( x y w h colour -- )` | F | a filled rectangle: x y its top left corner, w h its size; the blitter fills it (BFILL, waited for), else FILL a row at a time |
 | `G-ROW` | `( row -- )` |  | Make a row of 8x8 blocks show graphics. |
 | `G-XY` | `( col row -- )` |  | Make one 8x8 block show graphics. |
+| `GAIN` | `( l r -- )` | F | the volume, left and right, 0 .. 65535 each: 32768 is 1.0 (as at COLD), 16384 half as loud, 0 silent, 65535 almost twice (loud sounds held at the limits). For all of the sound: the queue, the banks and the tone, on the speaker and the HDMI cable (the hardware's two multipliers) |
+| `GAIN@` | `( -- l r )` | F | the volume, left and right (GAIN) |
 | `GRAB` | `( x y p -- )` | F | the 16 x 16 pixels of the graphics (PIXEL-RAM) at x y (0 .. 624, 0 .. 464) into pattern p: draw a sprite with P! P-LINE G-RECT .., then GRAB it |
 | `GRAPHIC` | `( -- )` |  | Make the whole screen show graphics (every block). |
 | `GUI-CODE` | `( -- a )` |  | Variable: the GUI running now, by its code: 0 none, 1 LCARS (another GUI takes a code of its own). A GUI sets it when it starts and sets it to 0 when it ends (0 at COLD). |

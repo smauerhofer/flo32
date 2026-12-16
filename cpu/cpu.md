@@ -113,7 +113,8 @@ The block RAM's base and size are parameters of `stage4/membus.v`.
   Bytes an instruction would take from past the end of its line are read as 0. The
   next instruction still starts at PC + length (in the next line). So an instruction
   may only cross the end of a line if the bytes it puts into the next line are 0;
-  otherwise the assembler pads with NOPs (0x00) to the start of the next line.
+  otherwise the assembler pads to the start of the next line: a SKIP (0x3C, the PC goes
+  to the next line's start in 1 tick), the rest 0 (before 2026-12-16: NOPs, a tick a byte).
 
 ## Pipeline
 
@@ -207,6 +208,11 @@ The block RAM's base and size are parameters of `stage4/membus.v`.
   loop once, at its end. NEXT2, NEXT3 are not predicted (their target needs an adder).
   `PREDICT` = 0 (fetch's parameter) leaves it out. Measured in FORTH (`FOR R@ DROP NEXT`):
   7 ticks a pass before, 2 of them EMPTY. Size: fetch about 86 LUTs more (yosys 0.33).
+- **SKIP** (2026-12-16): a SKIP (0x3C) going into `f_*` loads the PC with the next
+  line's start, `{PC[31:4] + 1, 4'h0}`, instead of PC + 1, and counts as stepping out of
+  the line (`step_out`), so the IB takes the PB's line at that edge. It goes on to decode
+  as a NOP (`decoder.v`: 0x3C defined, no action). Not a redirect: nothing is thrown away.
+  Line padding (assemblers, FORTH compiler) costs 1 tick instead of one per byte.
 - Gives decode `f_pc`, `f_instr` (4 bytes from the PC, 0 past the end of the line)
   and `f_len`, one instruction per tick while the PC stays in the IB's line.
 - `stall` from decode holds the outputs; `redirect`/`redirect_pc` from a later stage

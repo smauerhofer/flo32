@@ -51,9 +51,9 @@ public class AssemblerTests
     [Fact]
     public void LitOf32BitsKeepsToOneLine()
     {
-        // at offset 12 the 6 bytes would cross the line: 4 NOPs first
+        // at offset 12 the 6 bytes would cross the line: a SKIP and 3 bytes of 0 first
         var code = Asm.Code("  .rept 12\n  NOP\n  .endr\n  LIT $CAFEBABE\n");
-        Assert.Equal("00 00 00 00 C0 BE BA FE 45 CA", Asm.Hex(code[12..22]));
+        Assert.Equal("3C 00 00 00 C0 BE BA FE 45 CA", Asm.Hex(code[12..22]));
     }
 
     [Fact]
@@ -247,13 +247,14 @@ public class AssemblerTests
     [Fact]
     public void InstructionsDoNotCrossALine()
     {
-        // 14 NOPs, then a LIT24: it would cross into the next line, so 2 NOPs pad it
+        // 14 NOPs, then a LIT24: it would cross into the next line, so a SKIP and a 0 pad it
         var src = string.Concat(Enumerable.Repeat("  NOP\n", 14)) + "x: LIT24 1\n";
         var m = Asm.Ok(src);
         var code = m.Sections[0].Data;
         Assert.Equal(20, code.Length);
         Assert.Equal("C0 01 00 00", Asm.Hex(code[16..20]));
-        Assert.All(code[..16], b => Assert.Equal(0, b));
+        Assert.All(code[..14], b => Assert.Equal(0, b));
+        Assert.Equal("3C 00", Asm.Hex(code[14..16]));
     }
 
     [Fact]
@@ -441,6 +442,35 @@ public class AssemblerTests
         Assert.Equal(100, m.Exports.Single().Value);
         Assert.NotEmpty(Asm.Errors("  .bss\n  NOP\n"));
         Assert.NotEmpty(Asm.Errors("  .bss\n  .word 1\n"));
+    }
+
+    [Fact]
+    public void SkipEndsTheLine()
+    {
+        // SKIP is 0x3C; what follows it starts at the next line
+        var code = Asm.Code("  NOP\n  SKIP\nx: CJMPL A, x\n");
+        Assert.Equal("00 3C", Asm.Hex(code[..2]));
+        Assert.All(code[2..16], b => Assert.Equal(0, b));
+        Assert.Equal("41 E0", Asm.Hex(code[16..18]));
+    }
+
+    [Fact]
+    public void AlignAfterCodeUsesSkip()
+    {
+        // .align 32 after an instruction: a SKIP at its start and at each line start in it
+        var code = Asm.Code("  NOP\n  .align 32\n  RET\n");
+        Assert.Equal(0x3C, code[1]);
+        Assert.Equal(0x3C, code[16]);
+        Assert.Equal(0x01, code[32]);
+        Assert.Equal(31 - 2, code[1..32].Count(b => b == 0));
+        // .align 4 that does not reach the line's end stays 0 (a SKIP would jump over the RET)
+        code = Asm.Code("  NOP\n  .align 4\n  RET\n");
+        Assert.Equal("00 00 00 00 01", Asm.Hex(code[..5]));
+        // after data, and with a fill byte given, nothing changes
+        var m = Asm.Ok("  .rodata\n  .byte 1\n  .align 16\n  .byte 2\n");
+        Assert.All(m.Sections.Single().Data[1..16], b => Assert.Equal(0, b));
+        code = Asm.Code("  NOP\n  .align 16, 0\n  RET\n");
+        Assert.All(code[1..16], b => Assert.Equal(0, b));
     }
 
     [Fact]

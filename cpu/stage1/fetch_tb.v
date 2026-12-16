@@ -73,7 +73,7 @@ module fetch_tb;
     integer    n_ins = 0;
     integer    seed  = 7;
 
-    integer a, i, l, crossings = 0;
+    integer a, i, l, crossings = 0, skips = 0;
     initial begin
         for (a = 0; a < 65536; a = a + 1) mem[a] = $random(seed);
         a = 0;
@@ -92,7 +92,13 @@ module fetch_tb;
             if ((a % 16) + l > 16) crossings = crossings + 1;
             exp_pc[n_ins]  = a;
             exp_len[n_ins] = l;
-            a = a + l;
+            // a SKIP (0x3C, 2026-12-16): the next instruction is at the next line's start;
+            // the rest of this line (random bytes) is never fetched
+            if (mem[a] == 8'h3C) begin
+                a = (a | 15) + 1;
+                skips = skips + 1;
+            end else
+                a = a + l;
             n_ins = n_ins + 1;
         end
         // the 4 bytes fetch must deliver: 0 past the end of the line
@@ -240,8 +246,8 @@ module fetch_tb;
     integer t0;
     initial begin
         #1;
-        $display("program: %0d instructions, %0d bytes, %0d cross the end of a line",
-                 n_ins, exp_pc[n_ins-1] + exp_len[n_ins-1], crossings);
+        $display("program: %0d instructions, %0d bytes, %0d cross the end of a line, %0d SKIPs",
+                 n_ins, exp_pc[n_ins-1] + exp_len[n_ins-1], crossings, skips);
         repeat (4) @(posedge clk);
         reset <= 0;
 
@@ -257,7 +263,8 @@ module fetch_tb;
         target      = 0;
         redirect    <= 1;
         redirect_pc <= exp_pc[0];
-        phase       = 2;
+        @(posedge clk);             // phase 2 a tick later: at the same edge its branch below
+        phase       = 2;            // could clear redirect before it is seen (a race)
         checked     = 0;
         wait (idx < n_ins - 8);
         wait (checked >= PHASE2 || idx >= n_ins - 8);

@@ -183,6 +183,7 @@ PSPH, RSPL, RSPH, LSP, LSPL, LSPH and the i-names (iPSP .. iRSPH).
 | 0x39   | 1      | POPF     | ST = R, the flags and E (bit 4; not I); pop the return stack into R |
 | 0x3A   | 1      | RDUP     | push R onto the return stack; R stays (DUP for the return stack) |
 | 0x3B   | 1      | RDROP    | pop the return stack into R (DROP for the return stack) |
+| 0x3C   | 1      | SKIP     | PC = {PC[31:4] + 1, 4'h0}: go on at the start of the next line; the rest of this line is not fetched |
 | 0x40   | 2      | LIT8     | T = an 8-bit signed constant (byte 1) |
 | 0x41   | 2      | CJMPL    | if the condition (byte 1 bits 7..4) holds: PC[3:0] = byte 1 bits 3..0 (a jump within the line) |
 | 0x42   | 2      | JSRS     | call: push R onto the return stack, R = the next instruction, jump to it + an 8-bit signed offset |
@@ -1476,8 +1477,8 @@ already uses all of them. LIT24 followed by LITH loads any 32-bit constant in 6 
 
 The line rule applies: bytes past the end of a 16-byte line are read as 0, so a LIT
 may only cross the end of a line if the bytes it puts into the next line are 0
-(e.g. LIT16 5 at offset 14: its byte 2 is 0x00). Otherwise the assembler pads with
-NOPs, or picks a shorter LIT when the constant fits.
+(e.g. LIT16 5 at offset 14: its byte 2 is 0x00). Otherwise the assembler pads to the
+line's end (a SKIP, then 0s), or picks a shorter LIT when the constant fits.
 
 ### LITH (0x45)
 
@@ -1904,8 +1905,9 @@ by forwarding.
 
 ### Why 0x00 is a good NOP
 
-- Bytes past the end of a 16-byte line are read as 0, and padding to the next line is
-  done with 0x00: both are NOPs.
+- Bytes past the end of a 16-byte line are read as 0: NOPs. (Padding to the next line
+  starts with a SKIP, 0x3C, so it costs 1 tick; the 0s after it are never fetched, and
+  are NOPs should anything land on them.)
 - Memory that was never written (0 after loading the FPGA) runs as NOPs.
 
 ### OVER (0x05)
@@ -2068,6 +2070,31 @@ exception 10), RDROP as a pop (RSPH, exception 11).
 | 5 writeback     | nothing | writes the word into R |
 
 An instruction right after RDROP that reads R waits a tick (load-use).
+
+### SKIP (0x3C)
+
+    byte 0   0x3C           no operands
+
+(2026-12-16) Ends the line: the program goes on at the start of the next 16-byte line,
+whatever is in the rest of this one.
+
+    SKIP    PC = {PC[31:4] + 1, 4'h0}
+
+It is the padding of the line rule: where an instruction would cross the end of a line,
+the assemblers (flo32as, the FORTH compiler, the ASSEMBLER vocabulary) put a SKIP in front
+of it, the rest of the line 0. Padding with NOPs costs a tick per byte (up to 15); a SKIP
+costs 1, however long the padding. Nothing changes: no register, no flag, no stack. A
+label right before the padding points at the SKIP and still gets to the instruction.
+
+| stage           | what SKIP does |
+|-----------------|----------------|
+| 1 fetch         | as it goes into f_*, the PC becomes the next line's start instead of PC + 1; it counts as stepping out of the line, so the IB takes the prefetch buffer's line at that edge (no gap when the PB holds it). Not a redirect: nothing is thrown away |
+| 2 decode        | a NOP |
+| 3 execute .. 5  | nothing |
+
+A SKIP is not position-independent: code with a SKIP in it cannot be copied to another
+offset in a line as it is. The FORTH compiler's inlining (c_copy) leaves a SKIP and its
+padding out and pads the copy where the copy needs it. A SKIP at offset 15 is a NOP.
 
 ### RET (0x01)
 

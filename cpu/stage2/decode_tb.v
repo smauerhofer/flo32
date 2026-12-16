@@ -424,7 +424,7 @@ module decode_tb;
 
     // the opcodes of the instruction set (byte 0)
     function defined(input [7:0] o);
-        defined = (o <= 8'h3B && o != 8'h34 && o != 8'h35) || (o >= 8'h40 && o <= 8'h4C) || o == 8'h7F ||
+        defined = (o <= 8'h3C && o != 8'h34 && o != 8'h35) || (o >= 8'h40 && o <= 8'h4C) || o == 8'h7F ||
                   (o >= 8'h50 && o <= 8'h57) || (o >= 8'h80 && o <= 8'h8C) ||
                   (o >= 8'h90 && o <= 8'h9C) || (o >= 8'hA0 && o <= 8'hA3) ||
                   o == 8'hC0 || o == 8'hC1 || o == 8'hC2 || o == 8'hC3 ||
@@ -779,6 +779,7 @@ module decode_tb;
             8'h39: begin rpop(r_rsp, v); w1(R_, v); r_fl = rr[3:0]; r_ie = rr[4]; end   // POPF
             8'h3A: rpush(r_rsp, rr);                                                    // RDUP
             8'h3B: begin rpop(r_rsp, v); w1(R_, v); end                                 // RDROP
+            8'h3C: r_pc = {pc_of[31:4] + 28'd1, 4'h0};                                  // SKIP: fetch goes on at the next line (no redirect)
             8'h4B: if (b1[3:1] == 0) begin                                              // SET, SETB
                        rc_cond = b1[7:4]; rc_tz = (t == 0); #1;
                        w1(T_, rc_take ? (b1[0] ? 32'd1 : 32'hFFFF_FFFF) : 32'h0);
@@ -896,6 +897,7 @@ module decode_tb;
             opcode(8'h49); opcode(8'h4A);                                      // INTR, EXC
             opcode(8'h37); opcode(8'h38); opcode(8'h39);                       // WAIT, PUSHF, POPF
             opcode(8'h3A); opcode(8'h3B);                                      // RDUP, RDROP
+            opcode(8'h3C);                                                     // SKIP
             opcode(8'h4B); opcode(8'h8B); opcode(8'h8A); opcode(8'h89);        // SET, SET2, ADDI2, ABS ..
             for (o = 8'h98; o <= 8'h9C; o = o + 1) opcode(o);                  // LSL2 .. ROR2
             for (o = 8'hD8; o <= 8'hDC; o = o + 1) opcode(o);                  // LSL3 .. ROR3

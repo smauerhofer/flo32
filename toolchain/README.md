@@ -63,6 +63,7 @@ MSBuild understand.
 All the opcodes of `cpu/isa.md`, with the syntax given there:
 
     NOP RET DUP DROP SWAP OVER DIP NIP TUCK DRIP PUSH POP PUSHS POPS ROT DROT
+    SKIP        go on at the start of the next line (what follows starts there)
     ADD ADC SUB SBC CSUB DIVS MUL SMUL AND OR XOR INV NEG MULS CMP EXEC
     CLRE SETE RTI           E = 0 / E = 1 / RET and E = 1 (interrupts)
     CLRC SETC CLRZ SETZ     clear / set one flag (EXT 0x7F, 2 bytes; I has none)
@@ -166,13 +167,17 @@ error that says so.
 ### The 16-byte line rule
 
 Fetch reads 16-byte lines, and bytes past the end of a line read as 0. So the
-assembler never lets an instruction cross a line: when one would, it puts NOPs
-(0x00) in front of it. A label in front of such an instruction gets the address
-after the NOPs. Every segment starts on a 16-byte boundary, so the lines the
+assembler never lets an instruction cross a line: when one would, it pads to the
+line's end in front of it with a SKIP (0x3C) and 0s, so fetch goes straight on at
+the next line (1 tick, where NOPs cost a tick per byte). A label in front of such an
+instruction gets the address after the padding. A `.align` right after an
+instruction (with no fill byte given) puts a SKIP at the start of its padding, and at
+each line start in it, wherever the padding reaches that line's end. A `SKIP` in the
+source ends its line: the next statement starts at the next line. Every segment starts on a 16-byte boundary, so the lines the
 assembler sees are the lines in memory. (isa.md allows a crossing when the bytes
 in the next line happen to be 0; the assembler does not use that.)
 
-The listing (`-l`) shows the NOPs put in, as `+n` before the bytes.
+The listing (`-l`) shows the padding put in, as `+n` before the bytes.
 
 ### Directives
 

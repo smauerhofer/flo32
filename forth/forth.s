@@ -140,6 +140,7 @@ hxt:
 
 F_IC        = F_IMMEDIATE + F_COMPILE
 KBD_KEYS    = $39               ; the keyboard's table: key codes 0 .. $38
+OP_SKIP     = $3C               ; SKIP: the compiler's padding to the next line
 
         .import __BSS_END__
 
@@ -2285,17 +2286,18 @@ empty_bufs:
 ; said otherwise.
 
 ; c_room: makes room for an instruction of r1 bytes in the line: if it would cross the
-; end of the line, NOPs up to the line's end first (the line rule). r0 = HERE after.
-; Uses r2, r3.
+; end of the line, a SKIP ($3C) and 0s up to the line's end first (the line rule; fetch
+; goes on at the next line, 1 tick). r0 = HERE after. Uses r2, r3.
 c_room: LDR3    r0, r31, U_DP
         MOVI2   r2, 15
         AND3    r2, r0, r2
         ADD2    r2, r1
         CMPI2   r2, 16
         B       LS, @ok
-        MOVI2   r3, 0
+        MOVI2   r3, OP_SKIP
 @pad:   STRB    r3, r0
         INCR    r0
+        MOVI2   r3, 0                   ; the rest 0 (never fetched)
         MOVI2   r2, 15
         AND3    r2, r0, r2
         B       NE, @pad
@@ -2319,11 +2321,21 @@ c_bytes:
         RET
 
 ; c_copy: the r7 bytes of code at r6 copied to HERE, an instruction at a time (each
-; with the line rule). Uses r0 .. r4, r6, r7, r9, r11.
+; with the line rule). A SKIP and the padding after it (to the end of its line) are left
+; out: the line rule pads the copy where it needs it. Uses r0 .. r4, r6, r7, r9, r11.
 c_copy: CMPI2   r7, 0
         B       LE, @ret
 @i:     LDRB    r9, r6                  ; the opcode byte: its length in bits 7..6
-        MOVI2   r2, 6
+        CMPI2   r9, OP_SKIP
+        B       NE, @op
+        MOVI2   r2, 15                  ; a SKIP: on to the source's next line
+        AND3    r2, r6, r2
+        MOVI2   r1, 16
+        SUB2    r1, r2                  ; the bytes to the end of the line
+        ADD2    r6, r1
+        SUB2    r7, r1
+        B       A, c_copy
+@op:    MOVI2   r2, 6
         LSR3    r1, r9, r2
         INCR    r1
         MOV2    r11, r1

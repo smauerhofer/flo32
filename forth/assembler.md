@@ -87,7 +87,7 @@ The instructions, all of `isa.md`:
 
 | group | words | operands |
 |---|---|---|
-| no operands | `NOP, RET, DUP, DROP, SWAP, OVER, DIP, NIP, TUCK, DRIP, PUSH, POP, PUSHS, POPS, ROT, DROT, ADD, ADC, SUB, SBC, CSUB, DIVS, MUL, SMUL, AND, OR, XOR, INV, NEG, MULS, CMP, EXEC, ASL, ASR, LSL, LSR, ROL, ROR, ROLC, RORC, INC, DEC, INCW, DECW, CAR, CDR, RPLACA, RPLACD, LEAVE, CONS, TADD, TSUB, LPUSH, LPOP, RTI, WAIT, PUSHF, POPF, RDUP, RDROP,` | - |
+| no operands | `NOP, RET, DUP, DROP, SWAP, OVER, DIP, NIP, TUCK, DRIP, PUSH, POP, PUSHS, POPS, ROT, DROT, ADD, ADC, SUB, SBC, CSUB, DIVS, MUL, SMUL, AND, OR, XOR, INV, NEG, MULS, CMP, EXEC, ASL, ASR, LSL, LSR, ROL, ROR, ROLC, RORC, INC, DEC, INCW, DECW, CAR, CDR, RPLACA, RPLACD, LEAVE, CONS, TADD, TSUB, LPUSH, LPOP, RTI, WAIT, PUSHF, POPF, RDUP, RDROP, SKIP,` | - |
 | the flags | `CLRC, SETC, CLRZ, SETZ, CLRN, SETN, CLRV, SETV, CLRE, SETE,` | - |
 | constants | `LIT8, LIT16, LIT24, LITH, LIT,` | `n` (`LIT,` the shortest: LIT8, LIT16, LIT24, or LIT24 + LITH) |
 | | `LSLI, LSRI, ASRI, ROLI, RORI,` | `n` 0 .. 31 |
@@ -108,7 +108,7 @@ The instructions, all of `isa.md`:
 | | `UNEXT,` | `a` (in the same line) |
 | loops | `NEXT2, NEXT3,` and `NEXT,` (the one that reaches) | `reg a` |
 | a constant into a register | `LDA,` | `reg x`: r0 .. r31 = any 32-bit x (`MOVI2,`, or `DUP, LIT, MOVR, DROP,`: T and the stacks stay) |
-| padding | `LINE,` | NOPs to the start of the next line |
+| padding | `LINE,` | a SKIP and 0s to the start of the next line (nothing at a line's start) |
 
 The assembler checks what `isa.md` forbids: a register where only the register file
 will do (`ABS, MIN2, LDR, ...`'s data), two registers of stage 3 in one instruction,
@@ -123,9 +123,12 @@ on the stack: `HERE`, what `BEGIN,` left there, or a word's xt (`' EMIT CALL,`).
 assembler works out the offset from the next instruction itself.
 
 **Every instruction keeps the line rule** (`dictionary.md`): when it would cross the
-end of a 16-byte line, NOPs pad up to the line's end first. A `CODE` word's code
-starts at a line (every word's does). An address taken with `HERE` or `BEGIN,` just
-before an instruction that gets padded points at the NOPs: they run through to it.
+end of a 16-byte line, a SKIP ($3C) pads up to the line's end first (the bytes after
+it are 0 and never fetched): fetch goes straight on at the next line, 1 tick however
+long the padding. A `CODE` word's code starts at a line (every word's does). An address
+taken with `HERE` or `BEGIN,` just before an instruction that gets padded points at the
+SKIP: it goes on to the instruction. `SKIP,` lays down a SKIP itself and moves HERE to
+the next line, as `LINE,` does.
 For `CJMPL,` and `UNEXT,` the target must be in the instruction's own line; if a
 loop does not fit the rest of the line, `LINE,` first starts a fresh one.
 

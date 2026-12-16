@@ -20,7 +20,7 @@
 // A register is a constant (R0 .. R31, T, S, R, L, PC, PSP, ...: its selector + $100,
 // so a register and a number are told apart); a condition is a constant 0 .. 15 (EQ,
 // NE, ... A, TZ). Every instruction keeps the line rule: when it would cross the end of
-// a 16-byte line, NOPs pad to the line's end first. A branch or a call takes the
+// a 16-byte line, a SKIP ($3C) and 0s pad to the line's end first. A branch or a call takes the
 // address it goes to (HERE, BEGIN,, a word's xt: ' DUP CALL,); a forward branch is
 // IF, .. THEN, (structured, as FORTH's). The code of a CODE word starts at a line,
 // as every word's.
@@ -45,14 +45,14 @@ ALSO ASSEMBLER DEFINITIONS
 : B, ( x -- )  $FF AND C, ;
 // LE, ( x n -- ) the n low bytes of x at HERE, the lowest first (little-endian)
 : LE, ( x n -- )  0 ?DO DUP B, 8 RSHIFT LOOP DROP ;
-// ROOM ( n -- ) room for an instruction of n bytes in this line: NOPs to the line's
-// end first if it would cross it (the line rule)
-: ROOM ( n -- )
-    HERE 15 AND + 16 > IF BEGIN 0 C, HERE 15 AND 0= UNTIL THEN ;
-// AT ( n -- a ) where an instruction of n bytes would start (after ROOM's NOPs)
+// LINE, ( -- ) a SKIP ($3C) and 0s up to the start of the next line (nothing at a
+// line's start): fetch goes on at the next line, 1 tick however long the padding
+: LINE, ( -- )  HERE 15 AND IF $3C C, BEGIN HERE 15 AND WHILE 0 C, REPEAT THEN ;
+// ROOM ( n -- ) room for an instruction of n bytes in this line: LINE, first if it
+// would cross the line's end (the line rule)
+: ROOM ( n -- )  HERE 15 AND + 16 > IF LINE, THEN ;
+// AT ( n -- a ) where an instruction of n bytes would start (after ROOM's padding)
 : AT ( n -- a )  HERE TUCK 15 AND + 16 > IF 15 OR 1+ THEN ;
-// LINE, ( -- ) NOPs up to the start of the next line (nothing at a line's start)
-: LINE, ( -- )  BEGIN HERE 15 AND WHILE 0 C, REPEAT ;
 // OP1 ( b0 -- ) a 1-byte instruction
 : OP1 ( b0 -- )  1 ROOM B, ;
 // OP2 ( b1 b0 -- ) a 2-byte instruction, b0 its opcode byte
@@ -378,6 +378,9 @@ $39 OP1: POPF,
 $3A OP1: RDUP,
 // RDROP, ( -- ) RDROP ($3B): pop the return stack into R
 $3B OP1: RDROP,
+// SKIP, ( -- ) SKIP ($3C): go on at the start of the next line (the rest of this line
+// is not fetched); HERE moves on to the next line too, as LINE,
+: SKIP, ( -- )  1 ROOM $3C C, BEGIN HERE 15 AND WHILE 0 C, REPEAT ;
 
 // ================================================================ the flags (EXT)
 // EXT: ( b1 "name" -- ) an EXT instruction ($7F) with byte 1 b1 named name

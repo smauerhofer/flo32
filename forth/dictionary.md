@@ -112,7 +112,9 @@ the code does not change size, and the jump, like the call, is redirected in dec
 A word with INL = n > 0 is copied: the first n bytes of its code (all but its `RET`)
 go into the caller. Such code must not depend on where it is: no calls, and no branch
 out of the n bytes. The compiler copies it **instruction by instruction** (the length
-is in bits 7..6 of each opcode byte) and keeps the line rule.
+is in bits 7..6 of each opcode byte) and keeps the line rule. A `SKIP` in the code and
+the padding after it (to the end of its line) are left out: the copy is padded where
+it needs it (a SKIP only works where it is).
 
 Examples (bytes of code, `RET` not counted):
 
@@ -145,7 +147,8 @@ and a copy lands somewhere else in a line).
 Bytes past the end of a 16-byte line read as 0 (`../cpu/isa.md`). The compiler
 looks at each instruction before it lays it down: if it would cross the end of the
 line (and the bytes that would land in the next line are not all 0), it pads to the
-line's end with `NOP`s (`0x00`) first.
+line's end first: a `SKIP` (`0x3C`), the rest 0. Fetch goes on at the next line in 1
+tick, however long the padding (with `NOP`s, before 2026-12-16, a tick a byte).
 
 ### Literals
 

@@ -297,7 +297,7 @@ module decoder (
             8'h40, 8'h41, 8'h42, 8'h43, 8'h44, 8'h45, 8'h46, 8'h47, 8'h48, 8'h49, 8'h4A, 8'h4B,
             8'h4C, 8'h7F,
             8'hC0, 8'hC1, 8'hC2, 8'hC3, 8'hC4, 8'hC5, 8'hC6, 8'hC8:  defined_op = 1'b1;
-            default: defined_op = (o <= 8'h3B)                      // NOP .. RDROP
+            default: defined_op = (o <= 8'h3C)                      // NOP .. SKIP
                                | (o >= 8'h50 && o <= 8'h57)        // ADDR .. CMPR
                                | (o >= 8'h80 && o <= 8'h8C)        // LIT16 .. MOV2
                                | (o >= 8'h90 && o <= 8'h97)        // ADD2 .. CMP2
@@ -870,6 +870,7 @@ module decoder (
                    else if (d3pc) jump_(ALWAYS, 1);                                // a jump (not CMP3)
                    else           begin d_res = res3; s3_write(d3w, alt_of(d3)); end
                end
+        8'h3C: ;                                                                   // SKIP: fetch has gone to the next line; here a NOP
         default: ;                                                                 // NOP, unknown
         endcase
     end

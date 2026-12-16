@@ -68,6 +68,9 @@ public static class Isa
     /// <summary>The size of a fetch line: an instruction must not cross it (unless the bytes past it are 0).</summary>
     public const int LineSize = 16;
 
+    /// <summary>SKIP: the PC goes on at the start of the next line (the rest of the line is not fetched).</summary>
+    public const byte Skip = 0x3C;
+
     /// <summary>Address the processor starts at after reset (the mapped block RAM).</summary>
     public const uint ResetPc = 0xF000_0000;
 
@@ -141,6 +144,7 @@ public static class Isa
         new("POPF",  0x39, OperandForm.None, "ST = R (the flags and E), pop the return stack into R"),
         new("RDUP",  0x3A, OperandForm.None, "push R onto the return stack; R stays (R is now there twice)"),
         new("RDROP", 0x3B, OperandForm.None, "pop the return stack into R (the old R is gone)"),
+        new("SKIP",  0x3C, OperandForm.None, "go on at the start of the next line; the rest of this line is not fetched"),
         new("SET",   0x4B, OperandForm.Cond, "T = -1 if the condition holds, else 0"),
         new("SETB",  0x4B, OperandForm.Cond, "T = 1 if the condition holds, else 0"),
         // EXT (0x7F): byte 1 = the extended op. 0x00 .. 0x09: clear / set one flag, byte 1 =

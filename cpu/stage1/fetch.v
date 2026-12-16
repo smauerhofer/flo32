@@ -74,6 +74,14 @@
 // a taken branch costs. The target is in the IB's line, so it is a hit. PREDICT = 0
 // leaves it out (fetch as before, f_pred always 0).
 //
+// ---------------------------------------------------------------- SKIP
+// (2026-12-16) SKIP (0x3C, 1 byte) ends the line: as it goes into f_*, the PC becomes
+// the start of the next line, {PC[31:4] + 1, 4'h0}, instead of PC + 1. The rest of the
+// line is not fetched. It counts as stepping out of the line, so the IB takes the PB's
+// line at that edge (no gap when the PB holds it). SKIP itself goes on to decode, where
+// it is a NOP: it costs 1 tick, where padding with NOPs costs one tick per byte (up to
+// 15). It is not a redirect: nothing already fetched is thrown away.
+//
 // ---------------------------------------------------------------- interrupts, exceptions
 // Stage 1 takes an interrupt or an exception by handing decode one instruction that is
 // not in memory (irq_sequence.v), with f_inject = 1 and f_pc = the PC. The PC does not
@@ -241,14 +249,21 @@ module fetch #(
     wire        unext    = (PREDICT != 0) & (window[7:0] == 8'h48) & (window[15:12] == 4'h0);
     wire        pred_go  = take & from_mem & unext;
     wire [31:0] pred_pc  = {pc[31:4], window[11:8]};
-    assign      step_out = take & from_mem & pc_end[4] & !unext;
+
+    // a SKIP going into f_*: the PC goes to the start of the next line
+    wire        skip     = (window[7:0] == 8'h3C);
+    wire        skip_go  = take & from_mem & skip;
+    wire [31:0] skip_pc  = {ib_next, 4'h0};
+
+    assign      step_out = take & from_mem & (pc_end[4] | skip) & !unext;
 
     // ================================================================ the PC
     // It moves on when an instruction from memory goes into f_*; a redirect wins, and
     // it stays while an interrupt is pending or being taken.
     pc #(.RESET_PC(RESET_PC)) program_counter (
         .clk(clk), .reset(reset),
-        .load(redirect | pred_go), .load_value(redirect ? redirect_pc : pred_pc),
+        .load(redirect | pred_go | skip_go),
+        .load_value(redirect ? redirect_pc : skip_go ? skip_pc : pred_pc),
         .irq_pending(inject | irq_busy),
         .step(take & from_mem), .len(len),
         .value(pc)
