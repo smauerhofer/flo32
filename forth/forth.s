@@ -2865,14 +2865,14 @@ t_qdo:  CMP                             ; ?DO: EQ if limit = start
         PUSH
         DROP
 t_qdo_end:
-t_loop: INCR    R                       ; LOOP: the index + 1, = the limit?
-        LDR3    r0, RSP, 4
-        CMP2    R, r0
+t_loop: LDR3    r0, RSP, 4              ; LOOP: the limit first (2026-12-17: one
+        INCR    R                       ; instruction before its use, no load-use
+        CMP2    R, r0                   ; wait); the index + 1, = the limit?
 t_loop_end:
 t_ploop:                                ; +LOOP: did index - limit change its sign?
+        LDR3    r1, RSP, 4              ; the limit first, as LOOP
         MOVR    r0, T
         DROP
-        LDR3    r1, RSP, 4
         SUB3    r2, R, r1
         ADD2    R, r0
         SUB3    r3, R, r1

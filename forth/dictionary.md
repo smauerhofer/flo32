@@ -264,8 +264,8 @@ makes no tail call into it.
 | `DO` | `SWAP PUSH DROP PUSH DROP`: R = the index, under it the limit |
 | `?DO` | `CMP`, the same, then `CBRL EQ` to the loop's end, as a `LEAVE` |
 | `I`, `J` | `DUP MOVR T, R`; `DUP LDR3 T, RSP, 8` |
-| `LOOP` | `INCR R` `LDR3 r0, RSP, 4` `CMP2 R, r0` `CBRL NE, <`, then `UNLOOP` |
-| `+LOOP` | the index - limit before and after the add: their signs differ: out (`XOR2`, `CBRL PL, <`) |
+| `LOOP` | `LDR3 r0, RSP, 4` `INCR R` `CMP2 R, r0` `CBRL NE, <`, then `UNLOOP` (the limit loaded first: no load-use wait before `CMP2`) |
+| `+LOOP` | the limit loaded first (`LDR3 r1, RSP, 4`), then the index - limit before and after the add: their signs differ: out (`XOR2`, `CBRL PL, <`) |
 | `UNLOOP` | `LDR3 R, RSP, 8` `ADDI2 RSP, 8` (7 bytes, inlined) |
 | `LEAVE` | `CBRL A, >` to the loop's `UNLOOP`; the compiler keeps the `LEAVE`s on the LEAVE stack (`LEAVES`), a 0 for each loop |
 | `FOR ... NEXT` | `PUSH DROP`, then `UNEXT` when the body and the `NEXT` are in one line, else `NEXT2 R` / `NEXT3 R`: the body n + 1 times, `R@` the count |
