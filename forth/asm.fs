@@ -378,9 +378,10 @@ $39 OP1: POPF,
 $3A OP1: RDUP,
 // RDROP, ( -- ) RDROP ($3B): pop the return stack into R
 $3B OP1: RDROP,
-// SKIP, ( -- ) SKIP ($3C): go on at the start of the next line (the rest of this line
-// is not fetched); HERE moves on to the next line too, as LINE,
-: SKIP, ( -- )  1 ROOM $3C C, BEGIN HERE 15 AND WHILE 0 C, REPEAT ;
+// SKIP, ( -- ) SKIP ($3C): go on at the start of the next line. What is laid down after
+// it in this line is not run through, but a jump into it gets there (to start a loop
+// at a line, for UNEXT, LINE, does it)
+$3C OP1: SKIP,
 
 // ================================================================ the flags (EXT)
 // EXT: ( b1 "name" -- ) an EXT instruction ($7F) with byte 1 b1 named name

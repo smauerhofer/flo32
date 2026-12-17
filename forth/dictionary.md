@@ -106,6 +106,13 @@ place after it, turns that call into a jump (a tail call): `JSRS` -> `JMPS`, `JS
 `JMP`, `JSRL` -> `JMPL`. Each jump is its call's opcode + 1 (`$42` -> `$43`, `$82` ->
 `$83`, `$C2` -> `$C3`) with the same offset, so `;` only sets bit 0 of the opcode byte;
 the code does not change size, and the jump, like the call, is redirected in decode.
+`EXIT` does the same (since 2026-12-17): `... IF foo EXIT THEN ...` jumps to `foo`
+(and lays down no `RET`); otherwise it compiles `RET`. The kernel's `c_tail` does it for
+both.
+
+A tail call changes the return address the called word sees (its caller's caller),
+as it always did for `;`: a word that reads or changes its own return address (`R>`
+... `>R` tricks) must not be the last call before `;` or `EXIT`.
 
 ### Inlining
 
@@ -113,7 +120,7 @@ A word with INL = n > 0 is copied: the first n bytes of its code (all but its `R
 go into the caller. Such code must not depend on where it is: no calls, and no branch
 out of the n bytes. The compiler copies it **instruction by instruction** (the length
 is in bits 7..6 of each opcode byte) and keeps the line rule. A `SKIP` in the code and
-the padding after it (to the end of its line) are left out: the copy is padded where
+the rest of its line are left out: the copy is padded where
 it needs it (a SKIP only works where it is).
 
 Examples (bytes of code, `RET` not counted):
@@ -135,7 +142,10 @@ Examples (bytes of code, `RET` not counted):
 | a `CONSTANT` (fits 24 bits) | `DUP LIT24 n` | 5 |
 | a `CONSTANT` (32 bits) | `DUP LIT24 low LITH high` | 7 |
 
-So a variable or a constant compiles as its literal, with no call.
+So a variable or a constant compiles as its literal, with no call. `COMPILE,` sees
+that (an inlined word that is only `DUP` and a `LIT`: a `VARIABLE`, a `CONSTANT`,
+`TRUE`, `FALSE`, `BL`, ...) and compiles it as a literal (`c_lit`): the shortest `LIT`,
+and the peephole below sees it.
 
 A word of your own can be a primitive too: `CODE name ... END-INLINE` (the assembler,
 `assembler.md`) sets its INL; the code must then not depend on where it is: no calls
@@ -158,6 +168,55 @@ tick, however long the padding (with `NOP`s, before 2026-12-16, a tick a byte).
 | -32768 .. 32767 | `DUP LIT16 n` (4 bytes) |
 | +-8 M | `DUP LIT24 n` (5 bytes) |
 | the rest (32 bits) | `DUP LIT24 low LITH high` (7 bytes): LIT24 the low 24 bits, `LITH` the top byte (`../cpu/isa.md`) |
+
+### The peephole
+
+`COMPILE,` (so every word the interpreter compiles) first asks the peephole
+(`c_peep` in `forth.s`). The compiler remembers the last literal it compiled (where its
+`DUP` is, where it ends, its value: `PEEP`, `P_LIT...` in `memmap.inc`) and the last
+comparison (`P_CMP...`). When the word after one of them is one the peephole knows,
+and no branch goes to the place between them (`G_LABEL`), the literal is taken back
+(`HERE` set back to its `DUP`) and the two become one instruction, with no `DUP` and
+nothing popped:
+
+| source | before | now |
+|---|---|---|
+| `1 +` `-1 +` `4 +` `-4 +` (and `n -` as `-n +`) | `DUP LIT8 n ADD` | `INC` `DEC` `INCW` `DECW` |
+| `n +` (8 bits) | `DUP LIT8 n ADD` (4 bytes) | `ADDI2 T, n` (3 bytes) |
+| `0 +` `0 -` | `DUP LIT8 0 ADD` | nothing |
+| `n +` (wider) | `DUP LIT16 n ADD` | `MOV2 r13, T` `LIT16 n` `ADDR T, r13` |
+| `n AND` (8 bits; `OR` `XOR` the same) | `DUP LIT8 n AND` | `MOVI2 r13, n` `ANDR T, r13` |
+| `n AND` (wider) | `DUP LIT16 n AND` | `MOV2 r13, T` `LIT16 n` `ANDR T, r13` |
+| `n LSHIFT` (0 .. 31; `RSHIFT` `ARSHIFT` `LROTATE` `RROTATE`) | `DUP LIT8 n LSL3 T, S, T NIP` (8 bytes) | `LSLI n` (`LSRI` `ASRI` `ROLI` `RORI`, 2 bytes) |
+| `n *` (n = 2^k) | `DUP LIT8 n` and a call of `*` | `LSLI k` |
+| `n =` (8 bits; `<>` `<` `>` `U<` `U>` the same) | `DUP LIT8 n CMP NIP SET EQ` | `CMPI2 T, n` `SET EQ` |
+
+A comparison (`=` `<>` `<` `>` `U<` `U>`, with or without a literal, `0=` `0<>` `0<`)
+right before `IF`, `WHILE` or `UNTIL` is taken back too, and the branch tests its
+flags (the kernel's `c_cond`): no flag is made, and nothing is tested twice.
+
+| source | before | now |
+|---|---|---|
+| `a b < IF` | `CMP NIP SET LT` `CMPI2 T, 0` `DROP` `CBRL EQ, >` | `CMP` `DROP` `DROP` `CBRL GE, >` |
+| `x 5 = IF` | `DUP LIT8 5 CMP NIP SET EQ` `CMPI2 T, 0` `DROP` `CBRL EQ, >` (15 bytes) | `CMPI2 T, 5` `DROP` `CBRL NE, >` (8 bytes) |
+| `x 0= IF` | `SET TZ` `CMPI2 T, 0` `DROP` `CBRL EQ, >` | `CMPI2 T, 0` `DROP` `CBRL NE, >` |
+| `x 0< UNTIL` | `ASRI 31` `CMPI2 T, 0` `DROP` `CBRL EQ, <` | `CMPI2 T, 0` `DROP` `CBRL GE, <` |
+
+The branch's condition is the comparison's, inverted (EQ NE, CS CC, HI LS, GE LT,
+GT LE: the condition codes pair up, so it is `cc XOR 1`). `CASE ... OF` (`OVER = IF`)
+gets the same.
+
+Notes:
+- `r13` holds the other operand in the wide forms; every word may use r0 .. r29
+  (nothing is kept across words), so it is free there. In the kernel r13 is `LDA`'s.
+- Flags differ slightly: `n -` as `ADDI2 T, -n` sets C as an add, not as a subtract.
+  No FORTH word looks at the flags after `-`; code that does (`[ASM ... ASM]` right
+  after a `-`) should write the subtract itself.
+- `n LSHIFT` with n beyond 31, and `n *` with n not a power of 2, compile as before.
+- The records are cleared whenever code is taken back, by `:` (`w_header`),
+  `:NONAME`, `;` and `]` (so nothing fuses across `[ ... ]` or `[ASM ... ASM]`), and a
+  branch target (`THEN`, `BEGIN`, a `LEAVE`'s end ...) in between stops it, as it
+  stops the tail call.
 
 ## Defining words
 
@@ -197,9 +256,9 @@ makes no tail call into it.
 
 | words | code |
 |---|---|
-| `IF` | `CMPI2 T, 0` `DROP` `CBRL EQ, >` (the flag dropped either way: `DROP` keeps the flags) |
+| `IF` | `CMPI2 T, 0` `DROP` `CBRL EQ, >` (the flag dropped either way: `DROP` keeps the flags); right after a comparison: its flags (the peephole above) |
 | `ELSE` | `CBRL A, >`, and the `IF` goes here |
-| `BEGIN ... UNTIL` | `CMPI2 T, 0` `DROP` `CBRL EQ, <` |
+| `BEGIN ... UNTIL` | `CMPI2 T, 0` `DROP` `CBRL EQ, <` (after a comparison: as `IF`) |
 | `BEGIN ... AGAIN` | `CBRL A, <` |
 | `WHILE ... REPEAT` | `IF`, then `AGAIN` and `THEN` |
 | `DO` | `SWAP PUSH DROP PUSH DROP`: R = the index, under it the limit |
@@ -210,7 +269,7 @@ makes no tail call into it.
 | `UNLOOP` | `LDR3 R, RSP, 8` `ADDI2 RSP, 8` (7 bytes, inlined) |
 | `LEAVE` | `CBRL A, >` to the loop's `UNLOOP`; the compiler keeps the `LEAVE`s on the LEAVE stack (`LEAVES`), a 0 for each loop |
 | `FOR ... NEXT` | `PUSH DROP`, then `UNEXT` when the body and the `NEXT` are in one line, else `NEXT2 R` / `NEXT3 R`: the body n + 1 times, `R@` the count |
-| `EXIT` | `RET` |
+| `EXIT` | `RET`; right after a call: the call becomes a jump (a tail call) |
 | `." ..."`, `S" ..."`, `ABORT" ..."` | a call of `(.")`, `(S")`, `(ABORT")`, then the counted string; the word takes it from R and returns after it |
 | `DOES>` | a call of `(DOES>)`; the code after it is the `DOES>` part |
 | `CASE` `OF` `ENDOF` `ENDCASE` | `editor.fs`: `CASE` nothing (a 0 on the compiler's stack), `OF` as `OVER = IF DROP`, `ENDOF` as `ELSE`, `ENDCASE` a `DROP`, then a `THEN` for each `ENDOF` |

@@ -7,7 +7,8 @@
 //   [IF] [ELSE] [THEN] [DEFINED] [UNDEFINED]   conditional text (FORTH 2012)
 //   PERF-START PERF-STOP PERF@ .PERF PERF   the processor's performance counters
 //   TIME@ TIME! .TIME   the time of day clock (CLOCK, counted by the frame interrupt)
-//   DATE@ DATE! .DATE TIME&DATE   the date (DAYS, + 1 at midnight)
+//   DATE@ DATE! .DATE TIME&DATE   the date (DAYS, + 1 at midnight); NOW .STAMP a time
+//               stamp, the seconds since 2020-01-01
 //   RTC-LOAD RTC@ RTC! .RTC I2C-...   the real-time clock (a DS3231 on I2C) that keeps
 //               the time while the board is off; EEC@ EEC! EE-READ EE-WRITE its EEPROM
 //   BLOCK-TYPE BLOCK-FORMAT MODIFIED@ TYPE-INDEX APPS   a source block's type, its
@@ -538,14 +539,21 @@ BUTTONS@ 2 AND [IF] SPEAKER [ELSE] HDMI [THEN] SOUND-TO
 : (.DATE) ( day month year -- )  4 .0R [CHAR] - EMIT 2 .0R [CHAR] - EMIT 2 .0R ;
 // .DATE ( -- ) the date: yyyy-mm-dd
 : .DATE ( -- )  DATE@ (.DATE) ;
-// .STAMP ( secs -- ) a time stamp (the seconds since 2020-01-01): yyyy-mm-dd hh:mm
+// .STAMP ( secs -- ) a time stamp (the seconds since 2020-01-01): yyyy-mm-dd hh:mm:ss
+// (19 characters)
 : .STAMP ( secs -- )
-    0 86400 UM/MOD DAYS>DATE (.DATE) SPACE  60 / 60 /MOD 2 .0R [CHAR] : EMIT 2 .0R ;
+    0 86400 UM/MOD DAYS>DATE (.DATE) SPACE
+    60 /MOD 60 /MOD 2 .0R [CHAR] : EMIT 2 .0R [CHAR] : EMIT 2 .0R ;
 // TIME&DATE ( -- sec min hour day month year ) the time and the date of one moment:
 // read again when midnight came between
 : TIME&DATE ( -- sec min hour day month year )
     BEGIN DAYS @ CLOCK @ OVER DAYS @ <> WHILE 2DROP REPEAT  ( days secs )
     SWAP >R 60 /MOD 60 /MOD R> DAYS>DATE ;
+// NOW ( -- secs ) the seconds since 2020-01-01, a time stamp (.STAMP shows it): read
+// again when midnight came between
+: NOW ( -- secs )
+    BEGIN DAYS @ CLOCK @ OVER DAYS @ <> WHILE 2DROP REPEAT
+    SWAP 86400 * + ;
 
 // ================================================================ the real-time clock
 // A DS3231 module (with an AT24C32 EEPROM) on the board's pins 48 SDA, 49 SCL and
@@ -1345,7 +1353,7 @@ $770044 CONSTANT KEYS
         I BLOCK DUP SOURCE-BLOCK? IF
             DUP 56 + C@ 2 PICK = IF
                 CR I 6 .R 2 SPACES
-                DUP 44 + @ IF DUP 52 + @ .STAMP ELSE 16 SPACES THEN
+                DUP 44 + @ IF DUP 52 + @ .STAMP ELSE 19 SPACES THEN
                 2 SPACES 4 + 32 TYPE
             ELSE DROP THEN
         ELSE DROP THEN

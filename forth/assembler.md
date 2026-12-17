@@ -127,8 +127,15 @@ end of a 16-byte line, a SKIP ($3C) pads up to the line's end first (the bytes a
 it are 0 and never fetched): fetch goes straight on at the next line, 1 tick however
 long the padding. A `CODE` word's code starts at a line (every word's does). An address
 taken with `HERE` or `BEGIN,` just before an instruction that gets padded points at the
-SKIP: it goes on to the instruction. `SKIP,` lays down a SKIP itself and moves HERE to
-the next line, as `LINE,` does.
+SKIP: it goes on to the instruction.
+
+`SKIP,` lays down a single SKIP; HERE stays in the line. Its two uses:
+
+1. **a loop in one line, for UNEXT**: `LINE,` (a SKIP and 0s) in front of the loop
+   makes it start at a line, so its body and its `UNEXT,` fit in the 16 bytes;
+2. **code jumped over**: what follows `SKIP,` in its line is not run through, but a
+   jump into it (`CJMPL,`, a call, ...) gets there: e.g. a short entry point that only a
+   branch reaches, with no `B,` around it.
 For `CJMPL,` and `UNEXT,` the target must be in the instruction's own line; if a
 loop does not fit the rest of the line, `LINE,` first starts a fresh one.
 

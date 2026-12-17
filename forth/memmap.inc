@@ -271,6 +271,17 @@ G_I2C       = $FC - $80         ; $FFFF_0900 the real-time clock's I2C bus (for 
 GUI_CODE    = GLOBALS + $100    ; GUI-CODE: the GUI that runs now, by its code (0: none)
 GUI_XT      = GLOBALS + $104    ; GUI-XT: the xt that starts the GUI loaded last (0: none)
 LISP_HEAP   = GLOBALS + $108    ; LISP-HEAP: the Lisp heap's start = the FORTH heap's end
+; the compiler's peephole (forth.s, c_peep; only OPERATOR compiles): the last literal
+; and the last comparison compiled, so the word after them can fuse with them
+PEEP        = GLOBALS + $110    ; its base (LDA a register, then LDR3 / STR3 P_...)
+P_LITAT     = 0                 ; the last literal: where its DUP is ...
+P_LITEND    = 4                 ; ... HERE right after it (0: none) ...
+P_LITVAL    = 8                 ; ... and its value
+P_CMPAT     = 12                ; the last comparison: where it starts ...
+P_CMPEND    = 16                ; ... HERE right after it (0: none) ...
+P_CMPCC     = 20                ; ... the condition under which its flag is true ...
+P_CMPN      = 24                ; ... 0: it compares S and T (CMP); 1: T and P_CMPV (CMPI2)
+P_CMPV      = 28
 
 ; ---------------------------------------------------------------- the user area (r31)
 ; the scheduler's cells first: PAUSE uses them

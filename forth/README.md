@@ -70,8 +70,11 @@ pins are the interrupt inputs).
 - **Subroutine threaded, with inlining.** A colon definition is flo32 code: calls
   (`JSRS`, `JSR`, `JSRL`, the shortest that reaches) of the words it uses, the
   primitives copied in (`DUP`, `+`, `@`, `>R`, `I`, a `VARIABLE`, a `CONSTANT`, ...),
-  literals as `DUP LIT8 / LIT16 / LIT24 (+ LITH)`. `;` makes a last call a jump
-  (`JSRx` -> `JMPx`: bit 0 of the opcode).
+  literals as `DUP LIT8 / LIT16 / LIT24 (+ LITH)`. `;` and `EXIT` make a last call a
+  jump (`JSRx` -> `JMPx`: bit 0 of the opcode). A peephole fuses a literal with the
+  operation after it (`1 +` is `INC`, `8 LSHIFT` is `LSLI 8`, `5 =` is `CMPI2 T, 5`
+  `SET EQ`, ...) and a comparison with the `IF` / `WHILE` / `UNTIL` after it (a branch
+  on its flags, no flag made): `dictionary.md`.
 - **Words written in FORTH**: `wordlists.fs`, `asm.fs` (the assembler) and `editor.fs`
   are in the kernel's image as text, in that order, and COLD compiles them (`EVALUATE`)
   before the banner, in about 0.3 s (most of it `(FIND)` going through the word

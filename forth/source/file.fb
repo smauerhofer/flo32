@@ -79,11 +79,6 @@ case-insensitive, up to 32 characters.
 // .L ( a n w -- ) a string in a field of w characters: cut, or spaces
 // after it
 : .L ( a n w -- )  >R R@ MIN DUP R> SWAP - >R TYPE R> SPACES ;
-// NOW ( -- secs ) the seconds since 2020-01-01 (read again when
-// midnight came between)
-: NOW ( -- secs )
-    BEGIN DAYS @ CLOCK @ OVER DAYS @ <> WHILE 2DROP REPEAT
-    SWAP 86400 * + ;
 // The kinds 0 .. 4 are a source block's (+56): 0 an ordinary block, 1
 // a part of a larger program, 2 an application, 3 a directory, 4
 // documentation. From 16 on, data. A format is a number within its
@@ -375,7 +370,7 @@ VARIABLE ALLOC-MOVED
 // .ENTRY ( e -- ) a line of DIR: name, kind, format, first block,
 // blocks, bytes, when it was added
 : .ENTRY ( e -- )
-    DUP 32 -TRAILING 25 .L
+    DUP 32 -TRAILING 22 .L
     DUP E-KIND C@ KIND-NAME 7 .L
     DUP E-KIND C@ OVER E-FORMAT C@ FORMAT-NAME 5 .L
     DUP E-FIRST @ 8 U.R

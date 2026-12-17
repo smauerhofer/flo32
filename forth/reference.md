@@ -1,6 +1,6 @@
 # flo32 FORTH word reference
 
-Every word, 1155 in all, by vocabulary: FORTH (372), ASSEMBLER (312), COMPUTER (258), EDITOR (102), FILE (74), ROOT (11), SYSTEM (26).
+Every word, 1155 in all, by vocabulary: FORTH (372), ASSEMBLER (312), COMPUTER (259), EDITOR (102), FILE (73), ROOT (11), SYSTEM (26).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `wordlists.fs`, `asm.fs`, `editor.fs` and `source/file.fb`
@@ -677,7 +677,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `SETV,` | `( -- )` | F | SETV ($7F $07): V = 1 |
 | `SETZ,` | `( -- )` | F | SETZ ($7F $03): Z = 1 |
 | `SHI:` | `( op "name" -- )` | F | a shift of T by a constant (SHI, $47) named name |
-| `SKIP,` | `( -- )` | F | SKIP ($3C): go on at the start of the next line (the rest of this line is not fetched); HERE moves on to the next line too, as LINE, |
+| `SKIP,` | `( -- )` | F | SKIP ($3C): go on at the start of the next line. What is laid down after it in this line is not run through, but a jump into it gets there (to start a loop at a line, for UNEXT, LINE, does it) |
 | `SMUL,` | `( -- )` | F | SMUL ($17): {S, T} = S * T, signed |
 | `ST` | `( -- reg )` | F | register ST, the status register: bits 3..0 V N Z C (stage 3) |
 | `STEP:` | `( b1 "name" -- )` | F | INCR .. DECWR ($44) named name: ( reg -- ) |
@@ -717,7 +717,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## COMPUTER
 
-258 words.
+259 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -752,7 +752,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `.DATE` | `( -- )` | F | the date: yyyy-mm-dd |
 | `.PERF` | `( -- )` | F | the counts, the waits as shares of the ticks, and the ticks a step |
 | `.RTC` | `( -- )` | F | the DS3231's date, time and temperature: yyyy-mm-dd hh:mm:ss tt C |
-| `.STAMP` | `( secs -- )` | F | a time stamp (the seconds since 2020-01-01): yyyy-mm-dd hh:mm |
+| `.STAMP` | `( secs -- )` | F | a time stamp (the seconds since 2020-01-01): yyyy-mm-dd hh:mm:ss (19 characters) |
 | `.TIME` | `( -- )` | F | the time of day: hh:mm:ss |
 | `>BCD` | `( u -- x )` | F | a number 0 .. 99 as a BCD byte |
 | `B-DS` | `( -- a )` | F | its destination stride |
@@ -859,6 +859,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `MOUSE@` | `( -- x y buttons )` | F | where the pointer is, and the buttons held now (bit 0 left, 1 right, 2 middle) |
 | `MS` | `( u -- )` | F | wait u milliseconds (MILLIS); the other tasks run meanwhile |
 | `NOTE` | `( hz ms -- )` | F | TONE, and wait until it has sounded (a tune: NOTE after NOTE; hz 0 a rest) |
+| `NOW` | `( -- secs )` | F | the seconds since 2020-01-01, a time stamp (.STAMP shows it): read again when midnight came between |
 | `P!` | `( x y colour -- )` |  | Set a pixel (x 0..639, y 0..479; outside: nothing). |
 | `P-HLINE` | `( x0 x1 y colour -- )` |  | Draw a horizontal line from x0 to x1 (either order), clipped to the screen. |
 | `P-LINE` | `( x0 y0 x1 y1 colour -- )` |  | Draw a line between two points (Bresenham); pixels outside the screen are left out. |
@@ -1091,7 +1092,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## FILE
 
-74 words.
+73 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -1157,7 +1158,6 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `NAME-IS` | `( e -- f )` | F | entry e has the name F-A F-N |
 | `NAME=` | `( a1 n1 a2 n2 -- f )` | F | the two names are the same (case-insensitive) |
 | `NEW-DIR` | `( parent a n -- u )` | F | a new directory block, empty, named a n, below the directory parent (0: none, the root); changed, not written |
-| `NOW` | `( -- secs )` | F | the seconds since 2020-01-01 (read again when midnight came between) |
 | `P-DIR` | `( -- a )` | F | PATH: the directory reached so far |
 | `PATH` | `( a n -- d a' n' )` | F | a path: the directory its last name is in, and that name (no path: -16) |
 | `ROOT-DIR` | `( -- u )` | F | the root directory: the volume's (+12), made when there is none |

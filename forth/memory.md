@@ -170,9 +170,11 @@ in one set. The globals stay where they were (apps use their addresses).
 | `0100` | | `GUI-CODE` | the GUI that runs now, by its code: 0 none, 1 LCARS (see below) |
 | `0104` | | `GUI-XT` | the xt that starts the GUI loaded last, 0 none |
 | `0108` | | `LISP-HEAP` | the Lisp heap's start, the FORTH heap's end (`LISP-LIMIT!`) |
-| `010C - 03FF` | | | free |
+| `010C` | | | free |
+| `0110 - 012F` | | `PEEP` | the compiler's peephole (`memmap.inc`: `P_LITAT` `P_LITEND` `P_LITVAL` the last literal, `P_CMPAT` `P_CMPEND` `P_CMPCC` `P_CMPN` `P_CMPV` the last comparison; `dictionary.md`) |
+| `0130 - 03FF` | | | free |
 
-`GUI-CODE`, `GUI-XT` and `LISP-HEAP` are beyond GP's reach (an `LDR3` reaches -128 ..
+`GUI-CODE`, `GUI-XT`, `LISP-HEAP` and `PEEP` are beyond GP's reach (an `LDR3` reaches -128 ..
 124): the kernel only clears them at COLD (`LISP-HEAP`: sets it), FORTH uses them by
 their addresses. A GUI (LCARS,
 `../gui/lcars`) sets `GUI-XT` to the word that starts it when it is loaded, and
