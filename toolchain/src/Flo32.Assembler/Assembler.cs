@@ -19,7 +19,8 @@ public sealed class AssemblerOptions
 /// padding instructions so none crosses a 16-byte line, until nothing changes; the
 /// last pass writes the bytes and the relocations. Padding the program runs into
 /// starts with a SKIP (0x3C, the rest 0): fetch goes on at the next line in 1 tick.
-/// A SKIP written in the source ends its line: what follows starts at the next one.
+/// A SKIP written in the source is an instruction like any other: what follows it in
+/// its line is not run through, but can be jumped to (CJMPL, a call, ...).
 /// </summary>
 public sealed class Assembler(AssemblerOptions? options = null) : IEvalContext
 {
@@ -1079,8 +1080,6 @@ public sealed class Assembler(AssemblerOptions? options = null) : IEvalContext
                     else
                         i.Pad = inLine + i.Size > Isa.LineSize ? Isa.LineSize - inLine : 0;
                     Place(st, sec.Pos + i.Pad, i.Size);
-                    if (IsSkip(i))      // the rest of the line is not fetched: go on at the next
-                        sec.Pos = (sec.Pos + Isa.LineSize - 1) & -Isa.LineSize;
                     break;
                 }
                 case DataStmt d:
@@ -1241,9 +1240,6 @@ public sealed class Assembler(AssemblerOptions? options = null) : IEvalContext
             }
         }
     }
-
-    private static bool IsSkip(InstrStmt i) =>
-        i.Form == OperandForm.None && i.Op is { Opcode: Isa.Skip };
 
     /// <summary>
     /// Padding of 0s at addr the program runs into: a SKIP at its start and at each line

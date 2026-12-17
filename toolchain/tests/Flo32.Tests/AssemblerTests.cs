@@ -445,13 +445,12 @@ public class AssemblerTests
     }
 
     [Fact]
-    public void SkipEndsTheLine()
+    public void SkipKeepsWhatFollowsInItsLine()
     {
-        // SKIP is 0x3C; what follows it starts at the next line
+        // SKIP is 0x3C; the code after it stays where it is (reached by a jump only)
         var code = Asm.Code("  NOP\n  SKIP\nx: CJMPL A, x\n");
-        Assert.Equal("00 3C", Asm.Hex(code[..2]));
-        Assert.All(code[2..16], b => Assert.Equal(0, b));
-        Assert.Equal("41 E0", Asm.Hex(code[16..18]));
+        Assert.Equal("00 3C 41 E2", Asm.Hex(code[..4]));
+        Assert.Equal(4, code.Length);
     }
 
     [Fact]

@@ -2080,7 +2080,33 @@ whatever is in the rest of this one.
 
     SKIP    PC = {PC[31:4] + 1, 4'h0}
 
-It is the padding of the line rule: where an instruction would cross the end of a line,
+Two uses in programs:
+
+1. **A loop in one line, for UNEXT.** UNEXT jumps within its line (4-bit target), so the
+   whole loop must sit in one 16-byte line. A SKIP in front of the loop moves it to the
+   start of the next line; it costs 1 tick once, before the loop, not in it.
+
+       ...              ; code before, somewhere in a line
+       SKIP             ; on to the next line
+   loop:                ; offset 0 of the line: up to 15 bytes of body
+       ...
+       UNEXT loop       ; R - 1, back while not done
+
+2. **Code jumped over.** The bytes after a SKIP in its line are not run through, but a
+   jump into them gets there (fetch starts at any byte of a line). So a short piece of
+   code can sit after the SKIP, reached only by a branch, with no jump around it:
+
+       ...
+       SKIP             ; falls through to the next line
+   alt: ...             ; reached only by CJMPL / CBR / a call to alt
+       ...
+   next:                ; offset 0 of the next line: both paths go on here
+
+   The code after the SKIP must end its line itself (with a jump, a RET, or by running
+   into the end of the line: bytes past it read as 0, NOPs, and fetch goes on at the
+   next line).
+
+It is also the padding of the line rule: where an instruction would cross the end of a line,
 the assemblers (flo32as, the FORTH compiler, the ASSEMBLER vocabulary) put a SKIP in front
 of it, the rest of the line 0. Padding with NOPs costs a tick per byte (up to 15); a SKIP
 costs 1, however long the padding. Nothing changes: no register, no flag, no stack. A
@@ -2093,8 +2119,10 @@ label right before the padding points at the SKIP and still gets to the instruct
 | 3 execute .. 5  | nothing |
 
 A SKIP is not position-independent: code with a SKIP in it cannot be copied to another
-offset in a line as it is. The FORTH compiler's inlining (c_copy) leaves a SKIP and its
-padding out and pads the copy where the copy needs it. A SKIP at offset 15 is a NOP.
+offset in a line as it is. The FORTH compiler's inlining (c_copy) leaves a SKIP and the
+rest of its line out and pads the copy where the copy needs it; so inlined words (no
+branches anyway) use SKIP only as padding, not for code jumped over. A SKIP at offset
+15 is a NOP.
 
 ### RET (0x01)
 
