@@ -502,16 +502,17 @@ FORTH: `EXT@`, `EXT?`, `EXT-MODE`, `EXT-IRQ`, `EXT-FILTER`, `EXT-CTRL!`
 ## The real-time clock
 
 A DS3231 module (Purecrea; an AT24C32 EEPROM on the same board) keeps the time on its
-battery while the board is off. SDA and SCL go to the row on the side of S2, counted
-from the USB-C end like the keyboard's; SQW goes to pin 19, LED4's, on the other row:
+battery while the board is off. Both rows of holes are counted from the USB-C end
+(Sipeed's datasheet v1.3, the pinout): SDA and SCL go to the row on the side of S2,
+like the keyboard's; SQW and VCC to the row on the side of S1:
 
 | module | board | hole |
 |---|---|---|
-| GND | GND | 2 |
-| VCC | **3V3** (never 5 V: its pull-ups go to VCC) | |
-| SDA | pin 48 | 10 |
-| SCL | pin 49 | 12 |
-| SQW | pin 19 (LED4: it lights while SQW is low, half of each second) | |
+| GND | GND | S2 row, 2 |
+| VCC | **3V3** (never 5 V: its pull-ups go to VCC) | S1 row, 19 |
+| SDA | pin 48 | S2 row, 10 |
+| SCL | pin 49 | S2 row, 12 |
+| SQW | pin 19 (LED4: it lights while SQW is low, half of each second) | S1 row, 17 |
 | 32K | not connected | |
 
 The module charges its coin cell through a resistor and a diode, made for an LIR2032:

@@ -124,8 +124,8 @@ IO_PORT "uart1_rx" IO_TYPE=LVCMOS33 PULL_MODE=UP;
 IO_LOC  "uart1_tx" 26;
 IO_PORT "uart1_tx" IO_TYPE=LVCMOS33 DRIVE=8;
 // ---- the real-time clock: a DS3231 module (with an AT24C32) on I2C, at 3.3 V. The
-// row of S2 from the USB-C end: hole 10 pin 48, hole 12 pin 49; SQW on pin 19 (LED4's,
-// the other row). Open drain: the module has 4.7 k pull-ups to its VCC (3V3, never
+// row of S2 from the USB-C end: hole 10 pin 48, hole 12 pin 49; the row of S1: hole
+// 17 pin 19 (LED4's) SQW, hole 19 3V3 (Sipeed's datasheet v1.3, the pinout). Open drain: the module has 4.7 k pull-ups to its VCC (3V3, never
 // 5 V); SQW needs that pull-up (LED4 and its resistor alone hold the pin at 1.5 V).
 IO_LOC  "rtc_sda" 48;
 IO_PORT "rtc_sda" IO_TYPE=LVCMOS33 PULL_MODE=UP;
