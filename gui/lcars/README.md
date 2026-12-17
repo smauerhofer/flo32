@@ -9,7 +9,7 @@ directories, `../../forth/source/file.fb`), which COLD loads from the card.
 ```
 make send PORT=COM4        build/lcars.blk (rename Makefile.txt to Makefile first),
                            then the terminal
-> 10000 RECEIVE            on the board: the blocks 10000 .. 10045
+> 10000 RECEIVE            on the board: the blocks 10000 .. 10047
 > 10000 LOAD               loads it and starts it (once loaded: only starts it)
 > LCARS                    starts it again
 ```
@@ -38,7 +38,9 @@ mode RAM and the palette it leaves.)
 | a pop-up menu | Up, Down, Enter, a letter; ESC: none | a click on a label; elsewhere: none |
 
 The main menu: **SYSTEM** (the processor, the memory: the dictionary, the FORTH heap
-and the Lisp heap, the date, the card, the tasks),
+and the Lisp heap, the date and time, how long it runs, the temperature of the RTC
+board's DS3231 in degrees Celsius, the card, the tasks; the time, the seconds up and
+the temperature are new each second while SYSTEM is shown),
 **BROWSE** (the directories), **FILES** (`DIR`), **FORTH** (the console), **LAYOUT**
 (a pop-up menu of the seven), **SCAN** (graphics in a pane), **EXIT** (a
 confirmation). The layouts with two menus have a second one: TIME (a status
@@ -145,6 +147,7 @@ ALSO GUI S-MINE GUI-RUN PREVIOUS
 | `GUI-RUN` | ( scr -- ) | the GUI with scr at the top (`LCARS` is `S-MAIN GUI-RUN`) |
 | `SCREEN-RUN` | ( scr -- ) | another screen, from inside the GUI; the one before it again after |
 | `BACK` | ( -- ) | leave the screen |
+| `G-TICK` | ( -- a ) | an xt `EVENT` runs while it waits (SYSTEM's clock); 0 none; a new page of pane 0 ends it |
 | `G-QUIT` `G-RUN` | ( -- a ) | TRUE: leave all screens at once; a block to `LOAD` after the GUI (0: none) |
 | `MENU-KEYS` | ( x -- ) | the handler of a menu (Up, Down, Enter, letters) |
 | `G-LAYOUT` | ( -- a ) | the layout, 0 .. 6; `REDRAW` draws the screen anew |

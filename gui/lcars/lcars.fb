@@ -43,6 +43,7 @@ VARIABLE G-LEAVE        // the screen is left
 VARIABLE G-QUIT         // all screens are left (an app to load)
 VARIABLE G-RUN          // the app's first block, LOADed after it
 VARIABLE #PANES         // panes in the layout: 1 or 2
+VARIABLE G-TICK         // EVENT runs it while it waits (0: none)
 
 : UP8 ( n -- n' )  7 + -8 AND ;      // to a multiple of 8, up
 : DN8 ( n -- n' )  -8 AND ;          // down
@@ -69,6 +70,9 @@ V-W      the width of the vertical bars: 8 x + 4 for labels of x
          characters (2 pixels each side), at least 20
 LCARS-CODE  LCARS's code in GUI-CODE (the kernel's global: the GUI
          running now, 0 none) while it runs
+G-TICK   an xt EVENT runs while it waits (SYSTEM: the clock and the
+         temperature each second); 0 none. A new page of pane 0 ends
+         it (P-PAGE, P-GRAPHIC)
 G-QUIT   all screens are left at once, without drawing them again
 G-RUN    the first block of an app LOADed when the GUI has ended
          (BROWSE), 0 none
@@ -363,8 +367,11 @@ VARIABLE PANE#  VARIABLE P-INK  VARIABLE P-PAPER
     >R 0 SWAP P-CELL  P-COLS @ CELLS R> 320  BL P-PEN OR
     BFILL BLIT-WAIT ;
 : P-BLANK ( y -- )  1 P-BLANKS ;
-: P-PAGE ( -- )  0 P-ROWS @ P-BLANKS  0 P-X ! 0 P-Y ! ;
+: P-UNTICK ( -- )  PANE# @ 0= IF 0 G-TICK ! THEN ;  // pane 0 anew
+: P-PAGE ( -- )  P-UNTICK  0 P-ROWS @ P-BLANKS  0 P-X ! 0 P-Y ! ;
+VARIABLE P-SCROLLS   // how often a pane scrolled
 : P-SCROLL ( -- )   // the rows up one (the blitter), the last blank
+    1 P-SCROLLS +!
     0 1 P-CELL  0 0 P-CELL  P-COLS @ CELLS  P-ROWS @ 1-  320 320 BLIT
     P-ROWS @ 1- P-BLANK ;
 : P-NL ( -- )
@@ -382,7 +389,7 @@ VARIABLE PANE#  VARIABLE P-INK  VARIABLE P-PAPER
 : P-AREA ( -- col row cols rows )  0 PF @ 1 PF @ P-COLS @ P-ROWS @ ;
 : P-TEXT ( -- )  P-AREA ['] T-XY BLOCKS-DO  MINT P-INK!  P-PAGE ;
 : P-GRAPHIC ( -- )
-    P-AREA ['] G-XY BLOCKS-DO  P-PX0 P-PW P-PH 0 G-RECT ;
+    P-UNTICK  P-AREA ['] G-XY BLOCKS-DO  P-PX0 P-PW P-PH 0 G-RECT ;
 
 // what FORTH's words print, into the pane: the task's 'EMIT
 : 'EMIT ( -- a )  BASE 100 + ;   // UP + 16 (BASE is UP - 84)
@@ -402,11 +409,12 @@ P-PEN    ( -- x ) a cell's colours and font: P-INK << 24, P-PAPER
 P-PUT    ( c x y -- ) a character there, P-INK on P-PAPER (0:
          black)
 P-BLANKS ( y n -- ) n rows from row y blank (BFILL); P-BLANK one
+P-UNTICK ( -- ) pane 0 gets a new page: G-TICK ends (SYSTEM's)
 P-PAGE   ( -- ) the pane blank, its cursor top left
 P-SCROLL ( -- ) the rows up one (BLIT), the last one blank
 P-EMIT   ( c -- ) a character at the cursor: CR, LF, backspace as on
          a terminal; past the last column the next line, past the
-         last row the pane scrolls (P-SCROLL)
+         last row the pane scrolls (P-SCROLL; P-SCROLLS counts it)
 P-TYPE P-CR P-.  as TYPE CR . into the pane
 P-TEXT   ( -- ) the pane's blocks text, blank, MINT
 P-GRAPHIC ( -- ) the pane's blocks graphics, black
@@ -719,6 +727,7 @@ $1000 CONSTANT CLICK
             MOUSE-X @ MOUSE-Y @ HOT?
             DUP 0< 0= IF CLICK + MSG-OFF EXIT THEN  DROP
         THEN
+        G-TICK @ ?DUP IF EXECUTE THEN
         PAUSE
     AGAIN ;
 : UPC ( c -- C )  DUP [CHAR] a [CHAR] z 1+ WITHIN IF 32 - THEN ;
@@ -752,7 +761,8 @@ the place of the old.
 MESSAGE  ( a n -- ) show it
 MSG-OFF  ( -- ) take it away (what was under it back)
 
-EVENT    ( -- x ) wait for a key or a click (other tasks run: PAUSE):
+EVENT    ( -- x ) wait for a key or a click (other tasks run: PAUSE;
+         G-TICK runs too, each time round):
          a key as EKEY gives it (a character, K-UP, K-F1, ...), a
          click on a hot area as CLICK + its code; a click elsewhere
          is no event
@@ -972,20 +982,6 @@ CREATE T-BUF 64 ALLOT  VARIABLE T#     // CAPTURE$'s text
     L0 HIS @ IF S"  LISP" P-TYPE THEN ;
 : P-TASKS ( -- )  P-CR P-CR S" TASKS" P-TYPE
     OPERATOR BEGIN DUP P-TASK  LINK HIS @  DUP OPERATOR = UNTIL DROP ;
-: DO-SYSTEM ( -- )
-    0 PANE P-TEXT  S" SYSTEM" HEAD
-    S" PROCESSOR  FLO32, " P-TYPE CPU-HZ 1000000 / P-. S"  MHZ" P-TYPE
-    P-CR S" MEMORY     8 MB" P-TYPE  P-HEAPS
-    P-CR S" SCREEN     640 X 480, 256 COLOURS" P-TYPE
-    P-CR S" NOW        " P-TYPE ['] .NOW CAPTURE DROP
-    P-CR S" UP         " P-TYPE MILLIS @ 1000 / P-. S"  S" P-TYPE
-    P-CR S" CARD       " P-TYPE ['] SD-BLOCKS CATCH IF S" NONE" ELSE
-        ?DUP IF 2048 / P-. S"  MB" ELSE S" NONE" THEN THEN P-TYPE
-    P-TASKS  S" SYSTEM READY" MESSAGE ;
-: DO-FILES ( -- )
-    0 PANE P-TEXT  S" FILES" HEAD
-    ['] DIR CAPTURE ?DUP IF ERR$ MESSAGE THEN ;
-
 // a scan: graphics in a pane
 VARIABLE S-X  VARIABLE S-Y  VARIABLE S-R  VARIABLE S-D  VARIABLE S-C
 : PLOT ( dx dy -- )  S-Y @ + SWAP S-X @ + SWAP S-C @ P! ;
@@ -1010,16 +1006,74 @@ P-HEAPS  the dictionary (free), the FORTH heap (HEAP-STATS: its size,
 P-TASK   ( task -- ) its line: * the running one, its name (TASK-NAME),
          AWAKE or ASLEEP, LISP when it has a Lisp stack (L0)
 P-TASKS  every task of the ring, from OPERATOR
-DO-SYSTEM  the processor, the memory and the heaps, the screen, the
-         date and time, how long it runs, the card, the tasks: pane 0
-DO-FILES   DIR: the current directory, as FILE shows it
-
 The scan draws into a graphics pane: circles (the midpoint
 algorithm, as the demo's), lines, dots.
 PLOT     ( dx dy -- ) a pixel of S-C at S-X + dx, S-Y + dy
 4P       ( x y -- ) its four mirror images
 CIRCLE   ( r c -- ) a circle round S-X S-Y in colour c (palette)
 DOT      ( dx dy c -- ) a dot of 3 x 3 there, colour c (0 .. 7)
+
+@block title="LCARS: system, each second" type=part
+// SYSTEM: the clock, how long it runs and the temperature each second
+VARIABLE SYS-ROW   // the row of NOW in pane 0 (UP, TEMP under it)
+VARIABLE SYS-SCR   // P-SCROLLS then
+VARIABLE SYS-SEC   // the second shown (CLOCK)
+: .TEMP ( -- )   // the DS3231's temperature: 23.25 C, or NONE
+    RTC-FOUND @ 0= IF S" NONE" P-TYPE EXIT THEN
+    ['] RTC-TEMP CATCH IF S" ?" P-TYPE EXIT THEN    // quarters of 1 C
+    DUP 0< IF [CHAR] - P-EMIT NEGATE THEN
+    4 /MOD P-.  [CHAR] . P-EMIT  25 * 0 <# # # #> P-TYPE
+    S"  C" P-TYPE ;
+: P-VALUE ( row -- )   // the row's value blank (from column 11), the
+    11 P-X !  DUP P-Y !                         // cursor there
+    P-COLS @ 11 - 0 MAX 0 ?DO BL P-EMIT LOOP  11 P-X !  P-Y ! ;
+: SYS-VALUES ( row -- )   // NOW, UP, TEMP: their values from row
+    DUP P-VALUE ['] .NOW CAPTURE DROP
+    DUP 1+ P-VALUE  MILLIS @ 1000 / P-. S"  S" P-TYPE
+    2 + P-VALUE .TEMP ;
+: SYS-AT ( -- row )  SYS-ROW @ P-SCROLLS @ SYS-SCR @ - - ;  // now
+: SYS-TICK ( -- )   // G-TICK of SYSTEM: a new second, new values
+    CLOCK @ SYS-SEC @ = IF EXIT THEN  CLOCK @ SYS-SEC !
+    PANE# @ >R  0 PANE  P-X @ >R P-Y @ >R  P-INK @ >R  MINT P-INK!
+    SYS-AT DUP 0< IF DROP 0 G-TICK ! ELSE SYS-VALUES THEN
+    R> P-INK !  R> P-Y !  R> P-X !  R> PANE ;
+: DO-SYSTEM ( -- )
+    0 PANE P-TEXT  S" SYSTEM" HEAD
+    S" PROCESSOR  FLO32, " P-TYPE CPU-HZ 1000000 / P-. S"  MHZ" P-TYPE
+    P-CR S" MEMORY     8 MB" P-TYPE  P-HEAPS
+    P-CR S" SCREEN     640 X 480, 256 COLOURS" P-TYPE
+    P-CR S" NOW" P-TYPE  P-Y @ SYS-ROW !  P-SCROLLS @ SYS-SCR !
+    P-CR S" UP" P-TYPE  P-CR S" TEMP" P-TYPE  SYS-AT SYS-VALUES
+    P-CR S" CARD       " P-TYPE ['] SD-BLOCKS CATCH IF S" NONE" ELSE
+        ?DUP IF 2048 / P-. S"  MB" ELSE S" NONE" THEN THEN P-TYPE
+    P-TASKS  S" SYSTEM READY" MESSAGE
+    CLOCK @ SYS-SEC !  ['] SYS-TICK G-TICK ! ;
+: DO-FILES ( -- )
+    0 PANE P-TEXT  S" FILES" HEAD
+    ['] DIR CAPTURE ?DUP IF ERR$ MESSAGE THEN ;
+@shadow
+SYSTEM's NOW (date and time), UP (seconds since the start) and TEMP
+(the DS3231's temperature) are new each second: G-TICK is SYS-TICK
+while pane 0 shows SYSTEM. The three lines keep their places; only
+their values are written again.
+SYS-ROW  the row of NOW in pane 0; UP and TEMP are the next two
+SYS-SCR  P-SCROLLS when the row was taken: when pane 0 scrolled since
+         (a long list of tasks), the row is that much higher; gone
+         off the top: SYS-TICK stops
+SYS-SEC  the second (CLOCK) the values are of
+.TEMP    ( -- ) RTC-TEMP (quarters of a degree) as 23.25 C, -1.75 C;
+         NONE without a DS3231 (RTC-FOUND), ? when it does not
+         answer. The DS3231 measures it every 64 seconds
+P-VALUE  ( row -- ) the row blank from column 11 (after its label),
+         the cursor there
+SYS-VALUES ( row -- ) NOW, UP and TEMP from row: their values
+SYS-AT   ( -- row ) NOW's row now (SYS-ROW less the scrolls since)
+SYS-TICK ( -- ) when CLOCK has a new second: the values again, in pane
+         0, its cursor, its colour and the pane chosen as before
+DO-SYSTEM  the processor, the memory and the heaps, the screen, the
+         date and time, how long it runs, the temperature, the card,
+         the tasks: pane 0; then SYS-TICK keeps NOW, UP and TEMP new
+DO-FILES   DIR: the current directory, as FILE shows it
 
 @block title="LCARS: scan, main menu" type=part
 : SCAN ( -- )   // the current pane: graphics, a sensor scan
