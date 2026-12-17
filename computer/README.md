@@ -527,6 +527,34 @@ clears SECF before its EOI). FORTH counts the clock's seconds by it (CLOCK-RTC),
 2 ppm and not the 27 MHz crystal's 50. The FORTH words: `../forth/editor.fs`
 (RTC-LOAD, RTC@, RTC!, TIME!, DATE!, .RTC, EEC@, EEC!, ...).
 
+## The PWM module
+
+A PCA9685 module ("16-channel 12-bit PWM/servo driver", PCA9685PW) gives 16 PWM
+outputs, for servos, LEDs or motor drivers. It goes on the real-time clock's I2C bus,
+beside the DS3231: no pins of its own, nothing new in the Verilog. Its six pins (the
+same on both ends of the module) go to the DS3231 module's four-pin end (VCC SDA SCL
+GND, passed through to the board), or to the same holes as the DS3231's:
+
+| module | board | |
+|---|---|---|
+| GND | GND | also the servos' supply's ground: one common ground |
+| OE | not connected | pulled low on the module: the outputs on (high: all off) |
+| SCL | pin 49 | with the DS3231's SCL |
+| SDA | pin 48 | with the DS3231's SDA |
+| VCC | **3V3** (never 5 V: its 10 k pull-ups go to VCC) | the chip's logic only |
+| V+ | not to the board | the servos' power: 5 .. 6 V of its own, at the screw terminal |
+
+Its 10 k pull-ups and the DS3231 module's 4.7 k together make about 3.2 k on SDA and
+SCL: right for 100 and 400 kHz. The servos take their current from V+ only (a servo
+pulls up to an ampere when it starts): never the board's 5 V for more than one small
+servo, or the board resets.
+
+It answers at `$40` (the jumpers A0 .. A5 open; A0 closed `$41`, ... up to `$7F`),
+and to ALL CALL at `$70` until it is set up; the bus's others are `$57` (the EEPROM)
+and `$68` (the DS3231). The FORTH words: `../forth/source/pwm.fb` on the card (blocks
+1900 .., `1900 LOAD`): `PCA-INIT`, `PCA-HZ`, `PWM!`, `DUTY!`, `SERVO`, `SERVO-US`,
+`SWEEP`, `.PCA`, `PCA-OFF`.
+
 ## The fonts
 
 The font RAM holds 8 fonts (`FONT_BITS` = 3 in `computer.v`, 16 KB, 8 block RAMs).

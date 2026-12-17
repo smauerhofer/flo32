@@ -44,7 +44,7 @@ scheme> (map (lambda (n) (bit-count n)) '(7 255 1023))
 | `uart` | The serial port |
 | `sdcard` | The microSD card, with a model of the card |
 | `timer` | Two timers, one for slow and one for fast events |
-| `rtc` | The real-time clock: an I2C master for a DS3231 module (and its EEPROM), the DS3231's 1 Hz |
+| `rtc` | The real-time clock: an I2C master for a DS3231 module (and its EEPROM), the DS3231's 1 Hz; a PCA9685 PWM module (16 servo / LED outputs) on the same bus (`forth/source/pwm.fb`) |
 | `extint` | Four interrupt inputs on the pins of LED0 .. LED3 (edge or level, debounce), lines 7, 9, 11, 13 |
 | `leds` | The board's LEDs, a first test on its own (the computer no longer uses them: their pins are inputs) |
 | `computer` | The whole computer: the top of the design, the address map, the boot loader (`boot.s`) |
@@ -58,6 +58,7 @@ Each folder has its own test benches and Makefile; the bigger ones have their ow
 
 - A Sipeed Tang Nano 20K and a USB-C cable, an HDMI monitor, a microSD card.
 - For the keyboard and mouse: a CH9350 module and a 2.2k / 3.3k divider on its TX (`keyboard/README.md`).
+- Optional: a DS3231 module (the clock), a PCA9685 module and a 5 V supply for servos (`computer/README.md`).
 - The OSS CAD Suite (Yosys, nextpnr, `gowin_pack`, openFPGALoader, Icarus Verilog): https://github.com/YosysHQ/oss-cad-suite-build/releases/latest
 - The .NET 10 SDK for the toolchain, `make` and Python 3.
 
