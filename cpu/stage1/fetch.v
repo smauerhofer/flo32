@@ -30,13 +30,35 @@
 // (line_pf = 1 for that fill). When the PC steps over the end of the IB's line, the
 // IB takes the PB's line at that very edge, so straight-line code runs on without a
 // gap (with no PB yet it takes it a tick later, or fills as before). The PB holds no
-// line of the I/O range (no read there that the program did not ask for) and nothing
-// after a redirect: a redirect empties it, and a prefetch going on at the time is
-// finished (the handshake does not allow giving up) and thrown away. So, as before, a
-// jump or a call to new code reads it again (unless it is in the IB's own line).
-// A demand fill (the PC in neither buffer) empties the PB too.
+// line of the I/O range (no read there that the program did not ask for).
+// A demand fill (the PC in no buffer) empties the PB.
 // PREFETCH = 0 leaves it out: fetch is then as before (one line, the IB), and
 // next_line is the PC's line.
+//
+// (2026-12-17) A redirect no longer empties the PB, and a prefetch going on at the
+// time is kept (before: thrown away): every buffer holds the line of its tag, whatever
+// the PC does, so a jump into the next line is a hit. (Measured: a taken jump cost 7
+// ticks, about 5 of them reading the line again, often after a prefetch that had to
+// finish first.)
+//
+// ---------------------------------------------------------------- the victim line
+// (2026-12-17) VICTIM = 1: a third buffer, the VB, holds the line the IB held before
+// it took its present one (from the PB, a fill or the VB). When the PC is in neither
+// the IB nor the PB but in the VB, the IB and the VB exchange their lines (1 tick, no
+// read); when the PC steps over the end of the IB's line into the VB's line, they
+// exchange at that edge (no gap). So a loop over two lines, and a return into the
+// line of the call just made, read nothing. No prefetch of the next line when the VB
+// holds it. A step over the end of the line takes the PB only when it holds the next
+// line (its tag checked): after an exchange it may hold another. VICTIM = 0 leaves the
+// VB out.
+//
+// ---------------------------------------------------------------- stores into code
+// (2026-12-17) snoop_we, snoop_line: a store the memory takes now (cpu.v: the data
+// port's write, at the tick it ends). A buffer holding that line drops it, and a fill
+// of that line going on is not used (it may have read the line before the store): the
+// next fetch from the line reads it again. So code the program writes (the FORTH
+// compiler, DOES>) is always fetched as written, however long a buffer kept its line.
+// Stores of other bus masters (the blitter) are not seen: they must not write code.
 //
 // next_line is the line fetch will most likely ask for next: the IB's + 1 while the
 // PC is in the IB, else the PC's. The memory bus uses it as its guess for the cache's
@@ -109,13 +131,15 @@
 //
 // Timing: a hit gives one instruction per tick. A miss costs 1 tick to start the fill,
 // the memory's latency, and 1 tick to use the line. Going on into the next line costs
-// nothing if the PB holds it (see the prefetch buffer).
+// nothing if the PB holds it (see the prefetch buffer), and coming back into the line
+// before costs 1 tick (or nothing, stepping into it) if the VB holds it.
 
 module fetch #(
     parameter [31:0] RESET_PC = 32'hF000_0000,    // the mapped block RAM: boot from it
     parameter        PREFETCH = 1,                // the prefetch buffer: 0 = left out (the
                                                   // PB never fills, so synthesis drops it)
-    parameter        PREDICT  = 1                 // UNEXT taken in fetch: 0 = left out
+    parameter        PREDICT  = 1,                // UNEXT taken in fetch: 0 = left out
+    parameter        VICTIM   = 1                 // the victim line (VB): 0 = left out
 ) (
     input  wire         clk,
     input  wire         reset,          // synchronous, active high
@@ -127,6 +151,10 @@ module fetch #(
     input  wire [7:0]   redirect_exc_n,
     input  wire         irq_pending,    // an interrupt is pending (and enabled): take it
     input  wire [7:0]   irq_num,        // its number: INTR irq_num
+
+    // a store the memory takes now: a buffer holding its line drops it (see above)
+    input  wire         snoop_we,
+    input  wire [31:4]  snoop_line,
 
     // to stage 2, decode
     input  wire         stall,          // decode cannot take f_* at the next edge
@@ -149,19 +177,25 @@ module fetch #(
     // the program counter
     output wire [31:0]  pc
 );
-    // ================================================================ the IB, the PB
+    // ================================================================ the IB, the PB, the VB
     reg [127:0] ib_data;
     reg [31:4]  ib_tag;
     reg         ib_valid;
-    reg [127:0] pb_data;                // the prefetch buffer: the line ib_tag + 1
+    reg [127:0] pb_data;                // the prefetch buffer: the line ib_tag + 1, mostly
     reg [31:4]  pb_tag;
     reg         pb_valid;
+    reg [127:0] vb_data;                // the victim buffer: the IB's line before (VICTIM)
+    reg [31:4]  vb_tag;
+    reg         vb_valid;
     reg         line_pf;                // the fill going on is a prefetch (into the PB)
-    reg         pf_kill;                // ... and a redirect came: throw it away
+    reg         line_bad;               // ... a store hit its line meanwhile: not used
 
-    wire        hit    = ib_valid & (ib_tag == pc[31:4]);
-    wire        pb_hit = pb_valid & (pb_tag == pc[31:4]);
+    wire        hit     = ib_valid & (ib_tag == pc[31:4]);
+    wire        pb_hit  = pb_valid & (pb_tag == pc[31:4]);
+    wire        vb_hit  = (VICTIM != 0) & vb_valid & (vb_tag == pc[31:4]);
     wire [31:4] ib_next = ib_tag + 1'b1;
+    wire        pb_next = pb_valid & (pb_tag == ib_next);                   // the PB: the next line
+    wire        vb_next = (VICTIM != 0) & vb_valid & (vb_tag == ib_next);   // the VB: the next line
     wire        io_next = (ib_next[31:16] == 16'hFFFF);  // no prefetch from the I/O range
     assign      next_line = (PREFETCH != 0 && hit) ? ib_next : pc[31:4];
 
@@ -174,56 +208,83 @@ module fetch #(
     // f_* can be loaded when decode takes what is there, or when it is empty
     wire        take   = !stall | !f_valid;
 
-    // the IB takes the PB's line: at the edge where the PC steps into it, or later
+    // the IB takes the PB's line, or exchanges its line with the VB's: at the edge where
+    // the PC steps into that line, or later (the PC in it, not in the IB)
     wire        step_out;                // (below: the PC steps past the IB's line now)
-    wire        swap   = !redirect & ((step_out & pb_valid) | (!hit & pb_hit));
+    wire        fill_done = line_sel & line_ready & !line_pf;    // a demand fill ends
+    wire        pf_done   = line_sel & line_ready &  line_pf;    // a prefetch ends
+    wire        swap   = !redirect & !fill_done & ((step_out & pb_next) | (!hit & pb_hit));
+    wire        xchg   = !redirect & !fill_done & !swap &
+                         ((step_out & vb_next) | (!hit & !pb_hit & vb_hit));
+    wire        to_vb  = (VICTIM != 0) & (fill_done | swap | xchg);   // the IB's line to the VB
+
+    // the tags after this edge: the snoop checks what the buffers will hold
+    wire [31:4] ib_tag_n = fill_done ? line_addr : swap ? pb_tag : xchg ? vb_tag : ib_tag;
+    wire [31:4] pb_tag_n = pf_done ? line_addr : pb_tag;
+    wire [31:4] vb_tag_n = to_vb ? ib_tag : vb_tag;
 
     // ================================================================ the fills
     always @(posedge clk) begin
         if (reset) begin
             ib_valid <= 1'b0;
             pb_valid <= 1'b0;
+            vb_valid <= 1'b0;
             line_sel <= 1'b0;
             line_pf  <= 1'b0;
-            pf_kill  <= 1'b0;
+            line_bad <= 1'b0;
         end else begin
             // ---- the buffers
-            if (line_sel & line_ready & !line_pf) begin   // a demand fill: into the IB
+            if (fill_done) begin                          // a demand fill: into the IB
                 ib_data  <= line_data;
                 ib_tag   <= line_addr;
-                ib_valid <= 1'b1;
+                ib_valid <= !line_bad;
                 pb_valid <= 1'b0;
-            end else if (swap) begin
+            end else if (swap) begin                      // the PB's line into the IB
                 ib_data  <= pb_data;
                 ib_tag   <= pb_tag;
+                ib_valid <= 1'b1;
                 pb_valid <= 1'b0;
+            end else if (xchg) begin                      // the VB's line into the IB
+                ib_data  <= vb_data;
+                ib_tag   <= vb_tag;
+                ib_valid <= 1'b1;
             end
-            if (line_sel & line_ready & line_pf & !pf_kill & !redirect) begin
-                pb_data  <= line_data;                    // a prefetch: into the PB
+            if (to_vb) begin
+                vb_data  <= ib_data;
+                vb_tag   <= ib_tag;
+                vb_valid <= ib_valid;
+            end
+            if (pf_done) begin                            // a prefetch: into the PB (kept
+                pb_data  <= line_data;                    // after a redirect too)
                 pb_tag   <= line_addr;
-                pb_valid <= 1'b1;
+                pb_valid <= !line_bad;
             end
-            if (redirect)
-                pb_valid <= 1'b0;
 
             // ---- the line port
             if (line_sel) begin
-                if (line_ready)
+                if (line_ready) begin
                     line_sel <= 1'b0;
-                if (redirect & line_pf)
-                    pf_kill  <= 1'b1;
+                    line_bad <= 1'b0;
+                end
             end else if (!redirect) begin
-                if (!hit & !pb_hit) begin                 // the PC's line: a demand fill
+                if (!hit & !pb_hit & !vb_hit) begin       // the PC's line: a demand fill
                     line_sel  <= 1'b1;
                     line_pf   <= 1'b0;
-                    pf_kill   <= 1'b0;
                     line_addr <= pc[31:4];
-                end else if (PREFETCH != 0 && hit & !pb_valid & !io_next) begin   // prefetch
-                    line_sel  <= 1'b1;
+                end else if (PREFETCH != 0 && hit & !pb_valid & !vb_next & !io_next) begin
+                    line_sel  <= 1'b1;                    // prefetch
                     line_pf   <= 1'b1;
-                    pf_kill   <= 1'b0;
                     line_addr <= ib_next;
                 end
+            end
+
+            // ---- a store into a line held here drops it (last: it wins)
+            if (snoop_we) begin
+                if (ib_tag_n == snoop_line) ib_valid <= 1'b0;
+                if (pb_tag_n == snoop_line) pb_valid <= 1'b0;
+                if (vb_tag_n == snoop_line) vb_valid <= 1'b0;
+                if (line_sel & !line_ready & (line_addr == snoop_line))
+                    line_bad <= 1'b1;
             end
         end
     end

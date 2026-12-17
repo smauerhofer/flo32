@@ -189,14 +189,34 @@ The block RAM's base and size are parameters of `stage4/membus.v`.
   When the PC steps over the end of the IB's line, the IB takes the PB's line at that
   very edge: straight-line code goes from line to line without a gap (before: about
   3 ticks for a cache hit, more for a miss or a busy bus). No prefetch from the I/O
-  range; a redirect empties the PB (a prefetch under way is finished and thrown
-  away), so a jump to new code reads it again as before. `next_line` (the IB's + 1
+  range. Since 2026-12-17 a redirect keeps the PB (and a prefetch under way): every
+  buffer holds the line of its tag, so a jump into the next line is a hit (before: a
+  redirect emptied it, and a prefetch under way was finished and thrown away). A step
+  over the end of the line takes the PB only when its tag is the next line's.
+  `next_line` (the IB's + 1
   while the PC is in the IB, else the PC's) is the bus's guess of fetch's next line
   for the cache's early tag (`cpu.v` `line_next`, `membus.v` `f_next_addr`).
   Prefetches use the bus while stage 4 does not; an access under way is not broken
   off, so a load that comes during a prefetch waits for it.
   `PREFETCH` = 0 leaves the PB out (`computer.v`: 0 since 2026-12-15, the chip is
   full; see Timing).
+- **The victim line** (VB, 2026-12-17; `VICTIM` = 1, `computer.v` and `cpu.v`
+  parameters): a third 16-byte buffer holds the line the IB held before its present
+  one (from a fill, the PB or the VB). When the PC is in neither the IB nor the PB but
+  in the VB, the two exchange their lines in 1 tick, with no read; when the PC steps
+  over the end of the IB's line into the VB's line, they exchange at that edge. No
+  prefetch of the next line when the VB holds it. So a loop over two lines and a
+  return into the line of the call just made read nothing. Measured before (FORTH,
+  the performance counters): a taken jump cost about 7 ticks, 5 of them reading the
+  line again (`DO LOOP`: 14 ticks a round, 7 EMPTY); `stage1/fetch_tb.v` phase 3, a
+  loop of 5 instructions over 2 lines: 23.5 ticks a round and 3 line reads with
+  `VICTIM` = 0, 7.0 ticks and no read with 1. About 128 DFF and 300 LUT (estimated).
+- **The store snoop** (2026-12-17): a store the data port ends (`data_sel & data_we &
+  data_ready`, through a register in `cpu.v`: a tick late) drops a line of the IB, PB
+  or VB that holds its address, and a fill of that line under way is not used
+  (`line_bad`). So code the program writes (the FORTH compiler, `DOES>`) is fetched
+  as written however long a buffer kept its line. The blitter's writes are not seen:
+  it must not write code.
 - **UNEXT predicted** (2026-12-16): an UNEXT (0x48, byte 1 bits 7..4 = 0) is taken as a
   jump in fetch: as it goes into `f_*` the PC becomes its target in the same line,
   `{PC[31:4], byte 1 bits 3..0}`, and `f_pred` = 1 goes with it to decode and execute

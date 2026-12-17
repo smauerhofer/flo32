@@ -12,7 +12,8 @@
 //
 //   line_*   fetch reads 16-byte lines of code (line_next: the one it will most likely
 //            read next, a guess for the cache's early tag; fetch prefetches the line
-//            after the one it runs in, stage1/fetch.v)
+//            after the one it runs in, and keeps the line before, stage1/fetch.v);
+//            a store the data port ends drops that line in fetch (the store snoop)
 //   data_*   memory access reads and writes bytes, halfwords and words (memsys's d_*)
 //
 // and the interrupt request: irq = 1 while a device wants an interrupt, irq_num its
@@ -29,7 +30,8 @@
 module cpu #(
     parameter [31:0] RESET_PC  = 32'hF000_0000,
     parameter [31:0] VEC_RESET = RESET_PC,
-    parameter        PREFETCH  = 1          // fetch's prefetch buffer: 0 = left out
+    parameter        PREFETCH  = 1,         // fetch's prefetch buffer: 0 = left out
+    parameter        VICTIM    = 1          // fetch's victim line (the line before): 0 = left out
 ) (
     input  wire         clk,
     input  wire         reset,          // synchronous, active high
@@ -91,10 +93,22 @@ module cpu #(
     wire [31:0]  redirect_pc;
     wire [7:0]   redirect_exc_n;
 
-    fetch #(.RESET_PC(RESET_PC), .PREFETCH(PREFETCH)) fe (
+    // the store snoop: a write the cache took (the data port's handshake ended), a tick
+    // late through a register (timing); fetch drops a line of code it holds that the
+    // store changed. A tick late is safe: fetch checks what its buffers hold after that
+    // edge, and a fill still going on is marked not to be used.
+    reg         snoop_we;
+    reg  [31:4] snoop_line;
+    always @(posedge clk) begin
+        snoop_we   <= !reset & data_sel & data_we & data_ready;
+        snoop_line <= data_addr[31:4];
+    end
+
+    fetch #(.RESET_PC(RESET_PC), .PREFETCH(PREFETCH), .VICTIM(VICTIM)) fe (
         .clk(clk), .reset(reset),
         .redirect(redirect), .redirect_pc(redirect_pc),
         .redirect_exc(redirect_exc), .redirect_exc_n(redirect_exc_n),
+        .snoop_we(snoop_we), .snoop_line(snoop_line),
         .irq_pending(irq_pending), .irq_num(irq_pnum),
         .stall(stall), .f_valid(f_valid), .f_pc(f_pc), .f_instr(f_instr), .f_len(f_len),
         .f_inject(f_inject), .f_pred(f_pred), .f_next_instr(f_next_instr), .f_load(f_load),

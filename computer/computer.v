@@ -64,9 +64,11 @@ module computer #(
     parameter        ETH_SLOTS    = 3,             // Ethernet: 2 ** 3 receive slots of 2 KB
     parameter        PERF         = 1,             // the performance counters (iodec.v): 1 = in (the default since 2026-12-16), 0 = left out
     parameter        BLIT         = 1,             // the blitter (../display/blitter.v): 0 = left out
-    parameter        PREFETCH     = 1              // fetch's prefetch buffer (../cpu/stage1/fetch.v):
+    parameter        PREFETCH     = 1,             // fetch's prefetch buffer (../cpu/stage1/fetch.v):
                                                    // 0 = left out (about 290 LUT; it did not place
                                                    // until three queues went into block RAMs, 2026-12-15)
+    parameter        VICTIM       = 1              // fetch's victim line, the line before (2026-12-17):
+                                                   // 0 = left out (if the chip does not place)
 ) (
     input  wire        clk,
     input  wire        pixel_clk,
@@ -142,7 +144,8 @@ module computer #(
     wire [8:0]   perf;              // the processor's events, for the counters (in iodec.v)
     wire         data_next;         // the next load or store (a guess, for the cache)
     wire [31:0]  data_next_addr;
-    cpu #(.RESET_PC(32'hF000_0000), .VEC_RESET(32'hF000_0000), .PREFETCH(PREFETCH)) processor (
+    cpu #(.RESET_PC(32'hF000_0000), .VEC_RESET(32'hF000_0000), .PREFETCH(PREFETCH),
+         .VICTIM(VICTIM)) processor (
         .clk(clk), .reset(reset), .irq(irq), .irq_num(irq_num), .irq_live(irq_live),
         .irq_ack(irq_ack), .irq_ack_num(irq_ack_num),
         .line_sel(line_sel), .line_addr(line_addr), .line_data(line_data),
