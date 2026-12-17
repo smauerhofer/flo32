@@ -329,7 +329,7 @@ module fetch_tb;
         wait (rounds >= 108); f1 = fills;
         $display("phase 3: a loop of %0d instructions over 2 lines: %0d line reads in 100 rounds, %0.1f ticks a round",
                  loop_end - loop_start, f1 - f0, (ticks - t0) / 100.0);
-        if (dut.VICTIM != 0 && f1 - f0 > 2) begin
+        if (f1 - f0 > 2) begin
             errors = errors + 1;
             $display("the loop reads its lines again");
         end

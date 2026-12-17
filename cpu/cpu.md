@@ -183,42 +183,36 @@ The block RAM's base and size are parameters of `stage4/membus.v`.
 - **Exceptions:** a redirect with `redirect_exc` = 1 (decode, for an undefined opcode:
   to the opcode's own address) makes the next instruction into `f_*` `EXC
   redirect_exc_n` (before any interrupt), with `f_pc` = the failing instruction.
-- Loads a whole cache line into a 16-byte instruction buffer (IB).
-- **The prefetch buffer** (PB, 2026-12-15): while the PC is in the IB's line and the
-  line port is free, fetch reads the next line (IB + 1) into a second 16-byte buffer.
-  When the PC steps over the end of the IB's line, the IB takes the PB's line at that
-  very edge: straight-line code goes from line to line without a gap (before: about
-  3 ticks for a cache hit, more for a miss or a busy bus). No prefetch from the I/O
-  range. Since 2026-12-17 a redirect keeps the PB (and a prefetch under way): every
-  buffer holds the line of its tag, so a jump into the next line is a hit (before: a
-  redirect emptied it, and a prefetch under way was finished and thrown away). A step
-  over the end of the line takes the PB only when its tag is the next line's.
-  `next_line` (the IB's + 1
-  while the PC is in the IB, else the PC's) is the bus's guess of fetch's next line
-  for the cache's early tag (`cpu.v` `line_next`, `membus.v` `f_next_addr`).
-  Prefetches use the bus while stage 4 does not; an access under way is not broken
-  off, so a load that comes during a prefetch waits for it.
-  `PREFETCH` = 0 leaves the PB out (`computer.v`: 0 since 2026-12-15, the chip is
-  full; see Timing).
-- **The victim line** (VB, 2026-12-17; `VICTIM` = 1, `computer.v` and `cpu.v`
-  parameters): a third 16-byte buffer holds the line the IB held before its present
-  one (from a fill, the PB or the VB). When the PC is in neither the IB nor the PB but
-  in the VB, the two exchange their lines in 1 tick, with no read; when the PC steps
-  over the end of the IB's line into the VB's line, they exchange at that edge. No
-  prefetch of the next line when the VB holds it. So a loop over two lines and a
-  return into the line of the call just made read nothing. Measured before (FORTH,
-  the performance counters): a taken jump cost about 7 ticks, 5 of them reading the
-  line again (`DO LOOP`: 14 ticks a round, 7 EMPTY); `stage1/fetch_tb.v` phase 3, a
-  loop of 5 instructions over 2 lines: 23.5 ticks a round and 3 line reads with
-  `VICTIM` = 0, 7.0 ticks and no read with 1. Cost: about 190 DFF and 500 LUT; with it
-  the computer did not place (LUT4 84 %, 2026-12-17), so `computer.v` has `VICTIM` = 0
-  for now (the kept PB and the store snoop stay).
+- **The line store** (2026-12-17): fetch keeps 4 lines of 16 bytes, direct mapped (a
+  line goes into slot `line[5:4]`), the data and the tags in LUT RAM (RAM16SDP4), the
+  valid bits in registers. It hands decode an instruction whenever the PC's line is
+  there: after a step into the next line and after a jump alike, with nothing moved
+  between buffers. While the PC's line is there and the line port is free, it reads
+  the next line into its slot unless it is there (the prefetch, `PREFETCH` = 1; never
+  from the I/O range); when the PC's line is not there, it reads that (a demand fill).
+  A fill under way is always finished, and its line kept. So a loop of up to 4 lines,
+  a call and its return, and a jump into the next line read nothing once their lines
+  are in: a taken jump costs only its redirect.
+  - Before: one line (the IB) and, from 2026-12-15, the next line (the PB) in
+    registers; a redirect emptied the PB, so every jump to another line read it again.
+    Measured then (FORTH, the performance counters): a taken jump cost about 7 ticks,
+    5 of them reading the line (`DO LOOP`: 14 ticks a round, 7 EMPTY). A first try on
+    2026-12-17 with a third register line (a victim buffer) did not place (LUT4 84 %).
+  - `stage1/fetch_tb.v` phase 3, a loop of 5 instructions over 2 lines: 23.5 ticks a
+    round before, 6.0 now, with no line read; phase 1 (straight code): 0.78
+    instructions a tick (0.72 before).
+  - Size (yosys 0.33, fetch alone): 638 LUT, 148 DFF, 53 RAM16SDP4 (before: 746 LUT,
+    457 DFF). The instruction window is read through the LUT RAM's read port now.
+  `next_line` (the PC's + 1 while its line is there, else the PC's) is the bus's guess
+  of fetch's next line for the cache's early tag (`cpu.v` `line_next`, `membus.v`
+  `f_next_addr`). Fills use the bus while stage 4 does not; an access under way is not
+  broken off, so a load that comes during a prefetch waits for it.
 - **The store snoop** (2026-12-17): a store the data port ends (`data_sel & data_we &
-  data_ready`, through a register in `cpu.v`: a tick late) drops a line of the IB, PB
-  or VB that holds its address, and a fill of that line under way is not used
-  (`line_bad`). So code the program writes (the FORTH compiler, `DOES>`) is fetched
-  as written however long a buffer kept its line. The blitter's writes are not seen:
-  it must not write code.
+  data_ready`, through a register in `cpu.v`: a tick late) drops the line it changes
+  from the line store, and a fill of that line under way is not used (`line_bad`). So
+  code the program writes (the FORTH compiler, `DOES>`, the boot loader) is fetched as
+  written however long a slot kept its line. The blitter's writes are not seen: it
+  must not write code.
 - **UNEXT predicted** (2026-12-16): an UNEXT (0x48, byte 1 bits 7..4 = 0) is taken as a
   jump in fetch: as it goes into `f_*` the PC becomes its target in the same line,
   `{PC[31:4], byte 1 bits 3..0}`, and `f_pred` = 1 goes with it to decode and execute
@@ -232,11 +226,11 @@ The block RAM's base and size are parameters of `stage4/membus.v`.
   7 ticks a pass before, 2 of them EMPTY. Size: fetch about 86 LUTs more (yosys 0.33).
 - **SKIP** (2026-12-16): a SKIP (0x3C) going into `f_*` loads the PC with the next
   line's start, `{PC[31:4] + 1, 4'h0}`, instead of PC + 1, and counts as stepping out of
-  the line (`step_out`), so the IB takes the PB's line at that edge. It goes on to decode
+  the line (`step_out`): the next line is read where it is (the line store). It goes on to decode
   as a NOP (`decoder.v`: 0x3C defined, no action). Not a redirect: nothing is thrown away.
   Line padding (assemblers, FORTH compiler) costs 1 tick instead of one per byte.
 - Gives decode `f_pc`, `f_instr` (4 bytes from the PC, 0 past the end of the line)
-  and `f_len`, one instruction per tick while the PC stays in the IB's line.
+  and `f_len`, one instruction per tick while the PC's line is in the line store.
 - `stall` from decode holds the outputs; `redirect`/`redirect_pc` from a later stage
   moves the PC and throws away the instruction in the outputs.
 - Line port: `line_sel`, `line_addr[31:4]` held until `line_ready`; `line_data` is

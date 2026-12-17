@@ -12,7 +12,7 @@
 //
 //   line_*   fetch reads 16-byte lines of code (line_next: the one it will most likely
 //            read next, a guess for the cache's early tag; fetch prefetches the line
-//            after the one it runs in, and keeps the line before, stage1/fetch.v);
+//            after the one it runs in, and keeps 4 lines, stage1/fetch.v);
 //            a store the data port ends drops that line in fetch (the store snoop)
 //   data_*   memory access reads and writes bytes, halfwords and words (memsys's d_*)
 //
@@ -30,8 +30,7 @@
 module cpu #(
     parameter [31:0] RESET_PC  = 32'hF000_0000,
     parameter [31:0] VEC_RESET = RESET_PC,
-    parameter        PREFETCH  = 1,         // fetch's prefetch buffer: 0 = left out
-    parameter        VICTIM    = 1          // fetch's victim line (the line before): 0 = left out
+    parameter        PREFETCH  = 1          // fetch's prefetch of the next line: 0 = left out
 ) (
     input  wire         clk,
     input  wire         reset,          // synchronous, active high
@@ -104,7 +103,7 @@ module cpu #(
         snoop_line <= data_addr[31:4];
     end
 
-    fetch #(.RESET_PC(RESET_PC), .PREFETCH(PREFETCH), .VICTIM(VICTIM)) fe (
+    fetch #(.RESET_PC(RESET_PC), .PREFETCH(PREFETCH)) fe (
         .clk(clk), .reset(reset),
         .redirect(redirect), .redirect_pc(redirect_pc),
         .redirect_exc(redirect_exc), .redirect_exc_n(redirect_exc_n),

@@ -38,6 +38,7 @@ module loop_tb;
         .clk(clk), .reset(reset),
         .redirect(redirect), .redirect_pc(redirect_pc),
         .redirect_exc(redirect_exc), .redirect_exc_n(redirect_exc_n),
+        .snoop_we(1'b0), .snoop_line(28'h0),       // no stores into code here
         .irq_pending(1'b0), .irq_num(8'h0),
         .stall(stall), .f_valid(f_valid), .f_pc(f_pc), .f_instr(f_instr), .f_len(f_len),
         .f_inject(f_inject), .f_pred(f_pred), .f_next_instr(f_next_instr), .f_load(f_load),

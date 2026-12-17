@@ -55,6 +55,7 @@ module sequencer_tb;
         .clk(clk), .reset(reset),
         .redirect(redirect), .redirect_pc(redirect_pc),
         .redirect_exc(1'b0), .redirect_exc_n(8'h0),
+        .snoop_we(1'b0), .snoop_line(28'h0),       // no stores into code here
         .irq_pending(irq_pending), .irq_num(8'h10),
         .stall(stall), .f_valid(f_valid), .f_pc(f_pc), .f_instr(f_instr), .f_len(f_len),
         .f_inject(f_inject), .f_pred(f_pred), .f_next_instr(), .f_load(),
