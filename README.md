@@ -50,7 +50,7 @@ scheme> (map (lambda (n) (bit-count n)) '(7 255 1023))
 | `computer` | The whole computer: the top of the design, the address map, the boot loader (`boot.s`) |
 | `forth` | The FORTH kernel: subroutine threaded with inlining, tasks, 4 KB blocks on the SD card, an assembler (`CODE ... END-CODE`, `forth/assembler.md`); apps on the card, among them a Scheme (`forth/lisp.md`) |
 | `toolchain` | Assembler, librarian, linker and boot image maker in C# (.NET 10, Visual Studio 2026) |
-| `docs` | Background notes, not used by the build: OKAD, Chuck Moore's chip design tools, and the F18A core (`docs/okad-notes.md`) |
+| `docs` | How to put the bitstream and the kernel onto the board (flash, SD card) and take them off again (`docs/boot-images.md`); background notes, not used by the build: OKAD, Chuck Moore's chip design tools, and the F18A core (`docs/okad-notes.md`) |
 
 Each folder has its own test benches and Makefile; the bigger ones have their own README.
 
@@ -73,6 +73,8 @@ cd computer && make test                 # the whole computer in simulation
 make flash                               # the bitstream into the board
 cd ../forth && make boot-serial PORT=COM4   # boot FORTH over the serial port and talk to it
 ```
+
+To make them stay (the flash, the SD card) and to undo that: `docs/boot-images.md`.
 
 ## How it is written
 
