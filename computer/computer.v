@@ -67,8 +67,9 @@ module computer #(
     parameter        PREFETCH     = 1,             // fetch's prefetch buffer (../cpu/stage1/fetch.v):
                                                    // 0 = left out (about 290 LUT; it did not place
                                                    // until three queues went into block RAMs, 2026-12-15)
-    parameter        VICTIM       = 1              // fetch's victim line, the line before (2026-12-17):
-                                                   // 0 = left out (if the chip does not place)
+    parameter        VICTIM       = 0              // fetch's victim line, the line before (2026-12-17):
+                                                   // 1 = in: did not place (LUT4 84 %, +500 LUTs:
+                                                   // the 128-bit buffer and its multiplexer)
 ) (
     input  wire        clk,
     input  wire        pixel_clk,

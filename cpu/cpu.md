@@ -210,7 +210,9 @@ The block RAM's base and size are parameters of `stage4/membus.v`.
   the performance counters): a taken jump cost about 7 ticks, 5 of them reading the
   line again (`DO LOOP`: 14 ticks a round, 7 EMPTY); `stage1/fetch_tb.v` phase 3, a
   loop of 5 instructions over 2 lines: 23.5 ticks a round and 3 line reads with
-  `VICTIM` = 0, 7.0 ticks and no read with 1. About 128 DFF and 300 LUT (estimated).
+  `VICTIM` = 0, 7.0 ticks and no read with 1. Cost: about 190 DFF and 500 LUT; with it
+  the computer did not place (LUT4 84 %, 2026-12-17), so `computer.v` has `VICTIM` = 0
+  for now (the kept PB and the store snoop stay).
 - **The store snoop** (2026-12-17): a store the data port ends (`data_sel & data_we &
   data_ready`, through a register in `cpu.v`: a tick late) drops a line of the IB, PB
   or VB that holds its address, and a fill of that line under way is not used
