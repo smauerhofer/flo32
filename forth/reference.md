@@ -1,6 +1,6 @@
 # flo32 FORTH word reference
 
-Every word, 1155 in all, by vocabulary: FORTH (372), ASSEMBLER (312), COMPUTER (259), EDITOR (102), FILE (73), ROOT (11), SYSTEM (26).
+Every word, 1156 in all, by vocabulary: FORTH (372), ASSEMBLER (312), COMPUTER (259), EDITOR (102), FILE (73), ROOT (11), SYSTEM (27).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `wordlists.fs`, `asm.fs`, `editor.fs` and `source/file.fb`
@@ -1190,7 +1190,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## SYSTEM
 
-26 words.
+27 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -1217,6 +1217,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `HEAP-SIZE` | `( b -- u )` | F | the size of block b, its header too |
 | `HEAP-SPLIT` | `( b n -- )` | F | block b (n or more bytes) keeps n bytes, free; the rest after it becomes a free block (when it is 16 bytes or more) |
 | `HEAP-USED?` | `( b -- f )` | F | block b is in use |
+| `INLINE-MAX` | `( -- a )` |  | Variable: ; marks a colon word of at most so many bytes of code to be inlined: its callers get a copy of it, no call (15 at COLD, the most; 0: none). Only words with no call, no jump, no loop and nothing on the return stack. It counts for the words compiled from then on. |
 | `LISP-HEAP` | `( -- a )` |  | Variable: the Lisp heap's start, the FORTH heap's end (LISP-LIMIT! moves it); it ends at $770000. |
 | `LISP-LIMIT!` | `( a -- )` |  | Move the end of the FORTH heap and the start of the Lisp heap (CONS: L, HLIM; Scheme's two spaces, which take it in halves) to a: on a 16-byte line, FORTH-HEAP @ .. $770000 (else THROW -24); only while both heaps are empty (else THROW -279, -274): for the startup block. COLD sets the build's split back ($570000: 3.5 MB FORTH heap, 2 MB Lisp heap). |
 | `VOC-LINK` | `( -- a )` | F | the newest vocabulary's body (0: none); each body links to the one before |

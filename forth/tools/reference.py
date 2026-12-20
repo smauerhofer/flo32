@@ -135,6 +135,7 @@ KERNEL = {
 "CLOCK":("-- a","Variable: the time of day, the seconds since midnight (0 .. 86399); 0 at COLD."),
 "CLOCK-RTC":("-- a","Variable: 0, the clock counts a second each VSYNC-RATE jiffies; else the real-time clock's I2C bus (I2C-IO): a second at each tick of the DS3231's SQW (its interrupt, vector 31). RTC-LOAD sets it."),
 "CONTEXT":("-- a","User variable: the search order, 8 cells; CONTEXT @ is searched first (GET-ORDER, SET-ORDER)."),
+"INLINE-MAX":("-- a","Variable: ; marks a colon word of at most so many bytes of code to be inlined: its callers get a copy of it, no call (15 at COLD, the most; 0: none). Only words with no call, no jump, no loop and nothing on the return stack. It counts for the words compiled from then on."),
 "#ORDER":("-- a","User variable: how many word lists of CONTEXT are searched (1 .. 8)."),
 "CURRENT":("-- a","User variable: the word list new definitions go into (GET-CURRENT, SET-CURRENT)."),
 "DICT-LIMIT!":("a --","Move the end of the dictionary and the start of the FORTH heap (ALLOCATE) to a: on a 16-byte line, HERE .. LISP-HEAP @ (else THROW -24); only while the FORTH heap is empty (else THROW -279). The Lisp heap stays. COLD sets the build's split back ($200000)."),
