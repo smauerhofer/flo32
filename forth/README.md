@@ -148,6 +148,8 @@ pins are the interrupt inputs).
   FORTH reads more lines until the `*/` comes. (`\` is `//` here.)
 - **Numbers**: in `BASE`, with `$` (hex), `#` (decimal), `%` (binary) in front, `-`,
   or `'c'` for a character. Division is symmetric (`/MOD`, `SM/REM`); `FM/MOD` floors.
+  `/`, `MOD` and `/MOD` divide directly, 33 `DIVS` in a row; the words on doubles go
+  through `udiv`, so use the single ones where the number fits a cell.
 
 ## The words
 

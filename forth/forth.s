@@ -148,6 +148,19 @@ hxt:
         .asciiz zs
 .endmacro
 
+; r0 / r2 (32 bits, unsigned, r2 not 0): T = the remainder, TMPL = the quotient, S = r2;
+; the flags change. A tick a step (/MOD, /, MOD; udiv has its own, with a high word).
+.macro DIV33
+        MOV2    TMPL, r0
+        MOV2    S, r2
+        MOVI2   T, 0
+        MOVI2   ST, 0                   ; C = 0
+        .rept   33
+        DIVS
+        .endr
+        RORC                            ; {C, T} >> 1
+.endmacro
+
 F_IC        = F_IMMEDIATE + F_COMPILE
 KBD_KEYS    = $39               ; the keyboard's table: key codes 0 .. $38
 OP_SKIP     = $3C               ; SKIP: the compiler's padding to the next line
@@ -1738,7 +1751,7 @@ ztype:  DUP
 ; udiv: {r1, r0} / r2 (64 / 32 bits, unsigned, r2 not 0): r1, r0 the quotient, r3 the
 ; remainder. Uses r4, r10, r11, TMPL, the flags; T and S kept.
 ; The high word is divided on its own only when it is not below r2 (@big): for a single
-; number (/, MOD, /MOD) it is 0, and for most doubles below r2; then the quotient's high
+; number (#, SM/REM after S>D) it is 0, and for most doubles below r2; then the quotient's high
 ; word is 0 and the high word is the remainder so far. The low word: 33 DIVS in a row, a
 ; tick each, no loop (2026-12-20; before: two loops of DIVS NEXT, 4 ticks a step, 264).
 udiv:   MOV2    r10, T
@@ -3565,21 +3578,56 @@ t_ploop_end:
         DEC
         ADD2    S, r12
 @r:     RET
+; /MOD, / and MOD divide a single number themselves (2026-12-20; before, they made a
+; double of it and went through SM/REM and udiv): |n1| / |n2| with 33 DIVS, then the
+; signs: the remainder's is n1's, the quotient's n1's xor n2's. The common case, nothing
+; negative, runs straight through, with no jump. Use r0, r2, r5, r6, TMPL, the flags.
         HEAD    w_slashmod, w_fmmod, "/MOD", 4, 0, 0
-        MOVR    r8, T                   ; ( n1 n2 -- rem quot )
-        DROP
-        DUP
-        ASRI    31
-        DUP
-        MOVR    T, r8
-        B       A, w_smrem
+        CMPI2   T, 0                    ; ( n1 n2 -- rem quot )
+        B       EQ, divzero
+        MOV2    r5, S                   ; the remainder's sign
+        XOR3    r6, S, T                ; the quotient's
+        ABS     r0, S
+        ABS     r2, T
+        DIV33
+        MOV2    S, T
+        MOV2    T, TMPL
+        CMPI2   r6, 0
+        B       LT, @nq
+@q:     CMPI2   r5, 0
+        B       LT, @nr
+        RET
+@nq:    NEG
+        B       A, @q
+@nr:    MOVI2   r0, 0
+        SUB3    S, r0, S
+        RET
         HEAD    w_slash, w_slashmod, "/", 1, 0, 0
-        CALL    w_slashmod
+        CMPI2   T, 0                    ; ( n1 n2 -- quot )
+        B       EQ, divzero
+        XOR3    r6, S, T
+        ABS     r0, S
+        ABS     r2, T
+        DIV33
+        MOV2    T, TMPL
         NIP
+        CMPI2   r6, 0
+        B       LT, @nq
+        RET
+@nq:    NEG
         RET
         HEAD    w_mod, w_slash, "MOD", 3, 0, 0
-        CALL    w_slashmod
-        DROP
+        CMPI2   T, 0                    ; ( n1 n2 -- rem )
+        B       EQ, divzero
+        MOV2    r5, S
+        ABS     r0, S
+        ABS     r2, T
+        DIV33
+        NIP
+        CMPI2   r5, 0
+        B       LT, @nr
+        RET
+@nr:    NEG
         RET
         HEAD    w_ssmod, w_mod, "*/MOD", 5, 0, 0
         PUSH                            ; ( n1 n2 n3 -- rem quot ), n1 * n2 in 64 bits
