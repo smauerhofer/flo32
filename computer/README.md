@@ -79,7 +79,9 @@ The SDRAM gets the inverted clock, its data taken 2 1/2 ticks after the READ (RD
 RD_NEG 1): at 42 MHz the data was there from about 12 ns after the SDRAM's edge (2 ticks
 flickered, 3 came a word late), which puts 2 1/2 ticks at 63 MHz (39.7 ns) inside its
 window too, on paper. If the SDRAM read wrong there, it would need its own clock
-shifted in phase (`EXT_CLK` in `../cache/sdram.v`, the free rPLL).
+shifted in phase (`EXT_CLK` in `../cache/sdram.v`, the free rPLL). `../sdramtest` tries
+this at 126 MHz, with the controller's option `IOREG` (registers in the pins' I/O cells),
+which is off here.
 
 The I/O decoder takes the request into registers first (`iodec.v`): an I/O access takes
 a tick more than before 2026-12-12 (the board's registers 3 ticks from the request to

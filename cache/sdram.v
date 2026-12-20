@@ -85,6 +85,15 @@
 // (the simulation's model of the SDRAM gives its data 1 ns after its edge, and so
 // cannot tell a good phase from a bad one).
 //
+// For 126 MHz set IOREG = 1 as well (2026-12-20, see ../sdramtest): every pin then has its
+// registers in its own I/O cell, ODDR on the way out (the same bit on both edges, the
+// direction through TX) and IDDR on the way in. Without them the registers are anywhere
+// in the chip, up to 80 tiles from their pins, each pin with another delay that no tool
+// checks: at 42 MHz that does not matter, at 126 MHz it ate the window. They cost a few
+// ticks each way, so RD_LAT is larger: to be found on the board. (nextpnr's options
+// ireg_in_iob, oreg_in_iob, ioreg_in_iob are no way to do this: gowin_pack 0.32 does not
+// write these registers into the bitstream, the pin gets the register's input.)
+//
 // ---------------------------------------------------------------- reset
 // reset (synchronous, active high) starts the power-up sequence: 200 us of NOPs,
 // PRECHARGE ALL, 8 AUTO REFRESH, LOAD MODE REGISTER (burst of 4, sequential,
@@ -96,8 +105,9 @@ module sdram #(
     parameter RD_LAT     = CAS + 1,    // ticks from READ out to the first word sampled
     parameter REFRESH_NS = 7800,       // one AUTO REFRESH this often
     parameter EXT_CLK    = 0,          // 1: the SDRAM's clock is clk_sdram, not ~clk
-    parameter RD_NEG     = 0           // 1: read data taken at the falling edge of clk,
+    parameter RD_NEG     = 0,          // 1: read data taken at the falling edge of clk,
                                        // half a tick before RD_LAT's rising edge
+    parameter IOREG      = 0           // 1: a register in every pin's I/O cell (see above)
 ) (
     input  wire         clk,
     input  wire         clk_sdram,     // used only with EXT_CLK = 1
@@ -133,14 +143,14 @@ module sdram #(
 
     // The SDRAM (the names of the chip's internal pins)
     output wire         O_sdram_clk,
-    output reg          O_sdram_cke,
+    output wire         O_sdram_cke,
     output wire         O_sdram_cs_n,
     output wire         O_sdram_ras_n,
     output wire         O_sdram_cas_n,
     output wire         O_sdram_wen_n,
-    output reg  [3:0]   O_sdram_dqm,
-    output reg  [10:0]  O_sdram_addr,
-    output reg  [1:0]   O_sdram_ba,
+    output wire [3:0]   O_sdram_dqm,
+    output wire [10:0]  O_sdram_addr,
+    output wire [1:0]   O_sdram_ba,
     inout  wire [31:0]  IO_sdram_dq
 );
     // ================================================================ timing
@@ -181,24 +191,88 @@ module sdram #(
     localparam [3:0] CMD_REFRESH   = 4'b0001;
     localparam [3:0] CMD_MODE      = 4'b0000;
 
-    reg [3:0] cmd;
-    assign {O_sdram_cs_n, O_sdram_ras_n, O_sdram_cas_n, O_sdram_wen_n} = cmd;
+    // What goes to the pins, as the machine sets it (IOREG = 1: through the I/O cells).
+    reg [3:0]  cmd;
+    reg        cke;
+    reg [3:0]  dqm;
+    reg [10:0] a;
+    reg [1:0]  ba;
     assign O_sdram_clk = EXT_CLK ? clk_sdram : ~clk;
 
     reg [31:0] dq_out;
     reg        dq_oe;
     wire [31:0] dq_in;                 // what the SDRAM drives
+    wire [31:0] dq_pin;                // what goes out, and for each pin
+    wire [31:0] dq_oen;                // 1: do not drive it
+    wire [31:0] dq_q0, dq_q1;          // IOREG = 1: dq_in at the rising / falling edge
+
+    generate
+        if (IOREG) begin : pins
+            // the outputs: 4 + 1 + 4 + 11 + 2 = 22
+            wire [21:0] p_d = {cmd, cke, dqm, a, ba};
+            wire [21:0] p_q;
+            assign {O_sdram_cs_n, O_sdram_ras_n, O_sdram_cas_n, O_sdram_wen_n,
+                    O_sdram_cke, O_sdram_dqm, O_sdram_addr, O_sdram_ba} = p_q;
+            genvar r;
+`ifdef SYNTHESIS
+            for (r = 0; r < 22; r = r + 1) begin : one
+                ODDR o (.CLK(clk), .D0(p_d[r]), .D1(p_d[r]), .TX(1'b0), .Q0(p_q[r]), .Q1());
+            end
+            // The direction (TX) passes the I/O cell 2 ticks faster than the data: found on
+            // the board, where the last 2 of the 4 words written were not driven any more.
+            // So it waits here 2 ticks; and it is on for a tick more on both sides, which
+            // costs nothing: the SDRAM does not drive the pins around a write.
+            reg [1:0] oe_d = 2'b00;
+            reg       oen  = 1'b1;
+            always @(posedge clk) begin
+                oe_d <= {oe_d[0], dq_oe};
+                oen  <= ~(dq_oe | oe_d[0] | oe_d[1]);
+            end
+            for (r = 0; r < 32; r = r + 1) begin : data
+                ODDR o (.CLK(clk), .D0(dq_out[r]), .D1(dq_out[r]), .TX(oen),
+                        .Q0(dq_pin[r]), .Q1(dq_oen[r]));
+                IDDR i (.CLK(clk), .D(dq_in[r]), .Q0(dq_q0[r]), .Q1(dq_q1[r]));
+            end
+`else
+            // a simpler model: one tick each way, so its RD_LAT is not the board's
+            reg [21:0] q;
+            reg [31:0] qd, qo, i0, i1;
+            always @(posedge clk) begin q <= p_d; qd <= dq_out; qo <= {32{~dq_oe}}; i0 <= dq_in; end
+            always @(negedge clk) i1 <= dq_in;
+            assign p_q = q;
+            assign dq_pin = qd;
+            assign dq_oen = qo;
+            assign dq_q0  = i0;
+            assign dq_q1  = i1;
+`endif
+        end else begin : pins
+            assign {O_sdram_cs_n, O_sdram_ras_n, O_sdram_cas_n, O_sdram_wen_n} = cmd;
+            assign O_sdram_cke  = cke;
+            assign O_sdram_dqm  = dqm;
+            assign O_sdram_addr = a;
+            assign O_sdram_ba   = ba;
+            assign dq_pin       = dq_out;
+            assign dq_oen       = {32{~dq_oe}};
+            assign dq_q0        = 32'd0;
+            assign dq_q1        = 32'd0;
+        end
+    endgenerate
 `ifdef SYNTHESIS
     // the chip's I/O buffers (yosys defines SYNTHESIS): a tri-state written as logic
     // only gets a warning from yosys ("limited support for tri-state logic")
     genvar d;
     generate
         for (d = 0; d < 32; d = d + 1) begin : dq_buf
-            IOBUF b (.O(dq_in[d]), .IO(IO_sdram_dq[d]), .I(dq_out[d]), .OEN(!dq_oe));
+            IOBUF b (.O(dq_in[d]), .IO(IO_sdram_dq[d]), .I(dq_pin[d]), .OEN(dq_oen[d]));
         end
     endgenerate
 `else
-    assign IO_sdram_dq = dq_oe ? dq_out : 32'bz;
+    genvar d;
+    generate
+        for (d = 0; d < 32; d = d + 1) begin : dq_buf
+            assign IO_sdram_dq[d] = dq_oen[d] ? 1'bz : dq_pin[d];
+        end
+    endgenerate
     assign dq_in = IO_sdram_dq;
 `endif
 
@@ -208,7 +282,8 @@ module sdram #(
     // while it changed; 2 1/2 is between them.
     reg  [31:0] dq_neg;
     always @(negedge clk) dq_neg <= dq_in;
-    wire [31:0] dq_rd = RD_NEG ? dq_neg : dq_in;
+    // With IOREG = 1 the I/O cell does it, at either edge.
+    wire [31:0] dq_rd = IOREG ? (RD_NEG ? dq_q1 : dq_q0) : RD_NEG ? dq_neg : dq_in;
 
     // ================================================================ the machine
     localparam [2:0] S_INIT   = 3'd0,    // NOPs for 200 us
@@ -262,10 +337,10 @@ module sdram #(
             state       <= S_INIT;
             t           <= 0;
             cmd         <= CMD_NOP;
-            O_sdram_cke <= 1'b0;
-            O_sdram_dqm <= 4'b1111;
-            O_sdram_addr<= 0;
-            O_sdram_ba  <= 0;
+            cke <= 1'b0;
+            dqm <= 4'b1111;
+            a<= 0;
+            ba  <= 0;
             dq_oe       <= 1'b0;
             ack         <= 1'b0;
             vack        <= 1'b0;
@@ -287,10 +362,10 @@ module sdram #(
             case (state)
             // ---------------------------------------------------- power-up
             S_INIT: begin
-                O_sdram_cke <= 1'b1;
+                cke <= 1'b1;
                 if (t == T_INIT) begin
                     cmd              <= CMD_PRECHARGE;
-                    O_sdram_addr[10] <= 1'b1;            // all banks
+                    a[10] <= 1'b1;            // all banks
                     t                <= 0;
                     state            <= S_PRE;
                 end
@@ -307,8 +382,8 @@ module sdram #(
                     t <= 0;
                     if (nref == 3'd7) begin
                         cmd          <= CMD_MODE;
-                        O_sdram_addr <= MODE;
-                        O_sdram_ba   <= 2'b00;
+                        a <= MODE;
+                        ba   <= 2'b00;
                         state        <= S_MODE;
                     end else begin
                         cmd  <= CMD_REFRESH;
@@ -317,7 +392,7 @@ module sdram #(
                 end
             S_MODE:
                 if (t == T_MRD) begin
-                    O_sdram_dqm <= 4'b0000;
+                    dqm <= 4'b0000;
                     state       <= S_IDLE;
                 end
 
@@ -332,8 +407,8 @@ module sdram #(
                     state       <= S_ACCESS;
                 end else if (vreq) begin
                     cmd          <= CMD_ACTIVE;
-                    O_sdram_ba   <= vaddr[11:10];
-                    O_sdram_addr <= vaddr[22:12];
+                    ba   <= vaddr[11:10];
+                    a <= vaddr[22:12];
                     col          <= vaddr[9:4];
                     count        <= vcount;
                     op           <= OP_BURST;
@@ -342,8 +417,8 @@ module sdram #(
                     state        <= S_ACCESS;
                 end else if (req) begin
                     cmd          <= CMD_ACTIVE;
-                    O_sdram_ba   <= addr[11:10];
-                    O_sdram_addr <= addr[22:12];
+                    ba   <= addr[11:10];
+                    a <= addr[22:12];
                     col          <= addr[9:4];
                     op           <= we ? OP_WRITE : OP_READ;
                     bsel         <= 1'b0;
@@ -351,8 +426,8 @@ module sdram #(
                     state        <= S_ACCESS;
                 end else if (breq) begin
                     cmd          <= CMD_ACTIVE;
-                    O_sdram_ba   <= baddr[11:10];
-                    O_sdram_addr <= baddr[22:12];
+                    ba   <= baddr[11:10];
+                    a <= baddr[22:12];
                     col          <= baddr[9:4];
                     count        <= {5'b00000, bcount};
                     op           <= bwe ? OP_WRITE : OP_BURST;
@@ -367,7 +442,7 @@ module sdram #(
             S_ACCESS: begin
                 if ((op == OP_READ || op == OP_WRITE) && t == T_RCD - 1) begin
                     cmd          <= (op == OP_WRITE) ? CMD_WRITE : CMD_READ;
-                    O_sdram_addr <= {1'b1, 2'b00, col, 2'b00};   // A10: auto-precharge
+                    a <= {1'b1, 2'b00, col, 2'b00};   // A10: auto-precharge
                 end
 
                 // burst: READ k on the pins in tick T_RCD + 4k, k = 0 .. count-1; the
@@ -375,7 +450,7 @@ module sdram #(
                 // T_RCD + RD_LAT - 1 + i, and shown in vword in the tick after.
                 if (op == OP_BURST && tb[1:0] == 2'd0 && tb[15:2] < count) begin
                     cmd          <= CMD_READ;
-                    O_sdram_addr <= {tb[15:2] == count - 1'b1, 2'b00,
+                    a <= {tb[15:2] == count - 1'b1, 2'b00,
                                      col + tb[7:2], 2'b00};
                 end
                 if (op == OP_BURST && tr < {count, 2'b00}) begin
@@ -394,11 +469,11 @@ module sdram #(
                 if (op == OP_WRITE && tw < 4) begin
                     dq_out      <= bsel ? bwdata : wword;
                     dq_oe       <= 1'b1;
-                    O_sdram_dqm <= bsel ? ~bwbe : 4'b0000;
+                    dqm <= bsel ? ~bwbe : 4'b0000;
                 end
                 if (t == T_RCD + 3) begin
                     dq_oe       <= 1'b0;
-                    O_sdram_dqm <= 4'b0000;
+                    dqm <= 4'b0000;
                 end
                 if (op == OP_WRITE && t == T_RCD + 2) begin
                     ack  <= ~bsel;                        // wline is no longer needed
