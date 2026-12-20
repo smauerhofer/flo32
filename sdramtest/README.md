@@ -97,7 +97,7 @@ If all 16 lines are the same, the phase did not change: the tools did not take t
 
 ## Timing
 
-nextpnr routed it at 144 .. 206 MHz with three seeds, for 126 MHz. `make board` prints two lines: the first is nextpnr's guess after placing, and may say FAIL; only the second, after routing, counts. If that one fails, make stops: try another seed. `IOLOGICI: 32` and `IOLOGICO: 54` say that the registers are in the I/O cells.
+nextpnr routed it at 136 and 137 MHz on the PC (two seeds), for 126 MHz. `make board` prints two lines: the first is nextpnr's guess after placing, and may say FAIL; only the second, after routing, counts. If that one fails, make stops: try another seed. `IOLOGICI: 32` and `IOLOGICO: 54` say that the registers are in the I/O cells.
 
 ## Using the result
 
