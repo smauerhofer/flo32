@@ -183,6 +183,20 @@ The block RAM's base and size are parameters of `stage4/membus.v`.
 - **Exceptions:** a redirect with `redirect_exc` = 1 (decode, for an undefined opcode:
   to the opcode's own address) makes the next instruction into `f_*` `EXC
   redirect_exc_n` (before any interrupt), with `f_pc` = the failing instruction.
+- **16 lines** (2026-12-20): the line store below has 16 lines now (`LB` = 4 in `fetch.v`;
+  3: 8 lines, 2: 4 as before). A RAM16SDP4 is 16 deep, so its data and tags take no more
+  of them; what grows is the valid bits and their choice. Size: about +100 LUT + ALU (the
+  whole computer, YoWASP: 16,108), placed and routed there. Simulated: the GCD test with
+  MOD (5 lines, called from a loop) 34,210 -> 30,831 ticks (-10 %); `irq_tb` 387,552 ->
+  221,530 ticks (a handler and the code it interrupted both stay). **The store snoop**
+  moved with it: a store drops its line from the line store as soon as it is in stage 4
+  (`x_*`, `cpu.v`), not when the memory has it. With 16 lines a test found the old code
+  run after the store in 2 of 70 random programs: up to some 20 ticks passed. The bus
+  serves the store before any line fetch from then on, so the line comes back as written.
+  One instruction must lie between the store and the jump to the code it changed.
+  On the board (2026-12-20, `cpu_clk` routed 56.43 MHz), ticks 4 -> 16 lines: `30 FIB`
+  37,798,049 -> 37,812,026 (the same); the GCD test 15,768,511 -> 14,207,530 (-9.9 %; EMPTY
+  3.43 -> 1.71 million); SIEVE 1,165,273 -> 913,459 (-21.6 %; EMPTY 330,241 -> 104,191).
 - **The line store** (2026-12-17): fetch keeps 4 lines of 16 bytes, direct mapped (a
   line goes into slot `line[5:4]`), the data and the tags in LUT RAM (RAM16SDP4), the
   valid bits in registers. It hands decode an instruction whenever the PC's line is
@@ -207,8 +221,8 @@ The block RAM's base and size are parameters of `stage4/membus.v`.
   of fetch's next line for the cache's early tag (`cpu.v` `line_next`, `membus.v`
   `f_next_addr`). Fills use the bus while stage 4 does not; an access under way is not
   broken off, so a load that comes during a prefetch waits for it.
-- **The store snoop** (2026-12-17): a store the data port ends (`data_sel & data_we &
-  data_ready`, through a register in `cpu.v`: a tick late) drops the line it changes
+- **The store snoop** (2026-12-17; since 2026-12-20 from stage 4 at once, see 16 lines):
+  a store (until then: one the data port ended, `data_sel & data_we & data_ready`, a tick late) drops the line it changes
   from the line store, and a fill of that line under way is not used (`line_bad`). So
   code the program writes (the FORTH compiler, `DOES>`, the boot loader) is fetched as
   written however long a slot kept its line. The blitter's writes are not seen: it

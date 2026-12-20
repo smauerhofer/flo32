@@ -93,16 +93,15 @@ module cpu #(
     wire [31:0]  redirect_pc;
     wire [7:0]   redirect_exc_n;
 
-    // the store snoop: a write the cache took (the data port's handshake ended), a tick
-    // late through a register (timing); fetch drops a line of code it holds that the
-    // store changed. A tick late is safe: fetch checks what its buffers hold after that
-    // edge, and a fill still going on is marked not to be used.
-    reg         snoop_we;
-    reg  [31:4] snoop_line;
-    always @(posedge clk) begin
-        snoop_we   <= !reset & data_sel & data_we & data_ready;
-        snoop_line <= data_addr[31:4];
-    end
+    // the store snoop: a store in stage 4 (x_*: registers), so fetch drops a line of code it
+    // holds that the store changes, as soon as the store is there (2026-12-20; before, when
+    // the memory had taken it: up to some 20 ticks later, in which the old code could still
+    // run). The line comes back as written: the store asks for the bus from this tick on,
+    // from x_* or from the store buffer, with no tick between, and goes before fetch. So
+    // code just stored may be run when one instruction lies between the store and the jump
+    // to it.
+    wire        snoop_we;
+    wire [31:4] snoop_line;
 
     wire        r_free;                 // nobody in decode .. memory access writes R (below)
     fetch #(.RESET_PC(RESET_PC), .PREFETCH(PREFETCH), .PREDRET(PREDRET)) fe (
@@ -184,6 +183,8 @@ module cpu #(
     wire [31:0] x_addr, x_wdata, x_result, x2_data;
     wire [5:0]  x_rd;
     wire        e_wr_r;
+    assign snoop_we   = x_valid & x_store;
+    assign snoop_line = x_addr[31:4];
 
     // for a RET in fetch: an older instruction that writes R is on its way (the one in
     // writeback passes through the register file to r)

@@ -26,9 +26,9 @@
 //
 // ---------------------------------------------------------------- the line store
 // (2026-12-17; before: one line, the IB, and the line after it, the PB, in registers)
-// Fetch keeps 4 lines, direct mapped: a line goes into slot line[5:4] (address bits
-// 5..4), so 4 lines in a row always have 4 slots of their own. The data, the tags
-// (address bits 31..6) are in LUT RAM (RAM16SDP4: one write port, reads without a
+// Fetch keeps 16 lines (256 bytes; LB = 4, 2^LB lines; until 2026-12-20 4), direct mapped:
+// a line goes into slot line[7:4] (address bits 7..4), so 16 lines in a row always have
+// slots of their own. The data, the tags (address bits 31..8) are in LUT RAM (RAM16SDP4: one write port, reads without a
 // clock), the valid bits in registers. The PC's line is read where it is: nothing
 // moves between buffers, and fetch hands decode an instruction whenever the PC's line
 // is there (hit), after a step into the next line or a jump as well.
@@ -39,7 +39,7 @@
 // slot. A fill that has started is always finished (the handshake does not allow
 // giving up), even after a redirect: its line is kept.
 //
-// So a loop of up to 4 lines, a call and the return into the caller's line, and a
+// So a loop of up to 16 lines with the words it calls (if they do not share slots), a call and the return into the caller's line, and a
 // jump into the next line read nothing once their lines are in: a taken jump costs
 // only the redirect. (Measured before, in FORTH with the performance counters: a
 // taken jump cost about 7 ticks, 5 of them reading the line again, often after a
@@ -53,8 +53,8 @@
 // (../stage4/membus.v, f_next_addr).
 //
 // ---------------------------------------------------------------- stores into code
-// snoop_we, snoop_line: a store the memory has taken (cpu.v: the data port's write, a
-// tick late through a register). The slot holding that line drops it, and a fill of
+// snoop_we, snoop_line: a store in stage 4 (cpu.v), from its first tick there, before the
+// memory has it: it goes to the bus before any line fetch asks for after it. The slot holding that line drops it, and a fill of
 // that line going on (or ending now) is not used: the next fetch from the line reads
 // it again. So code the program writes (the FORTH compiler, DOES>, the boot loader
 // loading the system) is always fetched as written, however long a slot keeps its
@@ -144,6 +144,7 @@ module fetch #(
     parameter [31:0] RESET_PC = 32'hF000_0000,    // the mapped block RAM: boot from it
     parameter        PREFETCH = 1,                // the prefetch of the next line: 0 = left out
     parameter        PREDICT  = 1,                // UNEXT taken in fetch: 0 = left out
+    parameter        LB       = 4,                // the line store: 2^LB lines (2 .. 4)
     parameter        PREDRET  = 0                 // RET taken in fetch (r_free, r): 1 in cpu.v
 ) (
     input  wire         clk,
@@ -157,7 +158,7 @@ module fetch #(
     input  wire         irq_pending,    // an interrupt is pending (and enabled): take it
     input  wire [7:0]   irq_num,        // its number: INTR irq_num
 
-    // a store the memory takes now: a buffer holding its line drops it (see above)
+    // a store in stage 4: the slot holding its line drops it (see above)
     input  wire         snoop_we,
     input  wire [31:4]  snoop_line,
 
@@ -188,25 +189,28 @@ module fetch #(
     output wire [31:0]  pc
 );
     // ================================================================ the line store
-    // 4 slots of one line each, direct mapped: a line goes into slot line[5:4] (address
-    // bits 5..4), so 4 lines in a row always have 4 slots, and the next line never
+    // 2^LB slots of one line each, direct mapped: a line goes into slot line[LB+3:4], so
+    // 2^LB lines in a row always have slots of their own, and the next line never
     // takes the slot of the line the PC is in. The data in LUT RAM (RAM16SDP4: one
-    // write port, read without a clock), the tags (address bits 31..6) and the valid
-    // bits too; nothing moves between buffers: the PC's line is read where it is.
+    // write port, read without a clock), the tags (the address bits above) too, the
+    // valid bits in registers; nothing moves between buffers: the PC's line is read
+    // where it is. A RAM16SDP4 is 16 deep, so 16 lines take no more of them than 4.
+    localparam LN = 1 << LB;
+    localparam TL = LB + 4;             // the tag: address bits 31 .. TL
     (* ram_style = "distributed" *)
-    reg [127:0] lines [0:3];
+    reg [127:0]  lines [0:LN-1];
     (* ram_style = "distributed" *)
-    reg [31:6]  tags  [0:3];
-    reg [3:0]   valid;
+    reg [31:TL]  tags  [0:LN-1];
+    reg [LN-1:0] valid;
     reg         line_bad;               // a store hit the fill's line meanwhile: not used
 
     wire [31:4] pc_line = pc[31:4];
     wire [31:4] ib_next = pc_line + 1'b1;                       // the line after the PC's
-    wire [1:0]  s_pc    = pc_line[5:4];
-    wire [1:0]  s_nx    = ib_next[5:4];
+    wire [LB-1:0]  s_pc    = pc_line[TL-1:4];
+    wire [LB-1:0]  s_nx    = ib_next[TL-1:4];
     wire [127:0] ib_data = lines[s_pc];
-    wire        hit     = valid[s_pc] & (tags[s_pc] == pc_line[31:6]);
-    wire        nx_hit  = valid[s_nx] & (tags[s_nx] == ib_next[31:6]);
+    wire        hit     = valid[s_pc] & (tags[s_pc] == pc_line[31:TL]);
+    wire        nx_hit  = valid[s_nx] & (tags[s_nx] == ib_next[31:TL]);
     wire        io_next = (ib_next[31:16] == 16'hFFFF);  // no prefetch from the I/O range
     assign      next_line = (PREFETCH != 0 && hit) ? ib_next : pc_line;
 
@@ -221,21 +225,21 @@ module fetch #(
 
     wire        step_out;                // (below: the PC steps past its line now)
     wire        fill_done = line_sel & line_ready;
-    wire [1:0]  s_fill    = line_addr[5:4];
+    wire [LB-1:0]  s_fill    = line_addr[TL-1:4];
     wire        snoop_fill = snoop_we & (line_addr == snoop_line);   // a store into the line filled
-    wire [1:0]  s_snoop   = snoop_line[5:4];
-    wire        snoop_hit = snoop_we & (tags[s_snoop] == snoop_line[31:6]);
+    wire [LB-1:0]  s_snoop   = snoop_line[TL-1:4];
+    wire        snoop_hit = snoop_we & (tags[s_snoop] == snoop_line[31:TL]);
 
     always @(posedge clk)
         if (fill_done) begin
             lines[s_fill] <= line_data;
-            tags[s_fill]  <= line_addr[31:6];
+            tags[s_fill]  <= line_addr[31:TL];
         end
 
     // ================================================================ the fills
     always @(posedge clk) begin
         if (reset) begin
-            valid    <= 4'b0000;
+            valid    <= {LN{1'b0}};
             line_sel <= 1'b0;
             line_bad <= 1'b0;
         end else begin
