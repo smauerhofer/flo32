@@ -120,7 +120,8 @@ the answer).
 | `FFFF_1000 - FFFF_17FF` | Ethernet's receive window: the oldest frame kept, its status word at `1000`, the frame from `1004` (read only) |
 | `FFFF_1800 - FFFF_1FFF` | Ethernet's send window: the frame to send next (write only) |
 | `FFFF_2000 - FFFF_2FFF` | the sound's sample memory (write only), 512 samples a bank: stereo, bank 0 at `2000`, bank 1 at `2800`, a stereo sample a word (32-bit stores); mono, bank 0 at `2000`, bank 1 at `2400`, two to a word |
-| `FFFF_4000 - FFFF_7FFF` | the sprites' patterns: 64 of 16 x 16 bytes, pattern p row r column c at `FFFF_4000 + 256 p + 16 r + c` (write only; `../display/sprites.v`) |
+| `FFFF_4000 - FFFF_5FFF` | the sprites' patterns: 32 of 16 x 16 bytes, pattern p row r column c at `FFFF_4000 + 256 p + 16 r + c` (write only; `../display/sprites.v`) |
+| `FFFF_6000 - FFFF_7FFF` | nothing: reads 0, writes ignored (patterns 32 .. 63 until 2026-12-15) |
 | `FFFF_8000 - FFFF_BFFF` | the video unit's font RAM, fonts 0 .. 7 (2 KB each), font f at `FFFF_8000 + 2048 f`; after reset: 0 Latin-1, 1 PETSCII, 2 PETSCII text, 3 the book's font, 4 LCARS, 5 .. 7 blank, free for programs |
 | `FFFF_C000 - FFFF_CFFF` | its registers: `C020` text_base, `C024` pixel_base, `C028` IRQ_LINE, `C02C` IRQ_CTRL, `C030` IRQ_STATUS, `C034` LINE, `C038` SCROLL (the text window: TOP, ROWS << 8, OFFSET << 16), `C03C` BLINK (RATE: frames shown, then hidden, 30 after reset, 0 no blinking; bit 8 HIDDEN, read only; a FLASH cell is inverted while HIDDEN is 0), `C040` SPR_CTRL, `C044` SPR_STATUS, `C048` SS_COLL, `C04C` SB_COLL (the sprites), `C400 - C7FF` palette, `C800 - C8FF` the sprite table (sprite n: POS at `C800 + 8n`, LOOK at `+4`) |
 | `FFFF_D000 - FFFF_DFFF` | its mode RAM (which blocks are graphics) |
@@ -195,7 +196,7 @@ program (the linker's raw `bin` output, see `../forth/forth.cfg`):
 
 | offset | word |
 |---|---|
-| +0 | `flo32` (`$3233706D`) |
+| +0 | the magic `mp32` (`$3233706D`): the project's old name, kept so that older images still boot |
 | +4 | load: where the payload goes, 1 KB aligned (VEC = load) |
 | +8 | size: the payload's bytes, a multiple of 4, not 0 |
 | +12 | entry: where it starts (normally load: the reset entry of the vector table) |
@@ -250,11 +251,6 @@ The operating system is FORTH now: `../forth` (`forth.s`, built there into
 `build/forth.img`, loaded by the loader like any image; see `../forth/README.md`).
 `../forth`'s `make boot-serial` boots it over the serial port with the bitstream of
 this directory and then gives a terminal (`boot_serial.py --terminal`).
-
-
-The echo runs on interrupts: the serial port's handler (vector 22) puts every byte
-that comes into a ring buffer of 256 bytes, the main loop takes them out. The
-display's frame interrupt (vector 17) counts the frames in the word `frames`.
 
 ## Interrupts
 
@@ -447,7 +443,7 @@ book's DVI.
 
 ## The timers
 
-`../timer/timer.v`: two timers, the same but for their lines, the two least urgent:
+`../timer/timer.v`: two timers, the same but for their lines:
 timer 0 (line 3, vector 19) for the fast events (e.g. every millisecond), timer 1
 (line 12, vector 28) for the slow ones (e.g. every 100 ms). Each counts the
 processor's ticks down from PERIOD - 1 to 0, sets its flag F, and starts again: an
@@ -458,7 +454,7 @@ output register of an ALU54D, one of the chip's 54-bit DSP adders (2026-12-15: t
 decrement, the reload with PERIOD - 1 and the write of COUNT are that one adder).
 
     T0PERIOD = FREQ / 1000      ; 1 ms
-    T0CTRL   = 3                ; EN, IE; MASK bit 6 on, SEI
+    T0CTRL   = 3                ; EN, IE; MASK bit 3 on, SETE
     handler: T0CTRL = $303 (clear F, OVR; EN, IE kept), EOI, RTI
 
 ## The interrupt inputs
@@ -614,11 +610,10 @@ bit 7 the pixel on the left (`../display/tools/font_bin.py`).
 
 ## The keyboard and the mouse
 
-A USB keyboard and a USB mouse plug into a CH9350L module (Kamami's KAmod USB HID
-Extender, its DEVICE side), as in chapter 21 of the book, but wired both ways: the
-module's TXD to pin 42 (`kbd_rx`), its RXD to pin 41 (`kbd_tx`), 5V and GND to its J4.
-Jumpers: SEL off, STAT0 on, STAT1 off, BAUD0 and BAUD1 off (state 2, 115,200 baud),
-and **no** jumper between GND and RXD: that wire is now ours. `../keyboard/keyboard.v`
+A USB keyboard and a USB mouse plug into a CH9350L module (a generic one; the book's
+chapter 21 uses Kamami's KAmod), wired both ways: the module's TX to pin 42 (`kbd_rx`),
+through a 2.2k / 3.3k divider, its RX to pin 41 (`kbd_tx`). The wiring and the module's
+switches: `../keyboard/README.md`. `../keyboard/keyboard.v`
 cuts the module's frames by their length, keeps the keyboard's reports in a queue of 8
 (repeats dropped), adds up the mouse's movements, and sends the module the keyboard's
 LEDs (LEDS, with CTRL bit 2 TXEN) in the frame an upper CH9350L sends, about once a
@@ -627,12 +622,8 @@ second and at each write. All the registers are described in `keyboard.v`;
 
 ## Not yet
 
-- a handler for the sound's interrupt in the operating system
-- the mouse in the operating system (FORTH has the keyboard: key codes to characters,
-  the US layout)
-- the keyboard and the mouse on the board: the frames and the LEDs are tried in
-  simulation only (`../keyboard/ch9350.v`, a model of the chip on both wires)
-- a garbage collector, a monitor
+- a garbage collector in the kernel (a CONS on a full heap throws -257; the Scheme
+  app has its own: `../forth/lisp.md`), a monitor
 - a file system on the card: the loader reads the raw card, FORTH uses it as raw
   blocks (`../forth/memory.md`, the SD card; `FONT` loads a font from it)
 - the flash is only read: writing it (erase, page program) is up to a program

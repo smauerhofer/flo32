@@ -1205,7 +1205,7 @@ critical path is from TMPL / the stack pointers through the ALU's adder to
   clock, for the HDMI serializer): 126 / 3 on the rPLL's `CLKOUTD3`, or 126 / 2 on
   `CLKOUTD` (`DYN_SDIV_SEL` = 2). Divided in the PLL, not with a flip-flop in the
   logic, so it is a real clock.
-- The video unit (`display2/video.v`) already has the processor's clock `cpu_clk`
+- The video unit (`../display/video.v`) already has the processor's clock `cpu_clk`
   apart from its pixel clock, with the handover between them; its SDRAM port is on
   `cpu_clk`.
 - The SDRAM at 42 MHz: the inverted clock is enough (`EXT_CLK` = 0, sdram.v), the
@@ -1258,8 +1258,6 @@ critical path is from TMPL / the stack pointers through the ALU's adder to
   The whole computer by yosys (ABC moves it by about 50 from run to run): 16,498 ->
   16,376 LUT+ALU with the sound's and the SPI changes. (`audio_tb.v` is out of date: it times out in BLEN and the BCLK period,
   with the old audio.v too.)
-- Prefetch the next line into a second buffer, so moving into the next line costs
-  no fill.
 - Function of R beyond the return stack's top. (L is the allocation pointer of LISP.)
 - A garbage collector at VEC + 16 in the operating system (FORTH, `forth/forth.s`,
   VEC = 0 after the boot loader; now THROW -257, "heap full").
@@ -1267,7 +1265,7 @@ critical path is from TMPL / the stack pointers through the ALU's adder to
   MHz (see Timing): it would take execute split in two stages (forward and add in one,
   the flags, the condition, the stack check and the enables in the next), with a tick
   more for a taken jump and one more forwarding source. For now 42 MHz.
-- `display2`: at 42 and 54 MHz (`make test-clocks`) the video test bench reports 78
+- `../display`: at 42 and 54 MHz (`make test-clocks`) the video test bench reports 78
   wrong pixels in scrolled.bmp (at 100 MHz none): that picture reads 5 lines past the
   demo pixels, which the processor's random traffic has not written into the SDRAM
   at the slower clocks. The test bench's model, not the video unit; to be fixed there.
@@ -1280,13 +1278,10 @@ critical path is from TMPL / the stack pointers through the ALU's adder to
   `x_store` / `x_wen`: the push is the EXC's); check the routed frequency with `make timing` in `timing`
   (`timing/core.v`: the five stages with two 8 KB block RAMs, as measured above;
   `make test` there runs it first in simulation).
-- The I/O devices on the I/O range (keyboard, mouse, video registers, ...), and an
-  I/O decoder behind `io_*`.
-- A handler for the sound in the operating system (vector 18; it needs samples to play).
 - More exceptions: a misaligned or unmapped address (execute has the address before
-  the access), divide by zero (5 .. 7 and 12 .. 15 are free). A bus error in stage 4
+  the access), divide by zero (5 .. 7, 14 and 15 are free). A bus error in stage 4
   would come too late to be precise (the instruction has already changed PSP / RSP in
-  stage 3). The stack limits (8 .. 11) are done.
+  stage 3). The stack limits (8 .. 13) are done.
 - `make timing` with the opcodes of 2026-11: done, see Timing. Near the critical part of execute:
   the stack check (comparators on PSP, RSP, FP and the limits, all from registers, and
   RSP - 4n for ENTER) on `act`, which gates the stores, the register writes and the
