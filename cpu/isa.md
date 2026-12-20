@@ -972,7 +972,9 @@ has moved the remainder one bit up:
              {C, T} >> 1 = {hi, lo} mod d              the remainder (T bit 0 is 0)
 
 Any 32-bit divisor works. If only the quotient is needed, nothing more is to do; for
-the remainder, {C, T} is shifted right by one (an opcode for that is still open).
+the remainder, {C, T} is shifted right by one: RORC. The kernel's `udiv`
+(`../forth/forth.s`) writes the 33 DIVS one after the other: a loop with NEXT takes 4
+ticks a step instead of 1.
 
 | stage           | what DIVS does |
 |-----------------|----------------|

@@ -1737,28 +1737,37 @@ ztype:  DUP
 
 ; udiv: {r1, r0} / r2 (64 / 32 bits, unsigned, r2 not 0): r1, r0 the quotient, r3 the
 ; remainder. Uses r4, r10, r11, TMPL, the flags; T and S kept.
+; The high word is divided on its own only when it is not below r2 (@big): for a single
+; number (/, MOD, /MOD) it is 0, and for most doubles below r2; then the quotient's high
+; word is 0 and the high word is the remainder so far. The low word: 33 DIVS in a row, a
+; tick each, no loop (2026-12-20; before: two loops of DIVS NEXT, 4 ticks a step, 264).
 udiv:   MOV2    r10, T
         MOV2    r11, S
         MOV2    S, r2
-        MOVI2   T, 0                    ; the high word first: {0, r1} / r2
-        MOV2    TMPL, r1
+        CMP2    r1, r2
+        B       HS, @big
+        MOV2    T, r1                   ; the remainder so far
+        MOVI2   r1, 0                   ; the quotient's high word
+@low:   MOV2    TMPL, r0                ; {remainder, r0} / r2
         MOVI2   ST, 0                   ; C = 0
-        MOVI2   r4, 32                  ; 33 steps
-@h:     DIVS
-        NEXT    r4, @h
+        .rept   33
+        DIVS
+        .endr
         RORC                            ; T = the remainder
-        MOV2    r1, TMPL
-        MOV2    TMPL, r0                ; then {remainder, r0} / r2
-        MOVI2   ST, 0
-        MOVI2   r4, 32
-@l:     DIVS
-        NEXT    r4, @l
-        RORC
         MOV2    r3, T
         MOV2    r0, TMPL
         MOV2    T, r10
         MOV2    S, r11
         RET
+@big:   MOVI2   T, 0                    ; the high word first: {0, r1} / r2
+        MOV2    TMPL, r1
+        MOVI2   ST, 0
+        MOVI2   r4, 32                  ; 33 steps
+@h:     DIVS
+        NEXT    r4, @h
+        RORC
+        MOV2    r1, TMPL
+        B       A, @low
 
 divzero:
         MOVI2   r0, -10
