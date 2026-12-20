@@ -57,9 +57,11 @@
 // leaves room for that (twice as many refreshes as the chip needs).
 //
 // ---------------------------------------------------------------- the handshakes
-// The cache raises req with we, addr and (for a write) wline, and holds them until
-// ack is 1. ack lasts one tick, and ends the request:
-//   - a read:  rline holds the line during that tick (and after, until the next read)
+// The cache raises req with we, addr and (for a write) wline and wbe (its bytes to
+// write: the others are masked by DQM), and holds them until ack is 1. ack lasts one tick, and ends the request:
+//   - a read:  the line's words come in vword, one a tick, with rvalid at 1 and ridx the
+//              word's number; the last one in the tick of ack (2026-12-20; before, they
+//              were collected here into a 128-bit register, rline)
 //   - a write: wline has been sent; the cache may change it from the next tick on
 // The cache may raise its next request in the tick after ack (or keep req at 1 and
 // change the other three): the controller only takes a request when it is idle, and
@@ -118,7 +120,9 @@ module sdram #(
     input  wire         we,
     input  wire [22:4]  addr,          // the line's address: byte address bits 22..4
     input  wire [127:0] wline,         // word 0 (bytes 0-3) in bits 31..0
-    output reg  [127:0] rline,
+    input  wire [15:0]  wbe,           // the bytes of it to write (1 = written), byte 0 in bit 0
+    output reg          rvalid,        // a read: vword is the line's next word ...
+    output reg  [1:0]   ridx,          // ... this one of it (0 .. 3)
     output reg          ack,
 
     // The video unit: row bursts, read only, ahead of the cache
@@ -296,28 +300,32 @@ module sdram #(
     localparam [1:0] OP_READ = 2'd0, OP_WRITE = 2'd1, OP_REFRESH = 2'd2, OP_BURST = 2'd3;
 
     reg [2:0]  state;
-    reg [15:0] t;            // ticks since the state's first command
-    reg [15:0] t_last;       // the last tick of this access
+    reg [15:0] t;            // ticks since the state's first command; only the power-up
+                             // counts past 10 bits (a burst of 64 units: under 280 at
+                             // 126 MHz), so an access looks at ta alone (2026-12-20)
+    wire [9:0] ta = t[9:0];
+    reg [9:0]  t_last;       // the last tick of this access
     reg [1:0]  op;
     reg        bsel;         // the access is the blitter's
     reg  [6:0] count;        // the burst's units of 16 bytes
     reg [2:0]  nref;         // refreshes of the power-up so far
     reg [5:0]  col;          // the line's column / 4
-    reg [15:0] ref_timer;
+    localparam integer REF_W = $clog2(T_REFI);
+    reg [REF_W-1:0] ref_timer;
     reg        ref_pending;
 
     // Which tick of the access this is, counted from the WRITE / from the first word
     // read. Only the low bits count; the compares below pick the ticks.
-    wire [15:0] tw = t - (T_RCD - 1);
-    wire [15:0] tr = t - (T_RCD + RD_LAT - 1);
-    wire [15:0] tb = t - (T_RCD - 1);           // ticks since the first READ was set
+    wire [9:0] tw = ta - (T_RCD - 1);
+    wire [9:0] tr = ta - (T_RCD + RD_LAT - 1);
+    wire [9:0] tb = ta - (T_RCD - 1);           // ticks since the first READ was set
 
     // The last tick of a burst of vcount units (see N_READ): the last READ's
     // auto-precharge starts 4 ticks after it, then tRP; all words must be in.
-    wire [15:0] burst_a    = T_RCD + {vcount, 2'b00} + T_RP;
-    wire [15:0] burst_b    = T_RCD + RD_LAT + {vcount, 2'b00};
-    wire [15:0] burst_c    = (burst_a > burst_b) ? burst_a : burst_b;
-    wire [15:0] burst_last = ((burst_c > T_RC) ? burst_c : T_RC) - 1;
+    wire [9:0] burst_a    = T_RCD + {vcount, 2'b00} + T_RP;
+    wire [9:0] burst_b    = T_RCD + RD_LAT + {vcount, 2'b00};
+    wire [9:0] burst_c    = (burst_a > burst_b) ? burst_a : burst_b;
+    wire [9:0] burst_last = ((burst_c > T_RC) ? burst_c : T_RC) - 1;
     // ... and of the blitter's bursts of 1 and 2 units (constants)
     localparam integer B1_A = T_RCD + 4 + T_RP,  B1_B = T_RCD + RD_LAT + 4;
     localparam integer B1_C = (B1_A > B1_B) ? B1_A : B1_B;
@@ -331,6 +339,9 @@ module sdram #(
     assign bwi    = tw[1:0];
     wire [31:0] wword = (tw[1:0] == 2'd0) ? wline[31:0]  : (tw[1:0] == 2'd1) ? wline[63:32] :
                         (tw[1:0] == 2'd2) ? wline[95:64] :                      wline[127:96];
+
+    wire [3:0]  wword_be = (tw[1:0] == 2'd0) ? wbe[3:0]  : (tw[1:0] == 2'd1) ? wbe[7:4] :
+                           (tw[1:0] == 2'd2) ? wbe[11:8] :                     wbe[15:12];
 
     always @(posedge clk) begin
         if (reset) begin
@@ -347,6 +358,7 @@ module sdram #(
             vvalid      <= 1'b0;
             back        <= 1'b0;
             bvalid      <= 1'b0;
+            rvalid      <= 1'b0;
             bsel        <= 1'b0;
             ref_pending <= 1'b0;
             ref_timer   <= T_REFI - 1;
@@ -357,6 +369,7 @@ module sdram #(
             vvalid <= 1'b0;
             back   <= 1'b0;
             bvalid <= 1'b0;
+            rvalid <= 1'b0;
             t   <= t + 1'b1;
 
             case (state)
@@ -440,7 +453,7 @@ module sdram #(
             // ---------------------------------------------------- an access
             // t = 0 is the tick of the ACTIVE (or REFRESH) on the pins.
             S_ACCESS: begin
-                if ((op == OP_READ || op == OP_WRITE) && t == T_RCD - 1) begin
+                if ((op == OP_READ || op == OP_WRITE) && ta == T_RCD - 1) begin
                     cmd          <= (op == OP_WRITE) ? CMD_WRITE : CMD_READ;
                     a <= {1'b1, 2'b00, col, 2'b00};   // A10: auto-precharge
                 end
@@ -448,9 +461,9 @@ module sdram #(
                 // burst: READ k on the pins in tick T_RCD + 4k, k = 0 .. count-1; the
                 // last one with auto-precharge. Word i sampled at the end of tick
                 // T_RCD + RD_LAT - 1 + i, and shown in vword in the tick after.
-                if (op == OP_BURST && tb[1:0] == 2'd0 && tb[15:2] < count) begin
+                if (op == OP_BURST && tb[1:0] == 2'd0 && tb[9:2] < count) begin
                     cmd          <= CMD_READ;
-                    a <= {tb[15:2] == count - 1'b1, 2'b00,
+                    a <= {tb[9:2] == count - 1'b1, 2'b00,
                                      col + tb[7:2], 2'b00};
                 end
                 if (op == OP_BURST && tr < {count, 2'b00}) begin
@@ -464,33 +477,33 @@ module sdram #(
                 end
 
                 // write: words 0-3 on the pins in ticks T_RCD .. T_RCD+3: the cache's
-                // line, or the blitter's words with their DQM (a write takes it in the
+                // line with wbe, or the blitter's words with bwbe, as DQM (a write takes it in the
                 // same tick; outside a write it is 0, as reads need it 2 ticks early)
                 if (op == OP_WRITE && tw < 4) begin
                     dq_out      <= bsel ? bwdata : wword;
                     dq_oe       <= 1'b1;
-                    dqm <= bsel ? ~bwbe : 4'b0000;
+                    dqm <= ~(bsel ? bwbe : wword_be);
                 end
-                if (t == T_RCD + 3) begin
+                if (ta == T_RCD + 3) begin
                     dq_oe       <= 1'b0;
                     dqm <= 4'b0000;
                 end
-                if (op == OP_WRITE && t == T_RCD + 2) begin
+                if (op == OP_WRITE && ta == T_RCD + 2) begin
                     ack  <= ~bsel;                        // wline is no longer needed
                     back <=  bsel;
                 end
 
                 // read: words 0-3 sampled at the ends of ticks T_RCD+RD_LAT-1 ..
-                if (op == OP_READ && tr < 4) case (tr[1:0])
-                    2'd0: rline[31:0]   <= dq_rd;
-                    2'd1: rline[63:32]  <= dq_rd;
-                    2'd2: rline[95:64]  <= dq_rd;
-                    2'd3: rline[127:96] <= dq_rd;
-                endcase
-                if (op == OP_READ && t == T_RCD + RD_LAT + 2)
-                    ack <= 1'b1;                          // rline is complete
+                // and shown in vword in the tick after, the last one with ack
+                if (op == OP_READ && tr < 4) begin
+                    vword  <= dq_rd;
+                    rvalid <= 1'b1;
+                    ridx   <= tr[1:0];
+                end
+                if (op == OP_READ && ta == T_RCD + RD_LAT + 2)
+                    ack <= 1'b1;                          // with the last word
 
-                if (t == t_last)
+                if (ta == t_last)
                     state <= S_IDLE;
             end
 

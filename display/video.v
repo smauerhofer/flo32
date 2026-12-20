@@ -113,7 +113,7 @@
 //   0x31000 - 0x312CF   mode RAM: 3 words for each of the 60 rows: the word at
 //                       0x31000 + r*12 + 4*j holds columns 32*j - 32*j+31 of row r
 //                       (bit i is column 32*j + i): 1 graphics, 0 text
-//   0x34000 - 0x37FFF   the sprites' patterns: 64 of 16 x 16 bytes (sprites.v)
+//   0x34000 - 0x35FFF   the sprites' patterns: 32 of 16 x 16 bytes (sprites.v)
 //
 // The handshake: the processor sets cpu_sel, cpu_we, cpu_be, cpu_addr and cpu_wdata
 // and holds them until cpu_ready is 1. That tick ends the access; for a read,
@@ -169,7 +169,7 @@
 // the encoders downstream need no change.
 //
 // Block memory: 1 block for the line buffer, 1 for the palette, 1 for the mode RAM,
-// 1 for each font; 12 more for the sprites (sprites.v). The files that fill them at
+// 1 for each font; 8 more for the sprites (sprites.v). The files that fill them at
 // the start hold words, one a line, in hex: fonts (512 words a font), palette (256
 // words, 00BBGGRR), modes (180 words).
 

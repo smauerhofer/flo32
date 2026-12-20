@@ -47,7 +47,7 @@ module cache_tb;
     reg  [22:4] hint = 0;
     integer     retries = 0, early = 0;
     always @(posedge clk) begin
-        if (dut.retry & dut.hit) retries = retries + 1;   // (a miss is no retry)
+        if (dut.retry) retries = retries + 1;
         if (cpu_ready) early = early + 1;
     end
 
@@ -59,6 +59,9 @@ module cache_tb;
         .clk_sdram(1'b0),
         .vid_req(1'b0), .vid_addr(19'd0), .vid_count(7'd0),
         .vid_word(), .vid_valid(), .vid_ack(),
+        .blit_req(1'b0), .blit_we(1'b0), .blit_addr(19'd0), .blit_count(2'd1),
+        .blit_valid(), .blit_ack(), .blit_take(), .blit_wi(),
+        .blit_wdata(32'd0), .blit_be(4'b0000), .blit_flush(1'b0), .wc_pending(),
         .O_sdram_clk(sd_clk), .O_sdram_cke(sd_cke), .O_sdram_cs_n(sd_cs_n),
         .O_sdram_ras_n(sd_ras_n), .O_sdram_cas_n(sd_cas_n), .O_sdram_wen_n(sd_wen_n),
         .O_sdram_dqm(sd_dqm), .O_sdram_addr(sd_addr), .O_sdram_ba(sd_ba),

@@ -391,7 +391,11 @@ moves HLIM to the end of its first space, and from then on `LISP-LIMIT!` refuses
 L and HLIM are the same for all tasks; the tasks do not interrupt each other
 (`tasks.md`), so a CONS is never cut in half by another task.
 
-## The screen (`0078_0000 - 007F_FFFF`, write-through, never read from the cache)
+## The screen (`0078_0000 - 007F_FFFF`, write-through)
+
+Writes go out 16 bytes at a time, only the bytes written: fastest in rising addresses,
+a whole line of 16 bytes before the next. A read of another line than the last one read
+goes to the SDRAM (`../cache/cache.v`).
 
 The blitter (`../display/blitter.v`; `BFILL BLIT BLIT-KEY` in COMPUTER) works only here.
 

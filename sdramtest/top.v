@@ -105,7 +105,7 @@ module top #(
         .IOREG(IOREG)
     ) ram (
         .clk(fclk), .clk_sdram(sclk), .reset(mem_reset),
-        .req(req), .we(we), .addr(addr), .wline(wline), .rline(), .ack(ack),
+        .req(req), .we(we), .addr(addr), .wline(wline), .wbe(16'hFFFF), .rvalid(), .ridx(), .ack(ack),
         .vreq(vreq), .vaddr(vaddr), .vcount(vcount),
         .vword(vword), .vvalid(vvalid), .vack(vack),
         // no blitter

@@ -796,7 +796,32 @@ against a reference running one instruction at a time.
   512 x 128 RAM, the way read picked by the early tag; the two tags and the LRU bit
   of a set in one 27-bit word. Addresses equal mod 4 KB share a set; the FORTH
   memory map keeps its busiest parts in sets of their own (`../forth/memory.md`).
-  A miss on a dirty line costs a tick more than before (the old line is read first).
+  A miss on a dirty line costs no tick more: the old line is read in S_CHECK and goes
+  out from the data RAM's output, with no register of its own (2026-12-20).
+- The screen's region (2026-12-20): a write there no longer reads its line. The
+  write-combining buffer keeps 16 bytes and which of them were written, and the SDRAM's
+  DQM masks the others (`sdram.v`, `wbe`). The cache may give only the region's line it
+  read last, until the blitter writes. A miss elsewhere leaves the pending line alone.
+  `cpu_ready` is one register now (`rdy_q`).
+  The first version took about 150 LUTs more and did not place (17,327 LUT4 + 2,484 ALU).
+  So the cache was made smaller: the tags and addresses are compared once, in S_IDLE,
+  not again in S_CHECK; `evict_line` and the SDRAM controller's `rline` (128 bits each)
+  are gone, a line read goes into the data RAM word by word as it comes; in `sdram.v` an
+  access counts in 10 bits, not 16. By YoWASP's yosys 0.72 (the whole computer, LUT + ALU):
+  16,081 before, 16,004 now, 270 flip-flops fewer.
+  **No byte enables on a 36-bit block RAM:** a version whose data RAM wrote single bytes
+  with them placed and met its timing, but on the board the memory came out wrong (the
+  toolchain's byte enables are the suspect: the same source passes both cache tests). The
+  data RAM is now four RAMs of 32 bits, each written a whole word at a time.
+  Tests: `cache_tb` (its blitter inputs are tied now: left open, they made it fail),
+  `cache_mix_tb` (new: the processor, the video unit and the blitter at once; 650,000
+  accesses with three seeds; also with a block RAM that reads garbage where it is written
+  in the same tick), `computer_tb` (with its out-of-date lines for the counters left out).
+  On the board (2026-12-20, Stefan's Windows build, `cpu_clk` routed 57.29 MHz), 128 KB of
+  the region, ticks before -> after: one byte in each line 357,471 -> 258,261 (-28 %),
+  words in a row 918,347 -> 839,442 (-9 %), read and write back 1,111,322 -> 1,031,731
+  (-7 %). The wait for the store buffer (SBWAIT) is about 9 .. 13 ticks a line now, 20 ..
+  23 before: what is left is the pending line going out when the next one begins.
 
 - `memsys.v` is the memory system that stage 4 and fetch reach: the bus (with the
   block RAM) and the cache with the SDRAM controller under it, on the SDRAM range;

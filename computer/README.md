@@ -91,7 +91,7 @@ the answer).
 
 | address | what |
 |---|---|
-| `0000_0000 - 007F_FFFF` | SDRAM, 8 MB (through the cache; `0078_0000 - 007F_FFFF` write-through and never read from the cache: the screen, where the blitter works) |
+| `0000_0000 - 007F_FFFF` | SDRAM, 8 MB (through the cache; `0078_0000 - 007F_FFFF`, the screen, where the blitter works: writes go through, only the bytes written, and a read comes from the SDRAM, but for the line read last) |
 | `0000_0000 - 0000_03FF` | the operating system's vector table (VEC after the boot loader): entry n at 4n |
 | `0078_0000` | the screen's text: 60 rows of 80 words (code, font + BLINK << 7 + FLASH << 6, paper, ink); the code is the character, Latin-1 in font 0, a PET screen code in fonts 1 and 2 (see the fonts) |
 | `0079_0000` | the screen's pixels: 480 lines of 640 bytes |
@@ -331,8 +331,8 @@ ignored, so are writes to the other registers; DONE stays until ACK or the next 
 and interrupts on line 5 while IE is set. The kernel leaves line 5 masked: FORTH polls
 BUSY (`BLIT-WAIT`, `../forth/README.md`).
 
-What the processor sees: the region is never read from the cache (`../cache/cache.v`),
-so a read after a blit sees what the blitter wrote; before it starts, the blitter lets
+What the processor sees: the cache keeps no line of the region but the one read last, and
+drops that when the blitter writes (`../cache/cache.v`), so a read after a blit sees what the blitter wrote; before it starts, the blitter lets
 the cache write its pending line of the region (the write-combining buffer) out, so it
 copies what the processor wrote. While it works, the processor must not write the
 bytes it works on; anything else of the region it may read and write.
