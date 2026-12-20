@@ -74,7 +74,10 @@ pins are the interrupt inputs).
   jump (`JSRx` -> `JMPx`: bit 0 of the opcode). A peephole fuses a literal with the
   operation after it (`1 +` is `INC`, `8 LSHIFT` is `LSLI 8`, `5 =` is `CMPI2 T, 5`
   `SET EQ`, ...) and a comparison with the `IF` / `WHILE` / `UNTIL` after it (a branch
-  on its flags, no flag made): `dictionary.md`.
+  on its flags, no flag made). A pop right before a push cancels with it (`+ 5`, `! R@`,
+  `+ DUP`: no memory access), and `OVER +`, `DUP >R`, `R> DROP` are one instruction:
+  `dictionary.md`. Colon words of up to 15 bytes with no call, no jump and nothing on the
+  return stack are copied in too (`INLINE-MAX`).
 - **Words written in FORTH**: `wordlists.fs`, `asm.fs` (the assembler) and `editor.fs`
   are in the kernel's image as text, in that order, and COLD compiles them (`EVALUATE`)
   before the banner, in about 0.3 s (most of it `(FIND)` going through the word
@@ -157,7 +160,7 @@ pins are the interrupt inputs).
 | comparisons | `= <> < > <= >= U< U> U<= U>= 0= 0<> 0< 0> 0<= 0>= WITHIN TRUE FALSE BL` |
 | memory | `@ ! C@ C! +! 2@ 2! COUNT /STRING CMOVE CMOVE> MOVE FILL` |
 | variables | `BASE STATE >IN HEX DECIMAL PAD SOURCE` |
-| the system's variables (vocabulary SYSTEM) | `CONTEXT #ORDER CURRENT VOC-LINK DICT-LIMIT! LISP-LIMIT! FORTH-HEAP LISP-HEAP` |
+| the system's variables (vocabulary SYSTEM) | `CONTEXT #ORDER CURRENT INLINE-MAX VOC-LINK DICT-LIMIT! LISP-LIMIT! FORTH-HEAP LISP-HEAP` |
 | the frames, the clock (COMPUTER) | `FRAMES JIFFIES CLOCK CLOCK-JIFFY VSYNC-RATE DAYS TIME@ TIME! .TIME DATE@ DATE! .DATE TIME&DATE DAYS>DATE DATE>DAYS NOW .STAMP` |
 | the timers (COMPUTER) | `MILLIS MS CPU-HZ CYCLES T1-START T1-STOP T1? T1-WAIT` |
 | the performance counters (COMPUTER) | `PERF PERF-START PERF-STOP PERF@ .PERF PERF-IO` |

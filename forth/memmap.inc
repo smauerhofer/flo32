@@ -282,6 +282,15 @@ P_CMPEND    = 16                ; ... HERE right after it (0: none) ...
 P_CMPCC     = 20                ; ... the condition under which its flag is true ...
 P_CMPN      = 24                ; ... 0: it compares S and T (CMP); 1: T and P_CMPV (CMPI2)
 P_CMPV      = 28
+; (2026-12-20) pops and pushes that cancel (c_pair, p_pop). The record above holds any
+; word's push, not only a literal: P_LITXT tells which
+P_LITOP     = 32                ; the pop of S that was taken back for it (its opcode, 1
+                                ; byte, at P_LITAT; 0: none): taking it back puts it back
+P_LITXT     = 36                ; 0: a literal; else the xt of the primitive compiled
+P_POPEND    = 40                ; HERE right after a 1-byte pop of S (0: none) ...
+P_POPOP     = 44                ; ... its opcode (DROP, NIP, ADD, SUB, AND, OR, XOR)
+INLINE_MAX  = GLOBALS + $140    ; INLINE-MAX: ; marks a colon word of at most so many bytes
+                                ; of code to be inlined (COLD: 15, the most; 0: none)
 
 ; ---------------------------------------------------------------- the user area (r31)
 ; the scheduler's cells first: PAUSE uses them

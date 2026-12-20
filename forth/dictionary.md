@@ -147,6 +147,31 @@ that (an inlined word that is only `DUP` and a `LIT`: a `VARIABLE`, a `CONSTANT`
 `TRUE`, `FALSE`, `BL`, ...) and compiles it as a literal (`c_lit`): the shortest `LIT`,
 and the peephole below sees it.
 
+**Short colon words** (2026-12-20). `;` sets INL itself (`c_short`) when the word's code is
+at most `INLINE-MAX` bytes (a variable in SYSTEM: 15 at COLD, the most INL can hold; 0:
+none) and can be copied (`c_plain`): no call, no jump (so no `IF`, no loop, no `EXIT`),
+nothing on the return stack (`>R` `R>` `R@` `I` `J`: a copy has no return address of its
+own there), no `PC` or `FP`. The table `t_inl` says which opcodes are allowed and which of
+their bytes name a register.
+
+    : SQ DUP * ;                    // DUP MUL NIP: INL 3
+    : T6 0 1000 0 DO I SQ + LOOP DROP ;
+
+`T6` has no call: it is the code of `I DUP * +`. A call of such a word costs about 9 ticks
+(measured on the board 2026-12-20: `CALL`, `RET` and the two refetches), the copy none of
+them. What to know:
+
+- The word keeps its code and its `RET`: `'`, `EXECUTE`, `CATCH` work as before.
+- A copy can fuse and cancel with its neighbours (below), and a word that is only a
+  literal (`: FIVE 5 ;`) compiles as that literal.
+- `0 INLINE-MAX !` (`ALSO SYSTEM` finds it) before a word keeps it a called one, e.g. to
+  patch its code later: the copies do not change with it.
+- Size: at 15 the games grow by 1 to 4 %, at 8 hardly at all, but their short words mostly
+  hold an address and are 9 to 15 bytes. Calls that became copies (about, counted while compiling),
+  with 8 / with 15: Scheme 725 / 807, `climb` 0 / 120, `firefly` 24 / 152, `swarm` 56 / 121,
+  `lander` 25 / 62, `invaders` 0 / 17.
+- `:NONAME` words are always called.
+
 A word of your own can be a primitive too: `CODE name ... END-INLINE` (the assembler,
 `assembler.md`) sets its INL; the code must then not depend on where it is: no calls
 and no branches (not even `CJMPL` or `UNEXT`: their target is an offset in the line,
@@ -213,10 +238,47 @@ Notes:
   No FORTH word looks at the flags after `-`; code that does (`[ASM ... ASM]` right
   after a `-`) should write the subtract itself.
 - `n LSHIFT` with n beyond 31, and `n *` with n not a power of 2, compile as before.
-- The records are cleared whenever code is taken back, by `:` (`w_header`),
+- The records (these, and those of the next section) are cleared whenever code is taken back, by `:` (`w_header`),
   `:NONAME`, `;` and `]` (so nothing fuses across `[ ... ]` or `[ASM ... ASM]`), and a
   branch target (`THEN`, `BEGIN`, a `LEAVE`'s end ...) in between stops it, as it
   stops the tail call.
+
+### Pops and pushes that cancel
+
+(2026-12-20) T and S are registers, the rest of the stack is in memory: every push
+stores a word, every pop loads one. Many words end by popping S from memory, and the
+next one pushes the same S straight back. `COMPILE,` (`c_inl`) remembers when the last
+thing it compiled is a 1-byte pop of S (`P_POPEND`, `P_POPOP`), and a push after it
+(`p_pop`: a literal, `DUP`, `R>`, `R@`, `I`, `J`, a user variable) takes the pop back
+and leaves its own `DUP` out: S gets the result directly, and the memory is not touched.
+
+| source | before | now | memory accesses |
+|---|---|---|---|
+| `DROP 5`, and `!` `C!` `+!` `2DROP` `>R` before a push (they end with a `DROP`) | `DROP DUP LIT8 5` | `LIT8 5` | 2 -> 0 |
+| `+ 5` (`-` `AND` `OR` `XOR` the same) | `ADD DUP LIT8 5` | `ADD2 S, T` `LIT8 5` | 2 -> 0 |
+| `NIP 5`, and `*` `MIN` `MAX` ... (they end with a `NIP`) | `NIP DUP LIT8 5` | `MOVR S, T` `LIT8 5` | 2 -> 0 |
+| `+ DUP` | `ADD DUP` | `ADD2 S, T` `MOVR T, S` | 2 -> 0 |
+| `DROP R@` | `DROP DUP MOVR T, R` | `MOVR T, R` | 2 -> 0 |
+
+Some pairs of words become one instruction (`c_pair`, its table `p_pairs`):
+
+| source | before | now | memory accesses |
+|---|---|---|---|
+| `OVER +` (`-` `AND` `OR` `XOR` the same) | `OVER ADD` | `ADD2 T, S` | 2 -> 0 |
+| `DUP >R` | `DUP PUSH DROP` | `PUSH` | 3 -> 1 |
+| `R> DROP` | `DUP POP DROP` | `RDROP` | 3 -> 1 |
+
+Notes:
+- It can be undone: `P_LITOP` keeps the pop that was taken back. In `+ 5 +` the `5`
+  first cancels the first `+`'s pop, then fuses with the second `+`; `p_back` puts the
+  `ADD` back, so the code is `ADD` `ADDI2 T, 5`.
+- The flags after the two-register forms are those of the one-byte ones.
+- The rules of the peephole hold here too: nothing across a branch target, `[ ... ]` or
+  the start of a word. The words copied in count, primitives and
+  short colon words alike; an `END-INLINE` word with a jump is copied as it is (it might
+  jump to its own end).
+- Some pairs get longer (`+ 5`: 4 -> 5 bytes, `+ DUP`: 2 -> 5), others shorter
+  (`DROP 5`: 4 -> 2).
 
 ## Defining words
 
