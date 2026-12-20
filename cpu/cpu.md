@@ -224,6 +224,20 @@ The block RAM's base and size are parameters of `stage4/membus.v`.
   loop once, at its end. NEXT2, NEXT3 are not predicted (their target needs an adder).
   `PREDICT` = 0 (fetch's parameter) leaves it out. Measured in FORTH (`FOR R@ DROP NEXT`):
   7 ticks a pass before, 2 of them EMPTY. Size: fetch about 86 LUTs more (yosys 0.33).
+- **RET in fetch** (2026-12-20): R is the return address, so a RET going into `f_*` takes
+  the PC to R at once when no instruction in decode, execute or memory access writes R
+  (`r_free`, `cpu.v`; the one in writeback passes through the register file). It is not a
+  guess: R then is what the RET finds in execute, so nothing is checked or repaired.
+  `f_pred` = 1 goes with it and execute does not jump (`e_jump`); the pop of R and the stack
+  check stay. While R is on its way (right after a call, a RET, `>R`) execute jumps as
+  before. Not when R's bit 31 is 1: a RET thrown away later may find data in R, and fetch
+  must not read the I/O range. `PREDRET` = 0 (`cpu.v`) leaves it out. JUMPS no longer
+  counts such a RET. Gain: FIB in simulation 14,143 -> 13,534 ticks (-4.3 %). A RET cost 2
+  ticks, but one of them hides behind the pop's memory access, so 1 is won. Size: none to
+  speak of (15,976 -> 15,952 LUT + ALU, the whole computer, YoWASP). On the board
+  (2026-12-20, `cpu_clk` routed 55.90 MHz): `30 FIB` 39,126,092 -> 37,798,049 ticks (-3.4 %);
+  the GCD test (a call of MOD for each step) 15,768,216 -> 15,768,511, nothing, though with
+  220,000 jumps fewer: there fetch waits for the lines of code, not for the jump.
 - **SKIP** (2026-12-16): a SKIP (0x3C) going into `f_*` loads the PC with the next
   line's start, `{PC[31:4] + 1, 4'h0}`, instead of PC + 1, and counts as stepping out of
   the line (`step_out`): the next line is read where it is (the line store). It goes on to decode

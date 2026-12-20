@@ -120,6 +120,16 @@
 // older than the injected one throws it away; if the interrupt is still pending it is
 // injected again, at the new PC. An instruction waiting in f_* (stall) goes first.
 //
+// ---------------------------------------------------------------- RET
+// (PREDRET = 1, 2026-12-20) A RET jumps to R, and R is the top of the return stack in the
+// register file. When no instruction still in the pipeline writes R (r_free, cpu.v), it
+// has the value the RET will find in execute: then fetch jumps there itself as the RET
+// goes into f_*, with f_pred = 1, and execute does not jump again. Nothing is guessed, so
+// nothing has to be checked or repaired. The RET costs no tick then, instead of 2. When R
+// is still on its way (right after a call, a RET, >R ...), it goes as before: execute
+// jumps. The pop of R and the stack check are as before; a RET that fails the check is
+// run again after the handler, as it was (execute redirects to it).
+//
 // ---------------------------------------------------------------- the PC
 // The PC (pc.v) is the address of the next instruction to fetch. reset sets it to
 // RESET_PC, 0xF000_0000 by default: the mapped block RAM, which holds the boot code
@@ -133,7 +143,8 @@
 module fetch #(
     parameter [31:0] RESET_PC = 32'hF000_0000,    // the mapped block RAM: boot from it
     parameter        PREFETCH = 1,                // the prefetch of the next line: 0 = left out
-    parameter        PREDICT  = 1                 // UNEXT taken in fetch: 0 = left out
+    parameter        PREDICT  = 1,                // UNEXT taken in fetch: 0 = left out
+    parameter        PREDRET  = 0                 // RET taken in fetch (r_free, r): 1 in cpu.v
 ) (
     input  wire         clk,
     input  wire         reset,          // synchronous, active high
@@ -150,6 +161,11 @@ module fetch #(
     input  wire         snoop_we,
     input  wire [31:4]  snoop_line,
 
+    // R, for a RET (see above): r is the register file's R, the write of this tick passed
+    // through; r_free = 1: no instruction in decode, execute or memory access writes R
+    input  wire         r_free,
+    input  wire [31:0]  r,
+
     // to stage 2, decode
     input  wire         stall,          // decode cannot take f_* at the next edge
     output reg          f_valid,
@@ -157,7 +173,7 @@ module fetch #(
     output reg  [31:0]  f_instr,
     output reg  [2:0]   f_len,          // 1..4
     output reg          f_inject,       // from the interrupt sequence, not from memory
-    output reg          f_pred,         // an UNEXT whose jump fetch has taken (see above)
+    output reg          f_pred,         // an UNEXT or RET whose jump fetch has taken (see above)
     output wire [31:0]  f_next_instr,   // what f_instr becomes at the next edge ...
     output wire         f_load,         // ... if f_load (for decode's pre-decode)
 
@@ -271,20 +287,27 @@ module fetch #(
     wire        pred_go  = take & from_mem & unext;
     wire [31:0] pred_pc  = {pc[31:4], window[11:8]};
 
+    // a RET going into f_*: the PC goes to R, if R is what it will be when the RET is in
+    // execute (r_free), and not in the upper half of the addresses: a RET that is thrown
+    // away later (behind a jump) may find anything in R, and a line read from the I/O
+    // range could take something from a device
+    wire        ret      = (PREDRET != 0) & (window[7:0] == 8'h01) & r_free & !r[31];
+    wire        ret_go   = take & from_mem & ret;
+
     // a SKIP going into f_*: the PC goes to the start of the next line
     wire        skip     = (window[7:0] == 8'h3C);
     wire        skip_go  = take & from_mem & skip;
     wire [31:0] skip_pc  = {ib_next, 4'h0};
 
-    assign      step_out = take & from_mem & (pc_end[4] | skip) & !unext;
+    assign      step_out = take & from_mem & (pc_end[4] | skip) & !unext & !ret;
 
     // ================================================================ the PC
     // It moves on when an instruction from memory goes into f_*; a redirect wins, and
     // it stays while an interrupt is pending or being taken.
     pc #(.RESET_PC(RESET_PC)) program_counter (
         .clk(clk), .reset(reset),
-        .load(redirect | pred_go | skip_go),
-        .load_value(redirect ? redirect_pc : skip_go ? skip_pc : pred_pc),
+        .load(redirect | pred_go | skip_go | ret_go),
+        .load_value(redirect ? redirect_pc : ret ? r : skip ? skip_pc : pred_pc),
         .irq_pending(inject | irq_busy),
         .step(take & from_mem), .len(len),
         .value(pc)
@@ -318,7 +341,7 @@ module fetch #(
                     f_instr  <= window;
                     f_len    <= len;
                     f_inject <= 1'b0;
-                    f_pred   <= unext;
+                    f_pred   <= unext | ret;
                 end
             end
         end

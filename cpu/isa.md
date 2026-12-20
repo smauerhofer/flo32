@@ -972,9 +972,7 @@ has moved the remainder one bit up:
              {C, T} >> 1 = {hi, lo} mod d              the remainder (T bit 0 is 0)
 
 Any 32-bit divisor works. If only the quotient is needed, nothing more is to do; for
-the remainder, {C, T} is shifted right by one: RORC. The kernel's `udiv`
-(`../forth/forth.s`) writes the 33 DIVS one after the other: a loop with NEXT takes 4
-ticks a step instead of 1.
+the remainder, {C, T} is shifted right by one (an opcode for that is still open).
 
 | stage           | what DIVS does |
 |-----------------|----------------|
@@ -2151,9 +2149,10 @@ R. The parameter stack and the flags do not change.
 It is POP without the write to T, with a jump to the old R: the jump goes out from
 execute as for the branches, and R is forwarded like any operand, so a RET right
 after an instruction that changes R (PUSH, POP, ...) returns to the new R (right
-after a load into R, it waits a tick). A RET costs 2 ticks (the two instructions
-behind it are thrown away) and, when the return address is in another line, the
-fill of that line.
+after a load into R, it waits a tick). Since 2026-12-20 fetch takes the RET itself when no
+instruction in the pipeline writes R any more (cpu.md, stage 1): then it costs no jump.
+Else it costs 2 ticks (the two instructions behind it are thrown away). When the return
+address is in a line that fetch does not hold, the fill of that line comes on top.
 
 ### ROL (0x24), ROR (0x25), ROLC (0x26), RORC (0x27)
 

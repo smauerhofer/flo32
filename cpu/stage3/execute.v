@@ -219,7 +219,8 @@ module execute #(
     input  wire        d_trap,
     input  wire        d_hl_we,
     input  wire        d_loop,
-    input  wire        d_pred,         // a predicted UNEXT (fetch took its jump; d_imm = next)
+    input  wire        d_pred,         // a predicted UNEXT (fetch took its jump; d_imm = next), or
+                                       // a RET that fetch has taken: no jump here
     input  wire        d_vec,
     input  wire        d_hw,
     input  wire [1:0]  d_ie,
@@ -294,6 +295,7 @@ module execute #(
     output wire [31:0] lsph,
     output wire        ie,             // the E flag: interrupts enabled
     output wire        ii,             // the I flag: in an interrupt (bank 1 in use)
+    output wire        e_wr_r,         // the instruction here writes R (if it goes on)
     output wire        ie_off,         // an INTR from a device or CLRE is here: E may go to 0
     output wire        irq_ack,        // a device's INTR is taken at this edge ...
     output wire [7:0]  irq_ack_num     // ... with this number (for the controller's in-service bits)
@@ -350,7 +352,7 @@ module execute #(
             e_tmp_we <= d_tmp_we;  e_tmp_src <= d_tmp_src;
             e_tl_we <= d_tl_we;    e_th_we <= d_th_we;    e_th_y2 <= d_th_y2;
             e_tl_shl <= d_tl_shl;  e_tl_shr <= d_tl_shr;  e_st_we <= d_st_we;
-            e_jump <= d_jump;      e_cond <= d_cond;      e_tgt <= d_tgt;
+            e_jump <= d_jump & !d_pred;      e_cond <= d_cond;      e_tgt <= d_tgt;
             e_trap <= d_trap;      e_hl_we <= d_hl_we;    e_loop <= d_loop;     e_pred <= d_pred;
             e_vec <= d_vec;        e_hw <= d_hw;          e_ie <= d_ie;     e_vec_we <= d_vec_we;
             e_rti <= d_rti;        e_ralt <= d_ralt;      e_walt <= d_walt;
@@ -359,6 +361,9 @@ module execute #(
             e_s3h  <= 16'b1 << d_s3;
             e_short <= (d_alu_op <= 6'd6) | (d_alu_op == 6'd26) | (d_alu_op == 6'd27);
         end
+
+    // R is written here: for fetch, which takes a RET only when nobody does
+    assign e_wr_r = e_valid & ((e_wen & (e_rd == 6'b100010)) | (e_x2_wen & (e_x2_sel == 2'd2)));
 
     assign wait_hold = e_valid & e_wait & !irq_q;
 

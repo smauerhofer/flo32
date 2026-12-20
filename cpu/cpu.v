@@ -30,7 +30,8 @@
 module cpu #(
     parameter [31:0] RESET_PC  = 32'hF000_0000,
     parameter [31:0] VEC_RESET = RESET_PC,
-    parameter        PREFETCH  = 1          // fetch's prefetch of the next line: 0 = left out
+    parameter        PREFETCH  = 1,         // fetch's prefetch of the next line: 0 = left out
+    parameter        PREDRET   = 1          // fetch takes a RET itself when it can: 0 = left out
 ) (
     input  wire         clk,
     input  wire         reset,          // synchronous, active high
@@ -103,7 +104,9 @@ module cpu #(
         snoop_line <= data_addr[31:4];
     end
 
-    fetch #(.RESET_PC(RESET_PC), .PREFETCH(PREFETCH)) fe (
+    wire        r_free;                 // nobody in decode .. memory access writes R (below)
+    fetch #(.RESET_PC(RESET_PC), .PREFETCH(PREFETCH), .PREDRET(PREDRET)) fe (
+        .r_free(r_free), .r(r),
         .clk(clk), .reset(reset),
         .redirect(redirect), .redirect_pc(redirect_pc),
         .redirect_exc(redirect_exc), .redirect_exc_n(redirect_exc_n),
@@ -180,6 +183,14 @@ module cpu #(
     wire [1:0]  x_size, x2_sel;
     wire [31:0] x_addr, x_wdata, x_result, x2_data;
     wire [5:0]  x_rd;
+    wire        e_wr_r;
+
+    // for a RET in fetch: an older instruction that writes R is on its way (the one in
+    // writeback passes through the register file to r)
+    localparam [5:0] R_ = 6'b100010;
+    assign r_free = !(f_valid & ((d_wen & (d_rd == R_)) | (d_x2_wen & (d_x2_sel == 2'd2)))) &
+                    !e_wr_r &
+                    !(x_valid & ((x_wen & (x_rd == R_)) | (x2_wen & (x2_sel == 2'd2))));
 
     execute #(.VEC_RESET(VEC_RESET)) ex (
         .clk(clk), .reset(reset),
@@ -206,7 +217,7 @@ module cpu #(
         .redirect(ex_redirect), .redirect_pc(ex_redirect_pc),
         .redirect_exc(ex_redirect_exc), .redirect_exc_n(ex_redirect_exc_n),
         .flags_out(flags), .psp(psp), .rsp(rsp), .fp(fp), .tmpl(), .tmph(), .hlim(),
-        .vec(), .ie(ie), .ii(ii), .ie_off(ie_off), .irq_ack(irq_ack), .irq_ack_num(irq_ack_num)
+        .vec(), .ie(ie), .ii(ii), .e_wr_r(e_wr_r), .ie_off(ie_off), .irq_ack(irq_ack), .irq_ack_num(irq_ack_num)
     );
 
     // ---------------------------------------------------------------- stage 4
