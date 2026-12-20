@@ -816,7 +816,8 @@ against a reference running one instruction at a time.
   Tests: `cache_tb` (its blitter inputs are tied now: left open, they made it fail),
   `cache_mix_tb` (new: the processor, the video unit and the blitter at once; 650,000
   accesses with three seeds; also with a block RAM that reads garbage where it is written
-  in the same tick), `computer_tb` (with its out-of-date lines for the counters left out).
+  in the same tick), `computer_tb` (it reads the counters on the DSPs now: PASS, they
+  add up).
   On the board (2026-12-20, Stefan's Windows build, `cpu_clk` routed 57.29 MHz), 128 KB of
   the region, ticks before -> after: one byte in each line 357,471 -> 258,261 (-28 %),
   words in a row 918,347 -> 839,442 (-9 %), read and write back 1,111,322 -> 1,031,731

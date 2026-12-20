@@ -19,7 +19,7 @@
 //      (ink 82, paper 0), the loader's short beep (+4000 for 53 samples, then -4000, on
 //      both channels), VEC = 0.
 //   2. from the card: the flash erased ("no image"), the card holds the image from
-//      block 0 (SDHC: start, ACMD41 busy at first, CMD58, CMD17 block after block).
+//      block 8 (SDHC: start, ACMD41 busy at first, CMD58, CMD17 block after block).
 //   3. from the serial port: the flash erased, there is no card ("no card"); the
 //      test bench sends three bytes of noise, then the image.
 //   4. from an older card, SDSC: byte addresses, CMD16; the flash erased.
@@ -480,14 +480,14 @@ module computer_tb;
         repeat (30) @(posedge clk);
         $display("cache: %0d answered, %0d with a wrong early tag (tried again)", c_ready_n, c_retry_n);
         $display("perf: ticks %0d = steps %0d + memwait %0d + luwait %0d + empty %0d (%0s); jumps %0d, loads %0d, stores %0d, forwards %0d, sbwait %0d",
-                 dut.io.with_perf.counters.tot[0], dut.io.with_perf.counters.tot[1], dut.io.with_perf.counters.tot[2],
-                 dut.io.with_perf.counters.tot[3], dut.io.with_perf.counters.tot[4],
-                 (dut.io.with_perf.counters.tot[0] == dut.io.with_perf.counters.tot[1] + dut.io.with_perf.counters.tot[2] +
-                  dut.io.with_perf.counters.tot[3] + dut.io.with_perf.counters.tot[4]) ? "adds up" : "DOES NOT ADD UP",
-                 dut.io.with_perf.counters.tot[5], dut.io.with_perf.counters.tot[6], dut.io.with_perf.counters.tot[7],
-                 dut.io.with_perf.counters.tot[8], dut.io.with_perf.counters.tot[9]);
-        if (dut.io.with_perf.counters.tot[0] != dut.io.with_perf.counters.tot[1] + dut.io.with_perf.counters.tot[2] +
-            dut.io.with_perf.counters.tot[3] + dut.io.with_perf.counters.tot[4]) errors = errors + 1;
+                 dut.io.with_perf.counters.cnt[0], dut.io.with_perf.counters.cnt[1], dut.io.with_perf.counters.cnt[2],
+                 dut.io.with_perf.counters.cnt[3], dut.io.with_perf.counters.cnt[4],
+                 (dut.io.with_perf.counters.cnt[0] == dut.io.with_perf.counters.cnt[1] + dut.io.with_perf.counters.cnt[2] +
+                  dut.io.with_perf.counters.cnt[3] + dut.io.with_perf.counters.cnt[4]) ? "adds up" : "DOES NOT ADD UP",
+                 dut.io.with_perf.counters.cnt[5], dut.io.with_perf.counters.cnt[6], dut.io.with_perf.counters.cnt[7],
+                 dut.io.with_perf.counters.cnt[8], dut.io.with_perf.counters.cnt[9]);
+        if (dut.io.with_perf.counters.cnt[0] != dut.io.with_perf.counters.cnt[1] + dut.io.with_perf.counters.cnt[2] +
+            dut.io.with_perf.counters.cnt[3] + dut.io.with_perf.counters.cnt[4]) errors = errors + 1;
         if (errors == 0) $display("PASS");
         else             $display("FAIL: %0d errors", errors);
         $finish;
@@ -496,6 +496,7 @@ module computer_tb;
     integer c_ready_n = 0, c_retry_n = 0;
     always @(posedge clk) begin
         if (dut.memory.cache.cpu_ready)                         c_ready_n = c_ready_n + 1;
-        if (dut.memory.cache.retry & dut.memory.cache.hit)      c_retry_n = c_retry_n + 1;
+        if (dut.memory.cache.state == 3'd2 && !dut.memory.cache.wr_q &&     // S_CHECK, and
+            dut.memory.cache.retry)                             c_retry_n = c_retry_n + 1;
     end
 endmodule
