@@ -35,10 +35,17 @@ and must boot from the card (`sd card: loading ...`). About 5 minutes, at 115200
 `VOLUME=name` names the card (8 letters; default flo32), `BURN=0` leaves the flash
 alone, `SLIDES=0` leaves out the slideshows' fonts and pictures (they need Pillow,
 and the pictures the web once). The list is `CARD` in `forth/Makefile`;
-`tools/card.py` does it. Only one board plugged in. A card that boots a kernel
-already: hold S2 while the board starts. `NEW-VOLUME` writes block 0 anew: the old
-directory of ranges and the startup block are gone (the other blocks are
-overwritten where the apps go).
+`tools/card.py` does it. Only one board plugged in.
+
+**A board with an older flo32 (or mp32)** takes the same command, to bring
+everything up to date. The flash gets the new bitstream, and a kernel at `$400000`
+is made void (its header), so the card's kernel is booted. When the card boots an
+older kernel, that one installs the new kernel once and the board starts again; the
+new kernel then does the rest (`NEW-VOLUME`, its ranges, the apps). A card with a
+startup block (an app or the LCARS GUI at every reset, which takes the keys): hold
+S2 until it says `sending the kernel`. `NEW-VOLUME` writes block 0 anew: the old
+ranges and the startup block are gone (`1024 STARTUP` again afterwards); the other
+blocks are overwritten where the apps go, the rest stays as it was.
 
 ## The order the boot loader looks in
 

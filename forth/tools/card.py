@@ -11,10 +11,14 @@
 What it does, the PC typing the FORTH words over the serial port (nothing to type on
 the board):
 
-  1. the bitstream into the flash at $000000 (openFPGALoader -f; --no-burn: not)
+  1. the bitstream into the flash at $000000 (openFPGALoader -f), and a kernel in
+     the flash at $400000 made void (its header 4 KB of $FF), so the card's kernel
+     is the one booted (--no-burn: the flash left as it is)
   2. the bitstream into the FPGA (it starts at once); the boot loader finds no
      kernel in the flash nor on the card and asks for one over the serial port:
-     the kernel goes, FORTH starts
+     the kernel goes, FORTH starts. A board whose card boots an older kernel: that
+     one is used once, to INSTALL the new one, and the board is started again, so
+     the rest is done by the new kernel (its NEW-VOLUME, its ranges)
   3. S" flo32" NEW-VOLUME     block 0: the volume and its ranges
   4. INSTALL                  the kernel into the range BOOT
   5. u RECEIVE                each ITEM, in the order given
@@ -24,9 +28,9 @@ the board):
 The kernel goes onto the card only, never into the flash: a kernel at $400000 would
 be booted before the card's (docs/boot-images.md).
 
-A card that boots a kernel already: hold S2 while the board starts, so the loader
-passes over it and asks over the serial port (a kernel that is booted from the card
-is used too, but its startup block may start an app that takes the keyboard).
+A card with a startup block (an app or a GUI started at every reset, which takes
+the keys): hold S2 until card.py says "sending the kernel", so the loader passes
+over the card and asks over the serial port, and COLD skips the startup block.
 
 Any error the board answers stops it, with what the board said. Needs pyserial and
 openFPGALoader on the PATH (the OSS CAD Suite: source ~/oss-cad-suite/environment).
@@ -44,7 +48,7 @@ import boot_serial                      # noqa: E402  (as_image, port_name, show
 
 serial = boot_serial.serial
 ASK = boot_serial.ASK                   # "send the image"
-BANNER = b"flo32 FORTH"
+BANNERS = (b"flo32 FORTH", b"mp32 FORTH")    # a kernel from before the rename too
 PROMPT = re.compile(rb"(^|\n)> $")
 
 
@@ -71,16 +75,18 @@ class Board:
         self.text = b""
 
     def wait_for(self, what, timeout, also=None):
-        """Read until the board has said `what` (bytes); with `also`, either of the
-        two: gives the one seen. A timeout raises BoardError."""
+        """Read until the board has said one of `what` (bytes, or a tuple of them) or
+        `also`: gives the one seen. A timeout raises BoardError."""
+        whats = (what if isinstance(what, tuple) else (what,)) + \
+            ((also if isinstance(also, tuple) else (also,)) if also else ())
         end = time.time() + timeout
         while True:
-            for w in (what, also):
-                if w is not None and w in self.text:
+            for w in whats:
+                if w in self.text:
                     return w
             if time.time() > end:
-                raise BoardError("no %r from the board within %g s"
-                                 % (what.decode(), timeout))
+                raise BoardError("no %s from the board within %g s"
+                                 % (" or ".join(repr(w.decode()) for w in whats), timeout))
             self.read()
 
     def wait_prompt(self, timeout):
@@ -135,6 +141,25 @@ class Board:
             said = "\n".join(lines[-4:]) or "(nothing)"
             raise BoardError("%s: the board answered\n%s" % (line, said))
         return answer
+
+    def start_prompt(self):
+        try:
+            return self.wait_prompt(30)
+        except BoardError:
+            raise BoardError("FORTH started but shows no prompt: does the card start "
+                             "an app (a startup block)? Run it again and hold S2 "
+                             "until it says \"sending the kernel\"")
+
+    def void_flash_kernel(self, erase_bin):
+        """A kernel image in the flash at $400000 made void: its first 4 KB $FF."""
+        open(erase_bin, "wb").write(b"\xff" * 4096)
+        cmd = [self.loader, "-b", "tangnano20k", "--external-flash", "-o", "0x400000",
+               "--file-type", "bin", erase_bin]
+        print("card: %s" % " ".join(cmd))
+        r = subprocess.run(cmd)
+        if r.returncode != 0:
+            raise BoardError("openFPGALoader failed (%d) on the flash at $400000"
+                             % r.returncode)
 
     def fpga(self, bitstream, burn=False):
         cmd = [self.loader, "-b", "tangnano20k"] + (["-f"] if burn else []) + [bitstream]
@@ -203,24 +228,36 @@ def main():
         if not a.no_burn:
             step = "burn"
             b.fpga(a.bitstream, burn=True)
+            b.void_flash_kernel(os.path.join(a.build, "erase.bin"))
             time.sleep(0.5)
         step = "boot"
         port.reset_input_buffer()
         b.mark()
         b.fpga(a.bitstream)
-        seen = b.wait_for(ASK, a.wait, also=BANNER)
+        seen = b.wait_for(ASK, a.wait, also=BANNERS)
         if seen == ASK:
             time.sleep(0.05)
             b.read()
             print("\ncard: sending the kernel %s (%d bytes)" % (a.kernel, len(kernel)))
             port.write(kernel)
             port.flush()
-            b.wait_for(BANNER, 30 + len(kernel) / 4000)
+            b.wait_for(BANNERS, 30 + len(kernel) / 4000)
+            b.wait_prompt(30)
         else:
-            where = "the flash" if b"flash: loading" in b.text else "the card"
-            print("\ncard: the board booted a kernel from %s; it is used, and the new "
-                  "one installed" % where)
-        b.wait_prompt(30)
+            if b"flash: loading" in b.text:
+                raise BoardError("the board booted a kernel from the flash at $400000 "
+                                 "(--no-burn leaves it there): without --no-burn it "
+                                 "is made void")
+            print("\ncard: the board booted an older kernel from the card: it "
+                  "installs the new one, then the board starts again")
+            b.start_prompt()
+            step = "install the new kernel"
+            b.send_image("INSTALL", kernel, need=None)
+            port.reset_input_buffer()
+            b.mark()
+            b.fpga(a.bitstream)
+            b.wait_for(BANNERS, a.wait)
+            b.start_prompt()
 
         step = "volume"
         b.type_line('S" %s" NEW-VOLUME' % a.volume)
@@ -236,7 +273,7 @@ def main():
         port.reset_input_buffer()
         b.mark()
         b.fpga(a.bitstream)
-        b.wait_for(BANNER, a.wait)
+        b.wait_for(BANNERS, a.wait)
         b.wait_prompt(30)
         if b"sd card: loading" not in b.text:
             raise BoardError("the board did not boot from the card:\n"
