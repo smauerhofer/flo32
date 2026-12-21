@@ -37,6 +37,17 @@
 #                   terminal; type 0 RECEIVE-FILE song.mp3 (or /music/song.mp3): it goes
 #                   into DATA after the last file there, with an entry in the
 #                   directory (its kind and format by the extension)
+#   make card PORT=COM4 [VOLUME=flo32] [BURN=0] [SLIDES=0]
+#                   a new board and a new SD card in one go, nothing to type on the
+#                   board (tools/card.py): the bitstream into the flash (BURN=0: not),
+#                   then over the serial port the kernel, S" flo32" NEW-VOLUME,
+#                   INSTALL (the kernel onto the card, never into the flash), the
+#                   fonts, the system blocks and every app of source/ at its block
+#                   (CARD below), with the two slideshows' fonts and pictures
+#                   (SLIDES=0: not; they need Pillow and the pictures the web); then
+#                   it starts the board again and checks that it boots from the card.
+#                   About 5 minutes. A card that boots a kernel already: hold S2
+#                   while it starts. NEW-VOLUME rewrites block 0 of the card
 #   make fonts PORT=COM4
 #                   the terminal; type 256 RECEIVE: ../computer/build/fonts.bin goes
 #                   onto the card (the range FONTS)
@@ -183,11 +194,47 @@ system:
 fonts:
 	$(PYTHON) $(COMP)/boot_serial.py --port $(PORT) --terminal-only --send $(COMP)/build/fonts.bin
 
+# ---------------------------------------------------------------- a new card
+# FILE:BLOCK, in this order: each goes to the card with BLOCK RECEIVE (.fb / .scm as
+# source blocks, tools/blocks.py --first BLOCK; the rest as they are)
+VOLUME  ?= flo32
+BURN    ?= 1
+SLIDES  ?= 1
+CARD     = $(COMP)/build/fonts.bin:256 source/file.fb:512 \
+           source/demo.fb:1024 source/invaders.fb:1100 source/climb.fb:1200 \
+           source/chess.fb:1300 source/firefly.fb:1400 source/lander.fb:1500 \
+           source/brickfall.fb:1600 source/defense.fb:1700 source/swarm.fb:1800 \
+           source/pwm.fb:1900 source/scheme.fb:5000 source/hello.scm:6000 \
+           source/entris.fb:20000 source/grenchen.fb:21000
+SLIDES_DATA = $(BUILD)/entris.fnt:20100 $(BUILD)/grenchen.fnt:21100 \
+              $(BUILD)/grenchen.pic:21200
+CARD_ALL = $(CARD) $(if $(filter 0,$(SLIDES)),,$(SLIDES_DATA))
+
+card: $(BUILD)/forth.img $(if $(filter 0,$(SLIDES)),,$(BUILD)/entris.fnt $(BUILD)/grenchen.fnt $(BUILD)/grenchen.pic)
+	$(MAKE) -C $(COMP) board fonts-sd
+	$(PYTHON) tools/card.py --port $(PORT) --bitstream $(COMP)/build/top.fs \
+		--kernel $(BUILD)/forth.img --volume $(VOLUME) --build $(BUILD)/card \
+		$(if $(filter 0,$(BURN)),--no-burn) $(CARD_ALL)
+
+# the slideshows' smooth fonts and pictures (Pillow; the pictures fetched once into
+# build/grenchen/)
+$(BUILD)/entris.fnt: source/entris.fb tools/entris_font.py
+	mkdir -p $(BUILD)
+	$(PYTHON) tools/entris_font.py source/entris.fb $@
+
+$(BUILD)/grenchen.fnt: source/grenchen.fb tools/entris_font.py
+	mkdir -p $(BUILD)
+	$(PYTHON) tools/entris_font.py --block 21100 source/grenchen.fb $@
+
+$(BUILD)/grenchen.pic: tools/grenchen_pics.py
+	mkdir -p $(BUILD)
+	$(PYTHON) tools/grenchen_pics.py $@
+
 burn: $(BUILD)/forth.img
 	openFPGALoader -b tangnano20k --external-flash -o $(OS_FLASH) --file-type bin $<
 
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all heads reference test test-quick test-edit boot-serial send term install file system blocks fonts burn clean
+.PHONY: all heads reference test test-quick test-edit boot-serial send term install card file system blocks fonts burn clean
 .PRECIOUS: $(BUILD)/forth.o $(BUILD)/forth.bin

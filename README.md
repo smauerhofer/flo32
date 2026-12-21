@@ -75,6 +75,13 @@ make flash                               # the bitstream into the board
 cd ../forth && make boot-serial PORT=COM4   # boot FORTH over the serial port and talk to it
 ```
 
+A new board and an empty SD card, everything onto them in one go (the bitstream into
+the flash; the kernel, the fonts and every app onto the card):
+
+```
+cd forth && make card PORT=COM4
+```
+
 To make them stay (the flash, the SD card) and to undo that: `docs/boot-images.md`.
 
 ## How it is written

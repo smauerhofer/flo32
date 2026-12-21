@@ -18,6 +18,28 @@ are for the MinGW64 shell, from the repository's folder (`/c/Users/stef/source/f
 The flash holds both: the bitstream from `$000000`, the kernel from `$400000` (8 MB in
 all). `make burn` in `computer` and `make burn` in `forth` write different things!
 
+## A new board and a new card, in one command
+
+```bash
+cd forth
+make card                    # PORT=COM4 is the default; give another if Windows chose one
+```
+
+The bitstream goes into the flash at `$000000`; then, over the serial port, the
+kernel, `S" flo32" NEW-VOLUME`, `INSTALL` (the kernel onto the card, never into the
+flash), the fonts, the system blocks (`source/file.fb`) and every app of `source/`
+at its block, with the two slideshows' fonts and pictures. The PC types the FORTH
+words itself: nothing to type on the board. At the end the board is started again
+and must boot from the card (`sd card: loading ...`). About 5 minutes, at 115200 baud.
+
+`VOLUME=name` names the card (8 letters; default flo32), `BURN=0` leaves the flash
+alone, `SLIDES=0` leaves out the slideshows' fonts and pictures (they need Pillow,
+and the pictures the web once). The list is `CARD` in `forth/Makefile`;
+`tools/card.py` does it. Only one board plugged in. A card that boots a kernel
+already: hold S2 while the board starts. `NEW-VOLUME` writes block 0 anew: the old
+directory of ranges and the startup block are gone (the other blocks are
+overwritten where the apps go).
+
 ## The order the boot loader looks in
 
 After reset (and S1), the boot loader in the bitstream takes the **first** place that

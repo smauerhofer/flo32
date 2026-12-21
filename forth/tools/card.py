@@ -1,0 +1,258 @@
+#!/usr/bin/env python3
+"""card.py: a new board and a new SD card in one go (make card).
+
+  python tools/card.py --port COM4 --bitstream ../computer/build/top.fs \\
+         --kernel build/forth.img [--volume flo32] [--no-burn] ITEM ...
+
+  ITEM is FILE:BLOCK, a file to go onto the card at that block: a .fb or .scm file
+  is made into source blocks first (tools/blocks.py --first BLOCK), any other file
+  (the fonts, a slideshow's font or pictures) goes as it is.
+
+What it does, the PC typing the FORTH words over the serial port (nothing to type on
+the board):
+
+  1. the bitstream into the flash at $000000 (openFPGALoader -f; --no-burn: not)
+  2. the bitstream into the FPGA (it starts at once); the boot loader finds no
+     kernel in the flash nor on the card and asks for one over the serial port:
+     the kernel goes, FORTH starts
+  3. S" flo32" NEW-VOLUME     block 0: the volume and its ranges
+  4. INSTALL                  the kernel into the range BOOT
+  5. u RECEIVE                each ITEM, in the order given
+  6. the bitstream into the FPGA again: the board boots FORTH from the card, which
+     is checked (sd card: loading ..., the prompt)
+
+The kernel goes onto the card only, never into the flash: a kernel at $400000 would
+be booted before the card's (docs/boot-images.md).
+
+A card that boots a kernel already: hold S2 while the board starts, so the loader
+passes over it and asks over the serial port (a kernel that is booted from the card
+is used too, but its startup block may start an app that takes the keyboard).
+
+Any error the board answers stops it, with what the board said. Needs pyserial and
+openFPGALoader on the PATH (the OSS CAD Suite: source ~/oss-cad-suite/environment).
+"""
+import argparse
+import os
+import re
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "..", "computer"))
+import boot_serial                      # noqa: E402  (as_image, port_name, show, serial)
+
+serial = boot_serial.serial
+ASK = boot_serial.ASK                   # "send the image"
+BANNER = b"flo32 FORTH"
+PROMPT = re.compile(rb"(^|\n)> $")
+
+
+class BoardError(Exception):
+    pass
+
+
+class Board:
+    def __init__(self, port, loader, echo=True):
+        self.port = port
+        self.loader = loader
+        self.echo = echo
+        self.text = b""                 # what the board said since the last mark
+
+    def read(self, n=4096):
+        data = self.port.read(n)
+        if data:
+            self.text += data
+            if self.echo:
+                boot_serial.show(data)
+        return data
+
+    def mark(self):
+        self.text = b""
+
+    def wait_for(self, what, timeout, also=None):
+        """Read until the board has said `what` (bytes); with `also`, either of the
+        two: gives the one seen. A timeout raises BoardError."""
+        end = time.time() + timeout
+        while True:
+            for w in (what, also):
+                if w is not None and w in self.text:
+                    return w
+            if time.time() > end:
+                raise BoardError("no %r from the board within %g s"
+                                 % (what.decode(), timeout))
+            self.read()
+
+    def wait_prompt(self, timeout):
+        """Read until the board shows the prompt "> " at the start of a line and then
+        says nothing for a moment: gives what it said (CR LF as LF)."""
+        end = time.time() + timeout
+        quiet = None
+        while True:
+            if self.read():
+                quiet = None
+            text = self.text.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+            if PROMPT.search(text):
+                quiet = quiet or time.time()
+                if time.time() - quiet > 0.3:
+                    return text.decode("latin-1")
+            if time.time() > end:
+                raise BoardError("no prompt from the board within %g s" % timeout)
+
+    def type_line(self, line, timeout=20, need=None):
+        """A line typed on the board, as if on its keyboard; its answer must end with
+        " ok" (and hold `need`), else BoardError."""
+        self.mark()
+        self.port.write(line.encode("latin-1") + b"\r")
+        self.port.flush()
+        return self.check(line, self.wait_prompt(timeout), need)
+
+    def send_image(self, line, image, need):
+        """A line whose word asks for an image (INSTALL, u RECEIVE): the image goes
+        when the board says "send the image"; then the answer, as type_line."""
+        self.mark()
+        self.port.write(line.encode("latin-1") + b"\r")
+        self.port.flush()
+        try:
+            self.wait_for(ASK, 20, also=b"\n> ")
+        except BoardError:
+            raise BoardError("%s: the board did not ask for the image" % line)
+        if ASK not in self.text:
+            self.wait_prompt(2)
+            self.check(line, self.text.decode("latin-1"), ASK.decode())
+        time.sleep(0.05)
+        self.read()
+        self.port.write(image)
+        self.port.flush()
+        # 115200 baud: about 11.5 KB a second, then the card's writes
+        return self.check(line, self.wait_prompt(30 + len(image) / 4000), need)
+
+    @staticmethod
+    def check(line, answer, need):
+        lines = [l for l in answer.split("\n")[:-1] if l.strip()]
+        ok = bool(lines) and lines[-1].rstrip().endswith(" ok")
+        if not ok or (need and need not in answer):
+            said = "\n".join(lines[-4:]) or "(nothing)"
+            raise BoardError("%s: the board answered\n%s" % (line, said))
+        return answer
+
+    def fpga(self, bitstream, burn=False):
+        cmd = [self.loader, "-b", "tangnano20k"] + (["-f"] if burn else []) + [bitstream]
+        print("card: %s" % " ".join(cmd))
+        r = subprocess.run(cmd)
+        if r.returncode != 0:
+            raise BoardError("openFPGALoader failed (%d): is the board plugged in, "
+                             "and only this one?" % r.returncode)
+
+
+def make_items(items, build, python):
+    """ITEMs as (name, block, image bytes): .fb / .scm made into blocks first."""
+    out = []
+    for item in items:
+        path, sep, block = item.rpartition(":")
+        if not sep or not block.isdigit() or not path:
+            sys.exit("card: %s: an ITEM is FILE:BLOCK" % item)
+        block = int(block)
+        if path.endswith((".fb", ".scm")):
+            blk = os.path.join(build, os.path.splitext(os.path.basename(path))[0]
+                               + ".blk")
+            r = subprocess.run([python, os.path.join(HERE, "blocks.py"),
+                                "--first", str(block), "-o", blk, path],
+                               stdout=subprocess.DEVNULL)
+            if r.returncode != 0:
+                sys.exit("card: blocks.py failed on %s" % path)
+            data = open(blk, "rb").read()
+        else:
+            data = open(path, "rb").read()
+        out.append((os.path.basename(path), block, boot_serial.as_image(data)))
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("items", nargs="*", metavar="FILE:BLOCK")
+    ap.add_argument("--port", default="COM4")
+    ap.add_argument("--baud", type=int, default=115200)
+    ap.add_argument("--bitstream", default="../computer/build/top.fs")
+    ap.add_argument("--kernel", default="build/forth.img")
+    ap.add_argument("--volume", default="flo32", help="the card's name (8 letters)")
+    ap.add_argument("--no-burn", action="store_true",
+                    help="leave the flash as it is (the bitstream only into the FPGA)")
+    ap.add_argument("--build", default="build/card", help="where the .blk files go")
+    ap.add_argument("--loader", default="openFPGALoader")
+    ap.add_argument("--wait", type=float, default=60.0,
+                    help="seconds for the board to start (default 60)")
+    a = ap.parse_args()
+
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,8}", a.volume):
+        sys.exit("card: --volume: 1 to 8 letters, digits, _ . -")
+    kernel = open(a.kernel, "rb").read()
+    if kernel[:4] != b"mp32":
+        sys.exit("card: %s is not an flo32 image" % a.kernel)
+    os.makedirs(a.build, exist_ok=True)
+    items = make_items(a.items, a.build, sys.executable)
+    total = len(kernel) * 2 + sum(len(i[2]) for i in items)
+    print("card: %d files, %d KB over the serial port (about %d minutes)"
+          % (len(items) + 1, total // 1024, total // 11500 // 60 + 1))
+
+    port = serial.Serial(boot_serial.port_name(a.port), a.baud, timeout=0.05)
+    b = Board(port, a.loader)
+    step = "start"
+    try:
+        if not a.no_burn:
+            step = "burn"
+            b.fpga(a.bitstream, burn=True)
+            time.sleep(0.5)
+        step = "boot"
+        port.reset_input_buffer()
+        b.mark()
+        b.fpga(a.bitstream)
+        seen = b.wait_for(ASK, a.wait, also=BANNER)
+        if seen == ASK:
+            time.sleep(0.05)
+            b.read()
+            print("\ncard: sending the kernel %s (%d bytes)" % (a.kernel, len(kernel)))
+            port.write(kernel)
+            port.flush()
+            b.wait_for(BANNER, 30 + len(kernel) / 4000)
+        else:
+            where = "the flash" if b"flash: loading" in b.text else "the card"
+            print("\ncard: the board booted a kernel from %s; it is used, and the new "
+                  "one installed" % where)
+        b.wait_prompt(30)
+
+        step = "volume"
+        b.type_line('S" %s" NEW-VOLUME' % a.volume)
+        b.type_line("VOLUME", need="BOOT")
+        step = "install"
+        b.send_image("INSTALL", kernel, need="installed from block")
+        for name, block, image in items:
+            step = name
+            b.send_image("%d RECEIVE" % block, image, need="received")
+            print("\ncard: %s at block %d" % (name, block))
+
+        step = "check"
+        port.reset_input_buffer()
+        b.mark()
+        b.fpga(a.bitstream)
+        b.wait_for(BANNER, a.wait)
+        b.wait_prompt(30)
+        if b"sd card: loading" not in b.text:
+            raise BoardError("the board did not boot from the card:\n"
+                             + b.text.decode("latin-1"))
+    except BoardError as e:
+        print("\ncard: stopped at %s: %s" % (step, e))
+        return 1
+    except KeyboardInterrupt:
+        print("\ncard: stopped")
+        return 1
+    finally:
+        port.close()
+    print("\ncard: done. The board boots FORTH from the card; the apps are on it "
+          "(1024 LOAD, 5000 LOAD, ...).")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
