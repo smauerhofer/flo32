@@ -3,13 +3,13 @@ demo.fb: the flo32 demo, its graphics and text mixed in blocks of 8 x 8.
   make blocks FB=source/demo.fb FIRST=1024 PORT=COM4
   on the board:  1024 RECEIVE   then  1024 LOAD   (loads it and starts it)
 
-Eight pictures: the title, the palette, lines, circles, boxes, the screen
+Nine pictures: the title, the palette, lines, circles, boxes, the screen
 split (graphics above, a text window below that scrolls in hardware),
-sprites (24 flying, the mouse's pointer, collisions), and the 8 x 8
-blocks switched between text and graphics, then from the start again:
-it runs until ESC. A key: the next picture. DEMO starts it again. Its
-words are in the vocabulary DEMOS (ALSO DEMOS finds them), DEMO itself
-in FORTH.
+sprites (24 flying, the mouse's pointer, collisions), the two layers
+(graphics over text, letters over graphics), and the 8 x 8 blocks
+switched between text and graphics, then from the start again: it runs
+until ESC. A key: the next picture. DEMO starts it again. Its words are
+in the vocabulary DEMOS (ALSO DEMOS finds them), DEMO itself in FORTH.
 
 These lines, before the first @block, are a comment: they stay on the PC.
 
@@ -82,7 +82,7 @@ RND      ( n -- u ) a random number 0 .. n-1 (a linear congruential
 : LABEL ( a n -- )   // the bottom row: text, white on dark grey
     59 T-ROW  1 11 INK  0 59 80 1 BLANKS  59 CTR ;
 : FRESH ( -- )   // a new picture: all graphics, black, no text
-    FALSE D-SKIP !  GRAPHIC  0 60 TEXT-WINDOW  CLS CLG ;
+    FALSE D-SKIP !  0 LAYER  0 60 TEXT-WINDOW  CLS CLG  GRAPHIC ;
 : COL+ ( -- c )  LC @ 1+ DUP LC !  216 MOD 16 + ;  // the colour cube
 @shadow
 The rectangles are FORTH's own words: P-RECT ( x y w h c -- ) the
@@ -103,8 +103,9 @@ BLANKS   ( col row w h -- ) an area of spaces in the colours of INK:
 T-AREA   ( col row w h -- ) an area of 8 x 8 blocks shows text (T-XY);
          the rest of the screen stays graphics
 LABEL    ( a n -- ) the bottom row text, the string in it
-FRESH    ( -- ) a new picture: every block graphics, the text window
-         all 60 rows, text and pixels blank
+FRESH    ( -- ) a new picture: the text window all 60 rows, text and
+         pixels blank, then every block graphics (last: CLS makes
+         the blocks text)
 COL+     ( -- c ) the next colour of the 6 x 6 x 6 cube (16 .. 231)
 
 The palette: 0 .. 15 the C64's colours (0 black, 1 white, 7 yellow,
@@ -361,17 +362,54 @@ S-SPRITES  stars (P!) and a text box (T-AREA) under them, the mouse
          before recolour the balls, then 1 TICK waits for the next
          frame. At the end all sprites off, the mouse too.
 
+@block title="flo32 demo: layers" type=part
+// two layers: each text cell says how it mixes with the graphics
+: UNDER ( -- )   // rows 0 .. 58: text under the graphics (LAYER 2)
+    2 LAYER  59 0 DO
+        I 36 MOD 196 + 0 INK  0 I AT
+        8 0 DO S" LAYER TWO " TXT LOOP
+    LOOP  0 LAYER ;
+: IN-FRONT ( -- )   // letters over the graphics (LAYER 3)
+    3 LAYER
+    1 0 INK  S"  LAYER 3: this is in front of the graphics " 18 CTR
+    7 0 INK  BLINK
+    S"  this blinks: the graphics show through " 22 CTR
+    -BLINK  0 LAYER ;
+: BOX-AT ( c -- )  >R  BX @ BY @ 96 72 R> G-RECT ;
+: S-LAYERS ( -- )
+    FRESH  UNDER  IN-FRONT
+    S" the box passes over the text, and behind the letters" LABEL
+    100 BX !  50 BY !  3 DX !  2 DY !
+    1200 0 DO
+        0 BOX-AT  STEP-X STEP-Y  I 3 RSHIFT 216 MOD 16 + BOX-AT
+        1 TICK  SKIP? IF LEAVE THEN
+    LOOP ;
+@shadow
+A text cell has a LAYER, bits 13 .. 12 of its word: 0 the text alone,
+1 the graphics alone, 2 the graphics over the text (colour 0 is
+transparent), 3 the ink over the graphics, the paper behind them.
+LAYER ( n -- ) chooses it for what is written from then on.
+
+UNDER    every row but the last full of text, LAYER 2; the pixels are
+         all 0 (FRESH), so all of it shows
+IN-FRONT two lines of LAYER 3; the second blinks, and while it is
+         hidden the graphics show in its place
+BOX-AT   ( c -- ) a box of colour c at the ball's place (BX BY,
+         moved by STEP-X STEP-Y of the split screen)
+S-LAYERS the box is erased with colour 0 only: the text is there
+         again, nothing is written a second time
+
 @block title="flo32 demo: blocks, DEMO" type=part
 // every 8 x 8 block text or graphics, both kept; DEMO
 : TEXT-FILL ( -- )   // every text cell, while the blocks show pixels
-    60 0 DO                                 // each row's first 6 cells
+    1 LAYER  60 0 DO                        // each row's first 6 cells
         0 I AT  I 36 MOD 196 + 0 INK
         6 0 DO S" flo32 " DROP I + C@ CH LOOP
     LOOP
     6 BEGIN DUP 80 < WHILE                  // then doubled by the
         TEXT-RAM  OVER CELLS TEXT-RAM +     // blitter: 6 12 24 48 80
         2 PICK 80 OVER - MIN CELLS  60 320 320 1 (BLIT)  2*
-    REPEAT DROP BLIT-WAIT ;
+    REPEAT DROP BLIT-WAIT  0 LAYER ;
 : CHECKER ( phase -- )   // squares of 4 x 4 blocks, text or graphics
     59 0 DO 80 0 DO
         I 4 / J 4 / + OVER + 1 AND IF I J T-XY ELSE I J G-XY THEN
@@ -396,7 +434,8 @@ S-SPRITES  stars (P!) and a text box (T-AREA) under them, the mouse
     BEGIN
         ['] S-TITLE SCENE  ['] S-PALETTE SCENE  ['] S-LINES SCENE
         ['] S-CIRCLES SCENE  ['] S-BOXES SCENE  ['] S-SPLIT SCENE
-        ['] S-SPRITES SCENE  ['] S-BLOCKS SCENE
+        ['] S-SPRITES SCENE  ['] S-LAYERS SCENE
+        ['] S-BLOCKS SCENE
     D-QUIT @ UNTIL ;
 
 FORTH-WORDLIST SET-CURRENT      // DEMO into FORTH, DEMOS searched
@@ -410,11 +449,12 @@ TEXT-FILL  writes every text cell ("flo32 flo32 ...", a colour a row)
            while every block shows pixels: the text is there, unseen.
            Each row's first 6 cells with CH, then the blitter copies
            columns 0 .. n-1 to n .. (n 6, 12, 24, 48; (BLIT): the
-           copies do not overlap)
+           copies do not overlap). 1 LAYER: the characters written
+           leave their blocks graphics
 CHECKER    ( phase -- ) squares of 4 x 4 blocks: text and graphics
 S-BLOCKS   a picture of tiles, then the hidden text: T-COL turns it on
            a column at a time, G-COL off again, then checkerboards;
-           the mode RAM says text or pixels for each 8 x 8 block, and
+           each text cell says text or pixels for its block, and
            switching it back shows what was there: nothing is redrawn
 S-END      no sprites, no mouse; every block text, the text window all
            60 rows, blank

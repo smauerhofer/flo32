@@ -7,10 +7,10 @@
 //   0xFFFF_0000 - 0xFFFF_0FFF   the devices' registers, 256 bytes each
 //   0xFFFF_1000 - 0xFFFF_1FFF   Ethernet's two windows
 //   0xFFFF_2000 - 0xFFFF_2FFF   the sound's sample memory (4 KB, both banks)
-//   0xFFFF_4000 - 0xFFFF_DFFF   the video unit: sprite patterns, fonts 0 .. 7,
-//                               registers, mode RAM
+//   0xFFFF_4000 - 0xFFFF_CFFF   the video unit: sprite patterns, fonts 0 .. 7,
+//                               registers
 //   0xFFFF_3000 - 0xFFFF_3FFF   free
-//   0xFFFF_E000 - 0xFFFF_FFFF   free
+//   0xFFFF_D000 - 0xFFFF_FFFF   free
 //
 //   0xFFFF_0000 - 0xFFFF_00FF   the serial port (../uart/uart.v): +0 DATA, +4 STATUS,
 //                               +8 DIV, +12 CTRL
@@ -77,7 +77,7 @@
 //                               only, 512 samples a bank: stereo one pair a word,
 //                               bank 0 at 0x2000, bank 1 at 0x2800; mono two samples
 //                               a word, bank 0 at 0x2000, bank 1 at 0x2400
-//   0xFFFF_4000 - 0xFFFF_DFFF   the video unit (../display/video.v), whose own
+//   0xFFFF_4000 - 0xFFFF_CFFF   the video unit (../display/video.v), whose own
 //                               addresses (18 bits) are mapped so:
 //                               0xFFFF_4000 - 0x7FFF  sprite patterns video 0x34000 - 0x37FFF
 //                               0xFFFF_8000 - 0xBFFF  fonts 0 .. 7  video 0x20000 - 0x23FFF
@@ -87,7 +87,6 @@
 //                                    0xC040 - 0xC04F the sprites' registers,
 //                                    0xC400 - 0xC7FF the palette,
 //                                    0xC800 - 0xC8FF the sprite table)
-//                               0xFFFF_D000 - 0xDFFF  mode RAM      video 0x31000 - 0x31FFF
 //   anything else               reads 0, writes are ignored
 //
 // The handshake is the cache's (see stage4/membus.v): io_sel and the rest are held
@@ -255,9 +254,8 @@ module iodec #(
     wire is_audio = (io_addr[15:8] == 8'h03) | is_amem;
     wire is_font  = (io_addr[15:14] == 2'b10);        // 0x8000 - 0xBFFF: fonts 0 .. 7
     wire is_regs  = (io_addr[15:12] == 4'hC);
-    wire is_modes = (io_addr[15:12] == 4'hD);
     wire is_spat  = (io_addr[15:14] == 2'b01);        // 0x4000 - 0x7FFF
-    wire is_vid   = is_font | is_regs | is_modes | is_spat;
+    wire is_vid   = is_font | is_regs | is_spat;
     wire is_ewin  = (io_addr[15:12] == 4'h1);         // 0x1000 - 0x1FFF
     wire is_eth   = (io_addr[15:8] == 8'h08) | is_ewin;
     wire is_none  = !(is_uart | is_uart1 | is_sd | is_flash | is_kbd | is_timer | is_board | is_audio | is_vid | is_eth | is_i2c | is_ext | is_blit);
@@ -276,7 +274,7 @@ module iodec #(
     reg  [15:0] q_addr;
     reg  [12:0] q_dev;                 // which device (one-hot)
     reg         q_irqc, q_perf, q_board, q_amem, q_ewin;
-    reg  [1:0]  q_vid;                 // 0 fonts, 1 registers, 2 sprite patterns, 3 mode RAM
+    reg  [1:0]  q_vid;                 // 0 fonts, 1 registers, 2 sprite patterns
     wire        answered;              // a device answers in this tick (below)
 
     // q_sel: io_sel as it was a tick ago, but not in the tick after the answer (io_sel
@@ -293,7 +291,7 @@ module iodec #(
         q_board <= is_board;
         q_amem  <= is_amem;
         q_ewin  <= is_ewin;
-        q_vid   <= is_font ? 2'd0 : is_regs ? 2'd1 : is_spat ? 2'd2 : 2'd3;
+        q_vid   <= is_font ? 2'd0 : is_regs ? 2'd1 : 2'd2;
     end
     initial q_sel = 1'b0;
 
@@ -319,8 +317,7 @@ module iodec #(
     assign blit_sel  = sel & q_dev[D_BLIT];
     assign vid_addr  = (q_vid == 2'd0) ? {4'b1000, q_addr[13:0]} :
                        (q_vid == 2'd1) ? {6'b110000, q_addr[11:0]} :
-                       (q_vid == 2'd2) ? {4'b1101,   q_addr[13:0]} :
-                                         {6'b110001, q_addr[11:0]};
+                                         {4'b1101,   q_addr[13:0]};
 
     // ================================================================ the interrupt controller
     // A write goes to it once: in the first tick of the access (here_ready follows).

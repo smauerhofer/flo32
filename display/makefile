@@ -1,15 +1,16 @@
 # The video unit, with its screen in the SDRAM: test it, and see what the chip makes
 # of it.
 #   make test          run the test benches: the picture at 100 MHz (writes
-#                      mixed.bmp, text.bmp, graphics.bmp, shape.bmp and scrolled.bmp
+#                      mixed.bmp, text.bmp, graphics.bmp, shape.bmp, layers.bmp and
+#                      scrolled.bmp
 #                      into build/), then the interrupts
 #   make test-irq      only the interrupts (video_irq_tb.v: the line and the frame
 #                      interrupt)
 #   make test-clocks   run it at 42 (the processor's clock), 54 and 100 MHz
 #   make size          synthesize the video unit alone (with its sprites, sprites.v)
 #                      and count what it takes
-#   make data          make palette.hex, fonts.hex, startfonts.hex, text.hex,
-#                      pixels.hex and modes.hex again
+#   make data          make palette.hex, fonts.hex, startfonts.hex, text.hex and
+#                      pixels.hex again
 #
 # The fonts: startfonts.hex is what the computer starts with (font 0 Latin-1, 1 PETSCII,
 # 2 PETSCII's text set, 3 the book's font.hex, 4 LCARS; tools/make_startfonts.py, the
@@ -26,8 +27,7 @@ CACHE  = ../cache
 
 BLOCKS = video.v sprites.v $(CACHE)/cache.v $(CACHE)/sdram.v
 MODELS = $(CACHE)/sdram_model.v
-DATA   = $(BUILD)/fonts.hex $(BUILD)/palette.hex $(BUILD)/text.hex $(BUILD)/pixels.hex \
-         $(BUILD)/modes.hex
+DATA   = $(BUILD)/fonts.hex $(BUILD)/palette.hex $(BUILD)/text.hex $(BUILD)/pixels.hex
 
 test: test-video test-irq
 
@@ -67,10 +67,10 @@ fonts.hex: font.hex tools/make_fonts.py
 startfonts.hex: font.hex font8x8_ext_latin.h tools/make_startfonts.py tools/lcars_font.py
 	python3 tools/make_startfonts.py font.hex font8x8_ext_latin.h $@
 
-text.hex pixels.hex modes.hex: tools/make_demo.py
-	python3 tools/make_demo.py text.hex pixels.hex modes.hex
+text.hex pixels.hex: tools/make_demo.py
+	python3 tools/make_demo.py text.hex pixels.hex
 
-data: palette.hex fonts.hex startfonts.hex text.hex pixels.hex modes.hex
+data: palette.hex fonts.hex startfonts.hex text.hex pixels.hex
 
 size: video.v sprites.v
 	yosys -p "read_verilog $^; synth_gowin -top video; stat"

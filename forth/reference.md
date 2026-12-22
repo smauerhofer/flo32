@@ -1,6 +1,6 @@
 # flo32 FORTH word reference
 
-Every word, 1156 in all, by vocabulary: FORTH (372), ASSEMBLER (312), COMPUTER (259), EDITOR (102), FILE (73), ROOT (11), SYSTEM (27).
+Every word, 1158 in all, by vocabulary: FORTH (372), ASSEMBLER (312), COMPUTER (261), EDITOR (102), FILE (73), ROOT (11), SYSTEM (27).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `wordlists.fs`, `asm.fs`, `editor.fs` and `source/file.fb`
@@ -717,7 +717,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## COMPUTER
 
-259 words.
+261 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -780,7 +780,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `CLOCK-RTC` | `( -- a )` |  | Variable: 0, the clock counts a second each VSYNC-RATE jiffies; else the real-time clock's I2C bus (I2C-IO): a second at each tick of the DS3231's SQW (its interrupt, vector 31). RTC-LOAD sets it. |
 | `CLS` | `( -- )` |  | Blank all 60 rows of text (a space in the current colours); the text window unscrolled, the cursor at its top. |
 | `COLLISIONS` | `( -- ss sb )` | F | the sprites that touched another sprite (ss: bit n sprite n) and the background (sb: a graphics pixel not 0, or a character's ink) since the last COLLISIONS; a frame's findings come in once, after it is drawn |
-| `COLOURS` | `( -- a )` |  | Variable: the colours EMIT and T! write in, the text cell's bytes 1 .. 3: the font + BLINK ($8000), the paper << 16, the ink << 24. |
+| `COLOURS` | `( -- a )` |  | Variable: the colours EMIT and T! write in, the text cell's bytes 1 .. 3: the font + LAYER ($1000 .. $3000) + BLINK ($8000), the paper << 16, the ink << 24. |
 | `CPU-HZ` | `( -- u )` | F | the processor's ticks a second (the timers' FREQ: 42,000,000) |
 | `CYCLES` | `( -- u )` | F | the processor's ticks so far (the board's TICKS; round at 2^32: 102 s) |
 | `DATE!` | `( day month year -- )` | F | set the date, and the DS3231's when there is one; the time stays |
@@ -809,11 +809,11 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `G-COL` | `( col -- )` |  | Make a column of blocks show graphics. |
 | `G-RECT` | `( x y w h colour -- )` | F | a filled rectangle: x y its top left corner, w h its size; the blitter fills it (BFILL, waited for), else FILL a row at a time |
 | `G-ROW` | `( row -- )` |  | Make a row of 8x8 blocks show graphics. |
-| `G-XY` | `( col row -- )` |  | Make one 8x8 block show graphics. |
+| `G-XY` | `( col row -- )` |  | Make one 8x8 block show graphics: 1 LAYER-XY. |
 | `GAIN` | `( l r -- )` | F | the volume, left and right, 0 .. 65535 each: 32768 is 1.0 (as at COLD), 16384 half as loud, 0 silent, 65535 almost twice (loud sounds held at the limits). For all of the sound: the queue, the banks and the tone, on the speaker and the HDMI cable (the hardware's two multipliers) |
 | `GAIN@` | `( -- l r )` | F | the volume, left and right (GAIN) |
 | `GRAB` | `( x y p -- )` | F | the 16 x 16 pixels of the graphics (PIXEL-RAM) at x y (0 .. 624, 0 .. 464) into pattern p: draw a sprite with P! P-LINE G-RECT .., then GRAB it |
-| `GRAPHIC` | `( -- )` |  | Make the whole screen show graphics (every block). |
+| `GRAPHIC` | `( -- )` |  | Make the whole screen show graphics (every block): 1 LAYER-ALL. After CLS, not before: CLS and every character written make their blocks text again. |
 | `GUI-CODE` | `( -- a )` |  | Variable: the GUI running now, by its code: 0 none, 1 LCARS (another GUI takes a code of its own). A GUI sets it when it starts and sets it to 0 when it ends (0 at COLD). |
 | `GUI-XT` | `( -- a )` |  | Variable: the xt that starts the GUI loaded last, 0 none (at COLD). A GUI sets it when it is loaded; GUI-XT @ ?DUP IF EXECUTE THEN starts it. |
 | `HDMI` | `( -- n )` | F | for SOUND-TO: the HDMI cable (the TV or the monitor) |
@@ -834,9 +834,11 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `KBD-IO` | `( -- a )` | F | the keyboard and the mouse: +0 STATUS, +4 KEYS0, +8 KEYS1, +12 MOUSE, +16 BUTTONS, +20 LEDS, +24 CTRL |
 | `KEY-DELAY` | `( -- a )` | F | Variable: the ms a key is held before it repeats (500 at COLD; 0: no repeat). The kernel's keyboard handler and timer 0 keep it in DRIVERS + $78. |
 | `KEY-RATE` | `( -- a )` | F | Variable: the ms between the repeats of a held key (33 at COLD: 30 a second) |
+| `LAYER` | `( n -- )` |  | What EMIT and T! write from now on has the LAYER n (bits 13 .. 12 of COLOURS): 0 the text alone (at the start), 1 the graphics alone (the text is there, unseen), 2 the graphics over the text (colour 0 is transparent), 3 the ink over the graphics, the paper where they are 0. |
+| `LAYER-ALL` | `( n -- )` |  | Give every block the LAYER n (0 .. 3, see LAYER); the characters stay. |
+| `LAYER-XY` | `( n col row -- )` |  | Give one 8x8 block the LAYER n (0 .. 3, see LAYER); its character stays. |
 | `LOUDNESS` | `( -- a )` | F | the height of TONE's square wave: 0 .. 32767 (8000 at COLD) |
 | `MILLIS` | `( -- a )` |  | Variable: the milliseconds since COLD, counted by timer 0's interrupt (vector 19); MS waits on it. |
-| `MODE-RAM` | `( -- a )` | F | the mode RAM: 3 cells a text row, bit c mod 32 of cell 3 r + c / 32 is 1: the 8 x 8 block at row r, column c shows pixels |
 | `MONO` | `( -- )` | F | the queue and the sample memory take mono samples, each for left and right: as at COLD |
 | `MOUSE-ARROW` | `( p -- )` | F | an arrow into pattern p: white with a black edge, its tip at column 0, row 0 (the hot spot 0 0) |
 | `MOUSE-BUTTON?` | `( n -- f )` | F | button n (0 left, 1 right, 2 middle) is held down now |
@@ -901,7 +903,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `SAMPLE-RATE` | `( -- u )` | F | the samples a second: 48,000 with HDMI, else CPU-HZ / (128 DIV), 46,875 (DIV 7) |
 | `SAMPLE2` | `( l r -- )` | F | a stereo sample, left and right (-32768 .. 32767 each), into the queue; waits while it is full (STEREO and SOUND-ON first) |
 | `SCREEN-RESTORE` | `( a -- )` |  | Put a screen saved by SCREEN-SAVE back, exactly as it was. |
-| `SCREEN-SAVE` | `( a -- )` |  | The whole screen into 19,944 bytes at a: the text (60 rows of 80 cells), the mode RAM, the text window and its scroll, the cursor, the colours. |
+| `SCREEN-SAVE` | `( a -- )` |  | The whole screen into 19,224 bytes at a: the text (60 rows of 80 cells with their LAYERs), the text window and its scroll, the cursor, the colours. |
 | `SD-BLOCKS` | `( -- u )` |  | The card's capacity in 512-byte blocks (0: no card). |
 | `SD-CID` | `( -- addr )` |  | The card's CID register (16 bytes). |
 | `SD-CSD` | `( -- addr )` |  | The card's CSD register (16 bytes). |
@@ -949,12 +951,12 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `T-COL` | `( col -- )` |  | Make a column of blocks (all 60 rows) show text. |
 | `T-ROW` | `( row -- )` |  | Make a row of 8x8 blocks show text. |
 | `T-WINDOW` | `( top rows -- )` |  | A stripe of text: those rows show text and become the text window (TEXT-WINDOW, so they are cleared), every other row shows graphics. |
-| `T-XY` | `( col row -- )` |  | Make one 8x8 block show text. |
+| `T-XY` | `( col row -- )` |  | Make one 8x8 block show text: 0 LAYER-XY. |
 | `T1-START` | `( us -- )` | F | timer 1: a period of us microseconds (1 .. 50,000,000), from now on and again and again; T1? tells when one has passed |
 | `T1-STOP` | `( -- )` | F | timer 1 stopped |
 | `T1-WAIT` | `( -- )` | F | wait until a period of timer 1 has passed (a steady loop: T1-START once, then T1-WAIT each round); the other tasks run meanwhile |
 | `T1?` | `( -- f )` | F | a period of timer 1 has passed since the last T1? (or T1-START) |
-| `TEXT` | `( -- )` |  | Make the whole screen show text (every block). |
+| `TEXT` | `( -- )` |  | Make the whole screen show text (every block): 0 LAYER-ALL. |
 | `TEXT-RAM` | `( -- a )` | F | the text: 60 rows of 80 cells, row r column c at TEXT-RAM + (80 r + c) * 4 (write-through: what is stored there shows) |
 | `TEXT-WINDOW` | `( top rows -- )` |  | Make rows top .. top+rows-1 the text window, the rows that scroll (in hardware); then PAGE. Rows outside it keep their text and do not scroll. |
 | `TEXT-WINDOW@` | `( -- top rows )` |  | The current text window. |
@@ -1068,7 +1070,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `ED-RULER-CHAR` | `( i -- c )` | F | the ruler over column i: the tens, + at the fives, dots |
 | `ED-SAVE` | `( -- )` | F | F2: write the block |
 | `ED-SAY` | `( a n -- )` | F | the message to show in the status row (until the next key) |
-| `ED-SCREEN` | `( -- a )` | F | the screen as EDIT found it (SCREEN-SAVE), 19,944 bytes |
+| `ED-SCREEN` | `( -- a )` | F | the screen as EDIT found it (SCREEN-SAVE), 19,224 bytes |
 | `ED-SET` | `( a n u0 offset -- )` | F | F4, F11: ask for a block number (u0 to start with), into the header at offset (a change only when it differs) |
 | `ED-SHADOW-U0` | `( -- u )` | F | F11 starts with: the shadow block; none: an even block u + 1 |
 | `ED-SHADOW?` | `( -- f )` | F | the block is a shadow block: odd and no shadow block of its own |

@@ -1,23 +1,25 @@
-"""Writes text.hex, pixels.hex and modes.hex: a screen to look at before any
+"""Writes text.hex and pixels.hex: a screen to look at before any
 processor writes.
 
 They go into the SDRAM at the video unit's text_base and pixel_base (0x780000 and
 0x790000 by default; video_tb.v loads them there, on the board the processor has
 to write them). See video.v:
-    text.hex     19,200 bytes: 60 rows of 80 words: code, font, paper, ink
+    text.hex     19,200 bytes: 60 rows of 80 words: code, font and LAYER, paper, ink
     pixels.hex  307,200 bytes: 480 lines of 640 bytes, one color number each
-    modes.hex       180 words: the mode RAM, 3 words a row, 1 bit a block
 
-The demo's blocks:
+The demo's cells (their LAYER, bits 5..4 of the font byte):
     row 0         text: a status line
     rows 1 - 49   graphics in columns 0 - 59, a text window in columns 60 - 79,
-                  and a caption of text cut into the graphics (rows 45 - 47)
+                  and a caption of text cut into the graphics (rows 45 - 47);
+                  the text in front of the graphics (LAYER 3) in row 42, the
+                  graphics over the text (LAYER 2) in row 48, around the frame's
+                  white line
     rows 50 - 59  text: the fonts and the palette, with a small picture of
                   graphics in rows 54 - 58, columns 68 - 77
-Every block has both its text and its pixels; the ones not shown in the demo have
+Every cell has both its text and its pixels; the ones not shown in the demo have
 something in them too, so a frame of all text or all graphics shows something.
 
-Usage: python3 tools/make_demo.py text.hex pixels.hex modes.hex
+Usage: python3 tools/make_demo.py text.hex pixels.hex
 """
 import math, sys
 
@@ -86,7 +88,7 @@ for code in range(128):                    # all characters, ink of the cube
 for n in range(64):                        # paper colors 16 - 79 and 80 - 143
     cell(57, 2 + n, ord(" "), paper=16 + n)
     cell(58, 2 + n, ord(" "), paper=80 + n)
-text(59, 2, "Bases 0x30020/24, mode RAM 0x31000, palette 0x30400: 32 bits", ink=14)
+text(59, 2, "Bases 0x30020/24, fonts 0x20000, palette 0x30400: 32 bits", ink=14)
 
 # The text window in rows 1 - 49, columns 60 - 79.
 for r in range(1, 50):
@@ -94,9 +96,9 @@ for r in range(1, 50):
 text(2, 61, "A text window", paper=236, ink=226)
 text(3, 61, "in the graphics:", paper=236, ink=226)
 text(5, 61, "Each 8x8 block has", paper=236, ink=15)
-text(6, 61, "a bit in the mode", paper=236, ink=15)
-text(7, 61, "RAM: 1 graphics,", paper=236, ink=15)
-text(8, 61, "0 text.", paper=236, ink=15)
+text(6, 61, "its LAYER in the", paper=236, ink=15)
+text(7, 61, "font byte: 0 text", paper=236, ink=15)
+text(8, 61, "1 graphics, 2, 3.", paper=236, ink=15)
 for n in range(18):
     text(10 + n, 61, f"line {n + 1:2d} ", font=n % 4, paper=236, ink=16 + 12 * n)
 
@@ -104,7 +106,7 @@ for n in range(18):
 for r in range(45, 48):
     text(r, 4, " " * 28, paper=0, ink=1)
 text(46, 5, "A caption cut into the", paper=0, ink=226)
-text(47, 5, "picture: its blocks are 0", paper=0, ink=226)
+text(47, 5, "picture: its LAYER is 0", paper=0, ink=226)
 
 # The small picture in the text: rows 54 - 58, columns 68 - 77 (pixels 544 - 623,
 # lines 432 - 471): a little color wheel.
@@ -114,25 +116,31 @@ for y in range(432, 472):
         plot(x, y, 16 + int((a + math.pi) / (2 * math.pi) * 215) % 216
                    if math.hypot(x - 584, y - 452) < 19 else 232)
 
-# ---------------------------------------------------------------- modes
-graphics = set()
+# ---------------------------------------------------------------- layers
+def layer(r, c, n):
+    a = TEXT + (r * 80 + c) * 4 + 1
+    scr[a] = scr[a] & 0xCF | n << 4
+
 for r in range(1, 50):
     for c in range(60):
-        graphics.add((r, c))
+        layer(r, c, 1)
 for r in range(45, 48):
     for c in range(4, 32):
-        graphics.discard((r, c))
+        layer(r, c, 0)
 for r in range(54, 59):
     for c in range(68, 78):
-        graphics.add((r, c))
-modes = [0] * 180
-for (r, c) in graphics:
-    modes[r * 3 + c // 32] |= 1 << (c % 32)
+        layer(r, c, 1)
+text(42, 4, "The ink in front of the picture (LAYER 3)", paper=0, ink=1)
+for c in range(4, 45):
+    layer(42, c, 3)
+text(48, 4, "The picture in front of the text (LAYER 2)", paper=0, ink=226)
+for c in range(4, 46):
+    layer(48, c, 2)
+for y in range(48 * 8, 49 * 8):            # row 48: empty pixels, a line of dots
+    for x in range(32, 46 * 8):
+        plot(x, y, 196 if (x + y) % 16 < 3 else 0)
 
 for name, part in ((sys.argv[1], scr[TEXT:PIXELS]), (sys.argv[2], scr[PIXELS:])):
     with open(name, "w") as f:
         f.writelines(f"{b:02X}\n" for b in part)
     print(f"{name}: {len(part)} bytes")
-with open(sys.argv[3], "w") as f:
-    f.writelines(f"{w:08X}\n" for w in modes)
-print(f"{sys.argv[3]}: {len(modes)} words")

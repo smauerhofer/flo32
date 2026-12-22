@@ -25,8 +25,8 @@ inside LCARS's console).
 
 ![the pop-ups and the console](preview-popups.png)
 
-(The pictures are drawn on the PC, by the same code, from the text, the pixels, the
-mode RAM and the palette it leaves.)
+(The pictures are drawn on the PC, by the same code, from the text, the pixels
+and the palette it leaves.)
 
 ## Using it
 
@@ -101,8 +101,9 @@ before is not kept.
   has font 4 blank (the bars' text is then missing): `make burn`.
 - **The bars and boxes** are `G-RECT`s, which the blitter fills.
 - **A pop-up** is drawn into the pixels; the blocks under it become graphics, and what
-  was there (the pixels, the mode RAM) goes back when it closes. The text under it
-  stays in the text RAM all the while. The pixels are kept in `UNDER`, the last 76,800
+  was there (the pixels, the blocks' LAYERs) goes back when it closes. The text under it
+  stays in the text RAM all the while, and what is written there meanwhile (SYSTEM's
+  clock) keeps the cell's LAYER (`P-PUT`), so it shows only afterwards. The pixels are kept in `UNDER`, the last 76,800
   bytes of the screen's spare memory (`SPARE-RAM`, `../../forth/memory.md`), so the
   blitter copies them both ways (until 2026-12-15 a buffer in the dictionary, copied
   a line at a time with `MOVE`).

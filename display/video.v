@@ -1,26 +1,29 @@
-// video.v: a 640 x 480 video unit: 60 rows x 80 columns of 8 x 8 blocks, each
-// block text or graphics as a bit of its own says, the text and the pixels in the
-// SDRAM.
+// video.v: a 640 x 480 video unit: 60 rows x 80 columns of 8 x 8 cells, two layers,
+// text and graphics, both in the SDRAM. Each cell says itself, in its text word, which
+// of the two it shows and which is in front.
 //
-//   A text block:     a character. Each character is a 32-bit word:
+//   The text layer:     a character a cell. Each is a 32-bit word:
 //                         byte 0   the character's code
 //                         byte 1   bits 3..0 the font (of FONTS fonts in the font
-//                                  RAM; FONT_BITS of them count), bit 7 BLINK: the
-//                                  character blinks, bit 6 FLASH: its ink and paper
-//                                  swap places while blinking characters are shown
-//                                  (a cursor; bits 5..4 not used)
+//                                  RAM; FONT_BITS of them count), bits 5..4 the LAYER
+//                                  (below), bit 6 FLASH: its ink and paper swap places
+//                                  while blinking characters are shown (a cursor),
+//                                  bit 7 BLINK: the character blinks
 //                         byte 2   the paper color (0 - 255)
 //                         byte 3   the ink color   (0 - 255)
-//   A graphics block: 8 x 8 pixels, 1 byte each: a color (0 - 255).
+//   The graphics layer: 640 x 480 pixels, 1 byte each: a color (0 - 255).
 //
-//   Both take their colors from the same palette of 256 entries of 24 bits.
+//   Both take their colors from the same palette of 256 entries of 24 bits. The
+//   sprites (sprites.v) are in front of both, always.
 //
-// Which blocks are graphics: the mode RAM, 4,800 bits, one for each block: 1 for
-// graphics, 0 for text. Any pattern of blocks goes: windows, frames, a picture with
-// a caption cut into it, ...
-//   row r, column c:   bit c%32 of word r*3 + c/32
-//   (3 words a row, 180 words, 720 bytes; bits 31..16 of each row's third word are
-//   not used)
+// LAYER (bits 13..12 of the word): what the cell's 8 x 8 pixels show, front to back:
+//   0   the text alone                    ink, paper
+//   1   the graphics alone                pixel (color 0 is a color as any other)
+//   2   the graphics over the text        pixel if not 0, ink, paper
+//   3   the ink over the graphics         ink, pixel if not 0, paper
+//   A word with LAYER 0 is plain text: a character written the usual way shows. A
+//   blinking character of LAYER 3 that is hidden lets the graphics through; a flashing
+//   one changes its color, ink and paper, not its shape.
 //
 // ---------------------------------------------------------------- the screen
 // Two registers say where the text and the pixels are in the SDRAM (byte addresses,
@@ -32,8 +35,10 @@
 //            pixel (x, y):                       pixel_base + y*640 + x
 //            (row r has lines 8r - 8r+7)
 //
-// Every block has both its character and its pixels, whatever it shows: the places
-// count up the same whatever the mode RAM says, so changing it moves nothing.
+// Every cell has both its character and its pixels, whatever it shows: the places
+// count up the same whatever the LAYERs are, so changing one moves nothing. The LAYER
+// belongs to the character: it moves with the text (the text window's scroll, another
+// text_base), the pixels do not.
 //
 // ---------------------------------------------------------------- the text window
 // A band of rows, TOP to TOP + ROWS - 1, whose text goes round by OFFSET rows: row r
@@ -53,12 +58,11 @@
 // text (80 words). While the display draws from one half, the other is filled for
 // what comes next: at the start of each line (x = 0) the display asks for the line
 // after it.
-//   - its row's text (320 bytes), if it is the first line of a row and the row has
-//     a block of text
-//   - its pixels (640 bytes), if its row has a block of graphics
-// The display knows a row's 80 bits before it needs them: in the horizontal blank
-// of line 6 of each row it reads the next row's 3 words from the mode RAM (row 0's
-// in the blank of line 523), and takes them up at the end of line 7.
+//   - its row's text (320 bytes), if it is the first line of a row
+//   - its pixels (640 bytes), if a cell of its row has a LAYER other than 0: known
+//     when the row's text is in, for the row's 8 lines (row_pixels)
+// So a row of plain text costs no pixels, and nothing has to be told apart from the
+// text itself.
 // Both come as row bursts of the SDRAM controller: the row of the SDRAM is opened
 // once and a 32-bit word comes in every tick. A burst stays in one kilobyte of the
 // SDRAM, so 320 or 640 bytes take one or two bursts. At 100 MHz a line's pixels
@@ -110,9 +114,6 @@
 //                       15..8, blue in 23..16. Write only (reads give 0: the display
 //                       reads the palette in every tick).
 //   0x30800 - 0x308FF   the sprite table: 32 sprites, POS and LOOK (sprites.v)
-//   0x31000 - 0x312CF   mode RAM: 3 words for each of the 60 rows: the word at
-//                       0x31000 + r*12 + 4*j holds columns 32*j - 32*j+31 of row r
-//                       (bit i is column 32*j + i): 1 graphics, 0 text
 //   0x34000 - 0x35FFF   the sprites' patterns: 32 of 16 x 16 bytes (sprites.v)
 //
 // The handshake: the processor sets cpu_sel, cpu_we, cpu_be, cpu_addr and cpu_wdata
@@ -120,11 +121,11 @@
 // cpu_rdata is valid during it.
 //   - a write, anywhere:                       cpu_ready at once, in the same tick
 //   - a read of a register:                    cpu_ready at once, in the same tick
-//   - a read of the font RAM or the mode RAM:  cpu_ready a few ticks later
-// The two RAMs have a single read port each, and the display needs them. The
-// display reads the font in 1 of the 8 ticks of every 8-pixel cell; a read of the
-// processor takes another. The request crosses to the pixel clock and the answer
-// comes back, through two flip-flops each way.
+//   - a read of the font RAM:                  cpu_ready a few ticks later
+// The font RAM has a single read port, and the display needs it. The display reads
+// it in 1 of the 8 ticks of every 8-pixel cell; a read of the processor takes another.
+// The request crosses to the pixel clock and the answer comes back, through two
+// flip-flops each way.
 //
 // ---------------------------------------------------------------- interrupts
 // Two of them, each with a flag that holds it until the handler clears it (a write of
@@ -133,8 +134,8 @@
 //   the line interrupt   at the end of the visible pixels (x = 640) of line IRQ_LINE,
 //                        or of every line with EVERY: the horizontal blank follows,
 //                        160 pixel ticks (6.35 us, 266 ticks of a 42 MHz processor)
-//                        in which the handler can change the palette, a base or the
-//                        mode RAM for the next line (a raster split)
+//                        in which the handler can change the palette or a base
+//                        for the next line (a raster split)
 //   the frame interrupt  at the end of the visible pixels of line 479: the vertical
 //                        blank follows, 45 lines (1.43 ms) in which to change the
 //                        layout with no frame drawn half one way, half the other
@@ -149,8 +150,8 @@
 // and are best set in the line before they are to count.
 //
 // The registers live on cpu_clk. A base that changes while a frame is drawn takes
-// effect at once; a change of the mode RAM shows from the next row the display has
-// not read yet. So change the layout during the vertical blank if you want no frame
+// effect at once; a character or its LAYER written shows from the next time the display
+// reads its row. So change the layout during the vertical blank if you want no frame
 // to be drawn half one way, half the other.
 //
 // ---------------------------------------------------------------- the SDRAM side
@@ -168,16 +169,14 @@
 // palette, so they add no tick. The three *_delayed outputs are delayed to match, so
 // the encoders downstream need no change.
 //
-// Block memory: 1 block for the line buffer, 1 for the palette, 1 for the mode RAM,
-// 1 for each font; 8 more for the sprites (sprites.v). The files that fill them at
-// the start hold words, one a line, in hex: fonts (512 words a font), palette (256
-// words, 00BBGGRR), modes (180 words).
+// Block memory: 1 block for the line buffer, 1 for the palette, 1 for each font; more
+// for the sprites (sprites.v). The files that fill them at the start hold words, one a
+// line, in hex: fonts (512 words a font), palette (256 words, 00BBGGRR).
 
 module video #(
     parameter FONT_BITS    = 2,              // FONTS = 2^FONT_BITS fonts, at most 16
     parameter FONT_FILE    = "fonts.hex",    // initial contents of the font RAM
     parameter PALETTE_FILE = "palette.hex",  // initial palette: 256 words, 00BBGGRR
-    parameter MODE_FILE    = "",             // initial mode RAM: 180 words; "": all text
     parameter [31:0] TEXT_BASE   = 32'h780000,  // initial text_base
     parameter [31:0] PIXEL_BASE  = 32'h790000   // initial pixel_base
 ) (
@@ -219,24 +218,19 @@ module video #(
     localparam FW         = 9 + FONT_BITS;      // word address bits of the font RAM
 
     // ================================================================ memories
-    // The four written by the processor are words, written a byte at a time where
+    // The two written by the processor are words, written a byte at a time where
     // cpu_be says so (one block each, with the block's byte enables).
     reg [31:0] linebuf [0:511];     // {half, word}: words 0-159 pixels, 160-239 text
     reg [31:0] font    [0:(FONT_BYTES/4)-1];
     reg [31:0] palette [0:255];     // 0x00BBGGRR
-    reg [31:0] modes   [0:255];     // 180 used: 3 words a row
 
-    integer m;
     initial begin
-        for (m = 0; m < 256; m = m + 1) modes[m] = 32'h0;
-        if (MODE_FILE != "")    $readmemh(MODE_FILE, modes, 0, 179);
         if (FONT_FILE != "")    $readmemh(FONT_FILE, font);
         if (PALETTE_FILE != "") $readmemh(PALETTE_FILE, palette);
     end
 
     // ================================================================ processor side
     wire is_font = (cpu_addr[17:16] == 2'b10) & (cpu_addr[15:0] < FONT_BYTES);
-    wire is_mode = (cpu_addr[17:12] == 6'h31)  & (cpu_addr[11:0] < 12'd720);
     wire is_regs = (cpu_addr[17:12] == 6'h30);                   // 0x30000 - 0x30FFF
     wire write   = cpu_sel & cpu_we;
 
@@ -253,13 +247,6 @@ module video #(
         for (i = 0; i < 4; i = i + 1)
             if (write & is_font & cpu_be[i])
                 font[cpu_addr[FW+1:2]][8*i +: 8] <= cpu_wdata[8*i +: 8];
-    end
-
-    always @(posedge cpu_clk) begin : w_modes
-        integer i;
-        for (i = 0; i < 4; i = i + 1)
-            if (write & is_mode & cpu_be[i])
-                modes[cpu_addr[9:2]][8*i +: 8] <= cpu_wdata[8*i +: 8];
     end
 
     always @(posedge cpu_clk) begin : w_palette
@@ -363,27 +350,25 @@ module video #(
     wire [31:0] regs_value = at_bases ? (cpu_addr[2] ? pixel_base : text_base) :
                              at_irq   ? irq_value : 32'h0;
 
-    // ---- reads of the font RAM and the mode RAM: a request crosses to the pixel clock
+    // ---- reads of the font RAM: a request crosses to the pixel clock
     // Toggle handshake: the processor side flips request; the display side, once it
     // has the word, flips answer to match. Each crosses through two flip-flops.
     localparam IDLE = 2'd0, ASKED = 2'd1, DONE = 2'd2;
     reg  [1:0]    state = IDLE;
     reg           request = 0;          // cpu_clk
     reg  [FW-1:0] read_address = 0;     // cpu_clk, a word address, steady while asked
-    reg           read_mode = 0;        // cpu_clk, the same: the mode RAM, not the font
     reg  [1:0]    answer_sync = 0;      // the answer, brought over to cpu_clk
     reg  [31:0]   read_value = 0;       // cpu_clk
     reg           answer = 0;           // clk
     reg  [31:0]   answer_value = 0;     // clk, steady once answer has flipped
 
-    wire ram_read = cpu_sel & ~cpu_we & (is_font | is_mode);
+    wire ram_read = cpu_sel & ~cpu_we & is_font;
 
     always @(posedge cpu_clk) begin
         answer_sync <= {answer_sync[0], answer};
         case (state)
             IDLE: if (ram_read) begin
-                read_address <= is_mode ? {{(FW-8){1'b0}}, cpu_addr[9:2]} : cpu_addr[FW+1:2];
-                read_mode    <= is_mode;
+                read_address <= cpu_addr[FW+1:2];
                 request      <= ~request;
                 state        <= ASKED;
             end
@@ -399,7 +384,7 @@ module video #(
     // their own addresses (spr_hit).
     wire        spr_hit, spr_ready;
     wire [31:0] spr_rdata;
-    wire nothing_there = ~(is_font | is_mode | is_regs);
+    wire nothing_there = ~(is_font | is_regs);
     assign cpu_ready = spr_hit ? spr_ready
                      : cpu_sel & (cpu_we | is_regs | nothing_there | (state == DONE));
     assign cpu_rdata = spr_hit ? spr_rdata
@@ -407,18 +392,18 @@ module video #(
 
     // ================================================================ the fetch
     // On cpu_clk. The display hands over a job at the start of each line: the line
-    // that comes next, and whether it needs its row's text, its pixels or both. The
-    // job's fields are steady for a whole line after job_toggle flips, so only
+    // that comes next. If it is the first of its row, the row's text is read, and its
+    // words say whether the row's lines need their pixels (row_pixels). The job's field
+    // is steady for a whole line after job_toggle flips, so only
     // job_toggle needs the two flip-flops.
     reg       job_toggle = 0;           // clk
-    reg       job_text   = 0;           // clk: the row's text
-    reg       job_pixels = 0;           // clk: the line's pixels
     reg [8:0] job_y      = 0;           // clk: the line
 
     reg  [1:0]  job_sync = 0;           // cpu_clk
     reg         job_seen = 0;
     reg         busy     = 0;
-    reg         f_pixels = 0;           // the pixels are still to come after the text
+    reg         f_text   = 0;           // the text is coming in (else the pixels)
+    reg         row_pixels = 0;         // a cell of the row has a LAYER other than 0
     reg  [8:0]  f_y      = 0;
     reg  [22:4] f_addr   = 0;           // the next unit of 16 bytes to ask for
     reg  [6:0]  f_left   = 0;           // units still to ask for
@@ -442,6 +427,10 @@ module video #(
     assign mem_addr  = f_addr;
     assign mem_count = (f_left < room) ? f_left : room;
 
+    // This word of the text, or one before it, asks for the pixels (the last word comes
+    // in the tick of mem_ack).
+    wire        any_pixels = row_pixels | (mem_valid & (mem_word[13:12] != 2'b00));
+
     initial mem_req = 0;
 
     always @(posedge cpu_clk) begin
@@ -452,33 +441,39 @@ module video #(
         if (!busy) begin
             if (job_sync[1] != job_seen) begin
                 job_seen <= job_sync[1];
-                busy     <= 1;
-                mem_req  <= 1;
                 f_y      <= job_y;
-                if (job_text) begin                 // the text first
-                    f_pixels <= job_pixels;
-                    f_addr   <= text_start;
-                    f_left   <= 7'd20;
-                    f_write  <= {job_row[0], 8'd160};
-                end else begin                      // the pixels only
-                    f_pixels <= 0;
-                    f_addr   <= pixel_base[22:4] + {job_y, 5'b0} + {job_y, 3'b0};
-                    f_left   <= 7'd40;
-                    f_write  <= {job_y[0], 8'd0};
+                if (job_y[2:0] == 3'd0) begin       // a new row: its text first
+                    busy       <= 1;
+                    mem_req    <= 1;
+                    f_text     <= 1;
+                    row_pixels <= 0;
+                    f_addr     <= text_start;
+                    f_left     <= 7'd20;
+                    f_write    <= {job_row[0], 8'd160};
+                end else if (row_pixels) begin      // the pixels only
+                    busy       <= 1;
+                    mem_req    <= 1;
+                    f_text     <= 0;
+                    f_addr     <= pixel_base[22:4] + {job_y, 5'b0} + {job_y, 3'b0};
+                    f_left     <= 7'd40;
+                    f_write    <= {job_y[0], 8'd0};
                 end
             end
-        end else if (mem_ack) begin
-            if (f_left != mem_count) begin          // the rest of this part
-                f_addr <= f_addr + mem_count;
-                f_left <= f_left - mem_count;
-            end else if (f_pixels) begin            // the text is in; now the pixels
-                f_pixels <= 0;
-                f_addr   <= pixel_start;
-                f_left   <= 7'd40;
-                f_write  <= {f_y[0], 8'd0};
-            end else begin                          // the job is done
-                busy    <= 0;
-                mem_req <= 0;
+        end else begin
+            if (f_text) row_pixels <= any_pixels;
+            if (mem_ack) begin
+                if (f_left != mem_count) begin      // the rest of this part
+                    f_addr <= f_addr + mem_count;
+                    f_left <= f_left - mem_count;
+                end else if (f_text & any_pixels) begin   // the text is in; now the pixels
+                    f_text  <= 0;
+                    f_addr  <= pixel_start;
+                    f_left  <= 7'd40;
+                    f_write <= {f_y[0], 8'd0};
+                end else begin                      // the job is done
+                    busy    <= 0;
+                    mem_req <= 0;
+                end
             end
         end
     end
@@ -491,10 +486,11 @@ module video #(
     // it fetches what that cell needs, and during the 8 ticks of the next cell it
     // shows it, one pixel a tick through the palette.
     //
-    //   phase 0: ask the line buffer for pixels 0-3 (graphics) or the character (text)
-    //   phase 1: ask for pixels 4-7 (graphics); pixels 0-3 or the character arrive
-    //   phase 2: ask the font RAM for the character's row; pixels 4-7 arrive
-    //   phase 3: the row of the font arrives
+    //   phase 0: ask the line buffer for the character
+    //   phase 1: ask for pixels 0-3; the character arrives
+    //   phase 2: ask for pixels 4-7, and the font RAM for the character's row; pixels
+    //            0-3 arrive
+    //   phase 3: the row of the font and pixels 4-7 arrive
     //   phase 4: ask for the processor's byte of the font, if it wants one
     //   phase 5: the processor's byte arrives
     //   phase 7: what was fetched moves to the registers shown during the next cell
@@ -512,48 +508,13 @@ module video #(
     wire [5:0] row    = y[8:3];                 // 0 to 59 visible
     wire [2:0] line   = y[2:0];
 
-    // ---- the bits of the rows, out of the mode RAM
-    // In the horizontal blank of line 6 of a row (reads at x = 720 - 722), the 3 words
-    // of the next row go into next_bits; at the end of line 7 they become row_bits,
-    // the bits of the row now drawn. Row 0's are read in line 523 and taken up after
-    // line 524. The mode RAM's read port is the processor's in phase 4 of every cell;
-    // x = 720 - 722 are phases 0 - 2.
-    reg  [79:0] next_bits = 0, row_bits = 0;
-    wire        reading   = ((line == 3'd6) & (row < 6'd60)) | (y == 10'd523);
-    wire [5:0]  bits_row  = (y == 10'd523) ? 6'd0 : row + 6'd1;
-    wire        cpu_turn  = (phase == 3'd4);
-    wire [1:0]  bits_word = x[1:0];                  // x = 720, 721, 722: words 0, 1, 2
-    wire [7:0]  modes_a   = cpu_turn ? read_address[7:0]
-                                     : {1'b0, bits_row, 1'b0} + {2'b0, bits_row} + bits_word;
-    reg  [31:0] modes_q;
-    always @(posedge clk) modes_q <= modes[modes_a];
-
-    always @(posedge clk) begin
-        if (reading) case (x)
-            10'd721: next_bits[31:0]  <= modes_q;     // read at x = 720
-            10'd722: next_bits[63:32] <= modes_q;
-            10'd723: next_bits[79:64] <= modes_q[15:0];
-            default: ;
-        endcase
-        if (x == 10'd799 && (((line == 3'd7) && (row < 6'd60)) || y == 10'd524))
-            row_bits <= next_bits;
-    end
-
-    // Is this cell graphics? Rows past 59 and columns past 79 (the blanks) are text.
-    wire cell_graphics = (row < 6'd60) & (column < 7'd80) & row_bits[column];
+    wire        cpu_turn = (phase == 3'd4);     // the font RAM's read port: the processor's
 
     // ---- the job for the next line, handed over at x = 0
-    // Its row is the next one if it starts a row (its bits are in next_bits), else
-    // this one (row_bits).
-    wire [9:0]  next_y      = (y == 10'd524) ? 10'd0 : y + 10'd1;
-    wire [79:0] next_row    = (next_y[2:0] == 3'd0) ? next_bits : row_bits;
-    wire        next_pixels = |next_row;
-    wire        next_text   = (next_y[2:0] == 3'd0) & ~(&next_row);
+    wire [9:0]  next_y = (y == 10'd524) ? 10'd0 : y + 10'd1;
 
     always @(posedge clk)
-        if (x == 10'd0 && next_y < 10'd480 && (next_pixels || next_text)) begin
-            job_text   <= next_text;
-            job_pixels <= next_pixels;
+        if (x == 10'd0 && next_y < 10'd480) begin
             job_y      <= next_y[8:0];
             job_toggle <= ~job_toggle;
         end
@@ -570,25 +531,26 @@ module video #(
 
     // ---- reading the line buffer and the font
     // A line of pixels is in the half of its line, a row of text in the half of its row.
-    wire [8:0] buf_a = cell_graphics ? {y[0],   column, phase == 3'd1}
-                                     : {row[0], 8'd160 + {1'b0, column}};
+    // (A row without pixels has old ones there: no cell of it shows them.)
+    wire [8:0] buf_a = (phase == 3'd0) ? {row[0], 8'd160 + {1'b0, column}}
+                                       : {y[0],   column, phase == 3'd2};
     reg  [31:0] buf_q;
     always @(posedge clk) buf_q <= linebuf[buf_a];
 
     reg  [31:0]   char_word = 0;                     // the character's word
     // A word of the font holds 4 rows of a character: the row of 'line' is its byte
     // line[1:0].
-    wire [FW-1:0] font_a_video = (phase == 3'd4) ? read_address
+    wire [FW-1:0] font_a_video = cpu_turn ? read_address
                                                  : {char_word[8 +: FONT_BITS], char_word[7:0], line[2]};
     reg  [31:0]   font_q_video;
     always @(posedge clk) font_q_video <= font[font_a_video];
     wire [31:0]   font_shifted = font_q_video >> {line[1:0], 3'b000};
 
     // What is fetched for the next cell, and what is shown in this one.
-    reg        fetch_graphics = 0, show_graphics = 0;
     reg [31:0] next_left = 0, next_right = 0;     // pixels 0-3, 4-7
     reg [7:0]  next_font_row = 0;
-    reg [63:0] shown_pixels = 0;                  // graphics: pixel p in byte p
+    reg [63:0] shown_pixels = 0;                  // the graphics: pixel p in byte p
+    reg [1:0]  shown_layer = 0;                   // the cell's LAYER
     reg [7:0]  shown_bits = 0, shown_paper = 0, shown_ink = 0;
     reg        shown_hidden = 0;                  // a blinking character, now hidden
     reg        shown_swap = 0;                    // a flashing character, now inverted
@@ -596,13 +558,12 @@ module video #(
 
     always @(posedge clk) begin
         case (phase)
-            3'd0: fetch_graphics <= cell_graphics;
-            3'd1: begin char_word <= buf_q; next_left <= buf_q; end
-            3'd2: next_right <= buf_q;
-            3'd3: next_font_row <= font_shifted[7:0];
+            3'd1: char_word <= buf_q;
+            3'd2: next_left <= buf_q;
+            3'd3: begin next_right <= buf_q; next_font_row <= font_shifted[7:0]; end
             3'd4: serving <= processor_waits & cpu_turn;
             3'd5: if (serving) begin
-                answer_value <= read_mode ? modes_q : font_q_video;
+                answer_value <= font_q_video;
                 answer       <= ~answer;
                 serving      <= 0;
             end
@@ -613,7 +574,7 @@ module video #(
                 shown_ink     <= char_word[31:24];
                 shown_hidden  <= char_word[15] & blink_sync[1];
                 shown_swap    <= char_word[14] & ~blink_sync[1];
-                show_graphics <= fetch_graphics;
+                shown_layer   <= char_word[13:12];
             end
             default: ;
         endcase
@@ -622,11 +583,17 @@ module video #(
     // The pixel of this tick is pixel number 'phase' of the cell before: its color
     // number now, its color out of the palette one tick later.
     wire [63:0] pixels_shifted = shown_pixels >> {phase, 3'b000};
+    wire [7:0]  pixel_now      = pixels_shifted[7:0];
+    wire        pixel_some     = (pixel_now != 8'h00);
     wire        bit_now        = shown_bits[3'd7 - phase] & ~shown_hidden;
-    wire [7:0]  bg_number      = show_graphics           ? pixels_shifted[7:0] :
-                                 (bit_now ^ shown_swap)  ? shown_ink : shown_paper;
-    // not empty, for the sprites' collisions: a graphics pixel not 0, a character's ink
-    wire        bg_opaque      = show_graphics ? (pixels_shifted[7:0] != 8'h00) : bit_now;
+    wire [7:0]  text_now       = (bit_now ^ shown_swap) ? shown_ink : shown_paper;
+    // LAYER 1: the pixel; 2: the pixel unless it is 0; 3: the same, but behind the ink
+    wire        pixel_shows    = shown_layer[1] ? pixel_some & ~(shown_layer[0] & bit_now)
+                                                : shown_layer[0];
+    wire [7:0]  bg_number      = pixel_shows ? pixel_now : text_now;
+    // not empty, for the sprites' collisions: with graphics a pixel not 0 (a text over
+    // or under them does not count), in plain text a character's ink
+    wire        bg_opaque      = (shown_layer != 2'd0) ? pixel_some : bit_now;
     wire [7:0]  number;                           // with the sprites over it
 
     sprites sprite_unit (

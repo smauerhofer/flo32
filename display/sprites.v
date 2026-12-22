@@ -33,8 +33,9 @@
 // sprite of a higher number never covers one of a lower number. Where it finds the
 // entry taken, the two sprites collide: both get their bit in SS_COLL. Where the
 // display shows a sprite's pixel over a background pixel that is not empty, the
-// sprite gets its bit in SB_COLL. Not empty: in a graphics block a pixel whose color
-// is not 0, in a text block a pixel of the character (ink, not paper).
+// sprite gets its bit in SB_COLL. Not empty: in a cell with graphics (LAYER 1 .. 3,
+// video.v) a pixel whose color is not 0, in a plain text cell a pixel of the character
+// (ink, not paper).
 //
 // ---------------------------------------------------------------- the sprite table
 // 32 entries of 2 words, written by the processor whenever it likes (the shadow table).

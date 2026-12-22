@@ -13,7 +13,7 @@ its last missile is gone: the missiles left and the cities standing pay
 a bonus; every 10000 points a city is built again. The game ends after
 a wave that left no city.
 
-The screen mixes text and graphics block by block (the mode RAM):
+The screen mixes text and graphics block by block (each text cell says):
   - row 0 is text: the score, the wave, its multiplier, the high score
   - the rows 1 .. 58 are graphics: the sky, the trails (pixels: a
     missile draws its trail as it flies, gone with it), the ground, the

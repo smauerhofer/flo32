@@ -13,7 +13,7 @@ LANDED"). The pads pay x2, x3, x5: the narrower, the more. A landing
 gives fuel, a crash costs 200 units; the game ends when the fuel is gone.
 Each landing is a new level: a new moonscape, stronger gravity.
 
-The screen mixes text and graphics block by block (the mode RAM):
+The screen mixes text and graphics block by block (each text cell says):
   - the rows 0 .. 3 are text: the instruments (score, time, fuel gauge,
     altitude, speeds with arrows: font 5 characters), the message row
   - the rows 4 .. 58 are graphics: the stars, the Earth, the ground

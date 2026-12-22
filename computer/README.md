@@ -93,7 +93,7 @@ the answer).
 |---|---|
 | `0000_0000 - 007F_FFFF` | SDRAM, 8 MB (through the cache; `0078_0000 - 007F_FFFF`, the screen, where the blitter works: writes go through, only the bytes written, and a read comes from the SDRAM, but for the line read last) |
 | `0000_0000 - 0000_03FF` | the operating system's vector table (VEC after the boot loader): entry n at 4n |
-| `0078_0000` | the screen's text: 60 rows of 80 words (code, font + BLINK << 7 + FLASH << 6, paper, ink); the code is the character, Latin-1 in font 0, a PET screen code in fonts 1 and 2 (see the fonts) |
+| `0078_0000` | the screen's text: 60 rows of 80 words (code, font + LAYER << 4 + FLASH << 6 + BLINK << 7, paper, ink; LAYER: see the two layers); the code is the character, Latin-1 in font 0, a PET screen code in fonts 1 and 2 (see the fonts) |
 | `0079_0000` | the screen's pixels: 480 lines of 640 bytes |
 | `F000_0000 - F000_0FFF` | block RAM, 4 KB: the boot loader's code and read-only data (loaded with the FPGA; 2 block RAMs, 64 bits wide, a line in 2 reads: `../cpu/stage4/bram.v`) |
 | `F000_0000 - F000_00BF` | its vector table (VEC after reset): entry n at `F000_0000 + 4n` (0 reset, 1 undefined opcode, the rest: "unexpected") |
@@ -101,8 +101,8 @@ the answer).
 | `FFFF_1000 - FFFF_1FFF` | Ethernet's two windows |
 | `FFFF_2000 - FFFF_2FFF` | the sound's sample memory, both banks (4 KB) |
 | `FFFF_3000 - FFFF_3FFF` | free (reads 0) |
-| `FFFF_4000 - FFFF_DFFF` | the video unit: sprite patterns, fonts 0 .. 7, registers, mode RAM |
-| `FFFF_E000 - FFFF_FFFF` | free (reads 0) |
+| `FFFF_4000 - FFFF_CFFF` | the video unit: sprite patterns, fonts 0 .. 7, registers |
+| `FFFF_D000 - FFFF_FFFF` | free (reads 0) |
 | `FFFF_0000` | serial port: +0 DATA, +4 STATUS, +8 DIV, +12 CTRL (`../uart/uart.v`) |
 | `FFFF_0100` | the second serial port (RX pin 20, LED5's; TX pin 26; 3.3 V TTL): +0 DATA, +4 STATUS, +8 DIV, +12 CTRL (`../uart/uart.v` again, `uart1`) |
 | `FFFF_0200` | the board: +0 reads 0 (no LEDS register: LED0 .. LED3's pins are the interrupt inputs, LED4's the RTC's SQW, LED5's the second serial port's RX), +4 BUTTONS (bit 0 S1, bit 1 S2), +8 TICKS, +12 CTRL (the buttons: bit 0 S1INT, 1 S1IE, 2 S2IE, 8 S1F, 9 S2F; see below) |
@@ -124,7 +124,32 @@ the answer).
 | `FFFF_6000 - FFFF_7FFF` | nothing: reads 0, writes ignored (patterns 32 .. 63 until 2026-12-15) |
 | `FFFF_8000 - FFFF_BFFF` | the video unit's font RAM, fonts 0 .. 7 (2 KB each), font f at `FFFF_8000 + 2048 f`; after reset: 0 Latin-1, 1 PETSCII, 2 PETSCII text, 3 the book's font, 4 LCARS, 5 .. 7 blank, free for programs |
 | `FFFF_C000 - FFFF_CFFF` | its registers: `C020` text_base, `C024` pixel_base, `C028` IRQ_LINE, `C02C` IRQ_CTRL, `C030` IRQ_STATUS, `C034` LINE, `C038` SCROLL (the text window: TOP, ROWS << 8, OFFSET << 16), `C03C` BLINK (RATE: frames shown, then hidden, 30 after reset, 0 no blinking; bit 8 HIDDEN, read only; a FLASH cell is inverted while HIDDEN is 0), `C040` SPR_CTRL, `C044` SPR_STATUS, `C048` SS_COLL, `C04C` SB_COLL (the sprites), `C400 - C7FF` palette, `C800 - C8FF` the sprite table (sprite n: POS at `C800 + 8n`, LOOK at `+4`) |
-| `FFFF_D000 - FFFF_DFFF` | its mode RAM (which blocks are graphics) |
+| `FFFF_D000 - FFFF_DFFF` | nothing: reads 0, writes ignored (the mode RAM, a bit for each 8 x 8 block, until 2026-12-22; now the LAYER in the text cell) |
+
+## The two layers: text and graphics
+
+Every 8 x 8 block of the screen has a character and 64 pixels. The character's word
+says which of them show and which is in front: its LAYER, bits 13 .. 12 (bits 5 .. 4 of
+the font byte; `../display/video.v`):
+
+| LAYER | shows, front to back | for |
+|---|---|---|
+| 0 | ink, paper | text (what any character written the usual way is) |
+| 1 | the pixel, colour 0 too | graphics |
+| 2 | the pixel unless it is 0, ink, paper | graphics over a text |
+| 3 | ink, the pixel unless it is 0, paper | letters over graphics |
+
+The sprites are in front of all of it. A blinking character (bit 15) that is hidden
+lets the graphics through in LAYER 3; a FLASH character (bit 14) changes its colour there,
+not its shape. For the sprites' collisions with the background a pixel that is not 0
+counts where there are graphics (LAYER 1 .. 3), a character's ink only in LAYER 0.
+
+The video unit reads a row's text before the row's first line, and the pixels of its 8
+lines only if one of its cells has a LAYER other than 0: plain text costs no pixels. The
+LAYER belongs to the character, so it scrolls with the text window; the pixels stay.
+Until 2026-12-22 a mode RAM of its own (at `FFFF_D000`, a bit a block, 1 block RAM) said
+text or graphics; a kernel from before then shows no graphics on this bitstream, and
+the other way round.
 
 ## The boot loader
 

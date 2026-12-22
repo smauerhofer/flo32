@@ -8,23 +8,26 @@
 // checks every timing of the chip. The processor's clock, clk, is also the clock of
 // the cache and the SDRAM; the pixel clock is unrelated.
 //
-// The SDRAM starts with text.hex at 0x780000 and pixels.hex at 0x790000, the mode
-// RAM with modes.hex (the demo, see tools/make_demo.py). The test:
+// The SDRAM starts with text.hex at 0x780000 and pixels.hex at 0x790000
+// (the demo, see tools/make_demo.py). The test:
 //   1. The video unit's bus (32 bits, byte enables): writes and reads back the font
-//      RAM, the mode RAM and the registers, whole words and single bytes.
+//      RAM and the registers, whole words and single bytes.
 //   2. The processor writes a few characters through the cache (write-through), in
 //      a glyph of its own in font 3.
 //   3. Frames, each checked pixel by pixel against a model, and written to a BMP:
 //        mixed.bmp     the demo: row 0 text; rows 1-49 graphics in columns 0-59 with
 //                      a caption of text cut in, a text window in columns 60-79;
 //                      rows 50-59 text with a small picture of graphics
-//        text.bmp      all text (mode RAM all 0)
-//        graphics.bmp  all graphics (all 1: no text is fetched), with a box
+//        text.bmp      all text (LAYER 0 everywhere: no pixels are fetched)
+//        graphics.bmp  all graphics (LAYER 1 everywhere), with a box
 //                      the processor drew through the cache; while it is drawn, the
 //                      processor reads and writes at random all the time (the cache
 //                      against the video's bursts)
 //        shape.bmp     graphics in a disc of blocks and a checkerboard, in text, with
 //                      64 entries of the palette changed
+//        layers.bmp    every cell another LAYER, BLINK, FLASH, at random, over pixels
+//                      of which every other one is 0; twice: blinking characters
+//                      shown, and hidden
 //        scrolled.bmp  the demo with pixel_base 5 lines (3,200 bytes) and text_base
 //                      2 rows (640 bytes) on
 //   4. That nothing but black comes out where the raster says "not visible".
@@ -95,7 +98,6 @@ module video_tb;
     wire [31:0] sd_dq;
 
     video #(.FONT_FILE("fonts.hex"), .PALETTE_FILE("palette.hex"),
-            .MODE_FILE("modes.hex"),
             .TEXT_BASE(TEXT_AT), .PIXEL_BASE(PIXELS_AT)) dut (
         .clk(pclk), .x(x), .y(y), .visible(visible), .hsync(hsync), .vsync(vsync),
         .red(red), .green(green), .blue(blue),
@@ -113,6 +115,10 @@ module video_tb;
         .cpu_wdata(c_wdata), .cpu_rdata(c_rdata), .cpu_ready(c_ready),
         .vid_req(vid_req), .vid_addr(vid_addr), .vid_count(vid_count),
         .vid_word(vid_word), .vid_valid(vid_valid), .vid_ack(vid_ack),
+        .cpu_rline(), .hint_addr(19'd0),            // no guess of the next line, no blitter
+        .blit_req(1'b0), .blit_we(1'b0), .blit_addr(19'd0), .blit_count(2'd1),
+        .blit_valid(), .blit_ack(), .blit_take(), .blit_wi(),
+        .blit_wdata(32'd0), .blit_be(4'b0000), .blit_flush(1'b0), .wc_pending(),
         .O_sdram_clk(sd_clk), .O_sdram_cke(sd_cke), .O_sdram_cs_n(sd_cs_n),
         .O_sdram_ras_n(sd_ras_n), .O_sdram_cas_n(sd_cas_n), .O_sdram_wen_n(sd_wen_n),
         .O_sdram_dqm(sd_dqm), .O_sdram_addr(sd_addr), .O_sdram_ba(sd_ba),
@@ -131,8 +137,7 @@ module video_tb;
     reg [7:0]  m_vid  [0:524287];           // bytes 0x780000 - 0x7FFFFF
     reg [7:0]  m_font [0:8191];             // bytes
     reg [31:0] m_pal  [0:255];              // 0x00BBGGRR
-    reg [31:0] m_mode [0:179];
-    reg [31:0] demo_modes [0:179];
+    reg        m_hidden = 0;                // blinking characters are hidden
     reg [31:0] font_words [0:2047];
     reg [31:0] m_text_base, m_pixel_base;
     integer    errors = 0;
@@ -158,8 +163,6 @@ module video_tb;
         $readmemh("fonts.hex", font_words);
         for (n = 0; n < 8192; n = n + 1) m_font[n] = font_words[n / 4] >> (8 * (n % 4));
         $readmemh("palette.hex", m_pal);
-        $readmemh("modes.hex", demo_modes);
-        for (n = 0; n < 180; n = n + 1) m_mode[n] = demo_modes[n];
         m_text_base  = TEXT_AT;
         m_pixel_base = PIXELS_AT;
     end
@@ -175,22 +178,27 @@ module video_tb;
 
     function [23:0] expected(input integer px, input integer py);
         integer r, a;
-        reg [7:0] code, font, paper, ink, g;
-        reg [31:0] mw;
+        reg [7:0] code, font, paper, ink, g, p, t;
+        reg       on;
         begin
-            r  = py / 8;
-            mw = m_mode[r * 3 + px / 256];
-            if (mw[(px / 8) % 32])
-                expected = rgb(m_pal[vid_byte({m_pixel_base[31:4], 4'h0} + py * 640 + px)]);
-            else begin
-                a     = {m_text_base[31:4], 4'h0} + r * 320 + (px / 8) * 4;
-                code  = vid_byte(a);
-                font  = vid_byte(a + 1);
-                paper = vid_byte(a + 2);
-                ink   = vid_byte(a + 3);
-                g     = m_font[font[1:0] * 2048 + code * 8 + py % 8];
-                expected = rgb(g[7 - px % 8] ? m_pal[ink] : m_pal[paper]);
-            end
+            r     = py / 8;
+            p     = vid_byte({m_pixel_base[31:4], 4'h0} + py * 640 + px);
+            a     = {m_text_base[31:4], 4'h0} + r * 320 + (px / 8) * 4;
+            code  = vid_byte(a);
+            font  = vid_byte(a + 1);
+            paper = vid_byte(a + 2);
+            ink   = vid_byte(a + 3);
+            g     = m_font[font[1:0] * 2048 + code * 8 + py % 8];
+            on    = g[7 - px % 8];
+            if (font[7] && m_hidden) on = 0;
+            t     = on ? ink : paper;
+            if (font[6] && !m_hidden) t = on ? paper : ink;
+            case (font[5:4])
+                0: expected = rgb(m_pal[t]);
+                1: expected = rgb(m_pal[p]);
+                2: expected = rgb(m_pal[p != 0 ? p : t]);
+                3: expected = rgb(m_pal[on ? t : p != 0 ? p : t]);
+            endcase
         end
     endfunction
 
@@ -212,8 +220,6 @@ module video_tb;
                 for (k = 0; k < 4; k = k + 1)
                     if (be[k]) m_font[{a[12:2], 2'b00} + k] = d[8 * k +: 8];
             end
-            else if (a[17:12] == 6'h31 && a[11:0] < 720)
-                m_mode[a[9:2]] = (m_mode[a[9:2]] & ~lanes(be)) | (d & lanes(be));
             else if (a[17:2] == 16'hC008) m_text_base  = (m_text_base  & ~lanes(be)) | (d & lanes(be));
             else if (a[17:2] == 16'hC009) m_pixel_base = (m_pixel_base & ~lanes(be)) | (d & lanes(be));
             else if (a[17:10] == 8'hC1)
@@ -238,32 +244,32 @@ module video_tb;
         end
     endtask
 
-    // The mode RAM, all 180 words, by a rule:
+    // The LAYER of every cell, by a rule:
     //   0: all text   1: all graphics   2: the demo
     //   3: a disc of blocks (center row 30, column 40, radius 22) and a checkerboard
     //      in rows 2 - 9, columns 2 - 77
-    function mode_of(input integer rule, input integer r, input integer c);
-        reg [31:0] dw;
+    function [1:0] layer_of(input integer rule, input integer r, input integer c);
+        reg [7:0] was;
         begin
-            dw = demo_modes[r * 3 + c / 32];
+            was = demo_text[(r * 80 + c) * 4 + 1];
             case (rule)
-                0: mode_of = 0;
-                1: mode_of = 1;
-                2: mode_of = dw[c % 32];
-                default: mode_of = ((r - 30) * (r - 30) + (c - 40) * (c - 40) / 4 < 22 * 22 / 4)
+                0: layer_of = 0;
+                1: layer_of = 1;
+                2: layer_of = was[5:4];
+                default: layer_of = ((r - 30) * (r - 30) + (c - 40) * (c - 40) / 4 < 22 * 22 / 4)
                                     || (r >= 2 && r < 10 && c >= 2 && c < 78 && ((r + c) % 2));
             endcase
         end
     endfunction
 
-    task set_modes(input integer rule);
-        integer r, j, k;
-        reg [31:0] v;
+    task set_layers(input integer rule);
+        integer r, c;
+        reg [18:0] v;
         for (r = 0; r < 60; r = r + 1)
-            for (j = 0; j < 3; j = j + 1) begin
-                for (k = 0; k < 32; k = k + 1)
-                    v[k] = (32 * j + k < 80) ? mode_of(rule, r, 32 * j + k) : 1'b0;
-                v_write(18'h31000 + r * 12 + j * 4, 4'b1111, v);
+            for (c = 0; c < 80; c = c + 1) begin
+                v = TEXT_AT - WINDOW + (r * 80 + c) * 4;
+                c_write_word(WINDOW + v, {m_vid[v + 3], m_vid[v + 2],
+                             m_vid[v + 1][7:6], layer_of(rule, r, c), m_vid[v + 1][3:0], m_vid[v]});
             end
     endtask
 
@@ -435,14 +441,7 @@ module video_tb;
         v_write(18'h21FFC, 4'b0100, 32'h00FF_0000);    // one byte of it
         v_check(18'h21FFC, 32'h81FF_2418);
         v_check(18'h22000, 32'h0);                     // past the 4 fonts: nothing
-        v_check(18'h31000, m_mode[0]);                 // the mode RAM from modes.hex
-        v_check(18'h3100C, m_mode[3]);                 // row 1, columns 0-31
-        v_check(18'h31010, m_mode[4]);                 // row 1, columns 32-63
-        v_check(18'h312CC, m_mode[179]);               // row 59, columns 64-79
-        v_write(18'h312CC, 4'b1111, 32'h1234_A5A5); v_check(18'h312CC, 32'h1234_A5A5);
-        v_write(18'h312CC, 4'b0001, 32'h0000_00FF); v_check(18'h312CC, 32'h1234_A5FF);
-        v_write(18'h312CC, 4'b1111, demo_modes[179]);
-        v_check(18'h312D0, 32'h0);                     // past the mode RAM: nothing
+        v_check(18'h31000, 32'h0);                     // nothing there
         v_check(18'h30020, 32'h0078_0000);             // text_base
         v_check(18'h30024, 32'h0079_0000);             // pixel_base
         v_write(18'h30020, 4'b1000, 32'h5A00_0000);    // bits 31..24: kept
@@ -467,8 +466,10 @@ module video_tb;
         frame("mixed.bmp");
 
         // All text.
-        set_modes(0);
+        set_layers(0);
+        fetch_longest = 0;
         frame("text.bmp");
+        $display("all text: the longest fetch took %0d ticks", fetch_longest);
 
         // All graphics, with a box drawn through the cache in color 196 (red), 4 pixels
         // wide, at (100,100) - (539,379), a word (4 pixels) at a time.
@@ -476,7 +477,7 @@ module video_tb;
             for (j = 100 / 4; j < 540 / 4; j = j + 1)
                 if (i < 104 || i >= 376 || j == 25 || j == 134)
                     c_write_word(PIXELS_AT + i * 640 + j * 4, {4{8'd196}});
-        set_modes(1);
+        set_layers(1);
 
         // The processor reads and writes all through the frame.
         c_longest = 0; c_accesses = 0; fetch_longest = 0; fetches = 0;
@@ -494,12 +495,31 @@ module video_tb;
 
         // Graphics in a disc and a checkerboard of blocks, in text, with the palette
         // changed: entries 16 - 79 a ramp of red.
-        set_modes(3);
+        set_layers(3);
         for (i = 16; i < 80; i = i + 1) set_color(i, {i[5:0], 2'b11, 8'h00, 8'h20});
         frame("shape.bmp");
 
+        // Every LAYER, BLINK and FLASH at random; the pixels: every other one 0. First
+        // the blinking characters shown, then hidden (RATE 2).
+        v_write(18'h3003C, 4'b0001, 32'd2);            // RATE 2: 2 frames each
+        for (i = 0; i < 4800; i = i + 1)
+            c_write_word(TEXT_AT + i * 4, {$urandom} & 32'hFFFF_F37F);
+        for (i = 0; i < 76800; i = i + 1)
+            c_write_word(PIXELS_AT + i * 4, {$urandom} & (i[0] ? 32'h00FF_00FF : 32'hFF00_FF00));
+        for (i = 0; i < 3; i = i + 1) begin
+            wait (y == 500); wait (y == 510);
+            m_hidden = dut.blink_hidden;
+            $display("blinking characters are %0s", m_hidden ? "hidden" : "shown");
+            frame("layers.bmp");
+        end
+        v_write(18'h3003C, 4'b0001, 32'd0);
+        m_hidden = 0;
+        for (i = 0; i < 4800; i = i + 1)               // the demo's text and pixels again
+            c_write_word(TEXT_AT + i * 4, {demo_text[4*i+3], demo_text[4*i+2], demo_text[4*i+1], demo_text[4*i]});
+        for (i = 0; i < 76800; i = i + 1)
+            c_write_word(PIXELS_AT + i * 4, {demo_pixels[4*i+3], demo_pixels[4*i+2], demo_pixels[4*i+1], demo_pixels[4*i]});
+
         // The demo with the pixels 5 lines on and the text 2 rows on.
-        set_modes(2);
         set_bases(TEXT_AT + 640, PIXELS_AT + 3200);
         frame("scrolled.bmp");
 

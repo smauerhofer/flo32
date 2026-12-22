@@ -310,21 +310,26 @@ VARIABLE BD-XT
     DROP 2DROP ;
 
 // what a pop-up covers: its pixels (in the screen's spare memory, by
-// the blitter) and the mode RAM, kept
+// the blitter) and its blocks' LAYERs, kept
 76800 CONSTANT #UNDER
 BLIT-ROW #UNDER - CONSTANT UNDER     // the top of SPARE-RAM
-CREATE MODES  180 CELLS ALLOT
+CREATE U-LAYERS  #UNDER 64 / ALLOT   VARIABLE U-P   // a byte a block
 VARIABLE U-X  VARIABLE U-Y  VARIABLE U-W  VARIABLE U-H
 : U-LINE ( i -- a )  U-Y @ + 640 * U-X @ + PIXEL-RAM + ;
+: U-BLOCKS ( xt -- )   // xt ( col row -- ) for each of its blocks
+    >R  U-LAYERS U-P !
+    U-X @ 8 /  U-Y @ 8 /  U-W @ 8 /  U-H @ 8 /  R> BLOCKS-DO ;
+: U-KEEP ( col row -- )   // the block's LAYER kept; then graphics
+    2DUP 80 * + CELLS TEXT-RAM + @  12 RSHIFT 3 AND
+    U-P @ C!  1 U-P +!  G-XY ;
+: U-BACK ( col row -- )  U-P @ C@  1 U-P +!  -ROT LAYER-XY ;
 : UNDER-SAVE ( x y w h -- )   // multiples of 8; then graphics
     U-H ! U-W ! U-Y ! U-X !
     0 U-LINE UNDER U-W @ U-H @ 640 U-W @ BLIT
-    180 0 DO  MODE-RAM I CELLS + @  MODES I CELLS + !  LOOP
-    U-X @ 8 / U-Y @ 8 / U-W @ 8 / U-H @ 8 / ['] G-XY BLOCKS-DO
-    BLIT-WAIT ;
+    ['] U-KEEP U-BLOCKS  BLIT-WAIT ;
 : UNDER-RESTORE ( -- )
     UNDER 0 U-LINE U-W @ U-H @ U-W @ 640 BLIT  BLIT-WAIT
-    180 0 DO  MODES I CELLS + @  MODE-RAM I CELLS + !  LOOP ;
+    ['] U-BACK U-BLOCKS ;
 @shadow
 Hot areas: the menu's buttons, the elbows, a pop-up's buttons; a click
 in one is an event (EVENT: $1000 + its code). The newest wins: a
@@ -340,11 +345,15 @@ BLOCKS-DO ( col row cols rows xt -- ) xt ( col row -- ) for every
 A pop-up is drawn into the pixels; the blocks it covers become
 graphics. What was there goes back when it closes: the pixels (up to
 #UNDER bytes: 76,800, 320 x 240, in UNDER: the top of SPARE-RAM, so
-the blitter copies them) and the mode RAM (180 cells). The text below
-it stays in the text RAM all the while.
+the blitter copies them) and the blocks' LAYERs (a byte each). The
+text below it stays in the text RAM all the while; P-PUT keeps a
+cell's LAYER, so what is written there meanwhile (SYSTEM's clock) shows
+when the pop-up is gone.
+U-BLOCKS ( xt -- ) xt ( col row -- ) for each block of the area, U-P
+         at its byte: U-KEEP, U-BACK
 UNDER-SAVE ( x y w h -- ) keep the area (multiples of 8), make its
          blocks graphics
-UNDER-RESTORE ( -- ) the area and the mode RAM as they were
+UNDER-RESTORE ( -- ) the area and its blocks' LAYERs as they were
 
 @block title="LCARS: panes" type=part
 // the panes: text in 8 x 8 cells, or graphics; 2 at most
@@ -362,7 +371,8 @@ VARIABLE PANE#  VARIABLE P-INK  VARIABLE P-PAPER
 : P-CELL ( x y -- a )  1 PF @ + 80 * SWAP 0 PF @ + + CELLS TEXT-RAM + ;
 : P-PEN ( -- x )   // the colours, the LCARS font
     P-INK @ 24 LSHIFT P-PAPER @ 16 LSHIFT OR  L-FONT 8 LSHIFT OR ;
-: P-PUT ( c x y -- )  >R >R P-PEN OR R> R> P-CELL ! ;
+: P-PUT ( c x y -- )   // the cell's LAYER stays (a pop-up over it)
+    P-CELL >R  P-PEN OR  R@ @ $3000 AND OR  R> ! ;
 : P-BLANKS ( y n -- )   // n rows from y blank (the blitter)
     >R 0 SWAP P-CELL  P-COLS @ CELLS R> 320  BL P-PEN OR
     BFILL BLIT-WAIT ;
@@ -407,7 +417,7 @@ P-CELL   ( x y -- a ) the text cell of column x, row y of the pane
 P-PEN    ( -- x ) a cell's colours and font: P-INK << 24, P-PAPER
          << 16, L-FONT << 8
 P-PUT    ( c x y -- ) a character there, P-INK on P-PAPER (0:
-         black)
+         black); the cell keeps its LAYER
 P-BLANKS ( y n -- ) n rows from row y blank (BFILL); P-BLANK one
 P-UNTICK ( -- ) pane 0 gets a new page: G-TICK ends (SYSTEM's)
 P-PAGE   ( -- ) the pane blank, its cursor top left

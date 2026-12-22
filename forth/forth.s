@@ -44,7 +44,8 @@
 ;     made with NEW-SOURCE, its lines at LINE; what the card is (SD-INFO, SD-BLOCKS, BLOCKS, SD-CSD,
 ;     SD-CID) and FONT (a font from the card into the font RAM).
 ;   - QUIT asks for each line with "> " and ends it with " ok".
-;   - text and graphics: the mode RAM per block (T-ROW, G-COL, T-WINDOW, ...), T! a
+;   - text and graphics: two layers, the text cell's LAYER bits say per cell which shows
+;     (T-ROW, G-COL, T-WINDOW, LAYER, LAYER-XY, LAYER-ALL, ...), T! a
 ;     character, P! P@ P-LINE P-HLINE P-VLINE the pixels, CLS, CLG.
 ;   - the mouse: the frame interrupt adds its movement to MOUSE-X / MOUSE-Y (kept on
 ;     the screen), its buttons and wheel, and puts sprite 0 (the pointer) there; the
@@ -1618,9 +1619,11 @@ cursor_ret:
         RET
 
 ; ---------------------------------------------------------------- text and graphics
-; The pixels (PIXELS + y * 640 + x) and the mode RAM (MODES + row * 12 + 4 * (col / 32),
-; bit col % 32: 1 graphics, 0 text) are the screen's own: they do not scroll. A text
-; cell is reached through text_row, as the cursor's is.
+; The pixels (PIXELS + y * 640 + x) are the screen's own: they do not scroll. Which of
+; the two layers an 8 x 8 block shows is in its text cell, bits 13..12, the LAYER: 0 the
+; text alone, 1 the graphics alone, 2 the graphics (colour 0: transparent) over the text,
+; 3 the ink over the graphics over the paper (../display/video.v). A text cell is reached
+; through text_row, as the cursor's is.
 
 ; pix_addr: r0 = x, r1 = y: r2 = the pixel's address, r3 = 0; outside the screen
 ; (x >= 640 or y >= 480, unsigned: a negative one too) r3 = -1. Uses r4, r5.
@@ -1657,65 +1660,71 @@ plot:   CALL    pix_addr
         STRB    r7, r2
 @ret:   RET
 
-; mode_row: row r1's 80 blocks graphics (r0 = -1) or text (r0 = 0); a row >= 60:
-; nothing. Uses r2, r3, r10, r13.
-mode_row:
-        CMPI2   r1, 60
-        B       HS, @ret
-        LDA     r10, MODES
-        MOVI2   r2, 2
-        LSL3    r3, r1, r2              ; 4 * row
-        ADD2    r10, r3
-        ADD2    r10, r3
-        ADD2    r10, r3                 ; + 12 * row
-        STR     r0, r10
-        STR3    r0, r10, 4
-        STR3    r0, r10, 8              ; (its bits 31..16 do not count)
-@ret:   RET
-
-; mode_all: every block graphics (r0 = -1) or text (r0 = 0). Uses r7, r10, r13.
-mode_all:
-        LDA     r10, MODES
-        LDA     r7, 179                 ; 180 words
-@l:     STR     r0, r10
-        INCWR   r10
+; layer_cells: the LAYER r6 (0 .. 3) into r7 + 1 cells from r4 on, the characters kept.
+; Uses r1 .. r3, r4, r6, r7.
+layer_cells:
+        MOVI2   r1, 12
+        LSL2    r6, r1                  ; into its place
+        LDA     r3, LAYERS
+        MOVI2   r1, -1
+        XOR2    r3, r1                  ; all the cell's bits but the LAYER
+@l:     LDR     r1, r4
+        AND2    r1, r3
+        OR2     r1, r6
+        STR     r1, r4
+        INCWR   r4
         NEXT    r7, @l
         RET
 
-; mode_cell: the block of row r1, column r2 graphics (r0 not 0) or text (r0 = 0);
-; outside the screen nothing. Uses r3 .. r5, r10, r13.
-mode_cell:
+; layer_row: row r1's 80 blocks get the LAYER r0 (0 .. 3); a row >= 60: nothing.
+; Uses r0 .. r4, r6, r7.
+layer_row:
         CMPI2   r1, 60
-        B       HS, @ret
-        CMPI2   r2, 80
-        B       HS, @ret
-        LDA     r10, MODES
-        MOVI2   r4, 2
-        LSL3    r5, r1, r4              ; 4 * row
-        ADD2    r10, r5
-        ADD2    r10, r5
-        ADD2    r10, r5                 ; + 12 * row
-        MOVI2   r4, 5
-        LSR3    r5, r2, r4              ; col / 32
-        MOVI2   r4, 2
-        LSL2    r5, r4
-        ADD2    r10, r5                 ; + 4 * (col / 32)
-        MOVI2   r3, 1
-        LSL2    r3, r2                  ; the bit: 1 << (col % 32)
-        LDR     r4, r10
-        OR2     r4, r3                  ; graphics ...
-        CMPI2   r0, 0
-        B       NE, @st
-        XOR2    r4, r3                  ; ... or text
-@st:    STR     r4, r10
-@ret:   RET
+        B       HS, layer_ret
+        MOV2    r6, r0
+        CALL    text_row
+        CALL    row_addr
+        MOV2    r4, r0
+        MOVI2   r7, 79
+        B       A, layer_cells
 
-; mode_col: column r2 of every row graphics (r0 not 0) or text (r0 = 0).
-; Uses r1, r3 .. r5, r10, r11, r13.
-mode_col:
+; layer_all: every block gets the LAYER r0. Uses r1 .. r4, r6, r7.
+layer_all:
+        MOV2    r6, r0
+        MOVI2   r4, TEXT >> 16
+        MOVI2   r2, 16
+        LSL2    r4, r2
+        LDA     r7, 60 * 80 - 1
+        B       A, layer_cells
+
+; layer_cell: the block of row r1, column r2 gets the LAYER r0; outside the screen
+; nothing. Uses r0 .. r7.
+layer_cell:
+        CMPI2   r1, 60
+        B       HS, layer_ret
+        CMPI2   r2, 80
+        B       HS, layer_ret
+        MOV2    r6, r0
+        MOV2    r5, r2
+        CALL    text_row
+        CALL    row_addr
+        MOVI2   r2, 2
+        LSL3    r4, r5, r2
+        ADD2    r4, r0
+        MOVI2   r7, 0
+        B       A, layer_cells
+layer_ret:
+        RET
+
+; layer_col: column r2 of every row gets the LAYER r0. Uses r0 .. r9, r11.
+layer_col:
+        MOV2    r8, r0
+        MOV2    r9, r2
         MOVI2   r11, 59
-@l:     MOV2    r1, r11
-        CALL    mode_cell
+@l:     MOV2    r0, r8
+        MOV2    r1, r11
+        MOV2    r2, r9
+        CALL    layer_cell
         NEXT    r11, @l
         RET
 
@@ -4348,7 +4357,7 @@ cmove_down:
 ; TEXT-WINDOW ( top rows -- ): rows top .. top + rows - 1 are the text window, the
 ; rows that scroll; then PAGE (the window blank, the cursor at its top). top 0 .. 59,
 ; rows 1 .. 60 - top (clamped). The rows outside it keep their text and do not
-; scroll: graphics (the mode RAM), a status line, ...
+; scroll: graphics, a status line, ...
         HEAD    w_twin, w_guixt, "TEXT-WINDOW", 11, 0, 0
         MOVR    r1, T                   ; rows
         DROP
@@ -4373,8 +4382,10 @@ cmove_down:
         LDR3    T, r30, G_WROWS
         RET
 ; ---------------------------------------------------------------- text and graphics
-; The mode RAM says which 8 x 8 blocks show text and which show pixels; the text and
-; the pixels are both kept, whatever is shown. Rows and columns are the screen's
+; Each text cell says itself whether its 8 x 8 block shows text or pixels (its LAYER);
+; the text and the pixels are both kept, whatever is shown. A character written anew
+; brings its own LAYER (COLOURS': 0, text, unless LAYER chose another): it shows, and
+; CLS, PAGE and scrolling make their rows text; so CLS first, then GRAPHIC. Rows and columns are the screen's
 ; (0 .. 59, 0 .. 79), pixels x 0 .. 639, y 0 .. 479; what lies outside is left out.
 ; CLS ( -- ): all 60 rows of text blank (a space in the colours), the text window
 ; not scrolled, the cursor at its top
@@ -4418,23 +4429,23 @@ cmove_down:
         MOVR    r1, T
         DROP
         MOVI2   r0, 0
-        B       A, mode_row
+        B       A, layer_row
         HEAD    w_grow, w_trow, "G-ROW", 5, 0, 0
         MOVR    r1, T
         DROP
-        MOVI2   r0, -1
-        B       A, mode_row
+        MOVI2   r0, 1
+        B       A, layer_row
 ; T-COL ( col -- ), G-COL ( col -- ): a column of blocks text, graphics
         HEAD    w_tcol, w_grow, "T-COL", 5, 0, 0
         MOVR    r2, T
         DROP
         MOVI2   r0, 0
-        B       A, mode_col
+        B       A, layer_col
         HEAD    w_gcol, w_tcol, "G-COL", 5, 0, 0
         MOVR    r2, T
         DROP
-        MOVI2   r0, -1
-        B       A, mode_col
+        MOVI2   r0, 1
+        B       A, layer_col
 ; T-XY ( col row -- ), G-XY ( col row -- ): one 8 x 8 block text, graphics (col row
 ; as AT-XY)
         HEAD    w_txy, w_gcol, "T-XY", 4, 0, 0
@@ -4443,21 +4454,21 @@ cmove_down:
         MOVR    r2, T
         DROP
         MOVI2   r0, 0
-        B       A, mode_cell
+        B       A, layer_cell
         HEAD    w_gxy, w_txy, "G-XY", 4, 0, 0
         MOVR    r1, T
         DROP
         MOVR    r2, T
         DROP
-        MOVI2   r0, -1
-        B       A, mode_cell
+        MOVI2   r0, 1
+        B       A, layer_cell
 ; TEXT ( -- ), GRAPHIC ( -- ): every block text, graphics
         HEAD    w_text, w_gxy, "TEXT", 4, 0, 0
         MOVI2   r0, 0
-        B       A, mode_all
+        B       A, layer_all
         HEAD    w_graphic, w_text, "GRAPHIC", 7, 0, 0
-        MOVI2   r0, -1
-        B       A, mode_all
+        MOVI2   r0, 1
+        B       A, layer_all
 ; T-WINDOW ( top rows -- ): a stripe of text: rows top .. top + rows - 1 text and the
 ; text window (TEXT-WINDOW: then blank, the cursor at its top), every other row
 ; graphics
@@ -4468,17 +4479,17 @@ cmove_down:
         ADD2    r9, r8                  ; the row below the stripe
         MOVI2   r11, 59
 @l:     MOV2    r1, r11
-        MOVI2   r0, -1
+        MOVI2   r0, 1
         CMP2    r1, r8
         B       LO, @g
         CMP2    r1, r9
         B       HS, @g
         MOVI2   r0, 0
-@g:     CALL    mode_row
+@g:     CALL    layer_row
         NEXT    r11, @l
         RET
 ; T! ( c row col ink paper -- ): the character c into the text at row, col, in the
-; colours ink (foreground) and paper (background), the font of the cursor's colours
+; colours ink (foreground) and paper (background), the font, the LAYER, BLINK of COLOURS
         HEAD    w_tstore, w_twindow, "T!", 2, 0, 0
         MOVR    r5, T                   ; paper
         DROP
@@ -4520,7 +4531,7 @@ cmove_down:
         STR     r9, r0
 @ret:   RET
 ; COLOURS ( -- a ): the colours EMIT and T! write in: the text cell's bytes 1 .. 3,
-; font + BLINK (bit 15), paper << 16, ink << 24
+; font + LAYER (bits 13..12) + BLINK (bit 15), paper << 16, ink << 24
         GLOBV   w_colours, w_tstore, "COLOURS", 7, G_COLOURS
 ; BLINK ( -- ), -BLINK ( -- ): what EMIT and T! write from now on blinks, does not
 ; (bit 15 of COLOURS)
@@ -4537,10 +4548,43 @@ cmove_down:
         XOR2    r1, r2                  ; the bit set, then cleared
         STR3    r1, r30, G_COLOURS
         RET
+; LAYER ( n -- ): what EMIT and T! write from now on has the LAYER n (bits 13..12 of
+; COLOURS): 0 text alone (at the start), 1 graphics alone (the text is there, unseen),
+; 2 the graphics over the text (colour 0: transparent), 3 the ink over the graphics
+        HEAD    w_layer, w_noblink, "LAYER", 5, 0, 0
+        MOVI2   r1, 3
+        AND2    T, r1
+        MOVI2   r1, 12
+        LSL2    T, r1
+        LDR3    r1, r30, G_COLOURS
+        LDA     r2, LAYERS
+        OR2     r1, r2
+        XOR2    r1, r2                  ; the bits set, then cleared
+        OR2     r1, T
+        STR3    r1, r30, G_COLOURS
+        DROP
+        RET
+; LAYER-XY ( n col row -- ): one 8 x 8 block (col row as AT-XY) gets the LAYER n, its
+; character stays
+        HEAD    w_layerxy, w_layer, "LAYER-XY", 8, 0, 0
+        MOVR    r1, T
+        DROP
+        MOVR    r2, T
+        DROP
+        MOVI2   r0, 3
+        AND2    r0, T
+        DROP
+        B       A, layer_cell
+; LAYER-ALL ( n -- ): every block gets the LAYER n
+        HEAD    w_layerall, w_layerxy, "LAYER-ALL", 9, 0, 0
+        MOVI2   r0, 3
+        AND2    r0, T
+        DROP
+        B       A, layer_all
 ; BLINK-RATE ( n -- ): blinking characters shown for n frames, then hidden for n
 ; (the video unit's BLINK, 0 .. 63; 30 after the FPGA is loaded: once a second;
 ; 0: they do not blink)
-        HEAD    w_blinkrate, w_noblink, "BLINK-RATE", 10, 0, 0
+        HEAD    w_blinkrate, w_layerall, "BLINK-RATE", 10, 0, 0
         MOVR    r1, T
         DROP
         MOVI2   r2, 63
@@ -4679,8 +4723,8 @@ cmove_down:
         ADD2    r15, r21
         B       A, @l
 @ret:   RET
-; SCREEN-SAVE ( a -- ): the whole screen into 19,944 bytes at a: the text (60 rows of
-; 80 cells, as they are in the memory: 19,200 bytes), the mode RAM (720), the text
+; SCREEN-SAVE ( a -- ): the whole screen into 19,224 bytes at a: the text (60 rows of
+; 80 cells with their LAYERs, as they are in the memory: 19,200 bytes), the text
 ; window with its scroll, the cursor, the colours (24). SCREEN-RESTORE ( a -- ) puts
 ; it all back: a program can take the screen and leave it as it found it (EDIT).
         HEAD    w_scrsave, w_pline, "SCREEN-SAVE", 11, 0, 0
@@ -4695,13 +4739,6 @@ cmove_down:
         INCWR   r4
         INCWR   r0
         NEXT    r7, @t
-        LDA     r4, MODES
-        LDA     r7, 179
-@m:     LDR     r1, r4
-        STR     r1, r0
-        INCWR   r4
-        INCWR   r0
-        NEXT    r7, @m
         LDR3    r1, r30, G_WTOP
         STR3    r1, r0, 0
         LDR3    r1, r30, G_WROWS
@@ -4727,13 +4764,6 @@ cmove_down:
         INCWR   r4
         INCWR   r0
         NEXT    r7, @t
-        LDA     r4, MODES
-        LDA     r7, 179
-@m:     LDR     r1, r0
-        STR     r1, r4
-        INCWR   r4
-        INCWR   r0
-        NEXT    r7, @m
         LDR3    r1, r0, 0
         STR3    r1, r30, G_WTOP
         LDR3    r1, r0, 4

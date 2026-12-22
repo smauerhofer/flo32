@@ -8,8 +8,8 @@ it. The four lanterns scare the spiders for a while: then the firefly can
 catch them, and their eyes run back to the nest. A bonus (a berry, a
 flower, a mushroom, an acorn) shows twice a level under the nest.
 
-The screen mixes text and graphics block by block (the mode RAM: one bit
-for each 8 x 8 block). The maze is 28 x 31 tiles of 16 x 16 pixels, 2 x 2
+The screen mixes text and graphics block by block (each text cell says
+which its 8 x 8 block shows). The maze is 28 x 31 tiles of 16 x 16 pixels, 2 x 2
 blocks each, in the columns 0 .. 55; the rows 0 and 30 (the outer wall)
 are half tiles, so the maze is 480 pixels high:
   - a wall tile is graphics: its 4 blocks show the pixels of the hedge,

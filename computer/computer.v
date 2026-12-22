@@ -385,7 +385,7 @@ module computer #(
     wire [7:0] red, green, blue;
     wire       visible_d, hsync_d, vsync_d;
 
-    video #(.FONT_BITS(FONT_BITS), .FONT_FILE(FONT_FILE), .PALETTE_FILE(PALETTE_FILE), .MODE_FILE("")) picture (
+    video #(.FONT_BITS(FONT_BITS), .FONT_FILE(FONT_FILE), .PALETTE_FILE(PALETTE_FILE)) picture (
         .clk(pixel_clk), .x(x), .y(y), .visible(visible), .hsync(hsync), .vsync(vsync),
         .red(red), .green(green), .blue(blue),
         .visible_delayed(visible_d), .hsync_delayed(hsync_d), .vsync_delayed(vsync_d),

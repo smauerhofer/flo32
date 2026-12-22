@@ -64,8 +64,9 @@
 ;   $FFFF_0500  SPI flash: as the microSD
 ;   $FFFF_0B00  microSD (../sdcard/sdcard.v): +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE
 ;   $FFFF_C000  the video unit's registers ($C400 the palette, $C800 the sprite
-;               table), $FFFF_D000 its mode RAM
-;   $0078_0000  the screen's text: 60 rows of 80 words (code, font, paper, ink); the
+;               table)
+;   $0078_0000  the screen's text: 60 rows of 80 words (code, font and
+;               layer, 0: text alone, paper, ink); the
 ;               code is the character itself, Latin-1 (font 0,
 ;               ../display/tools/make_startfonts.py)
 ;
@@ -864,7 +865,7 @@ puthex: MOVI2   r5, 8
 
 ; video_init: the video unit as the FPGA starts it. It has no reset of its own, so
 ; after S1 it still shows what the program left: graphics (LCARS), a text window,
-; sprites, its own colours. Here: every block text, text_base $780000, pixel_base
+; sprites, its own colours. Here: text_base $780000, pixel_base
 ; $790000, no interrupts, no text window, BLINK 30, the sprites off (all hidden,
 ; SPR_CTRL 0), the palette of palette.hex again. The fonts stay as they are.
 ; Uses r1 .. r5.
@@ -890,16 +891,6 @@ video_init:
         STR3    r31, r1, $40            ; SPR_CTRL: no HOLD, no interrupts
         MOVI2   r2, 7
         STR3    r2, r1, $44             ; SPR_STATUS: OVER cleared
-        LIT     -$3000                  ; $FFFF_D000: the mode RAM, 180 words
-        MOVR    r3, T
-        LIT     180
-        MOVR    r4, T
-        DROP
-        DROP
-@mode:  STR     r31, r3                 ; 0: text
-        INCWR   r3
-        DECR    r4
-        B       NE, @mode
         LIT     -$3800                  ; $FFFF_C800: the sprite table, 32 x (POS,
         MOVR    r3, T                   ; LOOK): all 0, hidden
         LIT     64

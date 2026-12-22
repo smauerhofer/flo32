@@ -7,7 +7,6 @@
 //       0xF003_0020                text_base
 //       0xF003_0024                pixel_base
 //       0xF003_0400 - 0xF003_07FF  palette: one word an entry, 0x00BBGGRR (write only)
-//       0xF003_1000 - 0xF003_12CF  mode RAM: 3 words a row
 //   anything else               nothing: a read gives 0, a write does nothing, and
 //                               either ends at once
 //

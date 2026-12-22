@@ -181,9 +181,6 @@ $FFFF8000 CONSTANT FONT-RAM
 $FFFFC000 CONSTANT VIDEO-IO
 // PALETTE ( -- a ) the palette: 256 colours, a cell each
 $FFFFC400 CONSTANT PALETTE
-// MODE-RAM ( -- a ) the mode RAM: 3 cells a text row, bit c mod 32 of cell 3 r + c / 32
-// is 1: the 8 x 8 block at row r, column c shows pixels
-$FFFFD000 CONSTANT MODE-RAM
 // SAMPLE-RAM ( -- a ) the sound's sample memory (write only), 512 samples a bank:
 // STEREO, bank 0 at +0, bank 1 at +$800, one stereo sample a cell (32-bit stores); mono,
 // bank 0 at +0, bank 1 at +$400, two samples to a cell
@@ -1515,8 +1512,8 @@ VARIABLE ED-Y
 
 // ED-BUF ( -- a ) the copy of the block being edited, 4 KB
 CREATE ED-BUF 4096 ALLOT
-// ED-SCREEN ( -- a ) the screen as EDIT found it (SCREEN-SAVE), 19,944 bytes
-CREATE ED-SCREEN 19944 ALLOT
+// ED-SCREEN ( -- a ) the screen as EDIT found it (SCREEN-SAVE), 19,224 bytes
+CREATE ED-SCREEN 19224 ALLOT
 // ED-BLK ( -- a ) the block being edited
 VARIABLE ED-BLK
 // ED-COL ( -- a ) the cursor in the text: its column, 0 .. 71

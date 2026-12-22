@@ -8,10 +8,10 @@
 //      change nothing anywhere.
 //   2. The SDRAM: words and single bytes, at both ends of the 8 MB and in the
 //      write-through region; 0x0080_0000 must not reach the SDRAM.
-//   3. The video unit: the two bases, the font RAM, the mode RAM, writes of single
+//   3. The video unit: the two bases, the font RAM, writes of single
 //      bytes (cpu_be), and the palette (checked inside the unit, since it cannot be
 //      read).
-//   4. Random reads and writes of the SDRAM, the font RAM and the mode RAM, mixed,
+//   4. Random reads and writes of the SDRAM and the font RAM, mixed,
 //      every read checked against a model.
 // It reports how many ticks the accesses of the video unit took.
 
@@ -84,6 +84,10 @@ module decode_tb;
         .cpu_wdata(mem_wdata), .cpu_rdata(mem_rdata), .cpu_ready(mem_ready),
         .vid_req(v_req), .vid_addr(v_addr), .vid_count(v_count),
         .vid_word(v_word), .vid_valid(v_valid), .vid_ack(v_ack),
+        .cpu_rline(), .hint_addr(19'd0),            // no guess of the next line, no blitter
+        .blit_req(1'b0), .blit_we(1'b0), .blit_addr(19'd0), .blit_count(2'd1),
+        .blit_valid(), .blit_ack(), .blit_take(), .blit_wi(),
+        .blit_wdata(32'd0), .blit_be(4'b0000), .blit_flush(1'b0), .wc_pending(),
         .O_sdram_clk(sd_clk), .O_sdram_cke(sd_cke), .O_sdram_cs_n(sd_cs_n),
         .O_sdram_ras_n(sd_ras_n), .O_sdram_cas_n(sd_cas_n), .O_sdram_wen_n(sd_wen_n),
         .O_sdram_dqm(sd_dqm), .O_sdram_addr(sd_addr), .O_sdram_ba(sd_ba),
@@ -95,7 +99,7 @@ module decode_tb;
         .we_n(sd_wen_n), .dqm(sd_dqm), .addr(sd_addr), .ba(sd_ba), .dq(sd_dq)
     );
 
-    video #(.FONT_FILE(""), .PALETTE_FILE(""), .MODE_FILE("")) screen (
+    video #(.FONT_FILE(""), .PALETTE_FILE("")) screen (
         .clk(pclk), .x(x), .y(y), .visible(visible), .hsync(hsync), .vsync(vsync),
         .red(red), .green(green), .blue(blue),
         .visible_delayed(visible_delayed), .hsync_delayed(hsync_delayed),
@@ -160,9 +164,9 @@ module decode_tb;
     endfunction
 
     // ------------------------------------------------------------ the model
-    // Words that have been written: the SDRAM in four places, the font RAM, the
-    // mode RAM. Which bytes are known in m_known.
-    localparam N = 4096 + 2048 + 180;
+    // Words that have been written: the SDRAM in four places, the font RAM.
+    // Which bytes are known in m_known.
+    localparam N = 4096 + 2048;
     reg [31:0] m_word  [0:N-1];
     reg [3:0]  m_known [0:N-1];
 
@@ -170,8 +174,7 @@ module decode_tb;
         begin
             if (n < 4096)        place = (n / 1024) * 32'h0020_0000 + 32'h0000_0100
                                          + (n % 1024) * 4 + ((n / 1024) == 3 ? 32'h0018_0000 : 0);
-            else if (n < 6144)   place = 32'hF002_0000 + (n - 4096) * 4;
-            else                 place = 32'hF003_1000 + (n - 6144) * 4;
+            else                 place = 32'hF002_0000 + (n - 4096) * 4;
         end
     endfunction
     // n / 1024 = 3 puts the fourth place at 0x0078_0100: the write-through region.
@@ -248,12 +251,8 @@ module decode_tb;
             $display("FAIL: the font RAM's first word is %08h", screen.font[0]); errors = errors + 1;
         end
 
-        write(32'hF003_1000, 4'b1111, 32'hF0F0_0FF0);   // the mode RAM
-        write(32'hF003_12CC, 4'b1111, 32'h0102_0408);   // its last word
-        write(32'hF003_12CC, 4'b1000, 32'hFF00_0000);   // and its last byte alone
-        check(32'hF003_1000, 32'hF0F0_0FF0, 32'hFFFF_FFFF);
-        check(32'hF003_12CC, 32'hFF02_0408, 32'hFFFF_FFFF);
-        check(32'hF003_12D0, 0, 32'hFFFF_FFFF);         // past it: nothing
+        write(32'hF003_1000, 4'b1111, 32'hF0F0_0FF0);   // nothing there
+        check(32'hF003_1000, 0, 32'hFFFF_FFFF);
 
         write(32'hF003_0414, 4'b1111, 32'h0033_2211);   // palette entry 5: R 11 G 22 B 33
         write(32'hF003_07FC, 4'b1111, 32'h00CC_BBAA);   // entry 255

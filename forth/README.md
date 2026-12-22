@@ -126,7 +126,7 @@ pins are the interrupt inputs).
   is done by the video unit: its SCROLL register makes the window's rows go round by
   an offset, so a scroll writes the register and blanks one row (80 words) instead of
   copying the screen (19,200 bytes). The rows outside the window keep their text and
-  do not scroll (`AT-XY` reaches them): graphics rows (the mode RAM), a status line.
+  do not scroll (`AT-XY` reaches them): graphics rows, a status line.
   `PAGE` clears only the window.
 - **Errors**: `QUIT` runs each line under `CATCH`; an error says what it was (`FOO ?`,
   `stack underflow`, `division by zero`, `I compile only`, an `ABORT"` message),
@@ -171,13 +171,13 @@ pins are the interrupt inputs).
 | buttons and interrupt inputs (COMPUTER) | `BUTTONS@ BUTTON? S1-BUTTON S1-RESET EXT@ EXT? EXT-MODE EXT-IRQ EXT-FILTER EXT-CTRL!` |
 | the sound (COMPUTER) | `SOUND-ON SOUND-OFF SOUND-TO SOUND-OUT SPEAKER HDMI STEREO MONO STEREO? LOUDNESS SAMPLE-RATE TONE TONE? NOTE BEEP SAMPLE SAMPLE2`; the banks: `SND-START SND-STOP SND-PUT SND-PUT2 SND-WAIT SND-ROOM SND-EMPTY? SND-UNDER SND-VARS` |
 | the GUI (COMPUTER) | `GUI-CODE GUI-XT` (the GUI running now, 0 none; the xt that starts the GUI loaded last: `memory.md`, the globals) |
-| the device addresses (COMPUTER) | `TEXT-RAM PIXEL-RAM UART-IO UART1-IO SD-IO BOARD-IO SOUND-IO IRQC-IO FLASH-IO KBD-IO TIMER-IO FONT-RAM VIDEO-IO PALETTE MODE-RAM SAMPLE-RAM` |
+| the device addresses (COMPUTER) | `TEXT-RAM PIXEL-RAM UART-IO UART1-IO SD-IO BOARD-IO SOUND-IO IRQC-IO FLASH-IO KBD-IO TIMER-IO FONT-RAM VIDEO-IO PALETTE SAMPLE-RAM` |
 | dictionary | `HERE ALLOT ALIGN ALIGNED , C, UNUSED >BODY EXECUTE` |
 | the FORTH heap | `ALLOCATE FREE RESIZE .MEMORY HEAP-STATS HEAP-CHECK LISP-USED NO-SCHEME` (`memory.md`, the free memory) |
 | tasks | `PAUSE STOP WAKE SLEEP UP@` (kernel); `TASK TERMINAL BUILD ACTIVATE HALT KILL TASK-NAME GET RELEASE HIS USER .TASKS .NAME OPERATOR STATUS LINK S0 R0 'LSP L0 'LSTACK` and the facilities `SCREEN SERIAL KEYS` (`tasks.md`) |
 | terminal | `EMIT KEY KEY? EKEY TYPE CR SPACE SPACES PAGE AT-XY ACCEPT` (and `(EMIT) (KEY)`, the vectors' defaults) |
 | keys (`EKEY`) | `K-UP K-DOWN K-RIGHT K-LEFT K-HOME K-END K-INSERT K-DELETE K-PRIOR K-NEXT K-F1` (Fn is `K-F1 n + 1-`) |
-| text and graphics (COMPUTER) | `TEXT-WINDOW TEXT-WINDOW@ CLS CLG T-ROW G-ROW T-COL G-COL T-XY G-XY TEXT GRAPHIC T-WINDOW T! COLOURS BLINK -BLINK BLINK-RATE P! P@ P-HLINE P-VLINE P-LINE P-RECT G-RECT SCREEN-SAVE SCREEN-RESTORE` |
+| text and graphics (COMPUTER) | `TEXT-WINDOW TEXT-WINDOW@ CLS CLG T-ROW G-ROW T-COL G-COL T-XY G-XY TEXT GRAPHIC T-WINDOW T! COLOURS LAYER LAYER-XY LAYER-ALL BLINK -BLINK BLINK-RATE P! P@ P-HLINE P-VLINE P-LINE P-RECT G-RECT SCREEN-SAVE SCREEN-RESTORE` |
 | the blitter (COMPUTER) | `BLIT? BLIT-WAIT BFILL BLIT BLIT-KEY SPARE-RAM BLIT-ROW BLIT-IO` (and `(BLIT) (BLIT-ROW) (BLIT-UP)`) |
 | sprites (COMPUTER) | `SPRITE SPRITE-XY SPRITE-XY@ SPRITE-PATTERN SPRITE-ON SPRITE-OFF SPRITE-SET SPRITE-CLEAR SPRITE-LOOK! SPRITE-LOOK@ SPRITES-OFF SPRITES-HOLD SPRITES-SHOW S-ON S-HFLIP S-VFLIP S-X2 S-Y2 PATTERN PATTERN! PATTERN-FILL PATTERN-PIXEL! GRAB COLLISIONS SPRITES-OVER? FRAME-WAIT SPRITE-RAM SPRITE-IO PATTERN-RAM` |
 | the mouse (COMPUTER) | `MOUSE-ON MOUSE-OFF MOUSE-SHOW MOUSE-HIDE MOUSE@ MOUSE-X MOUSE-Y MOUSE-XY! MOUSE-CELL MOUSE-BUTTONS MOUSE-BUTTON? MOUSE-CLICK? MOUSE-WHEEL MOUSE-POINTER MOUSE-ARROW MOUSE-HOT` |
@@ -198,10 +198,22 @@ pins are the interrupt inputs).
 | the volume | `NEW-VOLUME VOLUME RANGE SET-RANGE STARTUP RECEIVE RECEIVED INSTALL` |
 | directories | `DIR LS PWD CD CD.. MKDIR RMDIR RM ADD-FILE ADD-SOURCE OPEN SET-SIZE DELETE RUN FREE-RANGE RECEIVE-FILE SHOW PLAY .FORMATS` (the vocabulary FILE, from the card: `source/file.fb`; its helpers: `ALSO FILE`) |
 
-**Text and graphics.** Each 8 x 8 block of the screen shows text or pixels, as the
-mode RAM says; both are always kept, so switching a block back shows what was there.
-Rows 0 .. 59 and columns 0 .. 79 are the screen's (the mode RAM and the pixels do not
-scroll; `T!` writes the row the screen shows, as `AT-XY` does); pixels are x 0 .. 639,
+**Text and graphics.** They are two layers. Each 8 x 8 block of the screen has a
+character and 64 pixels, and the character's cell says what shows, its LAYER (bits
+13 .. 12): 0 the text alone, 1 the graphics alone, 2 the graphics over the text (colour 0
+is transparent), 3 the ink over the graphics, the paper behind them. The sprites are
+in front of everything. Text and pixels are both kept, so switching a block back shows
+what was there.
+
+A character written brings its LAYER along: that of `COLOURS`, 0 unless `LAYER` chose
+another. So text written into a graphics block shows, and `CLS`, `PAGE` and a scrolling
+text window make their rows text: **`CLS` first, then `GRAPHIC`**. A layer of text over a
+picture:
+
+    CLS GRAPHIC  3 LAYER  S" GAME OVER" ... 0 LAYER
+
+Rows 0 .. 59 and columns 0 .. 79 are the screen's (the LAYERs scroll with the text, the
+pixels do not; `T!` writes the row the screen shows, as `AT-XY` does); pixels are x 0 .. 639,
 y 0 .. 479, one byte each, a colour of the palette. What lies outside is left out.
 
 | word | stack | what |
@@ -211,10 +223,13 @@ y 0 .. 479, one byte each, a colour of the palette. What lies outside is left ou
 | `T-ROW` `G-ROW` | ( row -- ) | a row of blocks text / graphics |
 | `T-COL` `G-COL` | ( col -- ) | a column of blocks text / graphics |
 | `T-XY` `G-XY` | ( col row -- ) | one block text / graphics (as `AT-XY`) |
-| `TEXT` `GRAPHIC` | ( -- ) | every block text / graphics |
+| `TEXT` `GRAPHIC` | ( -- ) | every block text / graphics (4,800 cells) |
+| `LAYER` | ( n -- ) | what `EMIT` and `T!` write from now on has the LAYER n (0 .. 3) |
+| `LAYER-XY` | ( n col row -- ) | one block gets the LAYER n, its character stays (`T-XY` is 0, `G-XY` 1) |
+| `LAYER-ALL` | ( n -- ) | every block gets the LAYER n (`TEXT` is 0, `GRAPHIC` 1) |
 | `T-WINDOW` | ( top rows -- ) | a stripe: those rows text and the text window (`TEXT-WINDOW`), every other row graphics |
-| `T!` | ( c row col ink paper -- ) | a character in its colours (the font of the cursor's colours) |
-| `COLOURS` | ( -- a ) | the colours `EMIT` and `T!` write in: font + BLINK (`$8000`), paper << 16, ink << 24 |
+| `T!` | ( c row col ink paper -- ) | a character in its colours (the font, the LAYER and BLINK of `COLOURS`) |
+| `COLOURS` | ( -- a ) | the colours `EMIT` and `T!` write in: font + LAYER (`$1000` .. `$3000`) + BLINK (`$8000`), paper << 16, ink << 24 |
 | `BLINK` `-BLINK` | ( -- ) | what `EMIT` and `T!` write from now on blinks, does not |
 | `BLINK-RATE` | ( n -- ) | blinking characters shown n frames, then hidden n (30 after reset: once a second; 0: no blinking); the cursor flashes at the same rate |
 | `P!` | ( x y colour -- ) | a pixel |
@@ -580,7 +595,7 @@ vocabulary goes in front, `PREVIOUS` takes the first out again (not the last one
 | vocabulary | what |
 |---|---|
 | **FORTH** | the kernel and everything else, the standard's variables too (`BASE STATE >IN BLK SCR`) |
-| **COMPUTER** | the words that use the hardware: the screen (text, graphics, the text window), the SD card, the fonts, the frame counter, the clock and the date, and the device addresses as constants (`TEXT-RAM PIXEL-RAM UART-IO UART1-IO SD-IO BOARD-IO SOUND-IO IRQC-IO FLASH-IO KBD-IO TIMER-IO FONT-RAM VIDEO-IO PALETTE MODE-RAM SAMPLE-RAM`); searched after FORTH (its word list: `COMPUTER-WORDLIST`, a chain of its own in `forth.s`) |
+| **COMPUTER** | the words that use the hardware: the screen (text, graphics, the text window), the SD card, the fonts, the frame counter, the clock and the date, and the device addresses as constants (`TEXT-RAM PIXEL-RAM UART-IO UART1-IO SD-IO BOARD-IO SOUND-IO IRQC-IO FLASH-IO KBD-IO TIMER-IO FONT-RAM VIDEO-IO PALETTE SAMPLE-RAM`); searched after FORTH (its word list: `COMPUTER-WORDLIST`, a chain of its own in `forth.s`) |
 | **ROOT** | the search order's own words: `FORTH ONLY ALSO PREVIOUS DEFINITIONS ORDER WORDS GET-ORDER SET-ORDER FORTH-WORDLIST ROOT-WORDLIST`; always searched last, not part of `GET-ORDER` (`ORDER` shows it as `(ROOT)`) |
 | **SYSTEM** | the system's own variables: `CONTEXT #ORDER CURRENT VOC-LINK` (its word list: `SYSTEM-WORDLIST`, a chain of its own in `forth.s`) |
 | **EDITOR** | the block editor's own words, `ED-...` (`EDIT` itself is in FORTH) |

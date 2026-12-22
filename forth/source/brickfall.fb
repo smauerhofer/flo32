@@ -11,7 +11,7 @@ new brick has no room at the top. The bricks come out of a bag of the
 seven kinds (each kind once in every seven); a shadow shows where the
 brick would land. The tune is the Russian folk song Korobeiniki.
 
-The screen mixes text and graphics block by block (the mode RAM):
+The screen mixes text and graphics block by block (each text cell says):
   - the background is graphics: bands of blue and purple, stars and
     faint bricks
   - the well is text: a square of the well is 2 x 2 cells of font 5 (a
