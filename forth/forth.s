@@ -1635,7 +1635,7 @@ cursor_ret:
 ; ---------------------------------------------------------------- text and graphics
 ; The pixels (PIXELS + y * 640 + x) are the screen's own: they do not scroll. Which of
 ; the two layers an 8 x 8 block shows is in its text cell, bits 13..12, the LAYER: 0 the
-; text alone, 1 the graphics alone, 2 the graphics (colour 0: transparent) over the text,
+; text alone, 1 the graphics alone, 2 the graphics over the text (by their alpha),
 ; 3 the ink over the graphics over the paper (../display/video.v). A text cell is reached
 ; through text_row, as the cursor's is.
 
@@ -4565,7 +4565,7 @@ cmove_down:
         RET
 ; LAYER ( n -- ): what EMIT and T! write from now on has the LAYER n (bits 13..12 of
 ; COLOURS): 0 text alone (at the start), 1 graphics alone (the text is there, unseen),
-; 2 the graphics over the text (colour 0: transparent), 3 the ink over the graphics
+; 2 the graphics over the text (by their alpha), 3 the ink over the graphics
         HEAD    w_layer, w_noblink, "LAYER", 5, 0, 0
         MOVI2   r1, 3
         AND2    T, r1

@@ -33,7 +33,7 @@ test: test-video test-irq
 
 $(BUILD)/video_irq_tb.vvp: video_irq_tb.v video.v sprites.v
 	mkdir -p $(BUILD)
-	iverilog -g2005 -s video_irq_tb -o $@ $^
+	iverilog -g2005 -DFLO32_SIM -s video_irq_tb -o $@ $^
 
 test-irq: $(BUILD)/video_irq_tb.vvp
 	cd $(BUILD) && vvp video_irq_tb.vvp
@@ -44,7 +44,7 @@ $(BUILD)/%.hex: %.hex
 
 $(BUILD)/video_tb.vvp: video_tb.v $(BLOCKS) $(MODELS)
 	mkdir -p $(BUILD)
-	iverilog -g2005 -s video_tb -o $@ $^
+	iverilog -g2005 -DFLO32_SIM -s video_tb -o $@ $^
 
 test-video: $(BUILD)/video_tb.vvp $(DATA)
 	cd $(BUILD) && vvp video_tb.vvp
@@ -53,13 +53,14 @@ CLOCKS = 42 54 100
 
 $(BUILD)/video_tb_%mhz.vvp: video_tb.v $(BLOCKS) $(MODELS)
 	mkdir -p $(BUILD)
-	iverilog -g2005 -s video_tb -Pvideo_tb.CLK_MHZ=$* -o $@ $^
+	iverilog -g2005 -DFLO32_SIM -s video_tb -Pvideo_tb.CLK_MHZ=$* -o $@ $^
 
 test-clocks: $(foreach f,$(CLOCKS),$(BUILD)/video_tb_$(f)mhz.vvp) $(DATA)
 	cd $(BUILD) && for f in $(CLOCKS); do echo "--- $$f MHz"; vvp video_tb_$${f}mhz.vvp; done
 
+# the colors, here and in the boot loader (palette0 in ../computer/boot.s)
 palette.hex: tools/make_palette.py
-	python3 tools/make_palette.py $@
+	python3 tools/make_palette.py $@ ../computer/boot.s
 
 fonts.hex: font.hex tools/make_fonts.py
 	python3 tools/make_fonts.py font.hex $@

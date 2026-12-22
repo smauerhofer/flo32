@@ -39,7 +39,7 @@ scheme> (map (lambda (n) (bit-count n)) '(7 255 1023))
 | `cache` | The cache (8 KB, 2-way set-associative) and the SDRAM controller, with a model of the SDRAM |
 | `sdramtest` | A test on its own: does the SDRAM run at 126 MHz, and with which clock phase? (`sdramtest/README.md`) |
 | `decode` | The instruction decoder |
-| `display` | The video unit: 80 x 60 cells, each 8 x 8 block text or 8-bit graphics, a 256-colour palette, eight fonts (three free; font 4 the LCARS font), lines read from the SDRAM in bursts; 32 sprites; the blitter (fills and copies rectangles in the SDRAM by itself) |
+| `display` | The video unit: 80 x 60 cells, each 8 x 8 block text or 8-bit graphics, a 256-colour palette (`$VH`: brightness, hue) with an alpha to mix the graphics with the text, eight fonts (three free; font 4 the LCARS font), lines read from the SDRAM in bursts; 32 sprites; the blitter (fills and copies rectangles in the SDRAM by itself) |
 | `keyboard` | USB keyboard and mouse through a CH9350 module, both ways (the LEDs go back to the keyboard) |
 | `audio` | Stereo sound through the board's I2S amplifier (mixed to mono) and/or the HDMI cable (`computer/hdmi.v`): two banks of 512 stereo samples, an interrupt when one is played |
 | `uart` | The serial port |
@@ -76,7 +76,7 @@ cd ../forth && make boot-serial PORT=COM4   # boot FORTH over the serial port an
 ```
 
 A new board and an empty SD card, everything onto them in one go (the bitstream into
-the flash; the kernel, the fonts and every app onto the card):
+the flash; the kernel, the fonts, every app and the LCARS GUI onto the card):
 
 ```
 cd forth && make card PORT=COM4

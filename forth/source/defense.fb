@@ -45,11 +45,10 @@ ALSO DEFEND DEFINITIONS              // the game's words into DEFEND
 
 $770C00 CONSTANT KEYS-HELD     // the keyboard's last report (DRIVERS)
 5 CONSTANT DF                  // font 5: the big letters
-29 CONSTANT EXPL-C             // a palette entry borrowed: the fire
-$5F8700 CONSTANT EXPL-OLD      // entry 29 as the computer starts it
-136 CONSTANT GROUND-C  94 CONSTANT DEAD-C   39 CONSTANT CITY-C
-196 CONSTANT TRAIL-E   45 CONSTANT TRAIL-P  231 CONSTANT HEAD-C
-17 CONSTANT HUD-P      52 CONSTANT HELP-P
+$58 CONSTANT EXPL-C             // a palette entry borrowed: the fire
+$73 CONSTANT GROUND-C  $53 CONSTANT DEAD-C   $AA CONSTANT CITY-C
+$A1 CONSTANT TRAIL-E   $DA CONSTANT TRAIL-P  $F0 CONSTANT HEAD-C
+$4C CONSTANT HUD-P      $41 CONSTANT HELP-P
 16 CONSTANT BOMBER-P   17 CONSTANT CROSS-P  // patterns (0 .. 15 fire)
 
 VARIABLE SEED   VARIABLE QUIT?   VARIABLE PAUSED  VARIABLE MUTE
@@ -86,7 +85,7 @@ KEYS-HELD  the keyboard's last report: bytes 2 .. 7 the USB codes held
            D $07, Space $2C, Enter $28, P $13, M $10, ESC $29
 DF         font 5 of the font RAM (5 .. 7 are free for programs)
 EXPL-C     the palette entry of the balls of fire: it flashes through
-           eight colours; EXPL-OLD its colour, given back at the end
+           eight colours, and is as at the start again at the end
 GROUND-C DEAD-C  the ground (yellow-brown), a base that was hit
 CITY-C     the cities' blue;  TRAIL-E TRAIL-P the trails: the enemy's
            red, ours cyan;  HEAD-C a missile's head (white)
@@ -214,7 +213,7 @@ VARIABLE ER  VARIABLE EPP
     16 0 DO 16 0 DO
       31 I 2* - DUP *  31 J 2* - DUP * +
       DUP ER @ < IF
-        4 * ER @ < IF 231 ELSE EXPL-C THEN  I J EPP @ PATTERN-PIXEL!
+        4 * ER @ < IF $F0 ELSE EXPL-C THEN  I J EPP @ PATTERN-PIXEL!
       ELSE DROP THEN
     LOOP LOOP ;
 CREATE SRC 256 ALLOT
@@ -225,8 +224,8 @@ VARIABLE 'PLOT    // ( ch x y -- ) what a pixel does
       ELSE I 3 PICK 'PLOT @ EXECUTE THEN
     LOOP 2DROP ;
 : COLOUR ( ch -- n )
-    CASE [CHAR] X OF 245 ENDOF  [CHAR] W OF 231 ENDOF
-      [CHAR] R OF 196 ENDOF  [CHAR] D OF 240 ENDOF  15 SWAP
+    CASE [CHAR] X OF $80 ENDOF  [CHAR] W OF $F0 ENDOF
+      [CHAR] R OF $A1 ENDOF  [CHAR] D OF $50 ENDOF  $B0 SWAP
     ENDCASE ;
 : SPLOT ( ch x y -- )  16 * + SRC +  SWAP COLOUR SWAP C! ;
 : BOMBER-ART ( -- )
@@ -238,11 +237,11 @@ VARIABLE 'PLOT    // ( ch x y -- ) what a pixel does
 : CROSS ( -- )   // the cross hair, its middle at 7 7
     0 CROSS-P PATTERN-FILL
     6 0 DO
-      231 7 I CROSS-P PATTERN-PIXEL!
-      231 7 I 9 + CROSS-P PATTERN-PIXEL!
-      231 I 7 CROSS-P PATTERN-PIXEL!
-      231 I 9 + 7 CROSS-P PATTERN-PIXEL!
-    LOOP  196 7 7 CROSS-P PATTERN-PIXEL! ;
+      $F0 7 I CROSS-P PATTERN-PIXEL!
+      $F0 7 I 9 + CROSS-P PATTERN-PIXEL!
+      $F0 I 7 CROSS-P PATTERN-PIXEL!
+      $F0 I 9 + 7 CROSS-P PATTERN-PIXEL!
+    LOOP  $A1 7 7 CROSS-P PATTERN-PIXEL! ;
 : PATTERNS ( -- )
     16 0 DO I QUARTER LOOP
     SRC 256 0 FILL  ['] SPLOT 'PLOT !  BOMBER-ART  SRC BOMBER-P PATTERN!
@@ -282,30 +281,30 @@ VARIABLE CX
 : WINDOWS ( -- )   // lit windows on the buildings
     14 0 DO
       CX @ 17 - 34 RND +  430 16 RND +
-      2DUP P@ IF 229 P! ELSE 2DROP THEN
+      2DUP P@ IF $F4 P! ELSE 2DROP THEN
     LOOP ;
 : CITY ( i -- )
     CITY-X SWAP ]P @ CX !
     CX @ 18 - 436 6 12 CITY-C G-RECT  CX @ 12 - 430 8 18 CITY-C G-RECT
-    CX @ 4 - 433 8 15 25 G-RECT       CX @ 4 + 428 7 20 CITY-C G-RECT
-    CX @ 11 + 434 7 14 25 G-RECT      WINDOWS ;
+    CX @ 4 - 433 8 15 $7A G-RECT       CX @ 4 + 428 7 20 CITY-C G-RECT
+    CX @ 11 + 434 7 14 $7A G-RECT      WINDOWS ;
 : RUBBLE ( i -- )
     CITY-X SWAP ]P @ CX !
     CX @ 20 - 426 41 22 0 G-RECT
-    CX @ 18 - 442 37 6 240 G-RECT  CX @ 10 - 438 20 4 242 G-RECT
-    16 0 DO  CX @ 18 - 37 RND +  436 6 RND +  244 P!  LOOP ;
+    CX @ 18 - 442 37 6 $50 G-RECT  CX @ 10 - 438 20 4 $60 G-RECT
+    16 0 DO  CX @ 18 - 37 RND +  436 6 RND +  $80 P!  LOOP ;
 : SHOW-AMMO ( -- )   // the missiles left, in the ground under a base
     3 0 DO
-      16 GROUND-C 0 PEN!
+      $0F GROUND-C 0 PEN!
       BASE-X I ]P @ 8 / 1- 57 AT  AMMO I ]P @ NUM 2 RJ
     LOOP ;
 : HELP ( -- )
-    250 HELP-P 0 PEN!  0 59 AT 80 BLANKS
+    $B0 HELP-P 0 PEN!  0 59 AT 80 BLANKS
     1 59 AT S" MOUSE ARROWS aim   LEFT SPACE fire   RIGHT middle" TXT
     S"    A S D a base   P M ESC" TXT ;
 : SCENE ( -- )   // the whole picture again
     0 8 640 440 0 G-RECT  0 448 640 24 GROUND-C G-RECT
-    0 639 448 178 P-HLINE
+    0 639 448 $93 P-HLINE
     3 0 DO I BASE-DRAW LOOP
     6 0 DO CITY-OK I ]P @ IF I CITY ELSE I RUBBLE THEN LOOP
     SHOW-AMMO HELP ;
@@ -332,23 +331,22 @@ SCENE    the sky black (the trails gone), the ground, the bases, the
 // row 0: the score, the wave, its multiplier, the high score
 : MULT ( -- n )  WAVE @ 1+ 2/ 1 MAX 6 MIN ;
 : INK ( ink -- )  HUD-P 0 PEN! ;
-: SHOW-SCORE ( -- )  23 0 AT  231 INK  SCORE @ N6 TXT ;
-: SHOW-HI ( -- )     72 0 AT  231 INK  HI @ N6 TXT ;
+: SHOW-SCORE ( -- )  23 0 AT  $F0 INK  SCORE @ N6 TXT ;
+: SHOW-HI ( -- )     72 0 AT  $F0 INK  HI @ N6 TXT ;
 : SHOW-WAVE ( -- )
-    38 0 AT  231 INK  WAVE @ NUM 3 RJ
-    46 0 AT  229 INK  [CHAR] x CH  MULT NUM TXT  BL CH ;
+    38 0 AT  $F0 INK  WAVE @ NUM 3 RJ
+    46 0 AT  $F4 INK  [CHAR] x CH  MULT NUM TXT  BL CH ;
 : ADD-SCORE ( n -- )
     MULT * SCORE +!  SHOW-SCORE
     SCORE @ HI @ > IF SCORE @ HI ! SHOW-HI THEN ;
 : HUD ( -- )
-    231 INK  0 0 AT 80 BLANKS
-    1 0 AT  229 INK S" CITY DEFENSE" TXT
-    17 0 AT  250 INK S" SCORE" TXT  33 0 AT S" WAVE" TXT
+    $F0 INK  0 0 AT 80 BLANKS
+    1 0 AT  $F4 INK S" CITY DEFENSE" TXT
+    17 0 AT  $B0 INK S" SCORE" TXT  33 0 AT S" WAVE" TXT
     50 0 AT S" POINTS" TXT  61 0 AT S" HIGH SCORE" TXT
     SHOW-SCORE SHOW-HI SHOW-WAVE ;
 CREATE FLASH-CS  $FFFFFF , $00FFFF , $0000FF , $FF00FF ,
                  $FFFF00 , $00FF00 , $0080FF , $FF8000 ,
-: PAL! ( x n -- )  CELLS PALETTE + ! ;
 : FLASH ( -- )  FLASH-CS FRAMES @ 2/ 7 AND ]P @  EXPL-C PAL! ;
 CREATE START-TUNE  880 , 10 , 660 , 10 , 880 , 10 , 660 , 10 ,
     880 , 10 , 660 , 20 ,  0 , 0 ,
@@ -370,7 +368,6 @@ ADD-SCORE ( n -- ) n times the multiplier, and the high score
 HUD      the whole row 0
 FLASH-CS the eight colours of the fire ($00BBGGRR): white, yellow,
          red, magenta, cyan, green, orange, blue
-PAL!     ( x n -- ) palette entry n
 FLASH    EXPL-C a new colour every 2 frames: the rims of all the balls
          of fire flash (no sprite changes for it)
 START-TUNE  a siren at the start of a wave;  OVER-TUNE the end
@@ -578,7 +575,7 @@ VARIABLE MC
     -1 AMMO 2 PICK ]P +!  SHOW-AMMO
     BASE-X SWAP ]P @ DUP S-SX ]S ! DUP S-HX ]S !  8 LSHIFT S-X ]S !
     416 DUP S-SY ]S ! DUP S-HY ]S !  8 LSHIFT S-Y ]S !
-    AIM  2DUP S-TY ]S ! S-TX ]S !  2DUP 231 MARK
+    AIM  2DUP S-TY ]S ! S-TX ]S !  2DUP $F0 MARK
     S-SY ]S @ -  SWAP S-SX ]S @ -  SWAP  2DUP DIST 7 / 1+  DUP S-N ]S !
     >R  8 LSHIFT R@ / S-VY ]S !  8 LSHIFT R> / S-VX ]S !
     1600 40 SND ;
@@ -674,14 +671,14 @@ VARIABLE BONUS
 : AMMO-LEFT ( -- n )  0  3 0 DO AMMO I ]P @ + LOOP ;
 : TALLY ( -- )   // the bonus for the missiles and the cities left
     AMMO-LEFT 5 *  CITIES 100 * +  DUP BONUS !  ADD-SCORE
-    S" WAVE CLEARED" 16 229 SAY
-    M0 S" MISSILES LEFT  " M+ AMMO-LEFT M# S"  x 5" M+  M$ 19 231 SAY
-    M0 S" CITIES  " M+ CITIES M# S"  x 100" M+  M$ 21 231 SAY
-    M0 S" BONUS  " M+ BONUS @ MULT * M# S"  POINTS" M+  M$ 24 120 SAY
+    S" WAVE CLEARED" 16 $F4 SAY
+    M0 S" MISSILES LEFT  " M+ AMMO-LEFT M# S"  x 5" M+  M$ 19 $F0 SAY
+    M0 S" CITIES  " M+ CITIES M# S"  x 100" M+  M$ 21 $F0 SAY
+    M0 S" BONUS  " M+ BONUS @ MULT * M# S"  POINTS" M+  M$ 24 $E7 SAY
     BEGIN SCORE @ NEXT-CITY @ < 0= WHILE
       1 BANK +!  10000 NEXT-CITY +!
     REPEAT
-    BANK @ IF S" A CITY WILL BE BUILT AGAIN" 27 51 SAY THEN
+    BANK @ IF S" A CITY WILL BE BUILT AGAIN" 27 $A9 SAY THEN
     880 200 SND ;
 : REBUILD ( -- )   // the cities of BANK where cities fell
     6 0 DO
@@ -715,9 +712,9 @@ REBUILD  ( -- ) cities from BANK on the places of fallen ones
     3 0 DO TRUE BASE-OK I ]P !  10 AMMO I ]P ! LOOP
     REBUILD  M-NONE S-NONE EX-NONE  FALSE B-ON !
     UNSAY SCENE SHOW-WAVE
-    S" WAVE" 16 229 BIG-MSG
+    S" WAVE" 16 $F4 BIG-MSG
     M0 S" WAVE " M+ WAVE @ M#  S"    POINTS x" M+ MULT M#
-    M$ 20 231 SAY  S" DEFEND THE CITIES" 23 51 SAY
+    M$ 20 $F0 SAY  S" DEFEND THE CITIES" 23 $A9 SAY
     START-TUNE PLAY-TUNE  0 STAGE !  0 WAIT-T ! ;
 : AIM-KEYS ( -- )   // the arrows move the cross hair too
     0 0
@@ -737,8 +734,8 @@ REBUILD  ( -- ) cities from BANK on the places of fallen ones
     AIM-KEYS FIRE-KEYS  RELEASE ENEMIES SHOTS BOMBER-STEP
     WAVE-DONE? IF TALLY 2 STAGE !  0 WAIT-T ! THEN ;
 : GAME-END ( -- )
-    UNSAY  S" GAME OVER" 16 196 BIG-MSG
-    S" THE CITIES ARE GONE" 20 231 SAY
+    UNSAY  S" GAME OVER" 16 $A1 BIG-MSG
+    S" THE CITIES ARE GONE" 20 $F0 SAY
     OVER-TUNE PLAY-TUNE  3 STAGE !  0 WAIT-T ! ;
 : STEP ( -- )
     1 WAIT-T +!
@@ -773,7 +770,7 @@ STEP      by the stage; the balls of fire burn on in each:
     DRAIN  $29 HELD? IF TRUE QUIT? ! THEN
     $13 P-WAS PRESSED? IF
       PAUSED @ 0= DUP PAUSED !
-      IF S" PAUSED" 30 229 SAY ELSE 30 G-ROW THEN
+      IF S" PAUSED" 30 $F4 SAY ELSE 30 G-ROW THEN
     THEN
     $10 M-WAS PRESSED? IF MUTE @ 0= MUTE ! THEN ;
 : FRAME ( -- )   // the sprites first: the table is copied at line 522
@@ -792,7 +789,7 @@ STEP      by the stage; the balls of fire burn on in each:
     SOUND-OFF  0 TUNE ! ;
 : ATTRACT ( -- f )   // true: Space, Enter or a click; false: ESC
     QUIT? @ IF FALSE EXIT THEN
-    S" PRESS SPACE OR CLICK TO PLAY" 27 229 SAY  TRUE GO-WAS !
+    S" PRESS SPACE OR CLICK TO PLAY" 27 $F4 SAY  TRUE GO-WAS !
     CLICKS-OFF
     BEGIN FRAME-WAIT DRAIN  FLASH
       $29 HELD? IF FALSE EXIT THEN
@@ -805,12 +802,12 @@ STEP      by the stage; the balls of fire burn on in each:
     6 0 DO TRUE CITY-OK I ]P ! LOOP
     3 0 DO TRUE BASE-OK I ]P !  10 AMMO I ]P ! LOOP
     M-NONE S-NONE EX-NONE  FALSE B-ON !
-    HUD SCENE  S" CITY DEFENSE" 16 229 BIG-MSG
-    S" on the flo32" 20 250 SAY
+    HUD SCENE  S" CITY DEFENSE" 16 $F4 BIG-MSG
+    S" on the flo32" 20 $B0 SAY
     MOUSE-ON  CROSS-P 7 7 MOUSE-POINTER ;
 : (DEFENSE) ( -- )  SETUP  BEGIN ATTRACT WHILE GAME REPEAT ;
 : END-GAME ( -- )
-    SPRITES-OFF SPRITES-SHOW SOUND-OFF DRAIN  EXPL-OLD EXPL-C PAL!
+    SPRITES-OFF SPRITES-SHOW SOUND-OFF DRAIN  EXPL-C DUP 1+ PAL-START
     31 0 0 MOUSE-POINTER MOUSE-OFF  TEXT 0 60 TEXT-WINDOW CLS ;
 
 FORTH-WORDLIST SET-CURRENT      // DEFENSE into FORTH

@@ -7,6 +7,8 @@ keyboard and the mouse alike. All of it is FORTH: `lcars.fb`, source blocks from
 directories, `../../forth/source/file.fb`), which COLD loads from the card.
 
 ```
+(make card in ../../forth puts LCARS and LEDIT onto the card with everything else)
+
 make send PORT=COM4        build/lcars.blk (rename Makefile.txt to Makefile first),
                            then the terminal
 > 10000 RECEIVE            on the board: the blocks 10000 .. 10047
@@ -81,8 +83,9 @@ before is not kept.
   Black lines (2 pixels) cut the bars into pieces.
 - **Smooth corners**: each pixel of a round edge counts which of 16 points (4 x 4)
   lie inside, and is drawn in that share of its colour. The GUI puts its 8 colours
-  into the palette in 8 shades each, 160 + 8 c + s, the shades towards black; the
-  entries are xterm's colours again when it ends.
+  into the palette in 8 shades each, 16 + 8 c + s, the shades towards black
+  (the start palette's dark colours, `$10` .. `$4F`); the entries are as at the start
+  again when it ends.
 - An **elbow** is a box of (bar width + 12) x 24: the outer corner round with the bar's
   width (24 at most), the inner one with 12, turned any of four ways.
 - **The panes** are whole 8 x 8 blocks, text or graphics. A text pane has its own cursor

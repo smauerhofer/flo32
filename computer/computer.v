@@ -409,7 +409,7 @@ module computer #(
     wire [7:0] blue_o  = dark ? 8'h00 : blue;
 
     // The three encoders, as HDMI with the sound (the sound's CTRL.HDMI) or as DVI.
-    hdmi #(.DELAY(9)) out (                         // 9: the video unit's delay
+    hdmi #(.DELAY(10)) out (                        // 10: the video unit's delay
         .clk(pixel_clk), .x(x), .y(y),
         .red(red_o), .green(green_o), .blue(blue_o),
         .visible(visible_d), .hsync(hsync_d), .vsync(vsync_d),

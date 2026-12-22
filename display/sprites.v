@@ -103,6 +103,7 @@ module sprites (
     input  wire [7:0]  bg_number,       // the background's color number of the pixel
     input  wire        bg_opaque,       //   x - 8 (video.v's 'number'), and not empty
     output wire [7:0]  number,          // the color number with the sprites over it
+    output wire        sprite_here,     // number is a sprite's (solid: no alpha)
 
     // ---- the processor, on its clock (video.v's bus, its 18-bit addresses)
     input  wire        cpu_clk,
@@ -406,5 +407,6 @@ module sprites (
     end
     assign e_q = half ? q1 : q0;
 
-    assign number = d_show ? d_q[7:0] : bg_number;
+    assign number      = d_show ? d_q[7:0] : bg_number;
+    assign sprite_here = d_show;
 endmodule

@@ -27,8 +27,8 @@ DECIMAL
 VOCABULARY INVADE
 ALSO INVADE DEFINITIONS             // the game's words into INVADE
 
-1 CONSTANT INV-C     5 CONSTANT SHIELD-C    13 CONSTANT GROUND-C
-15 CONSTANT EXPL-C   11 CONSTANT PP         // PP: the panel's paper
+$F0 CONSTANT INV-C     $88 CONSTANT SHIELD-C    $D6 CONSTANT GROUND-C
+$B0 CONSTANT EXPL-C   $30 CONSTANT PP         // PP: the panel's paper
 $770C00 CONSTANT KEYS-HELD     // the keyboard's last report (DRIVERS)
 
 VARIABLE SEED   VARIABLE QUIT?   VARIABLE PAUSED   VARIABLE MUTE
@@ -255,12 +255,12 @@ BURSTS   patterns 1 and 2: the cannon's explosion (DIE-STEP shows
 @block title="Space Invaders: patterns 2" type=part
 // the UFO, the shot, the icons, the bombs
 : UFOS ( -- )
-    3 10 PAT
+    3 $D1 PAT
     S" .....######....." 0 PROW  S" ...##########..." 1 PROW
     S" ..############.." 2 PROW  S" .##.##.##.##.##." 3 PROW
     S" ################" 4 PROW  S" ..###..##..###.." 5 PROW
     S" ...#........#..." 6 PROW
-    4 10 PAT
+    4 $D1 PAT
     S" #..#..#..#..#..#" 0 PROW  S" .#...#....#...#." 1 PROW
     S" ..#.########.#.." 2 PROW  S" #..##########..#" 3 PROW
     S" ..#.########.#.." 4 PROW  S" .#...#....#...#." 5 PROW
@@ -309,25 +309,25 @@ VARIABLE TX  VARIABLE TY  VARIABLE TI  VARIABLE TP
 : CH ( c -- )  TY @ TX @ TI @ TP @ T!  1 TX +! ;
 : TXT ( a n -- )  0 ?DO DUP I + C@ CH LOOP DROP ;
 : CTR ( a n row -- )  OVER 2/ 68 SWAP - SWAP AT TXT ;
-: BLANK-ROW ( row -- )  56 SWAP AT  1 PP INK  24 0 DO BL CH LOOP ;
+: BLANK-ROW ( row -- )  56 SWAP AT  $F0 PP INK  24 0 DO BL CH LOOP ;
 : NUM ( n w -- a n )  >R S>D <# R> 0 ?DO # LOOP #> ;
-: MSG ( a n -- )  57 BLANK-ROW  7 PP INK  57 CTR ;
-: SHOW-SCORE ( -- )  13 PP INK  SCORE @ 5 NUM 10 CTR ;
-: SHOW-HI ( -- )     13 PP INK  HI @ 5 NUM 15 CTR ;
-: SHOW-LIVES ( -- )  13 PP INK  LIVES @ 1 NUM 20 CTR ;
-: SHOW-WAVE ( -- )   13 PP INK  WAVE @ 2 NUM 25 CTR ;
+: MSG ( a n -- )  57 BLANK-ROW  $E4 PP INK  57 CTR ;
+: SHOW-SCORE ( -- )  $D6 PP INK  SCORE @ 5 NUM 10 CTR ;
+: SHOW-HI ( -- )     $D6 PP INK  HI @ 5 NUM 15 CTR ;
+: SHOW-LIVES ( -- )  $D6 PP INK  LIVES @ 1 NUM 20 CTR ;
+: SHOW-WAVE ( -- )   $D6 PP INK  WAVE @ 2 NUM 25 CTR ;
 : SHOW-ALL ( -- )  SHOW-SCORE SHOW-HI SHOW-LIVES SHOW-WAVE ;
 : PANEL ( -- )
     60 0 DO I BLANK-ROW LOOP
-    7 PP INK   S" SPACE  INVADERS" 2 CTR
-    12 PP INK  S" on the flo32" 4 CTR
-    1 PP INK   S" SCORE" 8 CTR  S" HI-SCORE" 13 CTR
+    $E4 PP INK   S" SPACE  INVADERS" 2 CTR
+    $70 PP INK  S" on the flo32" 4 CTR
+    $F0 PP INK   S" SCORE" 8 CTR  S" HI-SCORE" 13 CTR
     S" LIVES" 18 CTR  S" WAVE" 23 CTR
-    3 PP INK   S" SCORE ADVANCE TABLE" 29 CTR
-    1 PP INK   62 32 AT S" = ? MYSTERY" TXT
+    $E9 PP INK   S" SCORE ADVANCE TABLE" 29 CTR
+    $F0 PP INK   62 32 AT S" = ? MYSTERY" TXT
     62 35 AT S" = 30 POINTS" TXT  62 38 AT S" = 20 POINTS" TXT
     62 41 AT S" = 10 POINTS" TXT
-    15 PP INK  58 45 AT S" <- -> A D   MOVE" TXT
+    $B0 PP INK  58 45 AT S" <- -> A D   MOVE" TXT
     58 47 AT S" UP  W       FIRE" TXT
     58 49 AT S" P           PAUSE" TXT
     58 51 AT S" M           SOUND" TXT
@@ -525,7 +525,7 @@ CREATE UFO-PTS  100 , 50 , 50 , 100 , 150 , 100 , 100 , 50 , 300 ,
 : POP-OFF ( -- )  3 0 DO POP-COL @ I + 4 G-XY LOOP  0 POP-T ! ;
 : POP ( n -- )   // the points where the UFO was: 3 text cells
     POP-OFF  UX @ 4 / 1+ 0 MAX 52 MIN POP-COL !
-    3 NUM  10 0 INK  POP-COL @ 4 AT TXT
+    3 NUM  $D1 0 INK  POP-COL @ 4 AT TXT
     3 0 DO POP-COL @ I + 4 T-XY LOOP  90 POP-T ! ;
 : POP-STEP ( -- )
     POP-T @ IF -1 POP-T +!  POP-T @ 0= IF POP-OFF THEN THEN ;

@@ -40,7 +40,7 @@ ALSO SWARMING DEFINITIONS            // the game's words into SWARMING
 
 $770C00 CONSTANT KEYS-HELD     // the keyboard's last report (DRIVERS)
 5 CONSTANT SF                  // font 5: the big letters
-233 CONSTANT PANEL-P           // the panel's paper
+$10 CONSTANT PANEL-P           // the panel's paper
 56 CONSTANT PANEL-X            // the panel's first column
 440 CONSTANT SHIP-Y            // the ship's middle, y
 
@@ -197,11 +197,11 @@ GLYPHS   ( -- ) font 5 made, then copied into the font RAM
 CREATE SRC 256 ALLOT   VARIABLE HIT-ART
 : COLOUR ( ch -- n )
     CASE
-      [CHAR] W OF 231 ENDOF  [CHAR] R OF 196 ENDOF
-      [CHAR] B OF 33 ENDOF   [CHAR] Y OF 226 ENDOF
-      [CHAR] O OF 208 ENDOF  [CHAR] C OF 51 ENDOF
-      [CHAR] G OF HIT-ART @ IF 129 ELSE 34 THEN ENDOF
-      15 SWAP
+      [CHAR] W OF $F0 ENDOF  [CHAR] R OF $A1 ENDOF
+      [CHAR] B OF $AA ENDOF   [CHAR] Y OF $A4 ENDOF
+      [CHAR] O OF $B2 ENDOF  [CHAR] C OF $A9 ENDOF
+      [CHAR] G OF HIT-ART @ IF $BD ELSE $77 THEN ENDOF
+      $B0 SWAP
     ENDCASE ;
 : ART ( a n y -- )
     -ROT 0 ?DO
@@ -283,7 +283,7 @@ BULLET   the insects' bullet: a small red cross with a white middle
 
 @block title="Star Swarm: patterns" type=part
 // the patterns: 0 the ship .. 14 the bullet
-CREATE FIRE-CS  231 , 226 , 214 , 202 , 196 , 124 ,
+CREATE FIRE-CS  $F0 , $A4 , $A3 , $A2 , $A1 , $71 ,
 VARIABLE FR  VARIABLE FP
 : FIREBALL ( f -- )   // pattern 9 + f: a ball, radius 3 + 2 f
     DUP 9 + DUP FP !  0 SWAP PATTERN-FILL  2* 3 + FR !
@@ -335,10 +335,10 @@ SIN COS  ( a -- s ) an angle in 256ths of a turn: 0 right, 64 down,
 @block title="Star Swarm: the panel" type=part
 // the columns 56 .. 79: the title, the numbers, the points, the keys
 : INK ( ink -- )  PANEL-P 0 PEN! ;
-: SHOW-SCORE ( -- )  PANEL-X 10 AT  231 INK  SCORE @ NUM 22 RJ ;
-: SHOW-HI ( -- )     PANEL-X 13 AT  231 INK  HI @ NUM 22 RJ ;
-: SHOW-LEVEL ( -- )  PANEL-X 16 AT  231 INK  LEVEL @ NUM 22 RJ ;
-: SHOW-LIVES ( -- )  PANEL-X 19 AT  231 INK  LIVES @ NUM 22 RJ ;
+: SHOW-SCORE ( -- )  PANEL-X 10 AT  $F0 INK  SCORE @ NUM 22 RJ ;
+: SHOW-HI ( -- )     PANEL-X 13 AT  $F0 INK  HI @ NUM 22 RJ ;
+: SHOW-LEVEL ( -- )  PANEL-X 16 AT  $F0 INK  LEVEL @ NUM 22 RJ ;
+: SHOW-LIVES ( -- )  PANEL-X 19 AT  $F0 INK  LIVES @ NUM 22 RJ ;
 : ADD-SCORE ( n -- )
     SCORE +!  SHOW-SCORE
     SCORE @ HI @ > IF SCORE @ HI ! SHOW-HI THEN
@@ -348,22 +348,22 @@ SIN COS  ( a -- s ) an angle in 256ths of a turn: 0 right, 64 down,
 : ROW-TXT ( a n row ink -- )  INK PANEL-X SWAP AT TXT ;
 : PANEL ( -- )
     80 56 DO I T-COL LOOP
-    60 0 DO 56 I AT 231 INK 24 BLANKS LOOP
-    226 PANEL-P SF PEN!  S" STAR" 64 1 BIG-TXT  S" SWARM" 63 4 BIG-TXT
-    250 INK  62 7 AT S" on the flo32" TXT
-    S" SCORE" 9 51 ROW-TXT      S" HIGH SCORE" 12 51 ROW-TXT
-    S" STAGE" 15 51 ROW-TXT     S" SHIPS" 18 51 ROW-TXT
-    S" POINTS   SWARM  DIVING" 23 229 ROW-TXT
-    S" BOSS       150     400" 25 120 ROW-TXT
-    S" MOTH        80     160" 27 196 ROW-TXT
-    S" BEE         50     100" 29 33 ROW-TXT
-    S" A boss takes 2 hits" 31 250 ROW-TXT
-    S" KEYS" 40 229 ROW-TXT
-    S" LEFT RIGHT  A D  move" 42 231 ROW-TXT
-    S" SPACE UP W  fire" 43 231 ROW-TXT
-    S" MOUSE  move, button fire" 44 231 ROW-TXT
-    S" P pause     M sound" 45 231 ROW-TXT
-    S" ESC quit" 46 231 ROW-TXT
+    60 0 DO 56 I AT $F0 INK 24 BLANKS LOOP
+    $A4 PANEL-P SF PEN!  S" STAR" 64 1 BIG-TXT  S" SWARM" 63 4 BIG-TXT
+    $B0 INK  62 7 AT S" on the flo32" TXT
+    S" SCORE" 9 $A9 ROW-TXT      S" HIGH SCORE" 12 $A9 ROW-TXT
+    S" STAGE" 15 $A9 ROW-TXT     S" SHIPS" 18 $A9 ROW-TXT
+    S" POINTS   SWARM  DIVING" 23 $F4 ROW-TXT
+    S" BOSS       150     400" 25 $E7 ROW-TXT
+    S" MOTH        80     160" 27 $A1 ROW-TXT
+    S" BEE         50     100" 29 $AA ROW-TXT
+    S" A boss takes 2 hits" 31 $B0 ROW-TXT
+    S" KEYS" 40 $F4 ROW-TXT
+    S" LEFT RIGHT  A D  move" 42 $F0 ROW-TXT
+    S" SPACE UP W  fire" 43 $F0 ROW-TXT
+    S" MOUSE  move, button fire" 44 $F0 ROW-TXT
+    S" P pause     M sound" 45 $F0 ROW-TXT
+    S" ESC quit" 46 $F0 ROW-TXT
     SHOW-SCORE SHOW-HI SHOW-LEVEL SHOW-LIVES ;
 @shadow
 INK      ( ink -- ) the panel's colours (font 0)
@@ -381,7 +381,7 @@ PANEL    the columns 56 .. 79 made text (T-COL) and blank, STAR SWARM in
 // 48 stars fall down the field: a pixel off, a pixel on
 CREATE ST-X 48 CELLS ALLOT  CREATE ST-Y 48 CELLS ALLOT
 CREATE ST-V 48 CELLS ALLOT  CREATE ST-C 48 CELLS ALLOT
-CREATE STAR-CS  231 , 250 , 244 , 51 , 226 , 201 ,
+CREATE STAR-CS  $F0 , $B0 , $80 , $A9 , $A4 , $AE ,
 : STARS-NEW ( -- )
     0 0 448 480 0 G-RECT
     48 0 DO
@@ -723,8 +723,8 @@ SHOTS-LOOK  sprites 2 3 the shots, 4 .. 9 the bullets
       I 4 / 1 AND IF -1 ELSE 1 THEN E-SD ]E !
       EI @ KIND 2 = IF 2 ELSE 1 THEN E-HP ]E !
     LOOP
-    UNSAY  S" STAGE" 22 120 BIG-MSG
-    M0 S" STAGE " M+ LEVEL @ M#  M$ 25 231 SAY
+    UNSAY  S" STAGE" 22 $E7 BIG-MSG
+    M0 S" STAGE " M+ LEVEL @ M#  M$ 25 $F0 SAY
     0 STAGE !  0 WAIT-T !  90 DIVE-T ! ;
 : DIVER? ( -- f )   // EI one in its place (8 tries)
     8 0 DO
@@ -739,11 +739,11 @@ SHOTS-LOOK  sprites 2 3 the shots, 4 .. 9 the bullets
       5 E-ST ]E !  -24 256 * E-Y ]E !
     THEN LOOP ;
 : GAME-END ( -- )
-    S" GAME OVER" 24 196 BIG-MSG  392 800 SND  3 STAGE !  0 WAIT-T ! ;
+    S" GAME OVER" 24 $A1 BIG-MSG  392 800 SND  3 STAGE !  0 WAIT-T ! ;
 : PLAY-STEP ( -- )   // stage 1
     SHIP-KEYS SHOTS BULLETS RAMMED DIVE
     LEFT 0= IF
-      S" STAGE CLEARED" 26 120 SAY  5 STAGE !  0 WAIT-T !
+      S" STAGE CLEARED" 26 $E7 SAY  5 STAGE !  0 WAIT-T !
     THEN ;
 : STEP ( -- )
     1 WAIT-T +!  SWAY-STEP STARS INSECTS
@@ -753,7 +753,7 @@ SHOTS-LOOK  sprites 2 3 the shots, 4 .. 9 the bullets
       2 OF SHOTS  WAIT-T @ 100 > IF
              -1 LIVES +!  SHOW-LIVES
              LIVES @ 1 < IF GAME-END ELSE
-               CALM  S" READY" 24 226 BIG-MSG  4 STAGE !  0 WAIT-T !
+               CALM  S" READY" 24 $A4 BIG-MSG  4 STAGE !  0 WAIT-T !
              THEN
            THEN ENDOF
       3 OF WAIT-T @ 240 > IF TRUE GAME-OVER ! THEN ENDOF
@@ -793,7 +793,7 @@ STEP      the stars, the sway, the insects in every stage; then:
     DRAIN  $29 HELD? IF TRUE QUIT? ! THEN
     $13 P-WAS PRESSED? IF
       PAUSED @ 0= DUP PAUSED !
-      IF S" PAUSED" 30 229 SAY ELSE 56 0 DO I 30 G-XY LOOP THEN
+      IF S" PAUSED" 30 $F4 SAY ELSE 56 0 DO I 30 G-XY LOOP THEN
     THEN
     $10 M-WAS PRESSED? IF MUTE @ 0= MUTE ! THEN ;
 : FRAME ( -- )   // the sprites first: the table is copied at line 522
@@ -812,7 +812,7 @@ STEP      the stars, the sway, the insects in every stage; then:
     SOUND-OFF ;
 : ATTRACT ( -- f )   // true: Space or Enter, a game; false: ESC
     QUIT? @ IF FALSE EXIT THEN
-    S" PRESS SPACE OR CLICK" 30 229 SAY  TRUE GO-WAS !
+    S" PRESS SPACE OR CLICK" 30 $F4 SAY  TRUE GO-WAS !
     0 MOUSE-CLICK? DROP
     BEGIN FRAME-WAIT DRAIN  STARS
       $29 HELD? IF FALSE EXIT THEN
@@ -823,7 +823,7 @@ STEP      the stars, the sway, the insects in every stage; then:
     GLYPHS PATTERNS  FRAMES @ SEED !
     FALSE QUIT? !  FALSE PAUSED !  0 SCORE !  3 LIVES !  1 LEVEL !
     FALSE ALIVE !  NONE  STARS-NEW PANEL
-    S" STAR" 18 226 BIG-MSG  S" SWARM" 21 226 BIG-MSG ;
+    S" STAR" 18 $A4 BIG-MSG  S" SWARM" 21 $A4 BIG-MSG ;
 : (SWARM) ( -- )  SETUP  BEGIN ATTRACT WHILE UNSAY GAME REPEAT ;
 : END-GAME ( -- )
     SPRITES-OFF SPRITES-SHOW MOUSE-OFF SOUND-OFF DRAIN

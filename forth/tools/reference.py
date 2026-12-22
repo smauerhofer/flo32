@@ -188,7 +188,7 @@ KERNEL = {
 "COLOURS":("-- a","Variable: the colours EMIT and T! write in, the text cell's bytes 1 .. 3: the font + LAYER ($1000 .. $3000) + BLINK ($8000), the paper << 16, the ink << 24."),
 "BLINK":("--","What EMIT and T! write from now on blinks (bit 15 of COLOURS)."),
 "-BLINK":("--","What EMIT and T! write from now on does not blink."),
-"LAYER":("n --","What EMIT and T! write from now on has the LAYER n (bits 13 .. 12 of COLOURS): 0 the text alone (at the start), 1 the graphics alone (the text is there, unseen), 2 the graphics over the text (colour 0 is transparent), 3 the ink over the graphics, the paper where they are 0."),
+"LAYER":("n --","What EMIT and T! write from now on has the LAYER n (bits 13 .. 12 of COLOURS): 0 the text alone (at the start), 1 the graphics alone (the text is there, unseen), 2 the graphics over the text, 3 the ink over the graphics, the paper behind them. In 2 and 3 a pixel is mixed with what is behind it by its colour's alpha (ALPHA!; colour 0 is transparent)."),
 "LAYER-XY":("n col row --","Give one 8x8 block the LAYER n (0 .. 3, see LAYER); its character stays."),
 "LAYER-ALL":("n --","Give every block the LAYER n (0 .. 3, see LAYER); the characters stay."),
 "BLINK-RATE":("n --","Blinking characters are shown for n frames, then hidden for n (0 .. 63; 30 after the FPGA is loaded: once a second; 0: they do not blink, and the cursor stays inverted)."),

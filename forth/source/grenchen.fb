@@ -101,14 +101,14 @@ RND      ( n -- u ) a random number 0 .. n-1 (a linear congruential
 
 @block title="Grenchen: colours" type=part
 // the show's colours: 128 .. 151 a blue, dark to light, 152 .. 159
-// eight more; 160 .. 255 the photo's own (PICTURE)
+// eight more; 160 .. 255 the photo's own (PICTURE); 14 .. 127 below
 128 CONSTANT BLUE
 152 CONSTANT WHITE   153 CONSTANT GOLD    154 CONSTANT RED
 155 CONSTANT SKY     156 CONSTANT GREEN   157 CONSTANT SILVER
 158 CONSTANT LIGHT   159 CONSTANT DARK
+14 CONSTANT MEADOW   15 CONSTANT GREY
 
 : RGB ( r g b -- x )  16 LSHIFT SWAP 8 LSHIFT OR OR ;  // $00BBGGRR
-: PAL! ( x n -- )  CELLS PALETTE + ! ;
 CREATE RGBS 256 CELLS ALLOT        // the palette as the show has it
 : MIRROR ( x n -- )  CELLS RGBS + ! ;
 : COLOUR! ( x n -- )  2DUP PAL! MIRROR ;
@@ -116,54 +116,64 @@ CREATE RGBS 256 CELLS ALLOT        // the palette as the show has it
 : BLUE-I ( i -- x )
     >R  6 58 R@ MIX  16 120 R@ MIX  34 200 R> MIX  RGB ;
 
-CREATE LEVELS  0 C, 95 C, 135 C, 175 C, 215 C, 255 C,
-: LV ( k -- v )  LEVELS + C@ ;
-: CUBE ( n -- x )   // colour n of the cube, as the palette starts
-    16 - 36 /MOD SWAP 6 /MOD SWAP  ROT LV ROT LV ROT LV  RGB ;
-: GREY ( n -- x )  10 * 8 + DUP DUP RGB ;
-: RESTORE ( -- )   // the palette's entries 128 .. 255 as at the start
-    232 128 DO I CUBE I PAL! LOOP
-    24 0 DO I GREY 232 I + PAL! LOOP ;
-HEX
-CREATE C64S  000000 , FFFFFF , 000088 , EEFFAA , CC44CC , 55CC00 ,
-    AA0000 , 77EEEE , 5588DD , 004466 , 7777FF , 333333 , 777777 ,
-    66FFAA , FF8800 , BBBBBB ,
-CREATE ACCENTS  F8F8F8 , 28B4F0 , 2F28D7 , F0B45A , 50B450 ,
-    C8BEB4 , F0E6DC , 1E0F0A ,
-DECIMAL
+: RESTORE ( -- )  14 256 PAL-START ;      // the palette's as before
 : DEFAULTS ( -- )   // RGBS: the palette as the computer starts it
-    16 0 DO I CELLS C64S + @ I MIRROR LOOP
-    232 16 DO I CUBE I MIRROR LOOP
-    24 0 DO I GREY 232 I + MIRROR LOOP ;
+    256 0 DO I START-COLOUR I MIRROR LOOP ;
+CREATE ACCENTS  $F8F8F8 , $28B4F0 , $2F28D7 , $F0B45A , $50B450 ,
+    $C8BEB4 , $F0E6DC , $1E0F0A ,
+// the colours of the letters' smooth edges: steps from a ground to a
+// letter's colour, for BLENDED to find
+VARIABLE RN  VARIABLE RG  VARIABLE RC  // the entry; ground, letter
+: PART-I ( i shift -- v )   // a part: red 0, green 8, blue 16
+    >R  RG @ R@ RSHIFT 255 AND  RC @ R> RSHIFT 255 AND
+    OVER -  ROT * 9 / + ;
+: EDGE-I ( i -- x )
+    DUP 0 PART-I  OVER 8 PART-I  ROT 16 PART-I  RGB ;
+: EDGE ( ground letter -- )   // 8 steps into the entries RN ..
+    CELLS RGBS + @ RC !  CELLS RGBS + @ RG !
+    9 1 DO  I EDGE-I RN @ COLOUR!  1 RN +!  LOOP ;
+CREATE GROUNDS  BLUE 3 + , BLUE 15 + , BLUE 21 + ,
+CREATE LETTERS  WHITE , GOLD , SILVER , SKY ,
+: EDGES ( -- )   // the entries 16 .. 127
+    16 RN !  4 0 DO 3 0 DO
+        GROUNDS I CELLS + @  LETTERS J CELLS + @  EDGE
+    LOOP LOOP  RED WHITE EDGE  GREEN WHITE EDGE ;
 : BRAND ( -- )   // the show's colours into the palette (and RGBS)
     DEFAULTS
     24 0 DO I BLUE-I BLUE I + COLOUR! LOOP
-    8 0 DO I CELLS ACCENTS + @ WHITE I + COLOUR! LOOP ;
+    8 0 DO I CELLS ACCENTS + @ WHITE I + COLOUR! LOOP
+    $007F00 MEADOW COLOUR!  $777777 GREY COLOUR!  EDGES ;
 @shadow
-The palette (../display/tools/make_palette.py): 0 .. 15 the C64's
-colours, 16 .. 231 the cube 16 + 36 r + 6 g + b, 232 .. 255 greys; a
-cell each, $00BBGGRR (red in the low byte).
+The palette (../display/tools/make_palette.py): colour $VH has the
+brightness V and the hue H (0 grey); an entry is $AABBGGRR (red in the
+low byte, the alpha in the high one: PAL! makes it 255, solid).
 
-The show keeps 0 .. 127 and takes the rest:
+The show keeps 0 .. 13 and takes the rest:
+MEADOW GREY      14, 15: the ground under the profile, a dim star
+16 .. 127        the letters' edges (EDGES): 8 steps from each of three
+                 blues (the bottom row's, a panel's, the background's
+                 light end) to WHITE GOLD SILVER SKY, and from RED and
+                 GREEN to WHITE (the badges)
 BLUE + 0 .. 23   #06101F .. #3A78C8, dark to light (the background)
 WHITE GOLD RED SKY GREEN SILVER LIGHT DARK   152 .. 159
 160 .. 255       the 96 colours of the photo on the slide (PICTURE)
-and at the end puts the cube's colours and the greys back (RESTORE).
+and at the end puts the start's colours back (RESTORE).
 
 RGB      ( r g b -- x ) a palette entry
-PAL!     ( x n -- ) entry n of the palette
 RGBS     the palette as the show has it, for the smooth letters (they
          look for the colours between two others: BLENDED)
 MIRROR   ( x n -- ) entry n of RGBS;  COLOUR! ( x n -- ) both
 MIX      ( a b i -- c ) the step i of 23 from a to b
 BLUE-I   ( i -- x ) step i of the blue
-LV       ( k -- v ) the cube's level k (0 .. 5) as 0 .. 255
-CUBE     ( n -- x ) the cube's colour n (16 .. 231)
-GREY     ( n -- x ) grey n (0 .. 23) of 232 .. 255
-RESTORE  ( -- ) the entries 128 .. 255 as the computer starts them
-C64S     the C64's 16 colours;  ACCENTS the colours 152 .. 159
+EDGE     ( ground letter -- ) the 8 colours between two others into
+         the entries RN, RN + 1, ..;  EDGE-I ( i -- x ) one of them,
+         PART-I ( i shift -- v ) a part of it
+EDGES    ( -- ) all of them: the start's palette has no soft colours
+         between the grounds and the letters
+RESTORE  ( -- ) the entries 14 .. 255 as the computer starts them
+ACCENTS  the colours 152 .. 159
 DEFAULTS ( -- ) RGBS as make_palette.py has the palette
-BRAND    ( -- ) RGBS, and the blue and the 8 colours into the palette
+BRAND    ( -- ) RGBS, and all these colours into the palette
 
 @block title="Grenchen: the font" type=part
 // the smooth font: tools/entris_font.py renders it on the PC (16
@@ -1091,7 +1101,7 @@ VARIABLE SX0  VARIABLE SY0  VARIABLE SX1  VARIABLE SY1
 : SEGMENT ( k -- )   // the ground under it, then the line
     ENDS  SX1 @ SX0 @ DO
         I SX0 @ -  SY1 @ SY0 @ - *  SX1 @ SX0 @ - /  SY0 @ +
-        I SWAP 368 28 P-VLINE
+        I SWAP 368 MEADOW P-VLINE
         I 3 AND 0= IF 1 WAIT THEN
     LOOP
     SX0 @ SY0 @ SX1 @ SY1 @ GREEN P-LINE
@@ -1124,7 +1134,7 @@ ALT>Y    ( alt -- y ) a height as a row in the panel (400 .. 1405 m on
 SX0 SY0 SX1 SY1  the segment drawn: its ends
 ENDS     ( k -- ) the ends of segment k
 SEGMENT  ( k -- ) segment k: the ground under it column by column
-         (cube green 28; 4 columns a frame), then the line, 2 pixels
+         (MEADOW; 4 columns a frame), then the line, 2 pixels
 PROFILE  ( -- ) the seven segments from the left
 S-NATURE slide 8: the Witi coming in through blinds, the nature
          round Grenchen (grenchen.ch: Tourismus, "1000 gute Gründe",
@@ -1205,7 +1215,7 @@ S-AWARDS slide 11: the awards of grenchen.ch (Tourismus): the Wakker
 // slide 10: the Jura-Sternwarte, its photo; a night sky over the dome,
 // stars twinkling, a shooting star now and then
 CREATE STARS  80 CELLS ALLOT             // 40 stars: x y each
-CREATE TWINKS  WHITE C, LIGHT C, SILVER C, 12 C,
+CREATE TWINKS  WHITE C, LIGHT C, SILVER C, GREY C,
 : SKYDOME ( -- )   // the night, the stars, the observatory's dome
     412 262 212 110 DARK G-RECT  412 262 212 110 SKY P-RECT
     40 0 DO
@@ -1246,8 +1256,7 @@ VARIABLE MX  VARIABLE MY  VARIABLE MT    // the shooting star
     TWINKLE  120 WAIT ;
 @shadow
 STARS    the 40 stars of the sky: x y each (2!, 2@)
-TWINKS   the colours a star can get: white, light, silver, grey (12:
-         the C64's grey; 232 .. 255 are the photo's colours now)
+TWINKS   the colours a star can get: white, light, silver, grey
 SKYDOME  ( -- ) the panel as night (DARK), 40 stars put at random
          above the dome (rows 266 .. 317), the dome with its slit and
          the telescope looking out
@@ -1323,7 +1332,7 @@ SCENES   the slides' xts, in their order
          goes on to the next, a key to the next, Left to the one
          before; ESC (E-QUIT) ends it after the slide
 E-END    ( -- ) the task SCROLLING KILLed (it never runs again), its
-         strip and PICBUF FREEd, the palette's 128 .. 255 back, the
+         strip and PICBUF FREEd, the palette's 14 .. 255 back, the
          whole screen text, the text window all 60 rows, blank
 GRENCHEN in FORTH: the show; whatever happens (an error too) the task
          is gone, the memory, the palette and the text screen back

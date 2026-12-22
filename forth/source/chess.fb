@@ -100,10 +100,10 @@ VARIABLE IC  VARIABLE IR  VARIABLE IW  VARIABLE IH
 6 CONSTANT CO-CURSOR  7 CONSTANT CO-PICKED  8 CONSTANT CO-LASTL
 9 CONSTANT CO-LASTD   10 CONSTANT CO-PANEL  11 CONSTANT CO-HEAD
 12 CONSTANT CO-TEXT   13 CONSTANT CO-VALUE  14 CONSTANT CO-ACCENT
-CREATE THEME-C  223 C, 137 C, 16 C, 94 C, 223 C, 0 C, 71 C, 185 C,
-    187 C, 143 C, 235 C, 223 C, 250 C, 231 C, 214 C,  ALIGN
-CREATE THEME-L  199 C, 167 C, 0 C, 175 C, 0 C, 0 C, 191 C, 223 C,
-    183 C, 181 C, 0 C, 167 C, 175 C, 199 C, 223 C,  ALIGN
+CREATE THEME-C  $F3 C, $73 C, $0F C, $53 C, $F3 C, $00 C, $77 C, $E4 C,
+    $F5 C, $74 C, $20 C, $F3 C, $B0 C, $F0 C, $A3 C,  ALIGN
+CREATE THEME-L  55 C, 23 C, 0 C, 31 C, 0 C, 0 C, 47 C, 79 C,
+    39 C, 37 C, 0 C, 23 C, 31 C, 55 C, 79 C,  ALIGN
 VARIABLE THEME  THEME-C THEME !
 : COL ( i -- n )  THEME @ + C@ ;
 @shadow
@@ -135,8 +135,8 @@ BC BR    the frame's top left cell: the board takes 34 x 34 cells
 IC IR IW IH  the panel: its top left cell, its width and height
 
 THEME    the colours (a table of palette numbers, COL ( i -- n )):
-         THEME-C classic, for xterm's palette (the whole screen),
-         THEME-L the LCARS GUI's shades (160 + 8 c + 7: PEACH, ORANGE,
+         THEME-C classic, for the start palette (the whole screen),
+         THEME-L the LCARS GUI's shades (16 + 8 c + 7: PEACH, ORANGE,
          LAVENDER, ...). CO-LIGHT CO-DARK the squares, CO-MAN the
          pieces, CO-RIM CO-LABEL the frame and its labels, CO-BG the
          background, CO-CURSOR CO-PICKED the cursor's square and the

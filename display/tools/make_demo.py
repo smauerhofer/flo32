@@ -31,44 +31,44 @@ def plot(x, y, c):
     if 0 <= x < 640 and 0 <= y < 480:
         scr[PIXELS + y * 640 + x] = c
 
-def cube(r, g, b):                         # palette entry of the 6x6x6 cube
-    return 16 + 36 * r + 6 * g + b
+def color(v, h):                           # palette entry: brightness v, hue h (0 - 15)
+    return 16 * v + h
 
 for y in range(480):                       # background: a dark blue-green gradient
     for x in range(640):
-        plot(x, y, cube(0, (y * 3) // 480, 1 + (x * 2) // 640))
+        plot(x, y, color(1 + (x * 3) // 640, 12 - (y * 4) // 480))
 for y in range(0, 8):                      # under row 0: stripes
     for x in range(640):
-        plot(x, y, 232 + (x // 16) % 24)
+        plot(x, y, color(1 + (x // 16) % 15, 0))
 for y in range(16, 144):                   # all 256 colors, 16 x 16 squares of 8 x 8
     for x in range(16, 144):
         plot(x, y, ((y - 16) // 8) * 16 + (x - 16) // 8)
-for y in range(16, 376):                   # red-green plane of the cube, blue = 2
+for y in range(16, 376):                   # brightness down, hue across
     for x in range(160, 340):
-        plot(x, y, cube(min(5, (x - 160) // 30), min(5, (y - 16) // 60), 2))
+        plot(x, y, color(1 + (y - 16) // 24, 1 + (x - 160) // 12))
 for y in range(8, 400):                    # a disc in rings of color
     for x in range(360, 620):
         d = math.hypot(x - 490, y - 200)
         if d < 120:
-            plot(x, y, 16 + int(d) % 216)
+            plot(x, y, color(10, 1 + int(d) // 4 % 15))
 for x in range(640):                       # a sine wave in yellow, 3 pixels thick
     yy = int(340 + 40 * math.sin(x / 40))
     for d in range(3):
-        plot(x, yy + d, cube(5, 5, 0))
+        plot(x, yy + d, 0xA4)
 for x in range(640):                       # a white frame around lines 8 - 399
-    plot(x, 8, 1); plot(x, 399, 1)
+    plot(x, 8, 0xF0); plot(x, 399, 0xF0)
 for y in range(8, 400):
-    plot(0, y, 1); plot(639, y, 1)
+    plot(0, y, 0xF0); plot(639, y, 0xF0)
 for y in range(400, 480):                  # under rows 50 - 59: diagonal stripes
     for x in range(640):
-        plot(x, y, 232 + ((x + y) // 8) % 24)
+        plot(x, y, color(1 + ((x + y) // 8) % 15, 0))
 
 # ---------------------------------------------------------------- text
-def cell(r, c, code, font=0, paper=6, ink=1):
+def cell(r, c, code, font=0, paper=0x6C, ink=0xF0):
     a = TEXT + (r * 80 + c) * 4
     scr[a:a + 4] = bytes([code, font, paper, ink])
 
-def text(r, c, s, font=0, paper=6, ink=1):
+def text(r, c, s, font=0, paper=0x6C, ink=0xF0):
     for i, ch in enumerate(s):
         cell(r, c + i, ord(ch), font, paper, ink)
 
@@ -76,45 +76,45 @@ for r in range(60):                        # every row: blank, white on blue
     text(r, 0, " " * 80)
 for r in range(1, 50):                     # rows 1 - 49 (shown as graphics in the demo)
     text(r, 0, f"text row {r:2d}: only seen when this row is text ".ljust(80, "."),
-         paper=0, ink=12)
-text(0, 0, " flo32 display: 8 bits a pixel, 256 colors".ljust(80), paper=13, ink=0)
-text(0, 50, "row 0 text | rows 1-49 graphics", paper=13, ink=0)
-text(50, 2, "Font 0: The quick brown fox jumps over the lazy dog. 0123456789", font=0, ink=7)
-text(51, 2, "Font 1: The quick brown fox jumps over the lazy dog. 0123456789", font=1, ink=7)
-text(52, 2, "Font 2: The quick brown fox jumps over the lazy dog. 0123456789", font=2, ink=7)
-text(53, 2, "Font 3: The quick brown fox jumps over the lazy dog. 0123456789", font=3, ink=7)
-for code in range(128):                    # all characters, ink of the cube
-    cell(55 + code // 64, 2 + code % 64, code, paper=0, ink=16 + (code * 7) % 216)
+         paper=0, ink=0x70)
+text(0, 0, " flo32 display: 8 bits a pixel, 256 colors".ljust(80), paper=0xD6, ink=0)
+text(0, 50, "row 0 text | rows 1-49 graphics", paper=0xD6, ink=0)
+text(50, 2, "Font 0: The quick brown fox jumps over the lazy dog. 0123456789", font=0, ink=0xE4)
+text(51, 2, "Font 1: The quick brown fox jumps over the lazy dog. 0123456789", font=1, ink=0xE4)
+text(52, 2, "Font 2: The quick brown fox jumps over the lazy dog. 0123456789", font=2, ink=0xE4)
+text(53, 2, "Font 3: The quick brown fox jumps over the lazy dog. 0123456789", font=3, ink=0xE4)
+for code in range(128):                    # all characters, all colors
+    cell(55 + code // 64, 2 + code % 64, code, paper=0, ink=16 + (code * 7) % 240)
 for n in range(64):                        # paper colors 16 - 79 and 80 - 143
     cell(57, 2 + n, ord(" "), paper=16 + n)
     cell(58, 2 + n, ord(" "), paper=80 + n)
-text(59, 2, "Bases 0x30020/24, fonts 0x20000, palette 0x30400: 32 bits", ink=14)
+text(59, 2, "Bases 0x30020/24, fonts 0x20000, palette 0x30400: 32 bits", ink=0xDA)
 
 # The text window in rows 1 - 49, columns 60 - 79.
 for r in range(1, 50):
-    text(r, 60, " " * 20, paper=236, ink=1)
-text(2, 61, "A text window", paper=236, ink=226)
-text(3, 61, "in the graphics:", paper=236, ink=226)
-text(5, 61, "Each 8x8 block has", paper=236, ink=15)
-text(6, 61, "its LAYER in the", paper=236, ink=15)
-text(7, 61, "font byte: 0 text", paper=236, ink=15)
-text(8, 61, "1 graphics, 2, 3.", paper=236, ink=15)
+    text(r, 60, " " * 20, paper=0x30, ink=0xF0)
+text(2, 61, "A text window", paper=0x30, ink=0xA4)
+text(3, 61, "in the graphics:", paper=0x30, ink=0xA4)
+text(5, 61, "Each 8x8 block has", paper=0x30, ink=0xB0)
+text(6, 61, "its LAYER in the", paper=0x30, ink=0xB0)
+text(7, 61, "font byte: 0 text", paper=0x30, ink=0xB0)
+text(8, 61, "1 graphics, 2, 3.", paper=0x30, ink=0xB0)
 for n in range(18):
-    text(10 + n, 61, f"line {n + 1:2d} ", font=n % 4, paper=236, ink=16 + 12 * n)
+    text(10 + n, 61, f"line {n + 1:2d} ", font=n % 4, paper=0x30, ink=0xA0 + n % 16)
 
 # The caption: rows 45 - 47, columns 4 - 31.
 for r in range(45, 48):
-    text(r, 4, " " * 28, paper=0, ink=1)
-text(46, 5, "A caption cut into the", paper=0, ink=226)
-text(47, 5, "picture: its LAYER is 0", paper=0, ink=226)
+    text(r, 4, " " * 28, paper=0, ink=0xF0)
+text(46, 5, "A caption cut into the", paper=0, ink=0xA4)
+text(47, 5, "picture: its LAYER is 0", paper=0, ink=0xA4)
 
 # The small picture in the text: rows 54 - 58, columns 68 - 77 (pixels 544 - 623,
 # lines 432 - 471): a little color wheel.
 for y in range(432, 472):
     for x in range(544, 624):
         a = math.atan2(y - 452, x - 584)
-        plot(x, y, 16 + int((a + math.pi) / (2 * math.pi) * 215) % 216
-                   if math.hypot(x - 584, y - 452) < 19 else 232)
+        plot(x, y, 0xA1 + int((a + math.pi) / (2 * math.pi) * 15) % 15
+                   if math.hypot(x - 584, y - 452) < 19 else 0x10)
 
 # ---------------------------------------------------------------- layers
 def layer(r, c, n):
@@ -130,15 +130,15 @@ for r in range(45, 48):
 for r in range(54, 59):
     for c in range(68, 78):
         layer(r, c, 1)
-text(42, 4, "The ink in front of the picture (LAYER 3)", paper=0, ink=1)
+text(42, 4, "The ink in front of the picture (LAYER 3)", paper=0, ink=0xF0)
 for c in range(4, 45):
     layer(42, c, 3)
-text(48, 4, "The picture in front of the text (LAYER 2)", paper=0, ink=226)
+text(48, 4, "The picture in front of the text (LAYER 2)", paper=0, ink=0xA4)
 for c in range(4, 46):
     layer(48, c, 2)
 for y in range(48 * 8, 49 * 8):            # row 48: empty pixels, a line of dots
     for x in range(32, 46 * 8):
-        plot(x, y, 196 if (x + y) % 16 < 3 else 0)
+        plot(x, y, 0xA1 if (x + y) % 16 < 3 else 0)
 
 for name, part in ((sys.argv[1], scr[TEXT:PIXELS]), (sys.argv[2], scr[PIXELS:])):
     with open(name, "w") as f:

@@ -185,9 +185,9 @@ V_SCROLL    = $38               ; the video unit's SCROLL: TOP, ROWS << 8, OFFSE
 V_BLINK     = $3C               ; the video unit's BLINK: RATE (frames shown, then hidden), bit 8 HIDDEN
 BLINK       = $8000             ; a text cell's (and COLOURS') bit 15: the character blinks
 FLASH       = $4000             ; bit 14: ink and paper swap while blinking characters are shown (the cursor)
-LAYERS      = $3000             ; bits 13..12, the LAYER: 0 text, 1 graphics, 2 graphics (0 transparent) over text, 3 ink over graphics
+LAYERS      = $3000             ; bits 13..12, the LAYER: 0 text, 1 graphics, 2 graphics over text (mixed by the alpha), 3 ink over graphics
 FONTRAM     = $FFFF8000         ; fonts 0 .. 7 at FONTRAM + 2048 * f; 0 Latin-1, 1 .. 2 PETSCII, 3 the book's, 4 .. 7 blank, free
-INK_GREEN   = 82                ; $5FFF00, the PET's green
+INK_GREEN   = $A6               ; $55FF00, the PET's green
 PAPER_BLACK = 0
 
 ; ---------------------------------------------------------------- the globals (r30)

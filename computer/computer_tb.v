@@ -16,7 +16,7 @@
 // on by 21,000,000 at a time.
 //
 //   1. from the flash: the image at $400000. Then: "flo32 boot" in row 0 of the screen
-//      (ink 82, paper 0), the loader's short beep (+4000 for 53 samples, then -4000, on
+//      (ink $A6, paper 0), the loader's short beep (+4000 for 53 samples, then -4000, on
 //      both channels), VEC = 0.
 //   2. from the card: the flash erased ("no image"), the card holds the image from
 //      block 8 (SDHC: start, ACMD41 busy at first, CMD58, CMD17 block after block).
@@ -270,7 +270,7 @@ module computer_tb;
         begin
             for (c = 0; c < 80; c = c + 1) begin
                 ch   = (c < len) ? text[8*(len-1-c) +: 8] : 8'h20;
-                want = {8'd82, 8'd0, 8'd0, ch};
+                want = {8'hA6, 8'd0, 8'd0, ch};
                 if (screen(r, c) !== want) begin
                     errors = errors + 1;
                     if (errors <= 20)

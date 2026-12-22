@@ -61,7 +61,7 @@ pins are the interrupt inputs).
 | `forth_tb.v` | the test bench: the whole computer boots the kernel from the flash's model |
 | `reference.md` | every word, alphabetically: its stack effect and what it does |
 | `tools/reference.py` | makes `reference.md` from `forth.s`, `wordlists.fs`, `asm.fs`, `editor.fs` and `source/file.fb` |
-| `tools/card.py` | a new board and a new card in one go: the bitstream into the flash, then over the serial port the kernel, NEW-VOLUME, INSTALL and every app (`make card PORT=COM4`; `../docs/boot-images.md`) |
+| `tools/card.py` | a new board and a new card in one go: the bitstream into the flash, then over the serial port the kernel, NEW-VOLUME, INSTALL, every app and the LCARS GUI (`make card PORT=COM4`; `../docs/boot-images.md`) |
 | `tools/blocks.py` | makes source blocks of a text file (`.fb`) for `RECEIVE` (`make blocks`) |
 | `source/` | FORTH source for the card, as `.fb` files: `file.fb`, the vocabulary FILE, the directories (blocks 512 .., the range SYSTEM: COLD loads it; `make system`); `demo.fb`, the flo32 demo (blocks 1024 .., `1024 LOAD` runs it); `scheme.fb`, the Scheme (blocks 5000 .., `5000 LOAD` starts it: `lisp.md`); `firefly.fb`, Firefly, a maze chase whose maze mixes text and graphics block by block (blocks 1400 .., `1400 LOAD` starts it; `preview-firefly.png`); `lander.fb`, Lunar Lander: the instruments, the pads' numbers and the messages are text cells over the graphics moonscape, the lander and its flame turned sprites (blocks 1500 .., `1500 LOAD` starts it; `preview-lander.png`); `brickfall.fb`, Brickfall, falling bricks: the well is text cells (a square is 2 x 2 cells of font 5), over a graphics background, with the tune Korobeiniki (blocks 1600 .., `1600 LOAD` starts it); `defense.fb`, City Defense, missiles over six cities: aimed with the mouse (its pointer a cross hair), the trails drawn in pixels, each ball of fire 4 sprites of a quarter disc flipped, its colour a flashing palette entry (blocks 1700 .., `1700 LOAD` starts it); `swarm.fb`, Star Swarm, an insect swarm that flies in, sways and dives: 20 sprites steered along loops by a sine table, falling stars in pixels, the panel text; the ship follows the keys or the mouse, Space or the left button fire (blocks 1800 .., `1800 LOAD` starts it); `pwm.fb`, the PCA9685 module's 16 PWM outputs on the I2C bus, servos and LEDs: `PCA-INIT PCA-HZ PWM! DUTY! SERVO SERVO-US SWEEP .PCA PCA-OFF`, the helpers in the vocabulary PCA (blocks 1900 .., `1900 LOAD` loads it and starts the module at 50 Hz; `../computer/README.md`, the PWM module) |
 | `tools/heads.py` | fills in and checks the headers' links and lengths in `forth.s` |
@@ -177,7 +177,7 @@ pins are the interrupt inputs).
 | tasks | `PAUSE STOP WAKE SLEEP UP@` (kernel); `TASK TERMINAL BUILD ACTIVATE HALT KILL TASK-NAME GET RELEASE HIS USER .TASKS .NAME OPERATOR STATUS LINK S0 R0 'LSP L0 'LSTACK` and the facilities `SCREEN SERIAL KEYS` (`tasks.md`) |
 | terminal | `EMIT KEY KEY? EKEY TYPE CR SPACE SPACES PAGE AT-XY ACCEPT` (and `(EMIT) (KEY)`, the vectors' defaults) |
 | keys (`EKEY`) | `K-UP K-DOWN K-RIGHT K-LEFT K-HOME K-END K-INSERT K-DELETE K-PRIOR K-NEXT K-F1` (Fn is `K-F1 n + 1-`) |
-| text and graphics (COMPUTER) | `TEXT-WINDOW TEXT-WINDOW@ CLS CLG T-ROW G-ROW T-COL G-COL T-XY G-XY TEXT GRAPHIC T-WINDOW T! COLOURS LAYER LAYER-XY LAYER-ALL BLINK -BLINK BLINK-RATE P! P@ P-HLINE P-VLINE P-LINE P-RECT G-RECT SCREEN-SAVE SCREEN-RESTORE` |
+| text and graphics (COMPUTER) | `TEXT-WINDOW TEXT-WINDOW@ CLS CLG T-ROW G-ROW T-COL G-COL T-XY G-XY TEXT GRAPHIC T-WINDOW T! COLOURS LAYER LAYER-XY LAYER-ALL BLINK -BLINK BLINK-RATE PAL! ALPHA! PAL-START START-COLOUR P! P@ P-HLINE P-VLINE P-LINE P-RECT G-RECT SCREEN-SAVE SCREEN-RESTORE` |
 | the blitter (COMPUTER) | `BLIT? BLIT-WAIT BFILL BLIT BLIT-KEY SPARE-RAM BLIT-ROW BLIT-IO` (and `(BLIT) (BLIT-ROW) (BLIT-UP)`) |
 | sprites (COMPUTER) | `SPRITE SPRITE-XY SPRITE-XY@ SPRITE-PATTERN SPRITE-ON SPRITE-OFF SPRITE-SET SPRITE-CLEAR SPRITE-LOOK! SPRITE-LOOK@ SPRITES-OFF SPRITES-HOLD SPRITES-SHOW S-ON S-HFLIP S-VFLIP S-X2 S-Y2 PATTERN PATTERN! PATTERN-FILL PATTERN-PIXEL! GRAB COLLISIONS SPRITES-OVER? FRAME-WAIT SPRITE-RAM SPRITE-IO PATTERN-RAM` |
 | the mouse (COMPUTER) | `MOUSE-ON MOUSE-OFF MOUSE-SHOW MOUSE-HIDE MOUSE@ MOUSE-X MOUSE-Y MOUSE-XY! MOUSE-CELL MOUSE-BUTTONS MOUSE-BUTTON? MOUSE-CLICK? MOUSE-WHEEL MOUSE-POINTER MOUSE-ARROW MOUSE-HOT` |
@@ -200,8 +200,9 @@ pins are the interrupt inputs).
 
 **Text and graphics.** They are two layers. Each 8 x 8 block of the screen has a
 character and 64 pixels, and the character's cell says what shows, its LAYER (bits
-13 .. 12): 0 the text alone, 1 the graphics alone, 2 the graphics over the text (colour 0
-is transparent), 3 the ink over the graphics, the paper behind them. The sprites are
+13 .. 12): 0 the text alone, 1 the graphics alone, 2 the graphics over the text, 3 the ink
+over the graphics, the paper behind them. In 2 and 3 a pixel is mixed with what is
+behind it by its colour's alpha (colour 0 is transparent; `ALPHA!`). The sprites are
 in front of everything. Text and pixels are both kept, so switching a block back shows
 what was there.
 
@@ -241,9 +242,27 @@ y 0 .. 479, one byte each, a colour of the palette. What lies outside is left ou
 | `G-RECT` | ( x y w h colour -- ) | a filled rectangle (by the blitter, waited for; without one, a row at a time with `FILL`) |
 
     > 50 10 T-WINDOW  CLG                       // text in rows 50 .. 59, graphics above
-    > 0 0 639 399 82 P-LINE  0 639 200 15 P-HLINE
-    > 'A' 0 0 82 0 T!                            // in row 0, which shows pixels now
+    > 0 0 639 399 $A6 P-LINE  0 639 200 $B0 P-HLINE
+    > 'A' 0 0 $A6 0 T!                           // in row 0, which shows pixels now
     > 0 T-ROW                                    // ... so make it text
+
+**The colours.** A colour's number is `$VH`: V the brightness (0 .. 15), H the hue (0
+grey, 1 red, 3 orange, 4 yellow, 7 green, 9 cyan, 12 blue, 14 magenta; the table is in
+`../computer/README.md`). V 10 is the pure colour, below it is darker, above it paler:
+`$A1` red, `$51` dark red, `$E1` pale red. `$F0` is white, `$0F` black, `$00`
+transparent, `$01` .. `$0E` black shadows. FORTH writes in `$A6`.
+
+| word | stack | what |
+|---|---|---|
+| `PAL!` | ( x n -- ) | colour n is x, `$00BBGGRR`, solid |
+| `ALPHA!` | ( a n -- ) | the alpha of colour n: 0 transparent .. 255 solid, for pixels with text behind them (LAYER 2 and 3) |
+| `PAL-START` | ( n1 n2 -- ) | the colours n1 .. n2 - 1 as at the start (`0 256 PAL-START`: all) |
+| `START-COLOUR` | ( n -- x ) | colour n as at the start, `$AABBGGRR` |
+| `PALETTE` | ( -- a ) | the palette itself, a cell a colour, write only |
+
+A half transparent blue box over a text:
+
+    > 2 LAYER-ALL  CLG  128 $AB ALPHA!  40 40 200 100 $AB G-RECT
 
 **The blitter** (`../display/blitter.v`, `../computer/README.md`) fills and copies
 rectangles of bytes in the screen's region by itself: a rectangle is w bytes wide

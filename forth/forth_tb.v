@@ -242,7 +242,7 @@ module forth_tb;
         begin
             for (c = 0; c < n; c = c + 1) begin
                 ch   = text[8*(n-1-c) +: 8];
-                want = {8'd82, 8'd0, 8'd0, ch};
+                want = {8'hA6, 8'd0, 8'd0, ch};
                 if (screen(r, c) !== want) begin
                     errors = errors + 1;
                     if (errors <= 30)
@@ -340,7 +340,7 @@ module forth_tb;
         end
     endtask
 
-    localparam [7:0] GREEN = 82, DARK = 28, YELLOW = 226;
+    localparam [7:0] GREEN = 8'hA6, DARK = 8'h57, YELLOW = 8'hA4;
     integer e_row, e_w;
     task edit_test;
         integer k;

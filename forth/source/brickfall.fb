@@ -39,8 +39,8 @@ ALSO FALLING DEFINITIONS            // the game's words into FALLING
 
 $770C00 CONSTANT KEYS-HELD     // the keyboard's last report (DRIVERS)
 5 CONSTANT BF                  // font 5: bricks, frame, big letters
-233 CONSTANT WELL-P   238 CONSTANT DOT-I   // the well: paper, its dots
-236 CONSTANT PANEL-P  17 CONSTANT TOP-P    // the panel, the top band
+$10 CONSTANT WELL-P   $40 CONSTANT DOT-I   // the well: paper, its dots
+$30 CONSTANT PANEL-P  $4C CONSTANT TOP-P    // the panel, the top band
 
 VARIABLE SEED   VARIABLE QUIT?   VARIABLE PAUSED  VARIABLE MUTE
 VARIABLE SCORE  VARIABLE HI      VARIABLE LINES   VARIABLE LEVEL
@@ -261,8 +261,8 @@ CREATE SHAPES 28 CELLS ALLOT    // kind k, turn r: cell 4 k + r
       4 0 DO  DUP SHAPES J 4 * I + ]P !  J SIZE ROT-CW  LOOP DROP
     LOOP ;
 : SHAPE ( k r -- m )  SWAP 4 * + SHAPES SWAP ]P @ ;
-CREATE PAPERS  37 , 178 , 91 , 34 , 160 , 26 , 166 ,
-CREATE INKS   123 , 229 , 183 , 120 , 210 , 111 , 215 ,
+CREATE PAPERS  $89 , $94 , $7E , $77 , $81 , $9B , $83 ,
+CREATE INKS   $E9 , $F4 , $FD , $E7 , $E1 , $EB , $E2 ,
 CREATE BAG 7 CELLS ALLOT   VARIABLE BAG-N   7 BAG-N !
 : REFILL ( -- )   // the seven kinds, shuffled
     7 0 DO I BAG I ]P ! LOOP
@@ -393,7 +393,7 @@ CLEAR-PTS the points for 0 .. 4 rows at once, times the level
 : SOLID-AT ( k col row -- )  ROT KIND-PEN  1 -ROT QUAD ;
 : GHOST-AT ( k col row -- )
     ROT PAPERS SWAP ]P @ WELL-P BF PEN!  5 -ROT QUAD ;
-: FLASH-AT ( col row -- )  255 231 BF PEN!  1 -ROT QUAD ;
+: FLASH-AT ( col row -- )  $E0 $F0 BF PEN!  1 -ROT QUAD ;
 : EMPTY-AT ( col row -- )
     DOT-I WELL-P BF PEN!  AT
     9 TCX @ TCY @ PUT        0 TCX @ 1+ TCY @ PUT
@@ -443,31 +443,31 @@ DRAW-WELL  all 200 squares, then the shadow and the brick (while it
 
 @block title="Brickfall: the panel" type=part
 // the background, the frame, the boxes, the numbers
-CREATE BANDS  17 , 18 , 54 , 55 , 91 ,
+CREATE BANDS  $4C , $5C , $5D , $7D , $7E ,
 : BACKDROP ( -- )   // bands, stars, faint bricks: the graphics
     5 0 DO  0 I 96 *  640 96  BANDS I ]P @  G-RECT  LOOP
-    120 0 DO  640 RND 480 RND  4 RND 250 + P!  LOOP
+    120 0 DO  640 RND 480 RND  4 RND 11 + 16 * P!  LOOP
     40 0 DO
-      620 RND  460 RND  16 16  5 RND 60 +  P-RECT
+      620 RND  460 RND  16 16  4 RND $5C +  P-RECT
     LOOP ;
 : FRAME-AT ( col row -- )  10 -ROT PUT-T ;
 : WELL-FRAME ( -- )
-    250 243 BF PEN!
+    $B0 $70 BF PEN!
     51 9 DO  29 I FRAME-AT  50 I FRAME-AT  LOOP
     51 29 DO  I 9 FRAME-AT  I 50 FRAME-AT  LOOP
     50 10 DO 50 30 DO I J T-XY LOOP LOOP ;
 : P-INK ( ink -- )  PANEL-P 0 PEN! ;
-: LABEL ( a n row -- )  58 SWAP AT  229 P-INK TXT ;
-: NUMBER-AT ( n row -- )  58 SWAP AT  231 P-INK NUM 14 RJ ;
+: LABEL ( a n row -- )  58 SWAP AT  $F4 P-INK TXT ;
+: NUMBER-AT ( n row -- )  58 SWAP AT  $F0 P-INK NUM 14 RJ ;
 : SHOW-SCORE ( -- )  SCORE @ 25 NUMBER-AT ;
 : SHOW-LINES ( -- )  LINES @ 30 NUMBER-AT ;
 : SHOW-LEVEL ( -- )  LEVEL @ 35 NUMBER-AT ;
 : SHOW-HI ( -- )     HI @ 40 NUMBER-AT ;
 : ADD-SCORE ( n -- )
     SCORE +!  SHOW-SCORE  SCORE @ HI @ > IF SCORE @ HI ! SHOW-HI THEN ;
-: KEY-LINE ( a n row -- )  8 SWAP AT  231 P-INK TXT ;
+: KEY-LINE ( a n row -- )  8 SWAP AT  $F0 P-INK TXT ;
 : PANEL ( -- )
-    231 PANEL-P 0 PEN!  56 9 18 12 BOX
+    $F0 PANEL-P 0 PEN!  56 9 18 12 BOX
     S" NEXT" 10 LABEL
     56 23 18 4 BOX  S" SCORE" 24 LABEL
     56 28 18 4 BOX  S" LINES" 29 LABEL
@@ -482,8 +482,8 @@ CREATE BANDS  17 , 18 , 54 , 55 , 91 ,
     S" ESC quit" 24 KEY-LINE
     SHOW-SCORE SHOW-LINES SHOW-LEVEL SHOW-HI ;
 : TITLE ( -- )
-    229 TOP-P BF PEN!  S" BRICKFALL" 22 3 BIG-TXT
-    250 TOP-P 0 PEN!  44 4 AT S" on the flo32" TXT ;
+    $F4 TOP-P BF PEN!  S" BRICKFALL" 22 3 BIG-TXT
+    $B0 TOP-P 0 PEN!  44 4 AT S" on the flo32" TXT ;
 @shadow
 BACKDROP  the graphics behind it all: five bands of 96 lines (blue to
           purple), 120 stars, 40 faint brick outlines; text cells hide
@@ -507,7 +507,7 @@ TITLE     "BRICKFALL" in big letters over the top band (its cells'
     ROT KIND-PEN  1 -ROT QUAD ;
 VARIABLE NK
 : DRAW-NEXT ( -- )
-    231 PANEL-P 0 PEN!  61 12 8 8 BOX
+    $F0 PANEL-P 0 PEN!  61 12 8 8 BOX
     NEXT-K @ DUP SIZE 3 = IF 1 2 ELSE DUP IF 0 0 ELSE 0 1 THEN THEN
     ( k dc dr )  ROT DUP NK !  0 SHAPE                 ( dc dr m )
     16 0 DO
@@ -612,7 +612,7 @@ FALL      a row down every SPEED frames (2 at most while Down / S is
     ELSE DROP THEN ;
 : GAME-END ( -- )
     3 STAGE !  0 WAIT-T !  DRAW-WELL  FALSE DIRTY !
-    S" GAME OVER" 28 10 BIG-MSG  392 600 SFX ;
+    S" GAME OVER" 28 $D1 BIG-MSG  392 600 SFX ;
 : NEXT-BRICK ( -- )  SPAWN IF 1 STAGE ! ELSE GAME-END THEN ;
 : CLEAR-DONE ( -- )   // the blinking rows go, the points
     REMOVE-FULL  CLEAR-PTS CLEARED @ ]P @ LEVEL @ * ADD-SCORE
@@ -656,7 +656,7 @@ STEP      by the stage
     DRAIN  $29 HELD? IF TRUE QUIT? ! THEN
     $13 P-WAS PRESSED? IF
       PAUSED @ 0= DUP PAUSED !
-      IF S" PAUSED" 28 229 BIG-MSG ELSE TRUE DIRTY ! THEN
+      IF S" PAUSED" 28 $F4 BIG-MSG ELSE TRUE DIRTY ! THEN
     THEN
     $10 M-WAS PRESSED? IF MUTE @ 0= MUTE ! THEN ;
 : FRAME ( -- )
@@ -671,7 +671,7 @@ STEP      by the stage
     FALSE GAME-OVER !  FALSE PAUSED !  7 BAG-N !  NEXT-KIND NEXT-K !
     CLEAR-WELL  SHOW-SCORE SHOW-LINES SHOW-LEVEL  DRAW-NEXT
     0 STAGE !  0 WAIT-T !  DRAW-WELL  FALSE DIRTY !
-    S" READY" 28 120 BIG-MSG
+    S" READY" 28 $E7 BIG-MSG
     MELODY MPOS !  0 NOTE-T !  0 SFX-T !  TRUE TURN-WAS !
     TRUE DROP-WAS !  TRUE BACK-WAS !  0 DAS-D ! ;
 : GAME ( -- )
@@ -680,7 +680,7 @@ STEP      by the stage
     SOUND-OFF ;
 : ATTRACT ( -- f )   // true: Space or Enter, a game; false: ESC
     QUIT? @ IF FALSE EXIT THEN
-    S" PRESS SPACE TO PLAY" 34 229 SAY  TRUE GO-WAS !
+    S" PRESS SPACE TO PLAY" 34 $F4 SAY  TRUE GO-WAS !
     BEGIN FRAME-WAIT DRAIN
       $29 HELD? IF FALSE EXIT THEN
       GO-KEY? GO-WAS EDGE? IF TRUE EXIT THEN

@@ -93,14 +93,13 @@ RND      ( n -- u ) a random number 0 .. n-1 (a linear congruential
          generator, seeded from FRAMES)
 
 @block title="Entris: colours" type=part
-// the brand's colours: palette 128 .. 159 navy, 160 .. 191 silver,
-// each dark to light (+ 0 .. 31); CUBES gives back the cube's colours
-128 CONSTANT NAVY     160 CONSTANT SILVER
-231 CONSTANT WHITE     75 CONSTANT SKY      220 CONSTANT GOLD
-178 CONSTANT OCHRE    196 CONSTANT RED       34 CONSTANT GREEN
+// the brand's colours: palette 16 .. 47 navy, 48 .. 79 silver, each
+// dark to light (+ 0 .. 31), 80 .. 140 below; RESTORE: as before
+16 CONSTANT NAVY       48 CONSTANT SILVER
+$F0 CONSTANT WHITE    $CA CONSTANT SKY      $B3 CONSTANT GOLD
+$93 CONSTANT OCHRE    $A1 CONSTANT RED      140 CONSTANT GREEN
 
 : RGB ( r g b -- x )  16 LSHIFT SWAP 8 LSHIFT OR OR ;  // $00BBGGRR
-: PAL! ( x n -- )  CELLS PALETTE + ! ;
 CREATE RGBS 256 CELLS ALLOT        // the palette as the show has it
 : MIRROR ( x n -- )  CELLS RGBS + ! ;
 : COLOUR! ( x n -- )  2DUP PAL! MIRROR ;
@@ -110,50 +109,56 @@ CREATE RGBS 256 CELLS ALLOT        // the palette as the show has it
 : SILVER-I ( i -- x )
     >R  40 240 R@ MIX  46 243 R@ MIX  56 248 R> MIX  RGB ;
 
-CREATE LEVELS  0 C, 95 C, 135 C, 175 C, 215 C, 255 C,
-: LV ( k -- v )  LEVELS + C@ ;
-: CUBE ( n -- x )   // colour n of the cube, as the palette starts
-    16 - 36 /MOD SWAP 6 /MOD SWAP  ROT LV ROT LV ROT LV  RGB ;
-: CUBES ( -- )  192 128 DO I CUBE I PAL! LOOP ;
-: GREY ( n -- x )  10 * 8 + DUP DUP RGB ;
-HEX
-CREATE C64S  000000 , FFFFFF , 000088 , EEFFAA , CC44CC , 55CC00 ,
-    AA0000 , 77EEEE , 5588DD , 004466 , 7777FF , 333333 , 777777 ,
-    66FFAA , FF8800 , BBBBBB ,
-DECIMAL
+: RESTORE ( -- )  16 141 PAL-START ;      // the show's entries again
 : DEFAULTS ( -- )   // RGBS: the palette as the computer starts it
-    16 0 DO I CELLS C64S + @ I MIRROR LOOP
-    232 16 DO I CUBE I MIRROR LOOP
-    24 0 DO I GREY 232 I + MIRROR LOOP ;
+    256 0 DO I START-COLOUR I MIRROR LOOP ;
+// the colours of the letters' smooth edges: steps from a ground to a
+// letter's colour, for BLENDED to find
+VARIABLE RN  VARIABLE RG  VARIABLE RC  // the entry; ground, letter
+: PART-I ( i shift -- v )   // a part: red 0, green 8, blue 16
+    >R  RG @ R@ RSHIFT 255 AND  RC @ R> RSHIFT 255 AND
+    OVER -  ROT * 6 / + ;
+: EDGE-I ( i -- x )
+    DUP 0 PART-I  OVER 8 PART-I  ROT 16 PART-I  RGB ;
+: EDGE ( ground letter -- )   // 5 steps into the entries RN ..
+    CELLS RGBS + @ RC !  CELLS RGBS + @ RG !
+    6 1 DO  I EDGE-I RN @ COLOUR!  1 RN +!  LOOP ;
+CREATE LETTERS  WHITE , SKY , GOLD ,
+: EDGES ( -- )   // the entries 80 .. 139
+    80 RN !  3 0 DO 4 0 DO
+        NAVY 2 + I 9 * +  LETTERS J CELLS + @  EDGE
+    LOOP LOOP ;
 : BRAND ( -- )   // the two ramps into the palette (and RGBS)
     DEFAULTS
     32 0 DO
         I NAVY-I NAVY I + COLOUR!  I SILVER-I SILVER I + COLOUR!
-    LOOP ;
+    LOOP  $00B200 GREEN COLOUR!  EDGES ;
 @shadow
-The palette (../display/tools/make_palette.py): 0 .. 15 the C64's
-colours, 16 .. 231 the cube 16 + 36 r + 6 g + b, 232 .. 255 greys; a
-cell each, $00BBGGRR (red in the low byte).
+The palette (../display/tools/make_palette.py): colour $VH has the
+brightness V and the hue H (0 grey); an entry is $AABBGGRR (red in the
+low byte, the alpha in the high one: PAL! makes it 255, solid).
 
-The show borrows the entries 128 .. 191 of the cube for its own two
+The show borrows the entries 16 .. 140: 16 .. 79 for its own two
 ramps of 32 colours, the brand's navy blue and a brushed silver:
 NAVY + 0 .. 31     #040C1E .. #2860B4, dark to light
 SILVER + 0 .. 31   #282E38 .. #F0F3F8
-and at the end puts the cube's colours back (CUBES).
-WHITE SKY GOLD OCHRE RED GREEN  colours of the cube for the rest
+80 .. 139 the letters' edges (EDGES): 5 steps from each of four navies
+to WHITE SKY GOLD;  140 GREEN
+and at the end puts the start's colours back (RESTORE).
+WHITE SKY GOLD OCHRE RED  the palette's, for the rest
 
 RGB      ( r g b -- x ) a palette entry
-PAL!     ( x n -- ) entry n of the palette
 RGBS     the palette as the show has it, for the smooth letters (they
          look for the colours between two others: BLENDED)
 MIRROR   ( x n -- ) entry n of RGBS;  COLOUR! ( x n -- ) both
 MIX      ( a b i -- c ) the step i of 31 from a to b
 NAVY-I SILVER-I  ( i -- x ) step i of a ramp
-LV       ( k -- v ) the cube's level k (0 .. 5) as 0 .. 255
-CUBE     ( n -- x ) the cube's colour n (16 .. 231)
-CUBES    ( -- ) the entries 128 .. 191 the cube's again
-GREY     ( n -- x ) grey n (0 .. 23) of 232 .. 255
-C64S     the C64's 16 colours, $00BBGGRR
+EDGE     ( ground letter -- ) the 5 colours between two others into
+         the entries RN, RN + 1, ..;  EDGE-I ( i -- x ) one of them,
+         PART-I ( i shift -- v ) a part of it
+EDGES    ( -- ) all of them: the start's palette has no soft colours
+         between the grounds and the letters
+RESTORE  ( -- ) the entries 16 .. 140 as the computer starts them
 DEFAULTS ( -- ) RGBS as make_palette.py has the palette
 BRAND    ( -- ) RGBS, and both ramps into the palette and RGBS
 
@@ -982,7 +987,7 @@ CREATE SCENES
         SLIDE @ CELLS SCENES + @ EXECUTE
         SLIDE @ E-STEP @ + #SLIDES + #SLIDES MOD SLIDE !
     E-QUIT @ UNTIL ;
-: E-END ( -- )  CUBES  TEXT 0 60 TEXT-WINDOW CLS ;
+: E-END ( -- )  RESTORE  TEXT 0 60 TEXT-WINDOW CLS ;
 
 FORTH-WORDLIST SET-CURRENT       // ENTRIS into FORTH, ENTRISV searched
 : ENTRIS ( -- )   // the slideshow; ESC ends it, the screen text again
@@ -1000,7 +1005,7 @@ SCENES   the slides' xts, in their order
          the other, round and round: a slide that ends by itself goes on
          to the next, a key to the next, Left to the one before; ESC
          (E-QUIT) ends it after the slide
-E-END    ( -- ) the cube's colours back, the whole screen text, the
+E-END    ( -- ) the start's colours back, the whole screen text, the
          text window all 60 rows, blank
 ENTRIS   in FORTH: the show; whatever happens (an error too) the
          palette and the text screen are back after it. The last line

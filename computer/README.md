@@ -123,7 +123,7 @@ the answer).
 | `FFFF_4000 - FFFF_5FFF` | the sprites' patterns: 32 of 16 x 16 bytes, pattern p row r column c at `FFFF_4000 + 256 p + 16 r + c` (write only; `../display/sprites.v`) |
 | `FFFF_6000 - FFFF_7FFF` | nothing: reads 0, writes ignored (patterns 32 .. 63 until 2026-12-15) |
 | `FFFF_8000 - FFFF_BFFF` | the video unit's font RAM, fonts 0 .. 7 (2 KB each), font f at `FFFF_8000 + 2048 f`; after reset: 0 Latin-1, 1 PETSCII, 2 PETSCII text, 3 the book's font, 4 LCARS, 5 .. 7 blank, free for programs |
-| `FFFF_C000 - FFFF_CFFF` | its registers: `C020` text_base, `C024` pixel_base, `C028` IRQ_LINE, `C02C` IRQ_CTRL, `C030` IRQ_STATUS, `C034` LINE, `C038` SCROLL (the text window: TOP, ROWS << 8, OFFSET << 16), `C03C` BLINK (RATE: frames shown, then hidden, 30 after reset, 0 no blinking; bit 8 HIDDEN, read only; a FLASH cell is inverted while HIDDEN is 0), `C040` SPR_CTRL, `C044` SPR_STATUS, `C048` SS_COLL, `C04C` SB_COLL (the sprites), `C400 - C7FF` palette, `C800 - C8FF` the sprite table (sprite n: POS at `C800 + 8n`, LOOK at `+4`) |
+| `FFFF_C000 - FFFF_CFFF` | its registers: `C020` text_base, `C024` pixel_base, `C028` IRQ_LINE, `C02C` IRQ_CTRL, `C030` IRQ_STATUS, `C034` LINE, `C038` SCROLL (the text window: TOP, ROWS << 8, OFFSET << 16), `C03C` BLINK (RATE: frames shown, then hidden, 30 after reset, 0 no blinking; bit 8 HIDDEN, read only; a FLASH cell is inverted while HIDDEN is 0), `C040` SPR_CTRL, `C044` SPR_STATUS, `C048` SS_COLL, `C04C` SB_COLL (the sprites), `C400 - C7FF` palette (a word a colour, `AABBGGRR`: alpha, blue, green, red; write only), `C800 - C8FF` the sprite table (sprite n: POS at `C800 + 8n`, LOOK at `+4`) |
 | `FFFF_D000 - FFFF_DFFF` | nothing: reads 0, writes ignored (the mode RAM, a bit for each 8 x 8 block, until 2026-12-22; now the LAYER in the text cell) |
 
 ## The two layers: text and graphics
@@ -135,9 +135,9 @@ the font byte; `../display/video.v`):
 | LAYER | shows, front to back | for |
 |---|---|---|
 | 0 | ink, paper | text (what any character written the usual way is) |
-| 1 | the pixel, colour 0 too | graphics |
-| 2 | the pixel unless it is 0, ink, paper | graphics over a text |
-| 3 | ink, the pixel unless it is 0, paper | letters over graphics |
+| 1 | the pixel, solid whatever its alpha | graphics |
+| 2 | the pixel, mixed with the ink or the paper by its alpha | graphics over a text |
+| 3 | ink, the pixel, mixed with the paper by its alpha | letters over graphics |
 
 The sprites are in front of all of it. A blinking character (bit 15) that is hidden
 lets the graphics through in LAYER 3; a FLASH character (bit 14) changes its colour there,
@@ -150,6 +150,35 @@ LAYER belongs to the character, so it scrolls with the text window; the pixels s
 Until 2026-12-22 a mode RAM of its own (at `FFFF_D000`, a bit a block, 1 block RAM) said
 text or graphics; a kernel from before then shows no graphics on this bitstream, and
 the other way round.
+
+### The palette and the alpha
+
+A palette entry is `$AABBGGRR`. The alpha says how much of a graphics pixel shows where
+text is behind it (LAYER 2 and 3): 0 nothing (transparent), 255 all of it (solid):
+
+    shown = behind + (pixel - behind) * a / 256     a = alpha + alpha[7], 0 .. 256
+
+for red, green and blue each. Only the graphics' pixels use it: ink, paper and sprites
+are solid (a sprite's transparent pixels are still its colour number 0). The alpha
+belongs to the colour, so one store into the palette fades everything drawn in it.
+
+At the start (`../display/tools/make_palette.py`, `palette0` in `boot.s`, FORTH's
+`START-COLOUR`; until 2026-12-22 the C64's 16 colours, a 6 x 6 x 6 cube and 24 greys) a
+colour's number is `$VH`, the brightness V and the hue H:
+
+| H | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | A | B | C | D | E | F |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| hue | grey | red | vermilion | orange | yellow | lime | PET green | green | spring | cyan | sky | azure | blue | violet | magenta | rose |
+
+- V 1 .. 10 goes from dark to the pure colour (`$A1` pure red), V 11 .. 15 on towards
+  white (`$F1` a pale red); the greys are 17 V: `$F0` is white.
+- V 0 would be 16 times black, so there the low digit is the alpha: `$00` transparent,
+  `$01` .. `$0E` shadows, darker and darker, `$0F` solid black. All others are solid.
+
+The video unit reads the pixel's colour and the text's in the same tick, so it has the
+palette twice (2 block RAMs, before 1), and mixes them in the next tick on three
+MULT18X18. The picture is 10 ticks behind the raster (before 9): `DELAY` of `hdmi.v`,
+which places the sound's packets, must be the same.
 
 ## The boot loader
 
@@ -437,7 +466,7 @@ sound's irq: the handler fills that bank, writes READY and clears DONE. The irq 
 line 2 of the interrupt controller: vector 18. All the registers are described in `audio.v`.
 The volume (VOL, +36) scales the sum of the queue, the banks and the tone, left and right
 each on one of the chip's 18 x 18 multipliers (two MULT18X18; the CPU's multiplier takes
-four, its shifter four more): 32768 is 1.0, from reset. FORTH: `GAIN ( l r -- )`, `GAIN@`.
+four, its shifter four more, the picture's mixing three): 32768 is 1.0, from reset. FORTH: `GAIN ( l r -- )`, `GAIN@`.
 The FORTH kernel's handler (`irq_sound` in `../forth/forth.s`) refills the banks from a
 ring in RAM: `SND-START`, `SND-PUT2`, `SND-WAIT`, `SND-STOP`, and `PLAY` for a file.
 
@@ -602,7 +631,7 @@ The PET's screen codes (fonts 1 and 2):
 | `$40 - $7F` | the 64 graphics characters: lines, corners, blocks, card suits, circles, π, checkerboards | `$41 - $5A` A .. Z; `$5E $5F $69 $7A` a checkerboard, two striped triangles, a check mark; the rest as font 1 |
 | `$80 - $FF` | the same, inverted: reverse video | the same, inverted |
 
-The boot loader and FORTH write green (ink 82, `$5FFF00`) on black (paper 0),
+The boot loader and FORTH write green (ink `$A6`, `$55FF00`) on black (paper 0),
 as on the PET, in font 0: `putc` puts the byte into the cell as it is, so the screen
 shows small letters and the Latin-1 characters. FORTH's cursor swaps a cell's ink and
 paper.

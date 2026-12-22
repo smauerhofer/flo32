@@ -13,14 +13,22 @@
 //                         byte 3   the ink color   (0 - 255)
 //   The graphics layer: 640 x 480 pixels, 1 byte each: a color (0 - 255).
 //
-//   Both take their colors from the same palette of 256 entries of 24 bits. The
-//   sprites (sprites.v) are in front of both, always.
+//   Both take their colors from the same palette of 256 entries: 24 bits of color and
+//   8 bits of alpha. The sprites (sprites.v) are in front of both, always.
 //
 // LAYER (bits 13..12 of the word): what the cell's 8 x 8 pixels show, front to back:
 //   0   the text alone                    ink, paper
-//   1   the graphics alone                pixel (color 0 is a color as any other)
-//   2   the graphics over the text        pixel if not 0, ink, paper
-//   3   the ink over the graphics         ink, pixel if not 0, paper
+//   1   the graphics alone                pixel, solid whatever its alpha
+//   2   the graphics over the text        pixel, mixed with the ink or the paper
+//   3   the ink over the graphics         ink, or the pixel mixed with the paper
+//
+// ALPHA (bits 31..24 of a pixel's palette entry): how much of the pixel shows where the
+// text is behind it, in LAYER 2 and 3: 0 nothing (transparent), 255 all of it (solid):
+//     shown = behind + (pixel - behind) * a / 256,  a = alpha + alpha[7]: 0 .. 256
+// for red, green and blue each. The alpha of the ink, the paper and the sprites does not
+// count, they are solid. At the start color 0 has alpha 0, 1 - 15 are blacks of
+// 17 - 255 (shadows), all others have 255 (tools/make_palette.py).
+//
 //   A word with LAYER 0 is plain text: a character written the usual way shows. A
 //   blinking character of LAYER 3 that is hidden lets the graphics through; a flashing
 //   one changes its color, ink and paper, not its shape.
@@ -110,8 +118,8 @@
 //                                   HIDDEN changes in the vertical blank only.
 //   0x30040 - 0x3004F   the sprites' registers: SPR_CTRL, SPR_STATUS, SS_COLL,
 //                       SB_COLL (sprites.v)
-//   0x30400 - 0x307FF   palette: 256 words, 0x00BBGGRR: red in bits 7..0, green in
-//                       15..8, blue in 23..16. Write only (reads give 0: the display
+//   0x30400 - 0x307FF   palette: 256 words, 0xAABBGGRR: red in bits 7..0, green in
+//                       15..8, blue in 23..16, alpha in 31..24. Write only (reads give 0: the display
 //                       reads the palette in every tick).
 //   0x30800 - 0x308FF   the sprite table: 32 sprites, POS and LOOK (sprites.v)
 //   0x34000 - 0x35FFF   the sprites' patterns: 32 of 16 x 16 bytes (sprites.v)
@@ -163,20 +171,23 @@
 //
 // ---------------------------------------------------------------- display side
 // The same ports as the book's display.v, fed by its raster. The picture comes out
-// 9 ticks after the raster: 8 for the reads of a cell (the cell is fetched during
-// one cell and shown during the next) and 1 for the palette. The sprites (sprites.v)
+// 10 ticks after the raster: 8 for the reads of a cell (the cell is fetched during
+// one cell and shown during the next), 1 for the palette and 1 for the mixing. (The
+// HDMI encoder must know: DELAY in ../computer/computer.v.) The sprites (sprites.v)
 // put their color number in place of the text's or the graphics' just before the
 // palette, so they add no tick. The three *_delayed outputs are delayed to match, so
 // the encoders downstream need no change.
 //
-// Block memory: 1 block for the line buffer, 1 for the palette, 1 for each font; more
+// Block memory: 1 block for the line buffer, 2 for the palette (the same twice: the
+// pixel's color and the one behind it are read in the same tick), 1 for each font; more
 // for the sprites (sprites.v). The files that fill them at the start hold words, one a
-// line, in hex: fonts (512 words a font), palette (256 words, 00BBGGRR).
+// line, in hex: fonts (512 words a font), palette (256 words, AABBGGRR). The mixing
+// takes 3 of the chip's multipliers.
 
 module video #(
     parameter FONT_BITS    = 2,              // FONTS = 2^FONT_BITS fonts, at most 16
     parameter FONT_FILE    = "fonts.hex",    // initial contents of the font RAM
-    parameter PALETTE_FILE = "palette.hex",  // initial palette: 256 words, 00BBGGRR
+    parameter PALETTE_FILE = "palette.hex",  // initial palette: 256 words, AABBGGRR
     parameter [31:0] TEXT_BASE   = 32'h780000,  // initial text_base
     parameter [31:0] PIXEL_BASE  = 32'h790000   // initial pixel_base
 ) (
@@ -222,7 +233,7 @@ module video #(
     // cpu_be says so (one block each, with the block's byte enables).
     reg [31:0] linebuf [0:511];     // {half, word}: words 0-159 pixels, 160-239 text
     reg [31:0] font    [0:(FONT_BYTES/4)-1];
-    reg [31:0] palette [0:255];     // 0x00BBGGRR
+    reg [31:0] palette [0:255];     // 0xAABBGGRR
 
     initial begin
         if (FONT_FILE != "")    $readmemh(FONT_FILE, font);
@@ -584,40 +595,95 @@ module video #(
     // number now, its color out of the palette one tick later.
     wire [63:0] pixels_shifted = shown_pixels >> {phase, 3'b000};
     wire [7:0]  pixel_now      = pixels_shifted[7:0];
-    wire        pixel_some     = (pixel_now != 8'h00);
+    wire        pixel_some     = (pixel_now != 8'h00);     // for the collisions only
     wire        bit_now        = shown_bits[3'd7 - phase] & ~shown_hidden;
     wire [7:0]  text_now       = (bit_now ^ shown_swap) ? shown_ink : shown_paper;
-    // LAYER 1: the pixel; 2: the pixel unless it is 0; 3: the same, but behind the ink
-    wire        pixel_shows    = shown_layer[1] ? pixel_some & ~(shown_layer[0] & bit_now)
-                                                : shown_layer[0];
-    wire [7:0]  bg_number      = pixel_shows ? pixel_now : text_now;
+    // LAYER 0: the text; 1: the pixel; 2: the pixel, the text behind it; 3: the ink, or
+    // the pixel, the paper behind it
+    wire        pixel_front    = (shown_layer != 2'd0) & ~((shown_layer == 2'd3) & bit_now);
+    wire [7:0]  bg_number      = pixel_front ? pixel_now : text_now;
+    wire        bg_mixes       = pixel_front & shown_layer[1];
     // not empty, for the sprites' collisions: with graphics a pixel not 0 (a text over
     // or under them does not count), in plain text a character's ink
     wire        bg_opaque      = (shown_layer != 2'd0) ? pixel_some : bit_now;
     wire [7:0]  number;                           // with the sprites over it
+    wire        sprite_here;                      // it is a sprite's: solid
 
     sprites sprite_unit (
         .clk(clk), .x(x), .y(y), .bg_number(bg_number), .bg_opaque(bg_opaque),
-        .number(number),
+        .number(number), .sprite_here(sprite_here),
         .cpu_clk(cpu_clk), .cpu_sel(cpu_sel), .cpu_we(cpu_we), .cpu_be(cpu_be),
         .cpu_addr(cpu_addr), .cpu_wdata(cpu_wdata), .hit(spr_hit),
         .cpu_rdata(spr_rdata), .cpu_ready(spr_ready), .irq(spr_irq)
     );
-    reg  [31:0] color;                            // 0x00BBGGRR
-    always @(posedge clk) color <= palette[number];
-
-    // The three signals of the raster, 9 ticks late.
-    reg [8:0] visible_line = 0, hsync_line = 9'h1FF, vsync_line = 9'h1FF;
+    // One tick: the two colors out of the palette, the one in front and the text's.
+    reg  [31:0] color;                            // 0xAABBGGRR
+    reg  [31:0] behind;                           // its alpha does not count
+    reg         mixes = 0;
     always @(posedge clk) begin
-        visible_line <= {visible_line[7:0], visible};
-        hsync_line   <= {hsync_line[7:0],   hsync};
-        vsync_line   <= {vsync_line[7:0],   vsync};
+        color  <= palette[number];
+        behind <= palette[text_now];
+        mixes  <= bg_mixes & ~sprite_here;
     end
-    assign visible_delayed = visible_line[8];
-    assign hsync_delayed   = hsync_line[8];
-    assign vsync_delayed   = vsync_line[8];
 
-    assign red   = visible_delayed ? color[7:0]   : 8'h00;
-    assign green = visible_delayed ? color[15:8]  : 8'h00;
-    assign blue  = visible_delayed ? color[23:16] : 8'h00;
+    // The next: they are mixed. alpha 0 .. 256, so that 0 and 255 are exact.
+    wire [8:0]  alpha = mixes ? {1'b0, color[31:24]} + {8'd0, color[31]} : 9'd256;
+
+    wire [23:0] mix;                              // 0xBBGGRR
+    mixer mix_r (.front(color[7:0]),   .back(behind[7:0]),   .a(alpha), .y(mix[7:0]));
+    mixer mix_g (.front(color[15:8]),  .back(behind[15:8]),  .a(alpha), .y(mix[15:8]));
+    mixer mix_b (.front(color[23:16]), .back(behind[23:16]), .a(alpha), .y(mix[23:16]));
+
+    reg  [23:0] mixed = 24'h0;                    // 0xBBGGRR
+    always @(posedge clk) mixed <= mix;
+
+    // The three signals of the raster, 10 ticks late.
+    reg [9:0] visible_line = 0, hsync_line = 10'h3FF, vsync_line = 10'h3FF;
+    always @(posedge clk) begin
+        visible_line <= {visible_line[8:0], visible};
+        hsync_line   <= {hsync_line[8:0],   hsync};
+        vsync_line   <= {vsync_line[8:0],   vsync};
+    end
+    assign visible_delayed = visible_line[9];
+    assign hsync_delayed   = hsync_line[9];
+    assign vsync_delayed   = vsync_line[9];
+
+    assign red   = visible_delayed ? mixed[7:0]   : 8'h00;
+    assign green = visible_delayed ? mixed[15:8]  : 8'h00;
+    assign blue  = visible_delayed ? mixed[23:16] : 8'h00;
+endmodule
+
+// ---------------------------------------------------------------- mixer
+// y = back + (front - back) * a / 256, a 0 .. 256 (0: back, 256: front, exactly), on one
+// of the GW2AR's 18 x 18 multipliers (MULT18X18), as audio.v's gain: no clock, all the
+// primitive's registers bypassed (the video unit registers y).
+//
+// Simulation: iverilog has no model of MULT18X18, so with FLO32_SIM defined the same
+// product is written as a plain multiply.
+module mixer (
+    input  wire [7:0] front,
+    input  wire [7:0] back,
+    input  wire [8:0] a,
+    output wire [7:0] y
+);
+    wire [8:0]  difference = {1'b0, front} - {1'b0, back};     // signed, -255 .. 255
+    wire [17:0] da = {{9{difference[8]}}, difference};
+    wire [17:0] db = {9'd0, a};
+`ifdef FLO32_SIM
+    wire signed [35:0] dout = $signed(da) * $signed(db);
+`else
+    wire [35:0] dout;
+
+    MULT18X18 #(
+        .AREG(1'b0), .BREG(1'b0), .OUT_REG(1'b0), .PIPE_REG(1'b0),
+        .ASIGN_REG(1'b0), .BSIGN_REG(1'b0), .SOA_REG(1'b0),
+        .MULT_RESET_MODE("SYNC")
+    ) dsp (
+        .A(da), .B(db), .ASIGN(1'b1), .BSIGN(1'b1),
+        .ASEL(1'b0), .BSEL(1'b0), .SIA(18'd0), .SIB(18'd0),
+        .CE(1'b1), .CLK(1'b0), .RESET(1'b0),
+        .DOUT(dout), .SOA(), .SOB()
+    );
+`endif
+    assign y = back + dout[15:8];                 // the sum is always 0 .. 255
 endmodule

@@ -136,9 +136,10 @@ module video_tb;
     // the circuit.
     reg [7:0]  m_vid  [0:524287];           // bytes 0x780000 - 0x7FFFFF
     reg [7:0]  m_font [0:8191];             // bytes
-    reg [31:0] m_pal  [0:255];              // 0x00BBGGRR
+    reg [31:0] m_pal  [0:255];              // 0xAABBGGRR
     reg        m_hidden = 0;                // blinking characters are hidden
     reg [31:0] font_words [0:2047];
+    reg [31:0] start_palette [0:255];
     reg [31:0] m_text_base, m_pixel_base;
     integer    errors = 0;
 
@@ -172,8 +173,22 @@ module video_tb;
         vid_byte = m_vid[a[18:0]];
     endfunction
 
-    function [23:0] rgb(input [31:0] w);           // 0x00BBGGRR to RRGGBB
+    function [23:0] rgb(input [31:0] w);           // 0xAABBGGRR to RRGGBB
         rgb = {w[7:0], w[15:8], w[23:16]};
+    endfunction
+
+    // color p by its alpha over color t (the floor of the quotient, as >>> 8)
+    function [7:0] over(input integer p, input integer t, input integer a);
+        integer k;
+        begin
+            k    = a >= 128 ? a + 1 : a;
+            over = (t * 256 + (p - t) * k) / 256;
+        end
+    endfunction
+
+    function [23:0] blend(input [31:0] p, input [31:0] t);
+        blend = {over(p[7:0], t[7:0], p[31:24]), over(p[15:8], t[15:8], p[31:24]),
+                 over(p[23:16], t[23:16], p[31:24])};
     endfunction
 
     function [23:0] expected(input integer px, input integer py);
@@ -196,8 +211,8 @@ module video_tb;
             case (font[5:4])
                 0: expected = rgb(m_pal[t]);
                 1: expected = rgb(m_pal[p]);
-                2: expected = rgb(m_pal[p != 0 ? p : t]);
-                3: expected = rgb(m_pal[on ? t : p != 0 ? p : t]);
+                2: expected = blend(m_pal[p], m_pal[t]);
+                3: expected = on ? rgb(m_pal[t]) : blend(m_pal[p], m_pal[t]);
             endcase
         end
     endfunction
@@ -282,7 +297,7 @@ module video_tb;
 
     task set_color(input [7:0] number, input [23:0] rgb);
         begin
-            v_write(18'h30400 + 4 * number, 4'b1111, {8'h00, rgb[7:0], rgb[15:8], rgb[23:16]});
+            v_write(18'h30400 + 4 * number, 4'b1111, {8'hFF, rgb[7:0], rgb[15:8], rgb[23:16]});
         end
     endtask
 
@@ -471,12 +486,12 @@ module video_tb;
         frame("text.bmp");
         $display("all text: the longest fetch took %0d ticks", fetch_longest);
 
-        // All graphics, with a box drawn through the cache in color 196 (red), 4 pixels
+        // All graphics, with a box drawn through the cache in color $A1 (red), 4 pixels
         // wide, at (100,100) - (539,379), a word (4 pixels) at a time.
         for (i = 100; i < 380; i = i + 1)
             for (j = 100 / 4; j < 540 / 4; j = j + 1)
                 if (i < 104 || i >= 376 || j == 25 || j == 134)
-                    c_write_word(PIXELS_AT + i * 640 + j * 4, {4{8'd196}});
+                    c_write_word(PIXELS_AT + i * 640 + j * 4, {4{8'hA1}});
         set_layers(1);
 
         // The processor reads and writes all through the frame.
@@ -499,9 +514,11 @@ module video_tb;
         for (i = 16; i < 80; i = i + 1) set_color(i, {i[5:0], 2'b11, 8'h00, 8'h20});
         frame("shape.bmp");
 
-        // Every LAYER, BLINK and FLASH at random; the pixels: every other one 0. First
+        // Every LAYER, BLINK and FLASH at random; the pixels: every other one 0; the
+        // palette at random too, its alphas (color 0 stays: transparent). First
         // the blinking characters shown, then hidden (RATE 2).
         v_write(18'h3003C, 4'b0001, 32'd2);            // RATE 2: 2 frames each
+        for (i = 1; i < 256; i = i + 1) v_write(18'h30400 + 4 * i, 4'b1111, $urandom);
         for (i = 0; i < 4800; i = i + 1)
             c_write_word(TEXT_AT + i * 4, {$urandom} & 32'hFFFF_F37F);
         for (i = 0; i < 76800; i = i + 1)
@@ -514,6 +531,8 @@ module video_tb;
         end
         v_write(18'h3003C, 4'b0001, 32'd0);
         m_hidden = 0;
+        $readmemh("palette.hex", start_palette);
+        for (i = 0; i < 256; i = i + 1) v_write(18'h30400 + 4 * i, 4'b1111, start_palette[i]);
         for (i = 0; i < 4800; i = i + 1)               // the demo's text and pixels again
             c_write_word(TEXT_AT + i * 4, {demo_text[4*i+3], demo_text[4*i+2], demo_text[4*i+1], demo_text[4*i]});
         for (i = 0; i < 76800; i = i + 1)

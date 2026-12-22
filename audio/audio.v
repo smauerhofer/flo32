@@ -576,7 +576,7 @@ endmodule
 // p = s * v: a signed 16-bit sample times an unsigned 16-bit volume, 34 bits signed,
 // on one of the GW2AR's 18 x 18 multipliers (MULT18X18), as mul.v: no clock, all the
 // primitive's registers bypassed (audio.v registers the product). The CPU's multiplier
-// takes 4 of the 48, the sound 2.
+// takes 4 of the 48, the sound 2, the picture 3.
 //
 // Simulation: iverilog has no model of MULT18X18, so with FLO32_SIM defined the same
 // product is written as a plain multiply.

@@ -519,7 +519,7 @@ VARIABLE S-FORMAT
     PARSE-NAME (OPEN) 17 1 ?FORMAT
     DUP E-FIRST @ F-BLK !  DUP E-W @ SWAP E-H @   ( w h )
     256 0 DO
-        F-CELL I 4 * 4 (READ)  F-CELL @ PALETTE I CELLS + !
+        F-CELL I 4 * 4 (READ)  F-CELL @ I PAL!
     LOOP
     480 MIN 0 ?DO
         PIXEL-RAM I 640 * +  OVER I * 1024 +  2 PICK 640 MIN (READ)

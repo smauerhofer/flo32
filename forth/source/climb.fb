@@ -32,7 +32,7 @@ DECIMAL
 VOCABULARY CLIMBER
 ALSO CLIMBER DEFINITIONS            // the game's words into CLIMBER
 
-197 CONSTANT GIRDER-C   51 CONSTANT LADDER-C   11 CONSTANT PP
+$AF CONSTANT GIRDER-C   $A9 CONSTANT LADDER-C   $30 CONSTANT PP
 $770C00 CONSTANT KEYS-HELD     // the keyboard's last report (DRIVERS)
 0 CONSTANT M-WALK   1 CONSTANT M-LADDER   2 CONSTANT M-AIR
 
@@ -187,13 +187,13 @@ VARIABLE LX0  VARIABLE LT  VARIABLE LB  VARIABLE LBRK
       IF LX0 @ I LROW THEN
     LOOP ;
 : DRUM ( -- )   // the oil drum, at the bottom left
-    4 216 16 16 27 LBOX  4 217 16 1 231 LBOX  4 230 16 1 231 LBOX
-    7 221 10 6 21 LBOX ;
+    4 216 16 16 $AB LBOX  4 217 16 1 $F0 LBOX  4 230 16 1 $F0 LBOX
+    7 221 10 6 $AC LBOX ;
 : STACK ( -- )   // the golem's barrels: four, standing
     2 0 DO 2 0 DO
-      I 10 * 3 +  J 10 * 34 +  9 10 130 LBOX
-      I 10 * 3 +  J 10 * 36 +  9 1 94 LBOX
-      I 10 * 3 +  J 10 * 41 +  9 1 94 LBOX
+      I 10 * 3 +  J 10 * 34 +  9 10 $63 LBOX
+      I 10 * 3 +  J 10 * 36 +  9 1 $53 LBOX
+      I 10 * 3 +  J 10 * 41 +  9 1 $53 LBOX
     LOOP LOOP ;
 : FIELD ( -- )
     0 0 448 480 0 G-RECT
@@ -219,8 +219,8 @@ FIELD    the field black, the ladders, the girders over their ends,
 // the sprites' patterns: a colour for each letter of the pictures
 CREATE CMAP 128 ALLOT   CMAP 128 0 FILL
 : CM ( colour "c" -- )  CHAR CMAP + C! ;
-196 CM R  214 CM O  226 CM Y  231 CM W  16 CM K  27 CM B  250 CM L
-240 CM D  245 CM M  40 CM G  130 CM N  94 CM n  64 CM g
+$A1 CM R  $A3 CM O  $A4 CM Y  $F0 CM W  $0F CM K  $AB CM B  $B0 CM L
+$50 CM D  $80 CM M  $87 CM G  $63 CM N  $53 CM n  $55 CM g
 VARIABLE PN
 : PAT ( p -- )  DUP PN !  0 SWAP PATTERN-FILL ;
 : ROW ( a n r -- )   // row r of pattern PN from a string
@@ -230,8 +230,8 @@ VARIABLE PN
     LOOP 2DROP ;
 @shadow
 The patterns are pictures of 16 x 16: each letter of a string is a
-pixel in its colour (of the palette: 16 + 36 r + 6 g + b, the greys
-232 .. 255), a dot is transparent.
+pixel in its colour (of the palette: $VH, the brightness V, the hue
+H), a dot is transparent.
 CMAP     a colour for each character (0: transparent)
 CM       ( colour "c" -- ) the colour of the letter c:
          R red  O orange  Y yellow  W white  K black (16: 0 is
@@ -475,28 +475,28 @@ VARIABLE TX  VARIABLE TY  VARIABLE TI  VARIABLE TP
 : CH ( c -- )  TY @ TX @ TI @ TP @ T!  1 TX +! ;
 : TXT ( a n -- )  0 ?DO DUP I + C@ CH LOOP DROP ;
 : CTR ( a n row -- )  OVER 2/ 68 SWAP - SWAP AT TXT ;
-: BLANK-ROW ( row -- )  56 SWAP AT  1 PP INK  24 0 DO BL CH LOOP ;
+: BLANK-ROW ( row -- )  56 SWAP AT  $F0 PP INK  24 0 DO BL CH LOOP ;
 : NUM ( n w -- a n )  >R S>D <# R> 0 ?DO # LOOP #> ;
-: MSG ( a n -- )  57 BLANK-ROW  7 PP INK  57 CTR ;
-: SHOW-SCORE ( -- )  13 PP INK  SCORE @ 6 NUM 10 CTR ;
-: SHOW-HI ( -- )     13 PP INK  HI @ 6 NUM 15 CTR ;
-: SHOW-LIVES ( -- )  13 PP INK  LIVES @ 1 NUM 20 CTR ;
-: SHOW-ROUND ( -- )  13 PP INK  ROUND @ 2 NUM 25 CTR ;
+: MSG ( a n -- )  57 BLANK-ROW  $E4 PP INK  57 CTR ;
+: SHOW-SCORE ( -- )  $D6 PP INK  SCORE @ 6 NUM 10 CTR ;
+: SHOW-HI ( -- )     $D6 PP INK  HI @ 6 NUM 15 CTR ;
+: SHOW-LIVES ( -- )  $D6 PP INK  LIVES @ 1 NUM 20 CTR ;
+: SHOW-ROUND ( -- )  $D6 PP INK  ROUND @ 2 NUM 25 CTR ;
 : SHOW-BONUS ( -- )
-    BONUS @ 1000 < IF 10 ELSE 13 THEN PP INK  BONUS @ 4 NUM 30 CTR ;
+    BONUS @ 1000 < IF $D1 ELSE $D6 THEN PP INK  BONUS @ 4 NUM 30 CTR ;
 : SHOW-ALL ( -- )
     SHOW-SCORE SHOW-HI SHOW-LIVES SHOW-ROUND SHOW-BONUS ;
 : PANEL ( -- )
     60 0 DO I BLANK-ROW LOOP
-    7 PP INK   S" BARREL  CLIMB" 2 CTR
-    12 PP INK  S" on the flo32" 4 CTR
-    1 PP INK   S" SCORE" 8 CTR  S" HI-SCORE" 13 CTR
+    $E4 PP INK   S" BARREL  CLIMB" 2 CTR
+    $70 PP INK  S" on the flo32" 4 CTR
+    $F0 PP INK   S" SCORE" 8 CTR  S" HI-SCORE" 13 CTR
     S" LIVES" 18 CTR  S" ROUND" 23 CTR  S" BONUS" 28 CTR
-    3 PP INK   S" POINTS" 34 CTR
-    1 PP INK   58 36 AT S" BARREL JUMPED   100" TXT
+    $E9 PP INK   S" POINTS" 34 CTR
+    $F0 PP INK   58 36 AT S" BARREL JUMPED   100" TXT
     58 38 AT S" BARREL SMASHED  300+" TXT
     58 40 AT S" FIRE SMASHED    500" TXT
-    15 PP INK  58 44 AT S" <- -> A D   WALK" TXT
+    $B0 PP INK  58 44 AT S" <- -> A D   WALK" TXT
     58 46 AT S" UP DN W S   CLIMB" TXT
     58 48 AT S" SPACE       JUMP" TXT
     58 50 AT S" P           PAUSE" TXT
@@ -526,7 +526,7 @@ VARIABLE POP-T  VARIABLE POP-COL  VARIABLE POP-ROW
 : POP-OFF ( -- )  POP-T @ IF (POP-OFF) THEN ;
 : POP ( n x y -- )   // n (3 digits) at field pixel x y, for a second
     POP-OFF  4 / 0 MAX 59 MIN POP-ROW !  4 / 0 MAX 52 MIN POP-COL !
-    3 NUM  7 0 INK  POP-COL @ POP-ROW @ AT TXT
+    3 NUM  $E4 0 INK  POP-COL @ POP-ROW @ AT TXT
     3 0 DO POP-COL @ I + POP-ROW @ T-XY LOOP  60 POP-T ! ;
 : POP-STEP ( -- )
     POP-T @ IF -1 POP-T +!  POP-T @ 0= IF (POP-OFF) THEN THEN ;

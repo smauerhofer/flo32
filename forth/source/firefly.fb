@@ -43,12 +43,11 @@ ALSO FLY DEFINITIONS                 // the game's words into FLY
 
 $770C00 CONSTANT KEYS-HELD     // the keyboard's last report (DRIVERS)
 5 CONSTANT FF-FONT             // font 5: the maze, the big letters
-26 CONSTANT WALL-C             // the hedge's palette entry (borrowed)
-$D75F00 CONSTANT WALL-OLD      // entry 26 as the computer starts it
+$9B CONSTANT WALL-C             // the hedge's palette entry (borrowed)
 $005AC828 CONSTANT WALL-RGB    // the hedge: green ($00BBGGRR)
 $00FFFFFF CONSTANT FLASH-RGB   // the hedge when a level is cleared
-218 CONSTANT DOOR-C   229 CONSTANT SEED-C   220 CONSTANT LAMP-C
-190 CONSTANT GLOW-C   11 CONSTANT PP      // PP: the panel's paper
+$FF CONSTANT DOOR-C   $F4 CONSTANT SEED-C   $B3 CONSTANT LAMP-C
+$B5 CONSTANT GLOW-C   $30 CONSTANT PP      // PP: the panel's paper
 
 VARIABLE SEED   VARIABLE QUIT?   VARIABLE PAUSED  VARIABLE MUTE
 VARIABLE SCORE  VARIABLE HI      VARIABLE LIVES   VARIABLE LEVEL
@@ -83,7 +82,7 @@ KEYS-HELD  the keyboard's last report, kept by the kernel's keyboard
 FF-FONT    font 5 of the font RAM (5 .. 7 are free for programs)
 WALL-C     the palette entry the hedge is drawn in; the game sets it to
            WALL-RGB, flashes it at the end of a level (FLASH-RGB) and
-           gives it back (WALL-OLD) when it ends
+           gives it back (PAL-START) when it ends
 DOOR-C SEED-C LAMP-C GLOW-C  the nest's door (pink), the seeds (pale
            yellow), the lanterns (gold), the glow (yellow-green)
 PP         the panel's paper (dark grey)
@@ -474,12 +473,12 @@ VARIABLE BODY  VARIABLE LEGS  VARIABLE FACE   // a spider's colours
     CASE
       [CHAR] B OF BODY @ ENDOF  [CHAR] L OF LEGS @ ENDOF
       [CHAR] D OF LEGS @ ENDOF  [CHAR] E OF FACE @ ENDOF
-      [CHAR] W OF 231 ENDOF     [CHAR] K OF 16 ENDOF
-      [CHAR] Y OF GLOW-C ENDOF  [CHAR] G OF 148 ENDOF
-      [CHAR] A OF 153 ENDOF     [CHAR] H OF 94 ENDOF
-      [CHAR] R OF 203 ENDOF     [CHAR] S OF 160 ENDOF
-      [CHAR] N OF 34 ENDOF      [CHAR] O OF 172 ENDOF
-      [CHAR] P OF 213 ENDOF     15 SWAP
+      [CHAR] W OF $F0 ENDOF     [CHAR] K OF $0F ENDOF
+      [CHAR] Y OF GLOW-C ENDOF  [CHAR] G OF $85 ENDOF
+      [CHAR] A OF $FB ENDOF     [CHAR] H OF $53 ENDOF
+      [CHAR] R OF $D1 ENDOF     [CHAR] S OF $81 ENDOF
+      [CHAR] N OF $77 ENDOF      [CHAR] O OF $83 ENDOF
+      [CHAR] P OF $EE ENDOF     $B0 SWAP
     ENDCASE ;
 : PPLOT ( ch x y -- )   // a pixel of pattern PAT (turned: y, 15 - x)
     TURN? @ IF SWAP 15 SWAP - THEN
@@ -497,11 +496,11 @@ VARIABLE DK
     8 0 DO   // sparks flying out
       I 2* CELLS SPARKS + @  DK @ 2 + * 10 / 7 +
       I 2* 1+ CELLS SPARKS + @  DK @ 2 + * 10 / 7 +
-      2DUP 16 U< SWAP 16 U< AND IF 231 -ROT PAT @ PATTERN-PIXEL!
+      2DUP 16 U< SWAP 16 U< AND IF $F0 -ROT PAT @ PATTERN-PIXEL!
       ELSE 2DROP THEN
     LOOP ;
-CREATE BODIES  196 , 213 , 51 , 208 ,    // the hunter .. the wanderer
-CREATE LIMBS    88 , 127 , 30 , 130 ,
+CREATE BODIES  $A1 , $EE , $A9 , $B2 ,    // the hunter .. the wanderer
+CREATE LIMBS    $51 , $7E , $59 , $63 ,
 : PATTERNS ( -- )
     FALSE TURN? !  0 PNEW FLY-A  1 PNEW FLY-B
     TRUE TURN? !   2 PNEW FLY-A  3 PNEW FLY-B  FALSE TURN? !
@@ -510,9 +509,9 @@ CREATE LIMBS    88 , 127 , 30 , 130 ,
       I CELLS BODIES + @ BODY !  I CELLS LIMBS + @ LEGS !
       I 2* 10 + PNEW SPI-A  I 2* 11 + PNEW SPI-B
     LOOP
-    21 BODY !  18 LEGS !  223 FACE !
+    $AC BODY !  $5C LEGS !  $F2 FACE !
     18 PNEW SPI-A SCARED   19 PNEW SPI-B SCARED
-    231 BODY !  250 LEGS !  196 FACE !
+    $F0 BODY !  $B0 LEGS !  $A1 FACE !
     20 PNEW SPI-A SCARED   21 PNEW SPI-B SCARED
     22 PNEW EYES  TRUE TURN? !  23 PNEW EYES  FALSE TURN? !
     24 PNEW BERRY  25 PNEW FLOWER  26 PNEW SHROOM  27 PNEW ACORN ;
@@ -562,7 +561,6 @@ VARIABLE TUNE  VARIABLE TUNE-T
     TUNE @ CELL+ @ 0= IF 0 TUNE ! EXIT THEN
     TUNE @ @ ?DUP IF TUNE @ CELL+ @ 16 * SND THEN
     TUNE @ CELL+ @ 1- TUNE-T !  2 CELLS TUNE +! ;
-: PAL! ( x n -- )  CELLS PALETTE + ! ;
 @shadow
 GPLOT    ( ch x y -- ) a pixel of the life's icon (characters 9 .. 12)
 GLYPHS   ( -- ) font 5: the seed, the lantern, the icon (FLY-A, every
@@ -574,7 +572,6 @@ second); frames 0 ends it. TUNE-STEP plays it note by note with TONE
 JINGLE   when a game starts (the 4 seconds of READY!)
 DIRGE    when the firefly is caught
 PLAY-TUNE ( a -- ) start a tune (0 TUNE ! stops it)
-PAL!     ( x n -- ) palette entry n ($00BBGGRR)
 
 @block title="Firefly: the panel" type=part
 // the panel: text in the columns 56 .. 79, its middle 68
@@ -583,10 +580,10 @@ PAL!     ( x n -- ) palette entry n ($00BBGGRR)
 : CH ( c -- )  CX @ CY @ PUT  1 CX +! ;
 : TXT ( a n -- )  0 ?DO DUP I + C@ CH LOOP DROP ;
 : CTR ( a n row -- )  OVER 2/ 68 SWAP - SWAP AT TXT ;
-: BLANK-ROW ( row -- )  56 SWAP AT  1 PP INK  24 0 DO BL CH LOOP ;
+: BLANK-ROW ( row -- )  56 SWAP AT  $F0 PP INK  24 0 DO BL CH LOOP ;
 : NUM ( n -- a n )  S>D <# #S #> ;
-: SHOW-NUM ( n row -- )  DUP BLANK-ROW  13 PP INK  >R NUM R> CTR ;
-: MSG ( a n -- )  57 BLANK-ROW  7 PP INK  57 CTR ;
+: SHOW-NUM ( n row -- )  DUP BLANK-ROW  $D6 PP INK  >R NUM R> CTR ;
+: MSG ( a n -- )  57 BLANK-ROW  $E4 PP INK  57 CTR ;
 : SHOW-SCORE ( -- )  SCORE @ 10 SHOW-NUM ;
 : SHOW-HI ( -- )     HI @ 15 SHOW-NUM ;
 : SHOW-LEVEL ( -- )  LEVEL @ 26 SHOW-NUM ;
@@ -600,13 +597,13 @@ PAL!     ( x n -- ) palette entry n ($00BBGGRR)
 : PANEL ( -- )
     60 0 DO I BLANK-ROW LOOP
     GLOW-C PP FF-FONT PEN!  S" FIREFLY" 61 2 BIG-TXT
-    12 PP INK  S" on the flo32" 5 CTR
-    1 PP INK   S" SCORE" 8 CTR  S" HIGH SCORE" 13 CTR
+    $70 PP INK  S" on the flo32" 5 CTR
+    $F0 PP INK   S" SCORE" 8 CTR  S" HIGH SCORE" 13 CTR
     S" LIVES" 18 CTR  S" LEVEL" 24 CTR
-    3 PP INK   S" THE SPIDERS" 29 CTR
-    1 PP INK   63 33 AT S" HUNTER" TXT    63 37 AT S" AMBUSHER" TXT
+    $E9 PP INK   S" THE SPIDERS" 29 CTR
+    $F0 PP INK   63 33 AT S" HUNTER" TXT    63 37 AT S" AMBUSHER" TXT
     63 41 AT S" FLANKER" TXT   63 45 AT S" WANDERER" TXT
-    15 PP INK  57 48 AT S" ARROWS, W A S D  MOVE" TXT
+    $B0 PP INK  57 48 AT S" ARROWS, W A S D  MOVE" TXT
     57 50 AT S" SPACE, ENTER    START" TXT
     57 52 AT S" P  PAUSE    M  SOUND" TXT
     57 54 AT S" ESC              QUIT" TXT ;
@@ -953,14 +950,14 @@ CREATE LIM3 0 , 0 , 0 ,     CREATE LIMD 7 , 17 , 32 ,
 : BONUS-STEP ( -- )   // the bonus under the nest, at x 112, y 140
     BON-T @ 0= IF EXIT THEN  -1 BON-T +!
     PY @ 140 =  PX @ 112 - ABS 6 <  AND IF
-      BONUS-PTS DUP ADD-SCORE  112 140 213 POP  0 BON-T !
+      BONUS-PTS DUP ADD-SCORE  112 140 $EE POP  0 BON-T !
       1600 150 SND
     THEN ;
 : CAUGHT ( -- )  3 STAGE !  0 WAIT-T ! ;
 : SPIDER-CAUGHT ( -- )   // the firefly catches spider G
     FALSE GF ]G !  3 GS ]G !
     200 CHAIN-N @ 3 MIN LSHIFT  DUP ADD-SCORE  1 CHAIN-N +!
-    GX ]G @ GY ]G @ 51 POP  60 FREEZE !  1500 120 SND ;
+    GX ]G @ GY ]G @ $A9 POP  60 FREEZE !  1500 120 SND ;
 : TOUCH ( -- )   // the firefly and a spider out on one tile
     4 0 DO I G !
       GS ]G @ 2 =  GX ]G @ TILE PX @ TILE = AND
@@ -1058,7 +1055,7 @@ SHOW-STAGE   fading (4): the patterns 4 .. 9; level cleared (5): only
     0 G !  92 GY ]G !  2 GS ]G !  2 GD ]G !       // the hunter: out
     0 PHASE !  0 PHASE-T !  0 FRIGHT-T !  0 FREEZE !  0 IDLE !
     0 DOTS-N !  0 BON-T !  POP-OFF
-    S" READY!" 7 MAZE-MSG  0 STAGE !  120 WAIT-T ! ;
+    S" READY!" $E4 MAZE-MSG  0 STAGE !  120 WAIT-T ! ;
 : NEW-LEVEL ( -- )
     MAZE COUNT-SEEDS  0 EATEN !  FALSE DIED? !  DRAW-MAZE  SHOW-LEVEL ;
 : PLAY-STEP ( -- )   // stage 1: a frame of the chase
@@ -1077,7 +1074,7 @@ SHOW-STAGE   fading (4): the patterns 4 .. 9; level cleared (5): only
     1 WAIT-T +!  WAIT-T @ 100 < IF EXIT THEN
     -1 LIVES +!  SHOW-LIVES
     LIVES @ 1 < IF
-      S" GAME OVER" 196 MAZE-MSG  6 STAGE !  0 WAIT-T ! EXIT
+      S" GAME OVER" $A1 MAZE-MSG  6 STAGE !  0 WAIT-T ! EXIT
     THEN
     TRUE DIED? !  START-LIFE ;
 : CLEAR-STEP ( -- )   // stage 5: the level cleared, the hedge flashes
@@ -1151,7 +1148,7 @@ STEP         by the stage
     1 LEVEL !  0 SCORE !  3 LIVES !  NEW-LEVEL SHOW-ALL ;
 : (FIREFLY) ( -- )  SETUP  BEGIN ATTRACT WHILE GAME REPEAT ;
 : END-GAME ( -- )
-    SPRITES-OFF SOUND-OFF DRAIN  WALL-OLD WALL-C PAL!
+    SPRITES-OFF SOUND-OFF DRAIN  WALL-C DUP 1+ PAL-START
     TEXT 0 60 TEXT-WINDOW CLS ;
 
 FORTH-WORDLIST SET-CURRENT      // FIREFLY into FORTH

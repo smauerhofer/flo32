@@ -49,7 +49,7 @@
 //   packet goes out of shift registers, its BCH bytes made bit by bit as it goes.
 
 module hdmi #(
-    parameter DELAY = 9                 // the video unit's delay behind the raster
+    parameter DELAY = 10                // the video unit's delay behind the raster
 ) (
     input  wire        clk,             // the pixel clock, 25.2 MHz
     input  wire [9:0]  x,               // the raster (not delayed)

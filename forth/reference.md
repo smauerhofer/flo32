@@ -1,6 +1,6 @@
 # flo32 FORTH word reference
 
-Every word, 1158 in all, by vocabulary: FORTH (372), ASSEMBLER (312), COMPUTER (261), EDITOR (102), FILE (73), ROOT (11), SYSTEM (27).
+Every word, 1164 in all, by vocabulary: FORTH (372), ASSEMBLER (312), COMPUTER (267), EDITOR (102), FILE (73), ROOT (11), SYSTEM (27).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `wordlists.fs`, `asm.fs`, `editor.fs` and `source/file.fb`
@@ -717,7 +717,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## COMPUTER
 
-261 words.
+267 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -731,11 +731,12 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `(EE-WAIT)` | `( -- )` | F | wait while the EEPROM writes (it does not answer then), 20 ms at most |
 | `(EXT-CTRL)` | `( x mask k -- )` | F | the bits of mask in input k's 4 bits of CTRL to x's |
 | `(HOUR>)` | `( x -- hour )` | F | the DS3231's hours register as 0 .. 23 (24-hour mode, or 12-hour with AM / PM) |
+| `(HUES)` | `( -- a )` | F | the 16 pure hues of the start palette, a cell each, $00BBGGRR |
 | `(I2C)` | `( cmd -- status )` | F | a command to the I2C bus (CMD); waits until it is done |
 | `(PERF%)` | `( n -- )` | F | counter n as a share of TICKS: "  12.3 %" |
 | `(PERF.)` | `( n -- )` | F | counter n, right-aligned in 12 columns |
 | `(PMASK)` | `( mask colour row p -- )` | F | the pixels of a row of pattern p in the colour: those whose bit is 1 in mask, bit 15 the column 0 |
-| `(PROW)` | `( a n row p -- )` | F | a row of pattern p from the string a n: # white (1), + black (16), anything else left as it is |
+| `(PROW)` | `( a n row p -- )` | F | a row of pattern p from the string a n: # white ($F0), + black ($0F), anything else left as it is |
 | `(RTC-BUF!)` | `( sec min hour day month year -- )` | F | a time and a date into RTC-BUF, as the DS3231's registers 0 .. 6 (24-hour mode; the day of the week 1 Monday .. 7 Sunday; the years 2000 .. 2199) |
 | `(S11)` | `( u -- n )` | F | the low 11 bits of u, signed |
 | `(SND-STEREO)` | `( -- a )` | F | Variable: STEREO was on before SND-START (SND-STOP restores it) |
@@ -743,6 +744,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `(SOFT-ROW)` | `( src dst -- )` | F | one row of B-W bytes, as the blitter does it |
 | `(SQW-WAIT)` | `( -- f )` | F | wait for the DS3231's next second (SQW falls), 1.25 s at most; false: no tick came (SQW not wired, or not a square wave) |
 | `(TIME!)` | `( sec min hour -- )` | F | set the clock only (TIME! sets the DS3231 too); the second starts now |
+| `(TINT)` | `( c v -- c' )` | F | a part c (0 .. 255) of a pure hue at the brightness v: up to 10 darker, from 11 on nearer to white |
 | `(UART1-HEAD)` | `( -- a )` | F | where the handler puts the next byte (S1VARS + 8) |
 | `(UART1-Q)` | `( -- a )` | F | the receive queue: 1024 bytes in the system area (S1Q) |
 | `(UART1-TAIL)` | `( -- a )` | F | where UART1-KEY takes the next byte (S1VARS + 12) |
@@ -755,6 +757,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `.STAMP` | `( secs -- )` | F | a time stamp (the seconds since 2020-01-01): yyyy-mm-dd hh:mm:ss (19 characters) |
 | `.TIME` | `( -- )` | F | the time of day: hh:mm:ss |
 | `>BCD` | `( u -- x )` | F | a number 0 .. 99 as a BCD byte |
+| `ALPHA!` | `( a n -- )` | F | the alpha of colour n: 0 transparent .. 255 solid; it counts for pixels with text behind them (LAYER 2 and 3) |
 | `B-DS` | `( -- a )` | F | its destination stride |
 | `B-OP` | `( -- a )` | F | its operation |
 | `B-SS` | `( -- a )` | F | its source stride |
@@ -834,7 +837,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `KBD-IO` | `( -- a )` | F | the keyboard and the mouse: +0 STATUS, +4 KEYS0, +8 KEYS1, +12 MOUSE, +16 BUTTONS, +20 LEDS, +24 CTRL |
 | `KEY-DELAY` | `( -- a )` | F | Variable: the ms a key is held before it repeats (500 at COLD; 0: no repeat). The kernel's keyboard handler and timer 0 keep it in DRIVERS + $78. |
 | `KEY-RATE` | `( -- a )` | F | Variable: the ms between the repeats of a held key (33 at COLD: 30 a second) |
-| `LAYER` | `( n -- )` |  | What EMIT and T! write from now on has the LAYER n (bits 13 .. 12 of COLOURS): 0 the text alone (at the start), 1 the graphics alone (the text is there, unseen), 2 the graphics over the text (colour 0 is transparent), 3 the ink over the graphics, the paper where they are 0. |
+| `LAYER` | `( n -- )` |  | What EMIT and T! write from now on has the LAYER n (bits 13 .. 12 of COLOURS): 0 the text alone (at the start), 1 the graphics alone (the text is there, unseen), 2 the graphics over the text, 3 the ink over the graphics, the paper behind them. In 2 and 3 a pixel is mixed with what is behind it by its colour's alpha (ALPHA!; colour 0 is transparent). |
 | `LAYER-ALL` | `( n -- )` |  | Give every block the LAYER n (0 .. 3, see LAYER); the characters stay. |
 | `LAYER-XY` | `( n col row -- )` |  | Give one 8x8 block the LAYER n (0 .. 3, see LAYER); its character stays. |
 | `LOUDNESS` | `( -- a )` | F | the height of TONE's square wave: 0 .. 32767 (8000 at COLD) |
@@ -868,7 +871,9 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `P-RECT` | `( x y w h colour -- )` | F | a rectangle's outline: x y its top left corner, w h its size (nothing when w or h is below 1) |
 | `P-VLINE` | `( x y0 y1 colour -- )` |  | Draw a vertical line from y0 to y1 (either order), clipped to the screen. |
 | `P@` | `( x y -- colour )` |  | A pixel's colour (0 outside the screen). |
-| `PALETTE` | `( -- a )` | F | the palette: 256 colours, a cell each |
+| `PAL!` | `( x n -- )` | F | colour n of the palette is x, $00BBGGRR, solid (its alpha 255) |
+| `PAL-START` | `( n1 n2 -- )` | F | the colours n1 .. n2 - 1 as at the start (0 256 PAL-START: all) |
+| `PALETTE` | `( -- a )` | F | the palette: 256 colours, a cell each, $AABBGGRR (alpha, blue, green, red), write only. At the start a colour's number is $VH: V the brightness, H the hue (0 grey, 1 red .. 4 yellow .. 7 green .. 9 cyan .. 12 blue .. 14 magenta); $00 is transparent, $0F black, $A1 the pure red, $F0 white |
 | `PATTERN` | `( p -- a )` | F | where pattern p (0 .. 31) is in PATTERN-RAM: 16 rows of 16 bytes |
 | `PATTERN!` | `( a p -- )` | F | 256 bytes at a (16 rows of 16 colour numbers) into pattern p |
 | `PATTERN-FILL` | `( colour p -- )` | F | every pixel of pattern p the colour (0: all transparent) |
@@ -945,6 +950,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `SPRITES-OFF` | `( -- )` | F | hide all 32 sprites (the mouse's pointer too) |
 | `SPRITES-OVER?` | `( -- f )` | F | since the last SPRITES-OVER? a line had more sprites than the hardware had time for (more than 22 wide ones, S-X2): some were left out on it |
 | `SPRITES-SHOW` | `( -- )` | F | the sprite table shows again, all changes since SPRITES-HOLD at once, from the next frame |
+| `START-COLOUR` | `( n -- x )` | F | colour n as the palette starts with it, $AABBGGRR (as ../display/tools/make_palette.py) |
 | `STEREO` | `( -- )` | F | the queue and the sample memory take stereo samples: a cell the left sample in bits 15..0, the right one in bits 31..16 (SAMPLE2) |
 | `STEREO?` | `( -- f )` | F | STEREO is on |
 | `T!` | `( c row col ink paper -- )` |  | Put character c at row, col in the colours ink (foreground) and paper (background), in the current font. The row is the screen row, as with AT-XY. |
