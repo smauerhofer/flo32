@@ -41,6 +41,7 @@ ALSO SWARMING DEFINITIONS            // the game's words into SWARMING
 $770C00 CONSTANT KEYS-HELD     // the keyboard's last report (DRIVERS)
 5 CONSTANT SF                  // font 5: the big letters
 233 CONSTANT PANEL-P           // the panel's paper
+56 CONSTANT PANEL-X            // the panel's first column
 440 CONSTANT SHIP-Y            // the ship's middle, y
 
 VARIABLE SEED   VARIABLE QUIT?   VARIABLE PAUSED  VARIABLE MUTE
@@ -76,7 +77,8 @@ KEYS-HELD  the keyboard's last report: bytes 2 .. 7 the USB codes held
            now: Right $4F, Left $50, Up $52, A $04, D $07, W $1A,
            Space $2C, Enter $28, P $13, M $10, ESC $29
 SF         font 5 of the font RAM (5 .. 7 are free for programs)
-PANEL-P    the panel's paper;  SHIP-Y the ship's height (its middle)
+PANEL-P    the panel's paper;  PANEL-X its first column, where its lines
+           start;  SHIP-Y the ship's height (its middle)
 
 SCORE HI LIVES (the ships left) LEVEL (the stage); STAGE what the game
 does (STEP), WAIT-T the frames of the stage; GAME-OVER ends GAME; EXTRA
@@ -333,17 +335,17 @@ SIN COS  ( a -- s ) an angle in 256ths of a turn: 0 right, 64 down,
 @block title="Star Swarm: the panel" type=part
 // the columns 56 .. 79: the title, the numbers, the points, the keys
 : INK ( ink -- )  PANEL-P 0 PEN! ;
-: SHOW-SCORE ( -- )  58 10 AT  231 INK  SCORE @ NUM 20 RJ ;
-: SHOW-HI ( -- )     58 13 AT 231 INK  HI @ NUM 20 RJ ;
-: SHOW-LEVEL ( -- )  58 16 AT 231 INK  LEVEL @ NUM 20 RJ ;
-: SHOW-LIVES ( -- )  58 19 AT 231 INK  LIVES @ NUM 20 RJ ;
+: SHOW-SCORE ( -- )  PANEL-X 10 AT  231 INK  SCORE @ NUM 22 RJ ;
+: SHOW-HI ( -- )     PANEL-X 13 AT  231 INK  HI @ NUM 22 RJ ;
+: SHOW-LEVEL ( -- )  PANEL-X 16 AT  231 INK  LEVEL @ NUM 22 RJ ;
+: SHOW-LIVES ( -- )  PANEL-X 19 AT  231 INK  LIVES @ NUM 22 RJ ;
 : ADD-SCORE ( n -- )
     SCORE +!  SHOW-SCORE
     SCORE @ HI @ > IF SCORE @ HI ! SHOW-HI THEN
     SCORE @ EXTRA @ < 0= IF
       1 LIVES +!  70000 EXTRA +!  SHOW-LIVES  1760 300 SND
     THEN ;
-: ROW-TXT ( a n row ink -- )  INK 58 SWAP AT TXT ;
+: ROW-TXT ( a n row ink -- )  INK PANEL-X SWAP AT TXT ;
 : PANEL ( -- )
     80 56 DO I T-COL LOOP
     60 0 DO 56 I AT 231 INK 24 BLANKS LOOP
@@ -359,18 +361,18 @@ SIN COS  ( a -- s ) an angle in 256ths of a turn: 0 right, 64 down,
     S" KEYS" 40 229 ROW-TXT
     S" LEFT RIGHT  A D  move" 42 231 ROW-TXT
     S" SPACE UP W  fire" 43 231 ROW-TXT
-    S" MOUSE move, click fire" 44 231 ROW-TXT
+    S" MOUSE  move, button fire" 44 231 ROW-TXT
     S" P pause     M sound" 45 231 ROW-TXT
     S" ESC quit" 46 231 ROW-TXT
     SHOW-SCORE SHOW-HI SHOW-LEVEL SHOW-LIVES ;
 @shadow
 INK      ( ink -- ) the panel's colours (font 0)
 SHOW-SCORE SHOW-HI SHOW-LEVEL SHOW-LIVES  the numbers (rows 10, 13,
-         16, 19), right-justified in the columns 58 .. 77
+         16, 19), right-justified in the columns 56 .. 77
 ADD-SCORE ( n -- ) points, the high score; a new ship at EXTRA (20000,
          then every 70000 more), with a high beep
-ROW-TXT  ( a n row ink -- ) a line of the panel from column 58: at most
-         22 characters, more would go on at the left, in the field
+ROW-TXT  ( a n row ink -- ) a line of the panel from column 56: at most
+         24 characters, more would go on at the left, in the field
 PANEL    the columns 56 .. 79 made text (T-COL) and blank, STAR SWARM in
          big letters (yellow), the labels, the table of points (the
          swarm and diving), the keys, the numbers
@@ -421,7 +423,8 @@ VARIABLE EI   : ]E ( a -- a' )  EI @ CELLS + ;
 : EX@ ( -- x )  E-X ]E @ 8 ARSHIFT ;
 : EY@ ( -- y )  E-Y ]E @ 8 ARSHIFT ;
 : FWD ( speed -- )   // speed: 1/256 pixel a frame, along E-A
-    DUP E-A ]E @ COS * 8 ARSHIFT E-X ]E +!
+    DUP E-A ]E @ COS * 8 ARSHIFT  E-X ]E @ +
+    4096 MAX 110336 MIN  E-X ]E !          // 16 .. 431: in the field
     E-A ]E @ SIN * 8 ARSHIFT E-Y ]E +! ;
 : TURN ( d -- )  E-A ]E @ + 255 AND E-A ]E ! ;
 VARIABLE RATE
@@ -449,7 +452,8 @@ SLOT-COL SLOT-ROW SLOT-XY  ( i -- x y ) its place in the swarm: the
          bosses in the columns 2 .. 5 of row 0, the moths in row 1, the
          bees in row 2; 40 pixels apart, rows 36 apart, swaying
 EX@ EY@  its middle in pixels
-FWD      ( speed -- ) a frame forward
+FWD      ( speed -- ) a frame forward; its middle stays in x 16 .. 431,
+         as the ship's: its 32 pixels do not get into the panel
 TURN     ( d -- ) its way turned by d
 STEER    ( tx ty rate -- ) turned by rate towards tx ty: the sign of the
          cross product (cos dy - sin dx) says on which side it lies
@@ -491,10 +495,11 @@ VARIABLE BULLET-XT    // ( x y -- ) a bullet, set later
     EI @ SLOT-XY 1024 HOME IF SETTLE THEN ;
 : START-ENTRY ( -- )   // state 6 ends: it flies in
     1 E-ST ]E !  0 PHASE  64 E-A ]E !  -20 256 * E-Y ]E !
-    E-SD ]E @ 0> IF 120 ELSE 328 THEN 256 * E-X ]E ! ;
+    E-SD ]E @ 0> IF 126 ELSE 321 THEN 256 * E-X ]E ! ;
 : START-DIVE ( -- )
     3 E-ST ]E !  0 PHASE  192 E-A ]E !
-    EX@ 224 < IF -1 ELSE 1 THEN E-SD ]E !  1200 120 SND ;
+    EX@ DUP 224 <  SWAP DUP 140 <  SWAP 307 > OR  XOR
+    IF -1 ELSE 1 THEN E-SD ]E !  1200 120 SND ;
 @shadow
 ORDER    the order they fly in: four bees, four moths, the bosses,
          four moths, four bees; a group of four after the other
@@ -505,15 +510,17 @@ ENTER-STEP  flying in (4 pixels a frame): 0 straight down from the top
 BULLET-XT  the word that fires a bullet ( x y -- ): defined with the
          bullets, after this block
 DIVE-SPEED ( -- n ) 3 pixels a frame, faster each stage (5 at most)
-DIVE-STEP  diving: 0 up and half a loop outwards (64 frames, 2/256 of a
-         turn a frame), 1 down towards the ship (steering 2/256 a
+DIVE-STEP  diving: 0 up and half a loop (START-DIVE; 64 frames, 2/256
+         of a turn a frame), 1 down towards the ship (steering 2/256 a
          frame, aimed under it), a bullet at the frames 12 and 40 of it
          while above y 300 (only while the game plays: STAGE 1); off
          the bottom: back at the top above its place (state 5)
 RETURN-STEP  straight back to its place
-START-ENTRY  ( -- ) at the top: from x 120 (E-SD 1: its loop turns
-         clockwise, to the left) or x 328 (E-SD -1)
-START-DIVE ( -- ) state 3: it turns up, then away from the middle
+START-ENTRY  ( -- ) at the top: from x 126 (E-SD 1: its loop turns
+         clockwise, to the left) or x 321 (E-SD -1)
+START-DIVE ( -- ) state 3: it turns up, then away from the middle; the
+         half loop is 123 pixels wide, so without that room (x under
+         140 or over 307) towards the middle
 
 @block title="Star Swarm: insects" type=part
 // all 20 insects: a frame, their sprites, the hits
@@ -653,7 +660,8 @@ SHOTS    a frame of both shots: up, off the top gone, the hits
     6 0 DO
       BU-ON I ]P @ IF
         BU-VX I ]P @ BU-X I ]P +!  BU-VY I ]P @ BU-Y I ]P +!
-        BU-Y I ]P @ 8 ARSHIFT 490 > IF FALSE BU-ON I ]P ! THEN
+        BU-Y I ]P @ 8 ARSHIFT 490 >  BU-X I ]P @ 8 ARSHIFT 439 > OR
+        IF FALSE BU-ON I ]P ! THEN
         ALIVE @ IF
           BU-X I ]P @ 8 ARSHIFT SHIP-X @ - ABS 8 <
           BU-Y I ]P @ 8 ARSHIFT SHIP-Y - ABS 12 < AND IF
@@ -694,8 +702,9 @@ SHOTS    a frame of both shots: up, off the top gone, the hits
     LOOP ;
 @shadow
 KILL-SHIP  the ship is hit: stage 2, no bullets, a low sound
-BULLETS  a frame of the bullets: they fly, off the bottom gone; one
-         within 8 pixels across and 12 up or down of the ship hits it
+BULLETS  a frame of the bullets: they fly, off the bottom or at the
+         panel gone; one within 8 pixels across and 12 up or down of the
+         ship hits it
 RAMMER   ( -- i | -1 ) a diving insect within 18 pixels of the ship
 RAMMED   then both burst
 LOOK     ( p n -- ) sprite n: pattern p, on, twice as big
