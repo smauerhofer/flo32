@@ -42,9 +42,11 @@ and the pictures the web once). The list is `CARD` in `forth/Makefile`;
 everything up to date. The flash gets the new bitstream, and a kernel at `$400000`
 is made void (its header), so the card's kernel is booted. When the card boots an
 older kernel, that one installs the new kernel once and the board starts again; the
-new kernel then does the rest (`NEW-VOLUME`, its ranges, the apps). A card with a
-startup block (an app or the LCARS GUI at every reset, which takes the keys): hold
-S2 until it says `sending the kernel`. `NEW-VOLUME` writes block 0 anew: the old
+new kernel then does the rest (`NEW-VOLUME`, its ranges, the apps). When the card
+has a startup block (an app or the LCARS GUI at every reset, which takes the keys), the
+app is ended with ESC and the startup block removed (`0 STARTUP`). Invaders and Barrel
+Climb do not see an ESC from the serial port: press ESC on the board's keyboard, or run
+it again and hold S2 until the prompt `> ` is there. `NEW-VOLUME` writes block 0 anew: the old
 ranges and the startup block are gone (`1024 STARTUP` again afterwards); the other
 blocks are overwritten where the apps go, the rest stays as it was.
 

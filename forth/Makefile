@@ -49,9 +49,10 @@
 #                   it starts the board again and checks that it boots from the card.
 #                   About 5 minutes. The same brings an older board up to date (a
 #                   kernel at $400000 made void; an older kernel on the card installs
-#                   the new one, then the board starts again). A card with a startup
-#                   block: hold S2 until it says "sending the kernel". NEW-VOLUME
-#                   rewrites block 0 (the ranges, the startup block)
+#                   the new one, then the board starts again). An app the
+#                   card starts (a startup block) is ended with ESC and the startup
+#                   block removed; if ESC does not end it, hold S2 until the prompt.
+#                   NEW-VOLUME rewrites block 0 (the ranges, no startup block)
 #   make fonts PORT=COM4
 #                   the terminal; type 256 RECEIVE: ../computer/build/fonts.bin goes
 #                   onto the card (the range FONTS)

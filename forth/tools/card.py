@@ -29,8 +29,13 @@ The kernel goes onto the card only, never into the flash: a kernel at $400000 wo
 be booted before the card's (docs/boot-images.md).
 
 A card with a startup block (an app or a GUI started at every reset, which takes
-the keys): hold S2 until card.py says "sending the kernel", so the loader passes
-over the card and asks over the serial port, and COLD skips the startup block.
+the keys): card.py sends ESC until the app ends and the prompt comes, then types
+0 STARTUP: the startup block is removed for good (NEW-VOLUME leaves none either). An
+app that ESC over the serial port does not end (Invaders, Barrel Climb: they look at
+the keyboard's keys): press ESC on the board's keyboard, or run it again and hold S2
+until the prompt "> " is there: the loader passes over the card and asks for the
+kernel over the serial port, and COLD skips the startup block (it looks at S2 only
+when FORTH starts, after the kernel has come).
 
 Any error the board answers stops it, with what the board said. Needs pyserial and
 openFPGALoader on the PATH (the OSS CAD Suite: source ~/oss-cad-suite/environment).
@@ -49,6 +54,7 @@ import boot_serial                      # noqa: E402  (as_image, port_name, show
 serial = boot_serial.serial
 ASK = boot_serial.ASK                   # "send the image"
 BANNERS = (b"flo32 FORTH", b"mp32 FORTH")    # a kernel from before the rename too
+STARTUP = b"startup block "            # COLD loads one: an app starts (not S2's message)
 PROMPT = re.compile(rb"(^|\n)> $")
 
 
@@ -143,12 +149,53 @@ class Board:
         return answer
 
     def start_prompt(self):
-        try:
-            return self.wait_prompt(30)
-        except BoardError:
-            raise BoardError("FORTH started but shows no prompt: does the card start "
-                             "an app (a startup block)? Run it again and hold S2 "
-                             "until it says \"sending the kernel\"")
+        """The prompt after FORTH's banner. When the card starts an app (a startup
+        block), ESC ends it, and the startup block is removed (0 STARTUP)."""
+        end = time.time() + 120
+        said = False
+        while True:
+            try:
+                self.wait_prompt(3)
+                if STARTUP not in self.text:
+                    return
+            except BoardError:
+                pass
+            # an app that ended leaves the prompt behind its last words, not at the
+            # start of a line: "... ENTRIS shows it again> "
+            if STARTUP in self.text and self.text.endswith(b"> ") and self.answers():
+                break
+            if time.time() > end:
+                raise BoardError(
+                    "FORTH started but shows no prompt. Does the card start an app (a "
+                    "startup block) that ESC does not end? Press ESC on the board's "
+                    "keyboard, or run it again and hold S2 until the prompt \"> \" "
+                    "is there")
+            if STARTUP in self.text:
+                if not said:
+                    print("\ncard: the card starts an app: ESC to end it")
+                    said = True
+                self.port.write(b"\x1b")
+                self.port.flush()
+        self.type_line("0 STARTUP")
+        print("\ncard: the startup block is removed")
+
+    def answers(self):
+        """An empty line typed gives a prompt at the start of a line: FORTH listens. An
+        ESC still waiting there may swallow the first one, so it is tried 3 times."""
+        before = self.text
+        for _ in range(3):
+            time.sleep(1)
+            self.read()
+            self.mark()
+            self.port.write(b"\r")
+            self.port.flush()
+            try:
+                self.wait_prompt(3)
+                return True
+            except BoardError:
+                pass
+        self.text = before + self.text          # still the app: STARTUP stays known
+        return False
 
     def void_flash_kernel(self, erase_bin):
         """A kernel image in the flash at $400000 made void: its first 4 KB $FF."""
@@ -242,7 +289,7 @@ def main():
             port.write(kernel)
             port.flush()
             b.wait_for(BANNERS, 30 + len(kernel) / 4000)
-            b.wait_prompt(30)
+            b.start_prompt()
         else:
             if b"flash: loading" in b.text:
                 raise BoardError("the board booted a kernel from the flash at $400000 "
@@ -261,7 +308,7 @@ def main():
 
         step = "volume"
         b.type_line('S" %s" NEW-VOLUME' % a.volume)
-        b.type_line("VOLUME", need="BOOT")
+        b.type_line("VOLUME", need="startup 0")
         step = "install"
         b.send_image("INSTALL", kernel, need="installed from block")
         for name, block, image in items:
