@@ -351,7 +351,7 @@ SIN COS  ( a -- s ) an angle in 256ths of a turn: 0 right, 64 down,
     250 INK  62 7 AT S" on the flo32" TXT
     S" SCORE" 9 51 ROW-TXT      S" HIGH SCORE" 12 51 ROW-TXT
     S" STAGE" 15 51 ROW-TXT     S" SHIPS" 18 51 ROW-TXT
-    S" POINTS    SWARM  DIVING" 23 229 ROW-TXT
+    S" POINTS   SWARM  DIVING" 23 229 ROW-TXT
     S" BOSS       150     400" 25 120 ROW-TXT
     S" MOTH        80     160" 27 196 ROW-TXT
     S" BEE         50     100" 29 33 ROW-TXT
@@ -359,7 +359,7 @@ SIN COS  ( a -- s ) an angle in 256ths of a turn: 0 right, 64 down,
     S" KEYS" 40 229 ROW-TXT
     S" LEFT RIGHT  A D  move" 42 231 ROW-TXT
     S" SPACE UP W  fire" 43 231 ROW-TXT
-    S" MOUSE  move, button fire" 44 231 ROW-TXT
+    S" MOUSE move, click fire" 44 231 ROW-TXT
     S" P pause     M sound" 45 231 ROW-TXT
     S" ESC quit" 46 231 ROW-TXT
     SHOW-SCORE SHOW-HI SHOW-LEVEL SHOW-LIVES ;
@@ -369,7 +369,8 @@ SHOW-SCORE SHOW-HI SHOW-LEVEL SHOW-LIVES  the numbers (rows 10, 13,
          16, 19), right-justified in the columns 58 .. 77
 ADD-SCORE ( n -- ) points, the high score; a new ship at EXTRA (20000,
          then every 70000 more), with a high beep
-ROW-TXT  ( a n row ink -- ) a line of the panel from column 58
+ROW-TXT  ( a n row ink -- ) a line of the panel from column 58: at most
+         22 characters, more would go on at the left, in the field
 PANEL    the columns 56 .. 79 made text (T-COL) and blank, STAR SWARM in
          big letters (yellow), the labels, the table of points (the
          swarm and diving), the keys, the numbers
