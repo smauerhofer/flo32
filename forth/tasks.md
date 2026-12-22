@@ -5,7 +5,8 @@ task runs until it calls `PAUSE` (by itself, or inside `KEY`, `EMIT`, `MS`, `GET
 ...); then the next task that is awake runs. No timer takes the processor away from
 a task, so the tasks need no locks for the dictionary, the heap (CONS) or a
 variable: between two `PAUSE`s a task is alone. Only the interrupt handlers come in
-between, and they touch only their queues and the globals.
+between, and they touch only their queues, the globals and, to wake a task, its
+`STATUS` (timer 0 also its count for `MS`).
 
 The layout of a task (its user area, its buffers, its stacks) is in `memory.md`, the
 offsets in `memmap.inc`.
@@ -22,6 +23,25 @@ r31 (UP) is the running task. `PAUSE` goes round the ring from it to the next on
 that is awake. If it gets round to where it started and no task is awake, it waits
 for an interrupt (`WAIT`): an interrupt is the only thing that can wake a task then.
 So an idle machine does not spin.
+
+If the task that calls `PAUSE` is awake itself and no other is, `PAUSE` comes straight
+back to it: it does not wait.
+
+## MS: asleep until the timer
+
+`n MS` puts the running task to sleep for n milliseconds. It writes n into the task's
+`U_MS` (UP + 44), sets `STATUS` to 0 and calls `PAUSE`. Timer 0's handler (vector 19,
+every millisecond) goes round the ring, counts every `U_MS` that is not 0 down by one,
+and sets `STATUS` to 1 when it reaches 0. With no other task awake `PAUSE` gets to its
+`WAIT`, so the processor stands still between the interrupts.
+
+- `MS` sets `STATUS` to 0 first and looks at `U_MS` after that: a wake-up between the
+  two is not lost. Woken too early (`WAKE`, a key's interrupt) it goes back to sleep.
+- `task SLEEP` ends a wait in `MS` (`U_MS` 0), so the timer does not wake the task;
+  after `WAKE` it goes on behind the `MS`. `ACTIVATE`, `HALT` and `BUILD` clear it too.
+- n <= 0 is only a `PAUSE`. The first millisecond is a part of one (the timer runs on
+  by itself), as before.
+- `.TASKS` shows a task in `MS` as asleep.
 
 ## What PAUSE saves
 
@@ -149,14 +169,15 @@ queue): it never switches tasks itself.
 | `PAUSE` | ( -- ) | the next task that is awake runs |
 | `STOP` | ( -- ) | the running task goes to sleep, then `PAUSE` |
 | `WAKE` | ( task -- ) | `STATUS` 1 |
-| `SLEEP` | ( task -- ) | `STATUS` 0 |
+| `SLEEP` | ( task -- ) | `STATUS` 0, until `WAKE` (a wait in `MS` is over then) |
+| `MS` | ( n -- ) | the running task sleeps n milliseconds (COMPUTER) |
 | `HALT` | ( task -- ) | it stops for good: `ACTIVATE` with `STOP` as its code |
 | `KILL` | ( task -- ) | out of the ring, its area and its Lisp stack (`'LSTACK`) `FREE`d: gone (not OPERATOR, not the running task); its waits in `KEY` / `EMIT` and its facilities are let go |
 | `GET` | ( facility -- ) | owns the facility: at once when it is free (or its own), else it waits with `PAUSE` |
 | `RELEASE` | ( facility -- ) | frees it, if this task owns it |
 | `HIS` | ( task user -- addr ) | that task's copy of a user variable: `TIMER BASE HIS @` |
 | `.TASKS` | ( -- ) | the ring: each task's name and whether it is awake |
-| `USER` | ( "name" -- ) | a new user variable: the next free cell of every user area (from `U_FREE`, up to 86) |
+| `USER` | ( "name" -- ) | a new user variable: the next free cell of every user area (from `U_FREE`, up to 84) |
 
 The facilities are `SCREEN`, `SERIAL` and `KEYS` (globals at SYSTEM + `3C`, `40`,
 `44`): a background task that prints does `SCREEN GET ... SCREEN RELEASE`, so its
@@ -181,12 +202,12 @@ An example:
     : TICKER  TIMER ACTIVATE  BEGIN  1000 MS  1 TICKS +!  AGAIN ;
     TICKER                      // a tick every second, while OPERATOR goes on
     TICKS ?                     // 3 (a few seconds later)
-    .TASKS                      //   TIMER           awake
+    .TASKS                      //   TIMER           asleep
                                 // * OPERATOR        awake
     TIMER BASE HIS @ .          // 10: TIMER's BASE
     TIMER HALT
 
-`MS` PAUSEs, so OPERATOR goes on typing while TIMER waits. A task that prints:
+`MS` lets TIMER sleep, so OPERATOR goes on typing meanwhile. A task that prints:
 
     : DOTS  TIMER ACTIVATE  BEGIN  1000 MS  SCREEN GET  [CHAR] . EMIT
             SCREEN RELEASE  AGAIN ;
@@ -215,7 +236,4 @@ variables above; the task areas come from the FORTH heap (`ALLOCATE`). A `TERMIN
 - a second terminal: the serial port and the keyboard as two terminal tasks, each
   with its own `'KEY` and `'EMIT` (the user area has them already). Today both go
   through the one input queue, to whichever task waits in `KEY`.
-- `MS` sleeping: timer 0 (vector 19) now counts `MILLIS` every millisecond and `MS`
-  waits on it with `PAUSE` (the task stays awake and polls). Next: the handler wakes
-  the tasks whose time is up, so a waiting task really sleeps. Timer 1 (vector 28) is
-  polled by `T1?` today; later the slow things (the cursor's blink, time-outs).
+- Timer 1 (vector 28) is polled by `T1?` today; later the slow things (the cursor's blink, time-outs).

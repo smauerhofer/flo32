@@ -139,7 +139,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `BLOCK-TYPE@` | `( u -- n )` | F | the type of block u (-1: not a source block) |
 | `BLOCKS` | `( -- u )` |  | The number of FORTH blocks (4 KB) on the card. |
 | `BUFFER` | `( u -- addr )` |  | A buffer for block u, not read. |
-| `BUILD` | `( task -- )` | F | its user area again: asleep, the stacks empty with their limits (from S0 and R0: a parameter stack of 1 KB, a return stack of 1 KB), BASE 10, HLD, no CATCH, no Lisp stack (one from the FORTH heap FREEd: 'LSTACK); the search order, 'KEY and 'EMIT as OPERATOR's |
+| `BUILD` | `( task -- )` | F | its user area again: asleep, the stacks empty with their limits (from S0 and R0: a parameter stack of 1 KB, a return stack of 1 KB), BASE 10, HLD, no CATCH, no wait in MS, no Lisp stack (one from the FORTH heap FREEd: 'LSTACK); the search order, 'KEY and 'EMIT as OPERATOR's |
 | `C!` | `( c a -- )` |  | Store a byte. |
 | `C,` | `( c -- )` |  | Store a byte at HERE and advance HERE. |
 | `C-UPPER` | `( c -- c' )` | F | a small letter as a capital, any other character as it is |
@@ -330,7 +330,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `SHADOW` | `( u -- )` |  | Block u documents block SCR (0: none). |
 | `SHOW` | `( "path" -- )` | F | a picture of the flo32's own format (image, PIX: 1,024 bytes of PALETTE, then width x height pixels, a byte each; SET-SIZE) from the top left corner, cut at 640 x 480; it shows where the screen shows graphics (GRAPHIC) |
 | `SIGN` | `( n -- )` |  | Add a '-' if n is negative. |
-| `SLEEP` | `( task -- )` |  | Put a task to sleep. |
+| `SLEEP` | `( task -- )` |  | Put a task to sleep, until WAKE; a wait in MS is over then. |
 | `SM/REM` | `( d n -- rem quot )` |  | Signed divide, symmetric (rounded toward 0). |
 | `SOURCE` | `( -- a n )` |  | The current input: address and length. |
 | `SOURCE-BLOCK?` | `( a -- f )` | F | the block (its buffer a) is a source block |
@@ -372,7 +372,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `UNUSED` | `( -- u )` |  | Bytes left in the dictionary. |
 | `UP@` | `( -- task )` |  | The running task: its UP, the address of its user area + $80 (tasks.md). |
 | `UPDATE` | `( -- )` |  | Mark the last BLOCK / BUFFER as changed. |
-| `USER` | `( "name" -- )` | F | a new user variable: the next free cell of every task's user area (up to 85 of them; ABORT" when it is full) |
+| `USER` | `( "name" -- )` | F | a new user variable: the next free cell of every task's user area (up to 84 of them; ABORT" when it is full) |
 | `VALUE` | `( x "name" -- )` | F | name gives x; x TO name changes it |
 | `VARIABLE` | `( "name" -- )` |  | Make a variable (one cell, inlined when used). |
 | `VOCABULARY` | `( "name" -- )` | F | a vocabulary: name puts its word list in place of the first of the search order |
@@ -838,7 +838,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `LAYER-ALL` | `( n -- )` |  | Give every block the LAYER n (0 .. 3, see LAYER); the characters stay. |
 | `LAYER-XY` | `( n col row -- )` |  | Give one 8x8 block the LAYER n (0 .. 3, see LAYER); its character stays. |
 | `LOUDNESS` | `( -- a )` | F | the height of TONE's square wave: 0 .. 32767 (8000 at COLD) |
-| `MILLIS` | `( -- a )` |  | Variable: the milliseconds since COLD, counted by timer 0's interrupt (vector 19); MS waits on it. |
+| `MILLIS` | `( -- a )` |  | Variable: the milliseconds since COLD, counted by timer 0's interrupt (vector 19). |
 | `MONO` | `( -- )` | F | the queue and the sample memory take mono samples, each for left and right: as at COLD |
 | `MOUSE-ARROW` | `( p -- )` | F | an arrow into pattern p: white with a black edge, its tip at column 0, row 0 (the hot spot 0 0) |
 | `MOUSE-BUTTON?` | `( n -- f )` | F | button n (0 left, 1 right, 2 middle) is held down now |
@@ -859,7 +859,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `MOUSE-XY!` | `( x y -- )` | F | put the pointer at x y (kept on the screen by the next move) |
 | `MOUSE-Y` | `( column, row )` | F |  |
 | `MOUSE@` | `( -- x y buttons )` | F | where the pointer is, and the buttons held now (bit 0 left, 1 right, 2 middle) |
-| `MS` | `( u -- )` | F | wait u milliseconds (MILLIS); the other tasks run meanwhile |
+| `MS` | `( n -- )` | F | the task sleeps n milliseconds (timer 0 wakes it); the other tasks run meanwhile, and with none awake the processor WAITs. n <= 0: only a PAUSE |
 | `NOTE` | `( hz ms -- )` | F | TONE, and wait until it has sounded (a tune: NOTE after NOTE; hz 0 a rest) |
 | `NOW` | `( -- secs )` | F | the seconds since 2020-01-01, a time stamp (.STAMP shows it): read again when midnight came between |
 | `P!` | `( x y colour -- )` |  | Set a pixel (x 0..639, y 0..479; outside: nothing). |

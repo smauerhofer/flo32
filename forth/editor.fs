@@ -187,16 +187,22 @@ $FFFFC400 CONSTANT PALETTE
 $FFFF2000 CONSTANT SAMPLE-RAM
 
 // ================================================================ the timers
-// Timer 0 interrupts every millisecond and counts MILLIS (the kernel's handler,
-// vector 19). Timer 1 is the program's: T1-START starts it, T1? asks whether its
+// Timer 0 interrupts every millisecond (the kernel's handler, vector 19): it counts
+// MILLIS and wakes the tasks whose MS has ended. Timer 1 is the program's: T1-START starts it, T1? asks whether its
 // period has passed (polled, no interrupt). CYCLES is the board's tick counter.
 
 // CPU-HZ ( -- u ) the processor's ticks a second (the timers' FREQ: 42,000,000)
 : CPU-HZ ( -- u )  TIMER-IO 32 + @ ;
 // CYCLES ( -- u ) the processor's ticks so far (the board's TICKS; round at 2^32: 102 s)
 : CYCLES ( -- u )  BOARD-IO 8 + @ ;
-// MS ( u -- ) wait u milliseconds (MILLIS); the other tasks run meanwhile
-: MS ( u -- )  MILLIS @ +  BEGIN PAUSE  MILLIS @ OVER - 0>= UNTIL  DROP ;
+// MS ( n -- ) the task sleeps n milliseconds (timer 0 wakes it); the other tasks run
+// meanwhile, and with none awake the processor WAITs. n <= 0: only a PAUSE
+: MS ( n -- )
+    0 MAX UP@ 44 + !  PAUSE               // U_MS: timer 0 counts it down
+    // asleep first, then the look: a wake-up in between is not lost. Woken too early
+    // (WAKE, a key's interrupt) it sleeps on
+    BEGIN  0 UP@ 128 - !  UP@ 44 + @ WHILE PAUSE REPEAT
+    1 UP@ 128 - ! ;                       // STATUS: awake
 // T1-START ( us -- ) timer 1: a period of us microseconds (1 .. 50,000,000), from now
 // on and again and again; T1? tells when one has passed
 : T1-START ( us -- )
@@ -1219,9 +1225,9 @@ $771A80 CONSTANT OPERATOR
 // HIS ( task user -- a ) that task's copy of a user variable: TIMER BASE HIS @
 : HIS ( task user -- a )  UP@ - + ;
 // #USER ( -- a ) Variable: the next free offset from UP in the user area (USER)
-VARIABLE #USER  44 #USER !
+VARIABLE #USER  48 #USER !
 // USER ( "name" -- ) a new user variable: the next free cell of every task's user area
-// (up to 85 of them; ABORT" when it is full)
+// (up to 84 of them; ABORT" when it is full)
 : USER ( "name" -- )
     #USER @ 380 > ABORT" the user area is full"  #USER @ (USER)  4 #USER +! ;
 // U! ( x task off -- ) x into the cell at UP + off of the task
@@ -1230,10 +1236,10 @@ VARIABLE #USER  44 #USER !
 : (HALTED) ( -- )  BEGIN STOP AGAIN ;
 // BUILD ( task -- ) its user area again: asleep, the stacks empty with their limits
 // (from S0 and R0: a parameter stack of 1 KB, a return stack of 1 KB), BASE 10, HLD,
-// no CATCH, no Lisp stack (one from the FORTH heap FREEd: 'LSTACK); the search order,
+// no CATCH, no wait in MS, no Lisp stack (one from the FORTH heap FREEd: 'LSTACK); the search order,
 // 'KEY and 'EMIT as OPERATOR's
 : BUILD ( task -- )
-    >R  0 R@ -128 U!  0 R@ -112 U!  10 R@ -84 U!  0 R@ -80 U!  0 R@ -32 U!
+    >R  0 R@ 44 U!  0 R@ -128 U!  0 R@ -112 U!  10 R@ -84 U!  0 R@ -80 U!  0 R@ -32 U!
     R@ -92 + @  DUP R@ -120 U!  DUP 1+ R@ -104 U!  1023 - R@ -108 U!
     R@ -88 + @  DUP R@ -116 U!  DUP 1+ R@ -96 U!  767 - R@ -100 U!
     R@ -44 + @ R@ -48 U!                  // HLD: at 'HOLD
@@ -1269,7 +1275,7 @@ VARIABLE #USER  44 #USER !
     DUP -88 + @  0 OVER !  ['] (HALTED) OVER 4 - !  ROT OVER 8 - !
     12 - OVER -116 U!                      // R: the code, then (HALTED)
     DUP -92 + @  0 OVER !  0 OVER 4 - !  8 - OVER -120 U!   // T, S
-    0 OVER -112 U!  0 OVER -32 U!  WAKE ;
+    0 OVER -112 U!  0 OVER -32 U!  0 OVER 44 U!  WAKE ;   // FP, HANDLER, U_MS
 // HALT ( task -- ) the task stops for good: its code becomes (HALTED), at its next turn
 : HALT ( task -- )  ACTIVATE (HALTED) ;
 // (UNHOOK) ( task a -- task ) the cell at a, when it names the task, 0

@@ -436,8 +436,8 @@ then), `.TIME` shows it as hh:mm:ss. Another vertical sync rate:
 `50 VSYNC-RATE !`.
 
 **The timers.** Timer 0 interrupts every millisecond (vector 19): `MILLIS` counts the
-milliseconds since COLD, `MS` ( u -- ) waits u of them (with `PAUSE`, so other tasks
-run). `CPU-HZ` is the processor's clock (42,000,000), `CYCLES` its ticks so far.
+milliseconds since COLD, `MS` ( n -- ) puts the task to sleep for n of them: the other
+tasks run, and with none awake the processor `WAIT`s for an interrupt (`tasks.md`). `CPU-HZ` is the processor's clock (42,000,000), `CYCLES` its ticks so far.
 Timer 1 is free for a program, polled: `T1-START` ( us -- ) a period, `T1?` whether
 one has passed since it last asked, `T1-WAIT` waits for the next one (a loop that
 runs at a steady rate), `T1-STOP`.
@@ -716,8 +716,7 @@ spot; `MOUSE-HIDE`, `MOUSE-SHOW`, `MOUSE-OFF`.
 
 ## Not yet
 
-- a second terminal (a `TERMINAL` with its own `'KEY` / `'EMIT`, its own dictionary);
-  `MS` sleeping on the timers (`tasks.md`)
+- a second terminal (a `TERMINAL` with its own `'KEY` / `'EMIT`, its own dictionary)
 - the card's waits (a write can take up to a second) do not `PAUSE` yet
 - other keyboard layouts (the table `kbd_table` at the end of `forth.s`)
 - directories: renaming, moving an entry, `PLAY` through the sample banks (no gaps),

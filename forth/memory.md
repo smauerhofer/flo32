@@ -116,7 +116,7 @@ in one set. The globals stay where they were (apps use their addresses).
 | `001C` | -100 | `ROW` | the cursor: row (0 .. 59) |
 | `0020` | -96 | `COLOURS` | the text cell's upper bytes: font (bit 15 `$8000`: blinking), paper, ink |
 | `0024` | -92 | `FRAMES`, `JIFFIES` | counted by the frame interrupt (vector 17), one a vertical sync |
-| `0028` | -88 | `MILLIS` | the milliseconds since COLD, counted by timer 0 (vector 19); `MS` waits on it |
+| `0028` | -88 | `MILLIS` | the milliseconds since COLD, counted by timer 0 (vector 19) |
 | `002C` | -84 | `FORTH-HEAP` | the FORTH heap's start, the dictionary's end (`DICT-LIMIT!`) |
 | `0030` | -80 | `DICT-END` | the end of the dictionary |
 | `0034` | -76 | `BOOTED` | where the image came from (1 flash, 2 card, 3 serial) |
@@ -268,7 +268,8 @@ back.
 | `9C - A0` | 28 .. 32 | (limits) | the task's LSPL, LSPH (PAUSE saves and loads them) |
 | `A4` | 36 | `L0` | the end of the task's Lisp stack (0: none; Scheme's `L-STACK`, its GC) |
 | `A8` | 40 | `'LSTACK` | the Lisp stack's memory when it came from the FORTH heap (Scheme's `LISP-STACK`), else 0: `KILL` and `BUILD` FREE it |
-| `AC - 1FF` | 44 .. | | `USER` variables (`USER` allots them; up to `FF` in reach of one `LDR3`) |
+| `AC` | 44 | (MS) | the milliseconds the task still sleeps in `MS`, counted down by timer 0, which wakes it at 0 (0: no wait) |
+| `B0 - 1FF` | 48 .. | | `USER` variables (`USER` allots them; up to `FF` in reach of one `LDR3`) |
 
 ## The stacks
 

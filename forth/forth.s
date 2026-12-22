@@ -419,7 +419,9 @@ mouse_frame:
 @ret:   RET
 
 ; ---------------------------------------------------------------- 22: timer 0
-; Every millisecond (COLD: T0PERIOD = FREQ / 1000): MILLIS + 1, for MS. Then the
+; Every millisecond (COLD: T0PERIOD = FREQ / 1000): MILLIS + 1. Then the tasks asleep
+; in MS: round the ring from the running task (r31 is always a task of the ring, in
+; PAUSE's scan too), each U_MS that is not 0 counts down, and at 0 its task wakes. Then the
 ; keyboard's auto-repeat: while a key is held (D_RKEY, set by irq_kbd), D_RCNT counts
 ; down; at the end the key is pressed once more (kbd_repeat) and D_RCNT starts again
 ; from KEY-RATE.
@@ -430,6 +432,18 @@ irq_timer0:
         LDR3    r24, r30, G_TICKS       ; MILLIS + 1
         INCR    r24
         STR3    r24, r30, G_TICKS
+        MOV2    r25, r31                ; the tasks in MS
+@task:  LDR3    r24, r25, U_MS
+        CMPI2   r24, 0
+        B       EQ, @next
+        ADDI2   r24, -1
+        STR3    r24, r25, U_MS          ; (no flags)
+        B       NE, @next
+        MOVI2   r24, 1                  ; its time is up: awake
+        STR3    r24, r25, U_STATUS
+@next:  LDR3    r25, r25, U_LINK
+        CMP2    r25, r31
+        B       NE, @task
         LDR3    r24, r30, G_DRV         ; a key held down?
         LDR3    r25, r24, D_RKEY
         CMPI2   r25, 0
@@ -4209,7 +4223,8 @@ cmove_down:
         DROP
         RET
         HEAD    w_sleep, w_wake, "SLEEP", 5, 0, 0
-        MOVI2   r0, 0
+        MOVI2   r0, 0                   ; ( task -- ), until WAKE: the timer must not
+        STR3    r0, T, U_MS             ; wake it, so a wait in MS is over then
         STR3    r0, T, U_STATUS
         DROP
         RET

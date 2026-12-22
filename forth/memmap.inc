@@ -332,7 +332,9 @@ U_LSPH      = $A0 - $80         ;   a program sets the registers, L-STACK in Sch
 U_L0        = $A4 - $80         ; the Lisp stack's empty end (0: the task has none)
 U_LSTACK    = $A8 - $80         ; the Lisp stack's memory from ALLOCATE (LISP-STACK; 0:
                                 ; none, or not from the heap): KILL FREEs it
-U_FREE      = $AC - $80         ; from here: USER variables (USER allots them)
+U_MS        = $AC - $80         ; MS: the milliseconds the task still sleeps (0: no
+                                ; wait). Timer 0 counts it down and WAKEs the task at 0
+U_FREE      = $B0 - $80         ; from here: USER variables (USER allots them)
 
 ; ---------------------------------------------------------------- the header cell
 ; at xt - 4 (dictionary.md): LEN 31..27, INL 26..23, LINK 22..4, FLAGS 3..0
