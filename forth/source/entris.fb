@@ -94,7 +94,7 @@ RND      ( n -- u ) a random number 0 .. n-1 (a linear congruential
 
 @block title="Entris: colours" type=part
 // the brand's colours: palette 16 .. 47 navy, 48 .. 79 silver, each
-// dark to light (+ 0 .. 31), 80 .. 140 below; RESTORE: as before
+// dark to light (+ 0 .. 31), 80 .. 146 below; RESTORE: as before
 16 CONSTANT NAVY       48 CONSTANT SILVER
 $F0 CONSTANT WHITE    $CA CONSTANT SKY      $B3 CONSTANT GOLD
 $93 CONSTANT OCHRE    $A1 CONSTANT RED      140 CONSTANT GREEN
@@ -109,7 +109,7 @@ CREATE RGBS 256 CELLS ALLOT        // the palette as the show has it
 : SILVER-I ( i -- x )
     >R  40 240 R@ MIX  46 243 R@ MIX  56 248 R> MIX  RGB ;
 
-: RESTORE ( -- )  16 141 PAL-START ;      // the show's entries again
+: RESTORE ( -- )  16 147 PAL-START ;      // the show's entries again
 : DEFAULTS ( -- )   // RGBS: the palette as the computer starts it
     256 0 DO I START-COLOUR I MIRROR LOOP ;
 // the colours of the letters' smooth edges: steps from a ground to a
@@ -128,22 +128,26 @@ CREATE LETTERS  WHITE , SKY , GOLD ,
     80 RN !  3 0 DO 4 0 DO
         NAVY 2 + I 9 * +  LETTERS J CELLS + @  EDGE
     LOOP LOOP ;
+CREATE FLESH  $A8C8F0 , $7CA0D8 , $1C2C48 , $1E4A94 , $4C4CC0 ,
+    $44248C ,                    // 141 .. 146: the portraits
 : BRAND ( -- )   // the two ramps into the palette (and RGBS)
     DEFAULTS
     32 0 DO
         I NAVY-I NAVY I + COLOUR!  I SILVER-I SILVER I + COLOUR!
-    LOOP  $00B200 GREEN COLOUR!  EDGES ;
+    LOOP  $00B200 GREEN COLOUR!  EDGES
+    6 0 DO FLESH I CELLS + @  141 I + COLOUR! LOOP ;
 @shadow
 The palette (../display/tools/make_palette.py): colour $VH has the
 brightness V and the hue H (0 grey); an entry is $AABBGGRR (red in the
 low byte, the alpha in the high one: PAL! makes it 255, solid).
 
-The show borrows the entries 16 .. 140: 16 .. 79 for its own two
+The show borrows the entries 16 .. 146: 16 .. 79 for its own two
 ramps of 32 colours, the brand's navy blue and a brushed silver:
 NAVY + 0 .. 31     #040C1E .. #2860B4, dark to light
 SILVER + 0 .. 31   #282E38 .. #F0F3F8
 80 .. 139 the letters' edges (EDGES): 5 steps from each of four navies
-to WHITE SKY GOLD;  140 GREEN
+to WHITE SKY GOLD;  140 GREEN;  141 .. 146 FLESH, the portraits' skin,
+its shade, two browns for the hair, lips and the jacket
 and at the end puts the start's colours back (RESTORE).
 WHITE SKY GOLD OCHRE RED  the palette's, for the rest
 
@@ -158,7 +162,7 @@ EDGE     ( ground letter -- ) the 5 colours between two others into
          PART-I ( i shift -- v ) a part of it
 EDGES    ( -- ) all of them: the start's palette has no soft colours
          between the grounds and the letters
-RESTORE  ( -- ) the entries 16 .. 140 as the computer starts them
+RESTORE  ( -- ) the entries 16 .. 146 as the computer starts them
 DEFAULTS ( -- ) RGBS as make_palette.py has the palette
 BRAND    ( -- ) RGBS, and both ramps into the palette and RGBS
 
@@ -924,18 +928,81 @@ FLOW     ( -- ) 6 seconds of payments: gold packets to the right over
 S-PAY    slide 9: EntriX Payment Services is live (10/2026): the
          customer bank, EntriX, the payment traffic; about 6 seconds
 
+@block title="Entris: portraits" type=part
+// two portraits, a man and a woman, from ellipses and slabs
+141 CONSTANT SKIN    142 CONSTANT SHADE   143 CONSTANT BROWN
+144 CONSTANT AUBURN  145 CONSTANT LIPS    146 CONSTANT WINE
+VARIABLE PX   VARIABLE PC                 // the middle, the colour
+VARIABLE ERX  VARIABLE ERY  VARIABLE EX  VARIABLE EY
+: HL ( x0 x1 y -- )   // a line from PX + x0 to PX + x1, to y 318
+    DUP 318 > IF DROP 2DROP EXIT THEN
+    >R PX @ + SWAP PX @ + SWAP R> PC @ P-HLINE ;
+: ELL ( x y rx ry c -- )   // a filled ellipse
+    PC ! ERY ! ERX ! EY ! EX !
+    ERY @ 1+ ERY @ NEGATE DO
+        ERX @ BEGIN DUP ERY @ * DUP *  I ERX @ * DUP * +
+            ERX @ ERY @ * DUP * > WHILE 1- REPEAT          ( half )
+        EX @ OVER -  EX @ ROT +  EY @ I +  HL
+    LOOP ;
+: 2ELL ( x y rx ry c -- )   // the same twice, at -x and x
+    PC ! >R >R  2DUP R> R> PC @  2 PICK 2 PICK 2>R  ELL
+    SWAP NEGATE SWAP 2R> PC @ ELL ;
+VARIABLE Y0'  VARIABLE Y1'  VARIABLE H0  VARIABLE H1  VARIABLE XM
+: SLAB ( x h0 y0 h1 y1 c -- )   // round x, half as wide as h0 at y0,
+    PC ! Y1' ! H1 ! Y0' ! H0 ! XM !               // h1 at y1
+    Y1' @ 1+ Y0' @ DO
+        H1 @ H0 @ -  I Y0' @ - *  Y1' @ Y0' @ - /  H0 @ +  ( half )
+        XM @ OVER -  XM @ ROT +  I HL
+    LOOP ;
+: FACE ( -- )   // eyes, nose
+    11 181 5 3 WHITE 2ELL  11 181 2 2 NAVY 2ELL
+    0 1 184 3 195 SHADE SLAB ;
+@shadow
+PX       the middle of the person drawn (x); PC the colour in use
+HL       ( x0 x1 y -- ) a line, x counted from PX; below 318 (the
+         panel's inside) nothing
+ELL      ( x y rx ry c -- ) an ellipse round x y, rx wide and ry high
+         to each side: for each line the largest half width with
+         (half ry)^2 + (dy rx)^2 <= (rx ry)^2
+2ELL     ( x y rx ry c -- ) two of them, left and right of the middle
+SLAB     ( x h0 y0 h1 y1 c -- ) the area between the lines y0 and y1,
+         its half width going from h0 to h1
+FACE     ( -- ) the eyes and the nose, the same for both
+
+SKIN SHADE BROWN AUBURN LIPS WINE  the palette's entries 141 .. 146,
+         set by BRAND
+
 @block title="Entris: people" type=part
 // slide 10: the people of Entris
-: PERSON ( x c -- )   // a person: a head and shoulders
-    2DUP 172 SWAP 24 SWAP DISC
-    OVER 250 46 3 PICK DISC
-    DROP 46 - 290 94 32 NAVY 20 + G-RECT ;
+: MAN ( x -- )   // short brown hair, a dark suit, a tie
+    PX !
+    0 284 68 54 NAVY 3 + ELL  0 68 284 66 318 NAVY 3 + SLAB  // suit
+    0 12 206 15 238 SHADE SLAB                    // the neck
+    0 22 228 1 300 WHITE SLAB  0 14 226 3 242 SHADE SLAB   // shirt
+    0 5 241 3 249 GOLD SLAB  0 3 249 7 284 GOLD SLAB       // tie
+    0 7 284 0 295 GOLD SLAB
+    0 165 32 29 BROWN ELL                         // the hair
+    30 184 5 8 SHADE 2ELL                         // the ears
+    0 183 29 36 SKIN ELL
+    -5 20 145 20 156 BROWN SLAB  -10 17 156 9 161 BROWN SLAB
+    FACE  11 6 171 5 173 BROWN SLAB  -11 6 171 5 173 BROWN SLAB
+    0 202 10 6 LIPS ELL  0 198 13 6 SKIN ELL ;    // a smile
+: WOMAN ( x -- )   // long auburn hair, a wine red jacket
+    PX !
+    0 180 38 43 AUBURN ELL  0 38 180 43 248 AUBURN SLAB
+    0 248 43 13 AUBURN ELL
+    0 288 58 52 WINE ELL  0 58 288 57 318 WINE SLAB  // the jacket
+    0 9 206 12 238 SHADE SLAB                     // the neck
+    0 19 236 1 296 WHITE SLAB  0 15 234 1 266 SKIN SLAB
+    0 184 26 33 SKIN ELL
+    -13 155 17 11 AUBURN ELL  13 154 17 10 AUBURN ELL  // the parting
+    FACE  11 5 172 4 173 AUBURN SLAB  -11 5 172 4 173 AUBURN SLAB
+    0 202 9 7 LIPS ELL  0 197 12 6 SKIN ELL       // a smile
+    27 197 2 3 GOLD 2ELL ;                        // earrings
 : S-PEOPLE ( -- )
     S" Menschen bei Entris" FRAME
     40 110 340 210 PANEL
-    110 SKY PERSON  20 WAIT  210 GOLD PERSON  20 WAIT
-    310 SILVER 24 + PERSON
-    40 110 340 210 SKY P-RECT
+    130 MAN  20 WAIT  290 WOMAN  20 WAIT
     S" 95 %" 400 120 6 GOLD BIG
     S" unsere Mitarbeiter sagen:" 400 186 WHITE SAY
     S" Entris ist ein grossartiger" 400 202 WHITE SAY
@@ -949,12 +1016,12 @@ S" «Wir dürfen Bestehendes hinterfragen und neue Wege ausprobieren.»"
     S" 75 Mitarbeiter in Gümligen und Zürich" 398 SKY CSAY
     480 WAIT ;
 @shadow
-PERSON   ( x c -- ) a person at x in the colour c: a head (a disc of
-         radius 24 at y 172), the shoulders (a disc of radius 46 at
-         y 250, cut off at y 290 in the panel's colour)
-S-PEOPLE slide 10: three persons in a panel (the outline drawn again
-         after the cuts), 95 % of the employees call Entris a great
-         place to work (Great Place to Work, 2025), a quote of an
+MAN      ( x -- ) a man round x: the parts from the back to the front
+         (neck, suit, shirt, tie, hair, ears, face, brows, mouth)
+WOMAN    ( x -- ) a woman round x, the same way
+S-PEOPLE slide 10: a man and a woman in a panel; 95 % of the
+         employees call Entris a great place to work
+         (Great Place to Work, 2025), a quote of an
          employee from entris.ch, the 75 employees and the two
          offices; 8 seconds
 
