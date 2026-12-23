@@ -37,8 +37,9 @@ an operand.
 So an instruction may be cut off by the boundary when its missing bytes are 0; any other one that
 does not fit must be padded to the next line (SKIP). (Before 2026-12-23 the next
 instruction was always at PC + length, so the missing bytes had to be in the next line as
-0s. Code that never crosses a line, all that the assemblers and the FORTH compiler
-make, runs the same under both rules.)
+0s. Code that never crosses a line runs the same under both rules.) flo32as, the FORTH
+compiler and the ASSEMBLER vocabulary do both by themselves, for every instruction: they
+look only at its bytes past the boundary, not at which instruction it is.
 
 A register is selected with 6 bits: bit 5 = 0 for r0 .. r31 (bits 4..0), 1 for a
 special register (bits 1..0: 00 = T, 01 = S, 10 = R, 11 = L). The special registers
@@ -831,7 +832,7 @@ costs 2 ticks, but no memory access.
 
 Byte 1 is all condition and target (no opx bits), as in the LITs. A CJMPL at offset
 15 has its byte 1 cut off, which reads as 0 (EQ, offset 0): the
-assembler must not put one there.
+assembler puts only that one there.
 
 ### Assembler syntax of the branches
 
@@ -1527,8 +1528,8 @@ With LIT24 before it, it loads a 32-bit constant in 6 bytes: LIT24 the low 24 bi
     LITH  $12        ... x a  S=b  T=$12345678
 
 The assembler's `LIT` does this by itself for a constant that does not fit in 24 bits
-(signed): `LIT $CAFEBABE` is `C0 BE BA FE 45 CA`. It keeps the 6 bytes in one line (it
-pads to the next line first if they would cross its end).
+(signed): `LIT $CAFEBABE` is `C0 BE BA FE 45 CA`. They are two
+instructions: each keeps the line rule by itself.
 
 | stage           | what LITH does |
 |-----------------|----------------|
@@ -2130,7 +2131,8 @@ Two uses in programs:
    The code after the SKIP must end its line itself (with a jump, a RET, or by running
    into the end of the line: fetch goes on at the start of the next line).
 
-It is also the padding of the line rule: where an instruction would cross the end of a line,
+It is also the padding of the line rule: where an instruction would cross the end of a line
+with bytes that are not all 0,
 the assemblers (flo32as, the FORTH compiler, the ASSEMBLER vocabulary) put a SKIP in front
 of it, the rest of the line 0. Padding with NOPs costs a tick per byte (up to 15); a SKIP
 costs 1, however long the padding. Nothing changes: no register, no flag, no stack. A
@@ -2417,7 +2419,7 @@ No flags change (a loop does not disturb a compare made in its body).
   (`{PC of the UNEXT [31:4], byte 1 bits 3..0}`, as CJMPL). The body is in fetch's
   instruction buffer: the loop never makes fetch read memory. Byte 1 bits 7..4 must
   be 0 (otherwise the instruction does nothing). At offset 15 its byte 1 is cut off
-  (read as 0): the assembler must not put one there.
+  (read as 0): the assembler puts only an UNEXT to offset 0 there.
 - **NEXT2**, **NEXT3**: the counter is any register of the register file (r0 ..
   r31, T, S, R, L; with another one the instruction does nothing), the target the
   next instruction + a signed offset: 8 bits (-128 .. +127) for NEXT2, 16 bits

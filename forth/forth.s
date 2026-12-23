@@ -2343,15 +2343,68 @@ empty_bufs:
 ; Leaf routines on HERE (U_DP); they keep what they are given in r6 .. r12 unless
 ; said otherwise.
 
-; c_room: makes room for an instruction of r1 bytes in the line: if it would cross the
-; end of the line, a SKIP ($3C) and 0s up to the line's end first (the line rule; fetch
-; goes on at the next line, 1 tick). r0 = HERE after. Uses r2, r3.
-c_room: LDR3    r0, r31, U_DP
+; c_ins: lays down one instruction, whichever it is. Its 4-byte buffer is r4, the first byte
+; (the opcode) in bits 7..0; bits 7..6 give its length, what is above it does not matter.
+; When it would cross the end of the 16-byte line (the line rule, ../cpu/isa.md):
+;   - its bytes past the end are all 0: they are left out. Fetch reads them as 0 and
+;     goes on at the start of the next line;
+;   - else a SKIP ($3C) and 0s up to the line's end first.
+; r0 = HERE after. Uses r1 .. r4.
+c_ins:  CALL    c_fit
+        CMPI2   r1, 0
+        B       NE, @put
+        CALL    c_line
+        CALL    c_fit                   ; at the start of a line: all of it
+@put:   MOVI2   r2, 8
+@l:     STRB    r4, r0
+        INCR    r0
+        LSR2    r4, r2
+        DECR    r1
+        B       NE, @l
+        STR3    r0, r31, U_DP
+        RET
+
+; c_fit: r1 = how many bytes of the instruction r4 go to HERE: its length, or fewer (up
+; to the end of the line, the others are 0), or 0: it does not fit there. r4 = its
+; bytes, 0s above them; r0 = HERE. Uses r2, r3.
+c_fit:  LDR3    r0, r31, U_DP
+        MOVI2   r2, 6
+        LSR3    r1, r4, r2
+        MOVI2   r2, 3
+        AND2    r1, r2                  ; its length - 1
+        SUB3    r3, r2, r1
+        LSL2    r3, r2                  ; 8 * (4 - its length): the bits above it
+        LSL2    r4, r3
+        LSR2    r4, r3
+        INCR    r1
         MOVI2   r2, 15
-        AND3    r2, r0, r2
-        ADD2    r2, r1
-        CMPI2   r2, 16
-        B       LS, @ok
+        AND3    r3, r0, r2
+        MOVI2   r2, 16
+        SUB2    r2, r3                  ; the bytes left in the line
+        CMP2    r1, r2
+        B       LS, @ret
+        MOV2    r1, r2
+        MOVI2   r3, 3
+        LSL2    r2, r3
+        LSR3    r3, r4, r2              ; the bytes past its end
+        CMPI2   r3, 0
+        B       EQ, @ret
+        MOVI2   r1, 0
+@ret:   RET
+
+; c_op: c_ins of the instruction with the opcode byte r3 (its low 8 bits) and the bytes
+; after it in r4 (bits 7..0: byte 1). r0 = HERE after. Uses r1 .. r4.
+c_op:   MOVI2   r2, 8
+        LSL2    r4, r2
+        MOVI2   r2, 24
+        LSL2    r3, r2
+        LSR2    r3, r2
+        OR2     r4, r3
+        B       A, c_ins
+
+; c_line: a SKIP and 0s up to the end of the line (HERE not at its start). r0 = HERE
+; after. Uses r2, r3.
+c_line: LDR3    r0, r31, U_DP
         MOVI2   r3, OP_SKIP
 @pad:   STRB    r3, r0
         INCR    r0
@@ -2360,51 +2413,51 @@ c_room: LDR3    r0, r31, U_DP
         AND3    r2, r0, r2
         B       NE, @pad
         STR3    r0, r31, U_DP
-@ok:    RET
-
-; c_b: the byte r4 at HERE. r0 = HERE after.
-c_b:    LDR3    r0, r31, U_DP
-        STRB    r4, r0
-        INCR    r0
-        STR3    r0, r31, U_DP
         RET
 
-; c_bytes: the r7 low bytes of r4 at HERE, the lowest first. Uses r0, r2, r4, r7.
-c_bytes:
-@l:     CALL    c_b
-        MOVI2   r2, 8
-        LSR2    r4, r2
-        DECR    r7
-        B       NE, @l
+; c_room: room for all r1 bytes of a branch or a call, before its offset is worked out
+; (that is from the next instruction, so it depends on where the instruction is). A
+; branch back is never cut off (its last byte is not 0), one forward goes nowhere yet
+; (c_resolve fills it in). r0 = HERE after. Uses r2, r3.
+c_room: LDR3    r0, r31, U_DP
+        MOVI2   r2, 15
+        AND3    r2, r0, r2
+        ADD2    r2, r1
+        CMPI2   r2, 16
+        B       HI, c_line
         RET
 
-; c_copy: the r7 bytes of code at r6 copied to HERE, an instruction at a time (each
-; with the line rule). A SKIP and the padding after it (to the end of its line) are left
-; out: the line rule pads the copy where it needs it. Uses r0 .. r4, r6, r7, r9, r11.
+; c_copy: the r7 bytes of code at r6 copied to HERE, an instruction at a time, each
+; through c_ins: one cut off by the end of its line in the original gets its 0s back
+; where the copy has room for them, and the other way round. A SKIP and the padding
+; after it are left out. r9 = the opcode of the last one. Uses r0 .. r4, r6, r7, r9, r11.
 c_copy: CMPI2   r7, 0
         B       LE, @ret
 @i:     LDRB    r9, r6                  ; the opcode byte: its length in bits 7..6
-        CMPI2   r9, OP_SKIP
-        B       NE, @op
-        MOVI2   r2, 15                  ; a SKIP: on to the source's next line
+        MOVI2   r2, 15
         AND3    r2, r6, r2
-        MOVI2   r1, 16
-        SUB2    r1, r2                  ; the bytes to the end of the line
-        ADD2    r6, r1
-        SUB2    r7, r1
-        B       A, c_copy
-@op:    MOVI2   r2, 6
+        MOVI2   r11, 16
+        SUB2    r11, r2                 ; the bytes to the end of the source's line
+        CMPI2   r9, OP_SKIP
+        B       EQ, @next               ; a SKIP: on to the next line
+        MOVI2   r2, 6
         LSR3    r1, r9, r2
         INCR    r1
+        CMP2    r11, r1
+        B       LS, @some
         MOV2    r11, r1
-        CALL    c_room
-@b:     LDRB    r4, r6
-        CALL    c_b
-        INCR    r6
-        DECR    r7
-        DECR    r11
+@some:  MOVI2   r4, 0                   ; r11: the bytes that are there, into r4
+        ADD3    r1, r6, r11
+@b:     DECR    r1
+        MOVI2   r2, 8
+        LSL2    r4, r2
+        LDRB    r2, r1
+        OR2     r4, r2
+        CMP2    r1, r6
         B       NE, @b
-        CMPI2   r7, 0
+        CALL    c_ins
+@next:  ADD2    r6, r11
+        SUB2    r7, r11
         B       GT, @i
 @ret:   RET
 
@@ -2416,7 +2469,7 @@ c_lit:  LDA     r5, PEEP
         CMPI2   r7, 0
         B       NE, @lit
         MOVI2   r4, $02                 ; DUP
-        CALL    c_b
+        CALL    c_ins
 @lit:   MOVI2   r0, 0
         STR3    r0, r5, P_LITXT
         STR3    r6, r5, P_LITVAL
@@ -2451,72 +2504,45 @@ p_pop:  MOVI2   r7, 0
         B       EQ, @yes
         CMPI2   r7, $07
         B       EQ, @nip
-        MOVI2   r1, 3
-        CALL    c_room
-        MOV2    r4, r7                  ; $10 ADD, $12 SUB: $90 ADD2, $92 SUB2
-        ADDI2   r4, -128
+        MOV2    r3, r7                  ; $10 ADD, $12 SUB: $90 ADD2, $92 SUB2
+        ADDI2   r3, -128
         CMPI2   r7, $18                 ; $18 AND, $19 OR, $1A XOR: $94 AND2 .. $96 XOR2
         B       LT, @op2
-        ADDI2   r4, -4
-@op2:   CALL    c_b
-        MOVI2   r4, $21                 ; S,
-        CALL    c_b
-        MOVI2   r4, $20                 ; T
-        CALL    c_b
+        ADDI2   r3, -4
+@op2:   LDA     r4, $2021               ; S, T
+        CALL    c_op
         B       A, @yes
-@nip:   MOVI2   r1, 2
-        CALL    c_room
-        MOVI2   r4, $4C                 ; MOVR S, T
-        CALL    c_b
+@nip:   MOVI2   r3, $4C                 ; MOVR S, T
         MOVI2   r4, $21
-        CALL    c_b
+        CALL    c_op
 @yes:   MOVI2   r7, 1
 @ret:   RET
 
 ; c_litv: the shortest LIT of r6 (T = r6, nothing pushed). Uses r0 .. r4, r7.
-c_litv: MOVI2   r2, 24                  ; 8 bits?
+c_litv: MOV2    r4, r6
+        MOVI2   r3, $40                 ; LIT8
+        MOVI2   r2, 24                  ; 8 bits?
         LSL3    r7, r6, r2
         ASR2    r7, r2
         CMP2    r7, r6
-        B       NE, @16
-        MOVI2   r1, 2
-        CALL    c_room
-        MOVI2   r4, $40                 ; LIT8
-        CALL    c_b
-        MOV2    r4, r6
-        B       A, c_b
-@16:    MOVI2   r2, 16
+        B       EQ, c_op
+        MOVI2   r3, -128                ; $80 LIT16
+        MOVI2   r2, 16
         LSL3    r7, r6, r2
         ASR2    r7, r2
         CMP2    r7, r6
-        B       NE, @24
-        MOVI2   r1, 3
-        CALL    c_room
-        MOVI2   r4, -128                ; $80 LIT16
-        CALL    c_b
-        MOV2    r4, r6
-        MOVI2   r7, 2
-        B       A, c_bytes
-@24:    MOVI2   r1, 4
-        CALL    c_room
-        MOVI2   r4, -64                 ; $C0 LIT24
-        CALL    c_b
-        MOV2    r4, r6
-        MOVI2   r7, 3
-        CALL    c_bytes
+        B       EQ, c_op
+        MOVI2   r3, -64                 ; $C0 LIT24
         MOVI2   r2, 8
         LSL3    r7, r6, r2
         ASR2    r7, r2
         CMP2    r7, r6
-        B       EQ, @ret
-        MOVI2   r1, 2                   ; 32 bits: LITH the top byte
-        CALL    c_room
-        MOVI2   r4, $45
-        CALL    c_b
+        B       EQ, c_op
+        CALL    c_op                    ; 32 bits: LIT24, and LITH the top byte
         MOVI2   r2, 24
         LSR3    r4, r6, r2
-        B       A, c_b
-@ret:   RET
+        MOVI2   r3, $45
+        B       A, c_op
 
 ; c_call: a call of r6: JSRS, JSR or JSRL, the shortest that reaches. Remembers it for
 ; ; (G_CALLAT, G_CALLEND, G_CALLXT). Uses r0 .. r4, r7.
@@ -2538,53 +2564,43 @@ c_call: STR3    r6, r30, G_CALLXT
         B       EQ, @m
         MOVI2   r1, 4                   ; JSRL
         CALL    c_room
-        STR3    r0, r30, G_CALLAT
-        MOVI2   r4, -62                 ; $C2
-        CALL    c_b
         SUB3    r4, r6, r0
-        ADDI2   r4, -3
-        MOVI2   r7, 3
-        CALL    c_bytes
+        ADDI2   r4, -4
+        MOVI2   r3, -62                 ; $C2
         B       A, @end
 @m:     MOVI2   r1, 3                   ; JSR
         CALL    c_room
-        STR3    r0, r30, G_CALLAT
-        MOVI2   r4, -126                ; $82
-        CALL    c_b
         SUB3    r4, r6, r0
-        ADDI2   r4, -2
-        MOVI2   r7, 2
-        CALL    c_bytes
+        ADDI2   r4, -3
+        MOVI2   r3, -126                ; $82
         B       A, @end
 @s:     MOVI2   r1, 2                   ; JSRS
         CALL    c_room
-        STR3    r0, r30, G_CALLAT
-        MOVI2   r4, $42
-        CALL    c_b
         SUB3    r4, r6, r0
-        ADDI2   r4, -1
-        CALL    c_b
-@end:   LDR3    r0, r31, U_DP
+        ADDI2   r4, -2
+        MOVI2   r3, $42
+@end:   STR3    r0, r30, G_CALLAT
+        CALL    c_op
         STR3    r0, r30, G_CALLEND
         RET
 
-; c_cbrl: CBRL with the condition r8 (0 .. 15) to r6. Uses r0 .. r4, r7, r9.
+; c_cbrl: CBRL with the condition r8 (0 .. 15) to r6. Uses r0 .. r4, r9.
 c_cbrl: MOVI2   r1, 4
         CALL    c_room
-        MOVI2   r4, -63                 ; $C1
-        CALL    c_b
         SUB3    r9, r6, r0              ; the offset from the next instruction
-        ADDI2   r9, -3
+        ADDI2   r9, -4
         MOVI2   r2, 4
-        LSL3    r4, r8, r2
+        ASR3    r4, r9, r2              ; its bits 19..4: bytes 2, 3
+        MOVI2   r2, 8
+        LSL2    r4, r2
+        MOVI2   r2, 4
+        LSL3    r3, r8, r2              ; byte 1: the condition, its bits 3..0
+        OR2     r4, r3
         MOVI2   r2, 15
-        AND3    r2, r9, r2
-        OR2     r4, r2
-        CALL    c_b
-        MOVI2   r2, 4
-        ASR3    r4, r9, r2
-        MOVI2   r7, 2
-        B       A, c_bytes
+        AND3    r3, r9, r2
+        OR2     r4, r3
+        MOVI2   r3, -63                 ; $C1
+        B       A, c_op
 
 ; c_fwd: a CBRL with the condition r8 that goes nowhere yet: r10 = its address, for
 ; c_resolve. Uses r0 .. r4, r6, r7, r9.
@@ -2710,13 +2726,13 @@ t_cmp2: CMP                             ; a comparison of S and T before IF
 t_cmp2_end:
 
 ; p_back: the literal (or the push, P_LITXT) taken back: HERE = P_LITAT, and the pop it
-; cancelled (P_LITOP) is there again (r12 = PEEP); no records. Uses r0, r4.
+; cancelled (P_LITOP) is there again (r12 = PEEP); no records. Uses r0 .. r4.
 p_back: LDR3    r0, r12, P_LITAT
         STR3    r0, r31, U_DP
         LDR3    r4, r12, P_LITOP
         CMPI2   r4, 0
         B       EQ, p_clear
-        CALL    c_b
+        CALL    c_ins
 p_clear:
         MOVI2   r0, 0
         STR3    r0, r12, P_LITEND
@@ -2970,10 +2986,21 @@ c_inl:  LDA     r1, __BSS_END__
 @end:   STR3    r1, r5, P_POPEND
         RET
 
-; p_tmpl: copy the template r6 of r7 bytes; r0 = HERE after. Uses r0 .. r4, r6, r7, r9, r11.
-p_tmpl: CALL    c_copy
-        LDR3    r0, r31, U_DP
-        RET
+; p_tmpl: the template r6, one instruction of r7 bytes (all in one line), with r8 (its
+; low 8 bits) as its last byte. r0 = HERE after. Uses r0 .. r4.
+p_tmpl: MOVI2   r2, 24
+        LSL3    r4, r8, r2
+        LSR2    r4, r2
+        ADD3    r1, r6, r7
+        DECR    r1                      ; the last byte: r8 instead
+@b:     DECR    r1
+        MOVI2   r2, 8
+        LSL2    r4, r2
+        LDRB    r2, r1
+        OR2     r4, r2
+        CMP2    r1, r6
+        B       NE, @b
+        B       A, c_ins
 
 ; c_peep: the peephole for COMPILE, (r6 = the xt). r5 = 0: not done (r6 kept, COMPILE,
 ; goes on); else done. Uses r0 .. r12. Inside: r7 the kind, r10 its arg, r5 = 1 a
@@ -3061,7 +3088,6 @@ c_peep: LDA     r1, p_ops
         LDA     r6, t_addi              ; ADDI2 T, n
         MOVI2   r7, 3
         CALL    p_tmpl
-        STRB3   r8, r0, -1
         B       A, @done
 @one:   MOVI2   r7, 1
         CALL    c_copy
@@ -3082,7 +3108,6 @@ c_peep: LDA     r1, p_ops
         LDA     r6, t_movi13            ; MOVI2 r13, n  ANDR T, r13 (ORR, XORR)
         MOVI2   r7, 3
         CALL    p_tmpl
-        STRB3   r8, r0, -1
         MOV2    r6, r10
         MOVI2   r7, 2
         CALL    c_copy
@@ -3094,9 +3119,8 @@ c_peep: LDA     r1, p_ops
         CALL    p_back
         LDA     r6, t_shi
         MOVI2   r7, 2
+        OR2     r8, r10
         CALL    p_tmpl
-        OR2     r10, r8
-        STRB3   r10, r0, -1
         B       A, @done
 @cmp:   CMPI2   r9, 0                   ; n =: CMPI2 T, n, then the word's SET
         B       EQ, @cmp2
@@ -3107,7 +3131,6 @@ c_peep: LDA     r1, p_ops
         LDA     r6, t_cmpi
         MOVI2   r7, 3
         CALL    p_tmpl
-        STRB3   r8, r0, -1
         MOV2    r6, r5
         ADDI2   r6, 2                   ; CMP NIP SET cc: the SET
         MOVI2   r7, 2
@@ -3162,23 +3185,23 @@ c_cond: LDA     r12, PEEP
         LDR3    r0, r12, P_CMPAT
         STR3    r0, r31, U_DP
         CALL    p_clear
-        LDR3    r8, r12, P_CMPCC
-        MOVI2   r2, 1
-        XOR2    r8, r2                  ; the opposite (EQ NE, CC CS, HI LS, LT GE, GT LE)
         LDR3    r2, r12, P_CMPN
         CMPI2   r2, 0
         B       EQ, @two
+        LDR3    r8, r12, P_CMPV
         LDA     r6, t_cmpi
         MOVI2   r7, 3
         CALL    p_tmpl
-        LDR3    r2, r12, P_CMPV
-        STRB3   r2, r0, -1
         LDA     r6, w_drop
         MOVI2   r7, 1
-        B       A, c_copy
+        B       A, @copy
 @two:   LDA     r6, t_cmp2
         LDA     r7, t_cmp2_end - t_cmp2
-        B       A, c_copy
+@copy:  CALL    c_copy
+        LDR3    r8, r12, P_CMPCC
+        MOVI2   r2, 1
+        XOR2    r8, r2                  ; the opposite (EQ NE, CC CS, HI LS, LT GE, GT LE)
+        RET
 @flag:  LDA     r6, t_if
         LDA     r7, t_if_end - t_if
         CALL    c_copy
@@ -5936,10 +5959,8 @@ errword:
         CMPI2   r5, 0                   ; the end)? then a jump instead
         B       NE, @end
         CALL    c_short                 ; a short word: its callers get a copy of it
-        MOVI2   r1, 1
-        CALL    c_room
         MOVI2   r4, $01                 ; RET
-        CALL    c_b
+        CALL    c_ins
 @end:   LDR3    r0, r30, G_LAST         ; it can be found now
         LDR3    r1, r0, -4
         MOVI2   r2, -(F_HIDDEN + 1)
@@ -6228,10 +6249,8 @@ errword:
         CALL    c_tail                  ; after a call: a jump (a tail call)
         CMPI2   r5, 0
         B       NE, @done
-        MOVI2   r1, 1
-        CALL    c_room
         MOVI2   r4, $01                 ; RET
-        CALL    c_b
+        CALL    c_ins
 @done:  MOVI2   r0, 0
         STR3    r0, r30, G_CALLAT
         RET
@@ -6353,43 +6372,40 @@ loop_common:
         HEAD    w_next, w_for, "NEXT", 4, F_IC, 0
         MOVR    r6, T                   ; ( dest -- ): UNEXT in the line, or NEXT2 R
         DROP                            ; / NEXT3 R
-        MOVI2   r1, 2
-        CALL    c_room
+        LDR3    r0, r31, U_DP
         XOR3    r2, r0, r6
         MOVI2   r3, -16
         AND2    r2, r3
         B       NE, @far
-        MOVI2   r4, $48                 ; UNEXT
-        CALL    c_b
-        MOVI2   r2, 15
+        MOVI2   r2, 15                  ; in this line: UNEXT, if it fits there
         AND3    r4, r6, r2
-        B       A, c_b
+        MOVI2   r2, 8
+        LSL2    r4, r2
+        MOVI2   r2, $48
+        OR2     r4, r2
+        CALL    c_fit
+        CMPI2   r1, 0
+        B       NE, c_ins
 @far:   MOVI2   r1, 3
         CALL    c_room
         SUB3    r9, r6, r0
         ADDI2   r9, -3
+        MOVI2   r3, -120                ; $88 NEXT2
         MOVI2   r2, 24
         LSL3    r7, r9, r2
         ASR2    r7, r2
         CMP2    r7, r9
-        B       NE, @n3
-        MOVI2   r4, -120                ; $88 NEXT2
-        CALL    c_b
-        MOVI2   r4, $22                 ; R
-        CALL    c_b
-        MOV2    r4, r9
-        B       A, c_b
-@n3:    MOVI2   r1, 4
+        B       EQ, @n
+        MOVI2   r1, 4
         CALL    c_room
         SUB3    r9, r6, r0
         ADDI2   r9, -4
-        MOVI2   r4, -56                 ; $C8 NEXT3
-        CALL    c_b
-        MOVI2   r4, $22
-        CALL    c_b
-        MOV2    r4, r9
-        MOVI2   r7, 2
-        B       A, c_bytes
+        MOVI2   r3, -56                 ; $C8 NEXT3
+@n:     MOVI2   r2, 8
+        LSL3    r4, r9, r2
+        MOVI2   r2, $22                 ; R
+        OR2     r4, r2
+        B       A, c_op
 
 ; ---------------------------------------------------------------- strings
 ; c_string ( a n -- ): a counted string at HERE (data in the code: no tail call)

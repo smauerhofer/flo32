@@ -68,6 +68,19 @@ internal enum InstrMode
     NextAuto,
 }
 
+internal sealed class InstrPart
+{
+    /// <summary>Its length by the opcode; 0: there is no such part.</summary>
+    public int Size { get; set; }
+    /// <summary>Its bytes laid down: fewer than Size when it is cut off by the line's end.</summary>
+    public int Kept { get; set; }
+    /// <summary>The padding before it.</summary>
+    public int Pad { get; set; }
+    public int Addr { get; set; }
+    /// <summary>Bit n: it was cut off to n bytes, then the bytes cut off were not 0: not again.</summary>
+    public int NoCut { get; set; }
+}
+
 internal sealed class InstrStmt : Stmt
 {
     public Instruction? Op { get; init; }
@@ -75,8 +88,18 @@ internal sealed class InstrStmt : Stmt
     public OperandForm Form { get; init; }
     /// <summary>The length chosen; only grows while the assembler relaxes.</summary>
     public int Size { get; set; }
-    /// <summary>Padding put before the instruction so it does not cross a 16-byte line (a SKIP, then 0s, when it reaches the line's end).</summary>
-    public int Pad { get; set; }
+    /// <summary>
+    /// The padding put before the instruction (a SKIP, then 0s) when it does not fit in
+    /// the 16-byte line and its bytes past the line's end are not all 0.
+    /// </summary>
+    public int Pad => Part[0].Pad;
+    /// <summary>
+    /// The instructions of the statement: one, or two for a LEA (LIT24, ADDR) and a LIT
+    /// beyond 24 bits (LIT24, LITH). Each keeps the line rule by itself.
+    /// </summary>
+    public InstrPart[] Part { get; } = [new(), new()];
+    /// <summary>The bytes from Addr to the statement's end.</summary>
+    public int Length { get; set; }
     public int Cond { get; init; }
     public int Register { get; init; }
     /// <summary>RegReg: the second register (byte 2).</summary>

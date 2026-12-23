@@ -122,10 +122,12 @@ A branch, a call or a loop instruction takes the **address** it goes to, as a nu
 on the stack: `HERE`, what `BEGIN,` left there, or a word's xt (`' EMIT CALL,`). The
 assembler works out the offset from the next instruction itself.
 
-**Every instruction keeps the line rule** (`dictionary.md`): when it would cross the
-end of a 16-byte line, a SKIP ($3C) pads up to the line's end first (the bytes after
-it are 0 and never fetched): fetch goes straight on at the next line, 1 tick however
-long the padding. A `CODE` word's code starts at a line (every word's does). An address
+**Every instruction keeps the line rule** (`dictionary.md`). Each word builds its
+instruction in one cell (4 bytes, the opcode in bits 7..0) and `INS,` lays it down: when it
+would cross the end of a 16-byte line and its bytes past the end are all 0, they are left
+out (fetch reads them as 0 and goes on at the next line); else a SKIP ($3C) pads up to the
+line's end first (the bytes after it are 0 and never fetched), 1 tick however
+long the padding. A branch, a call or a loop to an address always gets all its bytes. A `CODE` word's code starts at a line (every word's does). An address
 taken with `HERE` or `BEGIN,` just before an instruction that gets padded points at the
 SKIP: it goes on to the instruction.
 

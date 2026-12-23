@@ -32,7 +32,7 @@ public enum RelocType : byte
     /// <summary>CJMPL, UNEXT: the target's offset in the line, byte 1 bits 3..0; same line only.</summary>
     Cjmpl4 = 12,
     /// <summary>
-    /// LEA: LIT24 followed by ADDR T, PC (6 bytes); the LIT24 holds the target
+    /// LEA: LIT24 followed by ADDR T, PC (Isa.LeaEnd); the LIT24 holds the target
     /// minus the address after the ADDR, so T ends up as the target's address.
     /// </summary>
     Lea24 = 13,
@@ -100,7 +100,7 @@ public static class Fields
             case RelocType.Rel24:
             {
                 int len = InstructionLength(type);
-                long d = target - (place + len);
+                long d = target - Isa.Next(place, len);
                 if (!Isa.FitsSigned(d, (len - 1) * 8))
                     return $"call target out of range for {(len == 2 ? "JSRS" : len == 3 ? "JSR" : "JSRL")} (offset {d})";
                 WriteLe(data, offset + 1, d, len - 1);
@@ -111,7 +111,7 @@ public static class Fields
             {
                 int len = InstructionLength(type);
                 int bits = type == RelocType.Cbr12 ? 12 : 20;
-                long d = target - (place + len);
+                long d = target - Isa.Next(place, len);
                 if (!Isa.FitsSigned(d, bits))
                     return $"branch target out of range for {(bits == 12 ? "CBR" : "CBRL")} (offset {d})";
                 PutBranchOffset(data, offset, d, bits);
@@ -122,7 +122,7 @@ public static class Fields
             {
                 int len = InstructionLength(type);
                 int bits = type == RelocType.Next8 ? 8 : 16;
-                long d = target - (place + len);
+                long d = target - Isa.Next(place, len);
                 if (!Isa.FitsSigned(d, bits))
                     return $"loop target out of range for {(bits == 8 ? "NEXT2" : "NEXT3")} (offset {d})";
                 WriteLe(data, offset + 2, d, bits / 8);
@@ -130,7 +130,7 @@ public static class Fields
             }
             case RelocType.Lea24:
             {
-                long d = target - (place + 6);
+                long d = target - Isa.LeaEnd(place);
                 if (!Isa.FitsSigned(d, 24))
                     return $"LEA target {Format(target)} is more than 8 MB away from the LEA at {Format(place)}";
                 WriteLe(data, offset + 1, d, 3);

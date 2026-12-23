@@ -168,10 +168,21 @@ error that says so.
 ### The 16-byte line rule
 
 Fetch reads 16-byte lines: an instruction that runs over the end of its line is cut off
-(the missing bytes read as 0), and the next one starts at the next line. So the
-assembler never lets an instruction cross a line: when one would, it pads to the
-line's end in front of it with a SKIP (0x3C) and 0s, so fetch goes straight on at
-the next line (1 tick, where NOPs cost a tick per byte). A label in front of such an
+(the missing bytes read as 0), and the next one starts at the next line. The
+assembler builds every instruction in a 4-byte buffer. When it would cross the line's end:
+
+- its bytes past the end are all 0: they are left out (since 2026-12-23), e.g. `LIT16 5`
+  at offset 14 is `80 05`, and `CBR A, x` when x is less than 16 bytes past that line's end;
+- else the assembler pads to the line's end in front of it with a SKIP (0x3C) and 0s, so
+  fetch goes straight on at the next line (1 tick, where NOPs cost a tick per byte).
+
+This holds for every opcode, only the bytes count. An address the linker fills in is not
+known yet, so such an instruction is always padded. LEA (LIT24, ADDR) and a LIT beyond 24
+bits (LIT24, LITH) are two instructions, each with its own line rule. What a branch's bytes
+are depends on the layout and the other way round: the layout is repeated until nothing
+moves. Code made this way needs a CPU of 2026-12-23 or later.
+
+A label in front of such an
 instruction gets the address after the padding. A `.align` right after an
 instruction (with no fill byte given) puts a SKIP at the start of its padding, and at
 each line start in it, wherever the padding reaches that line's end.
@@ -185,8 +196,7 @@ follows it in the same line. Its two uses (isa.md, SKIP):
    through, but a jump to a label in it still gets there.
 
 Every segment starts on a 16-byte boundary, so the lines the
-assembler sees are the lines in memory. (isa.md allows an instruction to be cut off
-by the line's end when its missing bytes are 0; the assembler does not use that.)
+assembler sees are the lines in memory.
 
 The listing (`-l`) shows the padding put in, as `+n` before the bytes.
 

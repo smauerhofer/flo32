@@ -1,6 +1,6 @@
 # flo32 FORTH word reference
 
-Every word, 1164 in all, by vocabulary: FORTH (372), ASSEMBLER (312), COMPUTER (267), EDITOR (102), FILE (73), ROOT (11), SYSTEM (27).
+Every word, 1168 in all, by vocabulary: FORTH (372), ASSEMBLER (316), COMPUTER (267), EDITOR (102), FILE (73), ROOT (11), SYSTEM (27).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `wordlists.fs`, `asm.fs`, `editor.fs` and `source/file.fb`
@@ -398,7 +398,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## ASSEMBLER
 
-312 words.
+316 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -406,6 +406,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `(JUMP)` | `( a op n -- )` | F | a call or a jump of n bytes (opcode op) to a |
 | `(LOCAL)` | `( x a op -- )` | F | an instruction with a target in its own line (CJMPL, UNEXT): byte 1 = x << 4 + a's offset in the line |
 | `(SHORT)` | `( a op -- )` | F | JSRS / JSR / JSRL (op $42), or JMPS / JMP / JMPL (op $43): the shortest that reaches a |
+| `>B` | `( x b -- x' )` | F | the byte b below the bytes x |
 | `?FITS` | `( n bits -- n )` | F | n, or the error "asm: out of reach" when it does not fit |
 | `?ONE-S3` | `( x1 x2 -- x1 x2 )` | F | at most one of the two registers of stage 3 |
 | `A` | `( -- cond )` | F | the condition 14: always |
@@ -434,7 +435,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `ASR2,` | `( dst src -- )` | F | ASR2 ($9A): dst = dst >> (the sign kept) src[4:0] |
 | `ASR3,` | `( dst src1 src2 -- )` | F | ASR3 ($DA): dst = src1 >> (the sign kept) src2[4:0] |
 | `ASRI,` | `( n -- )` | F | ASRI ($47): T = T >> n, the sign kept (n 0 .. 31) |
-| `AT` | `( n -- a )` | F | where an instruction of n bytes would start (after ROOM's padding) |
+| `AT` | `( n -- a )` | F | where a branch of n bytes would start (after ROOM's padding) |
 | `B,` | `( x -- )` | F | the low byte of x at HERE |
 | `BEGIN,` | `( -- a )` | F | where UNTIL, AGAIN, REPEAT, go back to |
 | `BR,` | `( cond a -- )` | F | CBR, or CBRL, when CBR, does not reach |
@@ -463,6 +464,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `CONS,` | `( -- )` | F | CONS ($31): ( car cdr -- cell ) a cell at L |
 | `CS` | `( -- cond )` | F | the condition 2: C = 1 |
 | `CSUB,` | `( -- )` | F | CSUB ($14): T = T - S if no borrow |
+| `CUT` | `( x -- x n )` | F | how many bytes of the instruction x go to HERE: its length; fewer, up to the line's end, when the others are all 0 (fetch reads them as 0 and goes on at the next line: the line rule); 0 when it does not fit here |
 | `DEC,` | `( -- )` | F | DEC ($29): T = T - 1 |
 | `DECR,` | `( reg -- )` | F | DECR ($44): reg = reg - 1 |
 | `DECW,` | `( -- )` | F | DECW ($2B): T = T - 4 |
@@ -495,12 +497,14 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `HLIM` | `( -- reg )` | F | register HLIM, the heap limit of CONS (stage 3) |
 | `HS` | `( -- cond )` | F | the condition 2: C = 1: higher or same (unsigned >=) |
 | `IF,` | `( cond -- a )` | F | the part up to ELSE, or THEN, runs when the condition holds (a CBRL with the opposite condition) |
+| `ILEN` | `( x -- n )` | F | the length of the instruction x, 1 .. 4 (bits 7..6 of its opcode) |
 | `IMM3` | `( -- a )` | F | LD3:'s byte 2 bit 6: $40 the offset a constant, 0 a register |
 | `IMM8` | `( n -- b )` | F | a signed 8-bit constant (-128 .. 127) as a byte |
 | `INC,` | `( -- )` | F | INC ($28): T = T + 1 |
 | `INCR,` | `( reg -- )` | F | INCR ($44): reg = reg + 1 |
 | `INCW,` | `( -- )` | F | INCW ($2A): T = T + 4 |
 | `INCWR,` | `( reg -- )` | F | INCWR ($44): reg = reg + 4 |
+| `INS,` | `( x -- )` | F | the instruction x at HERE, whichever it is (bytes above its length do not matter): cut off at the line's end, or LINE, first, when it does not fit |
 | `INTR,` | `( u -- )` | F | INTR ($49): interrupt u (0 .. 255), through VEC + 4u |
 | `INV,` | `( -- )` | F | INV ($1B): T = ~T |
 | `IPSP` | `( -- reg )` | F | register iPSP, the interrupts' PSP (stage 3) |
@@ -648,7 +652,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `ROL3,` | `( dst src1 src2 -- )` | F | ROL3 ($DB): dst = src1 rotated left by src2[4:0] |
 | `ROLC,` | `( -- )` | F | ROLC ($26): T rotated left through C |
 | `ROLI,` | `( n -- )` | F | ROLI ($47): T rotated left by n (n 0 .. 31) |
-| `ROOM` | `( n -- )` | F | room for an instruction of n bytes in this line: LINE, first if it would cross the line's end (the line rule) |
+| `ROOM` | `( n -- )` | F | room for all n bytes of a branch or a call in this line, before its offset is worked out (REL): LINE, first if it would cross the line's end |
 | `ROR,` | `( -- )` | F | ROR ($25): T rotated right |
 | `ROR2,` | `( dst src -- )` | F | ROR2 ($9C): dst = dst rotated right by src[4:0] |
 | `ROR3,` | `( dst src1 src2 -- )` | F | ROR3 ($DC): dst = src1 rotated right by src2[4:0] |

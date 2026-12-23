@@ -49,11 +49,58 @@ public class AssemblerTests
     public void LiteralsOutOfRange(string line) => Assert.NotEmpty(Asm.Errors($"  {line}\n"));
 
     [Fact]
-    public void LitOf32BitsKeepsToOneLine()
+    public void LitOf32BitsIsTwoInstructions()
     {
-        // at offset 12 the 6 bytes would cross the line: a SKIP and 3 bytes of 0 first
-        var code = Asm.Code("  .rept 12\n  NOP\n  .endr\n  LIT $CAFEBABE\n");
-        Assert.Equal("3C 00 00 00 C0 BE BA FE 45 CA", Asm.Hex(code[12..22]));
+        // LIT24 and LITH each keep the line rule: at offset 12 the LITH starts the next line
+        Assert.Equal("C0 BE BA FE 45 CA", After(12, "LIT $CAFEBABE"));
+        // at 11 the LITH does not fit at 15: a SKIP between them
+        Assert.Equal("C0 BE BA FE 3C 45 CA", After(11, "LIT $CAFEBABE"));
+        // LIT24 $003456 at 13 is cut off; so is a LITH 0 at 15
+        Assert.Equal("C0 56 34 45 12", After(13, "LIT $12003456"));
+        Assert.Equal("C0 BA FE CA 45", After(11, "LIT $CAFEBA"));
+    }
+
+    /// <summary>The code of a line of source after n NOPs.</summary>
+    private static string After(int n, string line) =>
+        Asm.Hex(Asm.Code($"  .rept {n}\n  NOP\n  .endr\n  {line}\n")[n..]);
+
+    // the line rule: bytes past the end of the line that are all 0 are left out, whatever
+    // the instruction; else a SKIP and 0s come first
+    [Theory]
+    [InlineData(14, "LIT16 5", "80 05")]
+    [InlineData(15, "LIT16 5", "3C 80 05 00")]
+    [InlineData(15, "LIT16 0", "80")]
+    [InlineData(15, "LIT8 0", "40")]
+    [InlineData(15, "LIT8 1", "3C 40 01")]
+    [InlineData(14, "LIT24 $12", "C0 12")]
+    [InlineData(14, "LIT24 $1234", "3C 00 C0 34 12 00")]
+    [InlineData(13, "LIT24 $1234", "C0 34 12")]
+    [InlineData(14, "CMPI2 r1, 0", "8A 41")]
+    [InlineData(14, "MOVI2 r1, 0", "8C 81")]
+    [InlineData(13, "ADD3 r1, r2, r0", "D0 01 02")]
+    [InlineData(14, "MOV2 r1, r0", "8C 01")]
+    [InlineData(13, "LDR3 r1, r2, 0", "C4 81 42")]
+    [InlineData(13, "LDR3 r1, r2, 4", "3C 00 00 C4 81 42 04")]
+    [InlineData(15, "ENTER 0", "46")]
+    [InlineData(15, "MOVR r0, T", "4C")]
+    [InlineData(13, "CBRL NE, 5", "C1 15 00")]
+    public void AnInstructionIsCutOffWhenItsLastBytesAre0(int at, string line, string bytes) =>
+        Assert.Equal(bytes, After(at, line));
+
+    [Fact]
+    public void ABranchCutOffCountsFromTheNextLine()
+    {
+        // at 14: byte 2 of the CBR is 0; its offset is from 16, not from 17
+        Assert.Equal("81 E3 00 00 00 01", After(14, "CBR A, x\n  NOP\n  NOP\n  NOP\nx: RET"));
+        // a branch back: its last byte is FF, never cut off
+        Assert.Equal("00 3C 00 81 EA FF", After(13, "x: NOP\n  CBR A, x"));
+    }
+
+    [Fact]
+    public void AnAddressTheLinkerFillsInIsNeverCutOff()
+    {
+        // LIT16 x at 14: its bytes are 0 here, but not known yet
+        Assert.Equal("3C 00 80 00 00 01", After(14, "LIT16 x\nx: RET"));
     }
 
     [Fact]
@@ -247,12 +294,13 @@ public class AssemblerTests
     [Fact]
     public void InstructionsDoNotCrossALine()
     {
-        // 14 NOPs, then a LIT24: it would cross into the next line, so a SKIP and a 0 pad it
-        var src = string.Concat(Enumerable.Repeat("  NOP\n", 14)) + "x: LIT24 1\n";
+        // 14 NOPs, then a LIT24: it would cross into the next line, and not only with 0s,
+        // so a SKIP and a 0 pad it
+        var src = string.Concat(Enumerable.Repeat("  NOP\n", 14)) + "x: LIT24 $0100\n";
         var m = Asm.Ok(src);
         var code = m.Sections[0].Data;
         Assert.Equal(20, code.Length);
-        Assert.Equal("C0 01 00 00", Asm.Hex(code[16..20]));
+        Assert.Equal("C0 00 01 00", Asm.Hex(code[16..20]));
         Assert.All(code[..14], b => Assert.Equal(0, b));
         Assert.Equal("3C 00", Asm.Hex(code[14..16]));
     }
@@ -408,12 +456,12 @@ public class AssemblerTests
     }
 
     [Fact]
-    public void LeaIsNotSplitAcrossALine()
+    public void LeaKeepsTheLineRule()
     {
-        var src = string.Concat(Enumerable.Repeat("  NOP\n", 11)) + "  LEA x\nx: NOP\n";
-        var code = Asm.Code(src);
-        // at offset 11 the ADDR would cross the line: one NOP more
-        Assert.Equal("C0 00 00 00 50 67", Asm.Hex(code[12..18]));
+        // at offset 11 the ADDR does not fit at 15: a SKIP before it
+        Assert.Equal("C0 00 00 00 3C 50 67 00", After(11, "LEA x\nx: NOP"));
+        // at 14 the LIT24 is cut off (its bytes 2, 3 are 0), the ADDR starts the next line
+        Assert.Equal("C0 01 50 67 00 00", After(14, "LEA x\n  NOP\nx: NOP"));
     }
 
     [Fact]

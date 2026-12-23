@@ -16,7 +16,8 @@ public sealed class AssemblerOptions
 /// The flo32 assembler: reads a source file and makes an object module.
 /// Pass 1 reads the source (includes, macros, conditionals) into statements; then
 /// the layout is repeated, growing LIT / CALL / B to the length they need and
-/// padding instructions so none crosses a 16-byte line, until nothing changes; the
+/// padding an instruction that would cross a 16-byte line (or cutting it off there, when
+/// its bytes past the line's end are all 0: the line rule), until nothing changes; the
 /// last pass writes the bytes and the relocations. Padding the program runs into
 /// starts with a SKIP (0x3C, the rest 0): fetch goes on at the next line in 1 tick.
 /// A SKIP written in the source is an instruction like any other: what follows it in
@@ -1062,6 +1063,7 @@ public sealed class Assembler(AssemblerOptions? options = null) : IEvalContext
 
     private void Layout()
     {
+        _moved = false;
         foreach (var s in _sections) { s.Pos = 0; s.Pending.Clear(); }
         foreach (var st in _stmts)
         {
@@ -1073,13 +1075,7 @@ public sealed class Assembler(AssemblerOptions? options = null) : IEvalContext
                     break;
                 case InstrStmt i:
                 {
-                    int inLine = sec.Pos % Isa.LineSize;
-                    if (i.Mode == InstrMode.Lea)
-                        // two instructions: LIT24 must not cross the line, nor ADDR after it
-                        i.Pad = inLine > 12 ? Isa.LineSize - inLine : inLine == 11 ? 1 : 0;
-                    else
-                        i.Pad = inLine + i.Size > Isa.LineSize ? Isa.LineSize - inLine : 0;
-                    Place(st, sec.Pos + i.Pad, i.Size);
+                    LayoutInstr(i);
                     break;
                 }
                 case DataStmt d:
@@ -1104,17 +1100,87 @@ public sealed class Assembler(AssemblerOptions? options = null) : IEvalContext
         }
         foreach (var s in _sections)
         {
-            foreach (var p in s.Pending) p.Offset = s.Pos;
+            foreach (var p in s.Pending) SetOffset(p, s.Pos);
             s.Pending.Clear();
             s.Size = s.Pos;
         }
     }
 
-    private static void Place(Stmt st, int addr, int size)
+    private const int PartBytes = 4;          // the buffer an instruction is built in
+    private bool _moved;                      // Layout: something is not where it was in the pass before
+    private int _pass;
+    private bool _trial, _trialReloc;         // Encode only for the bytes; one of them is the linker's
+
+    /// <summary>
+    /// Lays down the instruction (or the two of a LEA, a long LIT): each one that would
+    /// run over the end of its 16-byte line is cut off there when its bytes past the end
+    /// are all 0 (the line rule, isa.md), else it is padded to the next line first.
+    /// </summary>
+    private void LayoutInstr(InstrStmt i)
+    {
+        bool two = i.Mode == InstrMode.Lea || i.Size == 6;
+        i.Part[0].Size = two ? 4 : i.Size;
+        i.Part[1].Size = two ? 2 : 0;
+        int pos = i.Sec.Pos, start = 0;
+        for (int p = 0; p < 2; p++)
+        {
+            var part = i.Part[p];
+            if (part.Size == 0) continue;
+            int kept = Keep(i, p, pos);
+            int pad = kept == 0 ? Isa.LineSize - pos % Isa.LineSize : 0;
+            if (kept == 0) kept = part.Size;
+            if (part.Kept != kept) _moved = true;
+            (part.Pad, part.Addr, part.Kept) = (pad, pos + pad, kept);
+            if (p == 0) start = part.Addr;
+            pos = part.Addr + kept;
+        }
+        i.Length = pos - start;
+        Place(i, start, i.Length);
+    }
+
+    /// <summary>
+    /// How many bytes of part p go to pos: all of them, only those up to the line's end
+    /// (the others are 0), or 0: it does not fit, padding first.
+    /// </summary>
+    private int Keep(InstrStmt i, int p, int pos)
+    {
+        var part = i.Part[p];
+        int room = Isa.LineSize - pos % Isa.LineSize;
+        if (part.Size <= room) return part.Size;
+        // The bytes of a branch depend on the layout, and the layout on them: once the
+        // bytes cut off turned out not to be 0, never again at this place in the line, and
+        // after MaxCutPasses not at all (so it settles, as it did without cutting).
+        if (_pass > MaxCutPasses || (part.NoCut >> room & 1) != 0) return 0;
+        int addr = i.Addr;
+        if (p == 0) i.Addr = pos;             // where it would be
+        (_trial, _trialReloc) = (true, false);
+        try
+        {
+            if (ZeroFrom(Encode(i), p, room, part.Size) && !_trialReloc) return room;
+        }
+        catch (AsmException) { }              // reported when it is written
+        finally { (_trial, i.Addr) = (false, addr); }
+        if (_pass > 3 && part.Kept == room) part.NoCut |= 1 << room;
+        return 0;
+    }
+
+    private const int MaxCutPasses = 200;
+
+    private static bool ZeroFrom(byte[] buf, int p, int from, int to) =>
+        buf.AsSpan(p * PartBytes + from, to - from).IndexOfAnyExcept((byte)0) < 0;
+
+    private void SetOffset(Symbol s, int offset)
+    {
+        if (s.Offset != offset) _moved = true;
+        s.Offset = offset;
+    }
+
+    private void Place(Stmt st, int addr, int size)
     {
         var sec = st.Sec;
+        if (st.Addr != addr) _moved = true;
         st.Addr = addr;
-        foreach (var p in sec.Pending) p.Offset = addr;
+        foreach (var p in sec.Pending) SetOffset(p, addr);
         sec.Pending.Clear();
         sec.Pos = addr + size;
     }
@@ -1122,10 +1188,10 @@ public sealed class Assembler(AssemblerOptions? options = null) : IEvalContext
     private void Relax()
     {
         _strict = false;
-        for (int pass = 0; pass < 1000; pass++)
+        for (_pass = 0; _pass < 1000; _pass++)
         {
             Layout();
-            bool changed = false;
+            bool changed = _moved;            // settled only when a pass moves nothing
             foreach (var st in _stmts)
             {
                 if (st is not InstrStmt { Mode: not (InstrMode.Fixed or InstrMode.Lea) } i) continue;
@@ -1168,7 +1234,7 @@ public sealed class Assembler(AssemblerOptions? options = null) : IEvalContext
         if (!ReferenceEquals(val.Base, i.Sec)) return false;
         // the target is in this section: measured on the current layout. Lengths
         // only grow, so the last layout (where nothing had to grow) is the final one.
-        return Isa.FitsSigned(val.Num - (i.Addr + len), bits);
+        return Isa.FitsSigned(val.Num - Isa.Next(i.Addr, len), bits);
     }
 
     private Value? TryEval(Expr e, SourceLine sl)
@@ -1219,7 +1285,6 @@ public sealed class Assembler(AssemblerOptions? options = null) : IEvalContext
                 switch (st)
                 {
                     case InstrStmt i:
-                        if (i.Pad > 0) FillSkips(i.Sec.Data, i.Addr - i.Pad, i.Pad);
                         EmitInstr(i);
                         break;
                     case DataStmt d: EmitData(d); break;
@@ -1287,35 +1352,58 @@ public sealed class Assembler(AssemblerOptions? options = null) : IEvalContext
         }
     }
 
+    /// <summary>
+    /// Writes the instruction into its buffer, checks each part against what Layout did
+    /// with it and copies the bytes kept into the section.
+    /// </summary>
     private void EmitInstr(InstrStmt i)
     {
-        var data = i.Sec.Data;
-        int a = i.Addr;
+        var buf = Encode(i);
+        for (int p = 0; p < 2; p++)
+        {
+            var part = i.Part[p];
+            if (part.Size == 0) continue;
+            if (part.Pad > 0) FillSkips(i.Sec.Data, part.Addr - part.Pad, part.Pad);
+            if (!ZeroFrom(buf, p, part.Kept, part.Size))
+                throw new AsmException("internal error: bytes that are not 0 cut off by the end of the line");
+            buf.AsSpan(p * PartBytes, part.Kept).CopyTo(i.Sec.Data.AsSpan(part.Addr));
+        }
+    }
+
+    /// <summary>
+    /// The bytes of the instruction at i.Addr as they would be in memory, 0s after them:
+    /// the first part from byte 0, the second (LEA's ADDR, LIT's LITH) from byte 4. The
+    /// layout decides with it whether the line's end may cut the instruction off.
+    /// </summary>
+    private byte[] Encode(InstrStmt i)
+    {
+        var data = new byte[2 * PartBytes];
+        const int a = 0;
         switch (i.Form)
         {
             case OperandForm.None:
                 data[a] = i.Op!.Opcode;
-                return;
+                return data;
             case OperandForm.Ext:
                 data[a] = i.Op!.Opcode;
                 data[a + 1] = (byte)Isa.ExtBits(i.Op.Mnemonic);
-                return;
+                return data;
             case OperandForm.RegMove:
                 data[a] = i.Op!.Opcode;
                 data[a + 1] = (byte)((i.Direction << 6) | i.Register);
-                return;
+                return data;
             case OperandForm.RegReg:
                 data[a] = i.Op!.Opcode;
                 data[a + 1] = (byte)i.Register;              // opx 00
                 data[a + 2] = (byte)i.Register2;
-                return;
+                return data;
             case OperandForm.Mem:
             {
                 var (size, sgn) = Isa.MemBits(i.Op!.Mnemonic);
                 data[a] = i.Op.Opcode;
                 data[a + 1] = (byte)(size | i.Register);
                 data[a + 2] = (byte)(sgn | i.Register2);
-                return;
+                return data;
             }
             case OperandForm.Mem3 when i.Register3 >= 0:              // offset register
             {
@@ -1324,43 +1412,43 @@ public sealed class Assembler(AssemblerOptions? options = null) : IEvalContext
                 data[a + 1] = (byte)(size | i.Register);
                 data[a + 2] = (byte)(sgn | i.Register2);           // bit 6 = 0
                 data[a + 3] = (byte)i.Register3;
-                return;
+                return data;
             }
             case OperandForm.RegStep:
                 data[a] = i.Op!.Opcode;
                 data[a + 1] = (byte)(Isa.StepBits(i.Op.Mnemonic) | i.Register);
-                return;
+                return data;
             case OperandForm.Mov2:
                 data[a] = i.Op!.Opcode;
                 data[a + 1] = (byte)i.Register;              // bit 7 = 0: MOV2
                 data[a + 2] = (byte)i.Register2;
-                return;
+                return data;
             case OperandForm.RegRegReg:
             case OperandForm.FileRegRegReg:
                 data[a] = i.Op!.Opcode;
                 data[a + 1] = (byte)i.Register;              // opx 00
                 data[a + 2] = (byte)i.Register2;
                 data[a + 3] = (byte)i.Register3;
-                return;
+                return data;
             case OperandForm.FileRegReg:
                 data[a] = i.Op!.Opcode;
                 data[a + 1] = (byte)i.Register;              // opx 00
                 data[a + 2] = (byte)i.Register2;
-                return;
+                return data;
             case OperandForm.Unary:
                 data[a] = i.Op!.Opcode;
                 data[a + 1] = (byte)(Isa.UnaryBits(i.Op.Mnemonic) | i.Register);
                 data[a + 2] = (byte)i.Register2;
-                return;
+                return data;
             case OperandForm.Cond:
                 data[a] = i.Op!.Opcode;
                 data[a + 1] = (byte)((i.Cond << 4) | Isa.SetOneBit(i.Op.Mnemonic));
-                return;
+                return data;
             case OperandForm.RegCond:
                 data[a] = i.Op!.Opcode;
                 data[a + 1] = (byte)i.Register;              // opx 00
                 data[a + 2] = (byte)((i.Cond << 4) | Isa.SetOneBit(i.Op.Mnemonic));
-                return;
+                return data;
         }
 
         var v = Evaluator.Eval(i.Operand!, this);
@@ -1375,11 +1463,11 @@ public sealed class Assembler(AssemblerOptions? options = null) : IEvalContext
                 throw new AsmException("LEA needs an address (a label); use LIT for a constant", col);
             if (ReferenceEquals(v.Base, i.Sec))
             {
-                var err = Fields.Apply(data, a, RelocType.Lea24, v.Num, a);
+                var err = Fields.Apply(data, a, RelocType.Lea24, v.Num, i.Addr);
                 if (err is not null) throw new AsmException(err, col);
             }
-            else AddReloc(i.Sec, a, RelocType.Lea24, v, i.Src);
-            return;
+            else AddReloc(i.Sec, i.Addr, RelocType.Lea24, v, i.Src);
+            return data;
         }
         switch (i.Form)
         {
@@ -1394,7 +1482,7 @@ public sealed class Assembler(AssemblerOptions? options = null) : IEvalContext
                     throw new AsmException($"{i.Op!.Mnemonic}: {Fields.Format(v.Num)} out of range 0..{Fields.Format((1L << bits) - 1)}", col);
                 data[a] = i.Op!.Opcode;
                 for (int k = 1; k < len; k++) data[a + k] = (byte)(v.Num >> (8 * (k - 1)));
-                return;
+                return data;
             }
             case OperandForm.Mem3:                                  // imm8 offset
             {
@@ -1407,7 +1495,7 @@ public sealed class Assembler(AssemblerOptions? options = null) : IEvalContext
                 data[a + 1] = (byte)(size | i.Register);
                 data[a + 2] = (byte)(sgn | 0x40 | i.Register2);    // bit 6 = 1: imm8
                 data[a + 3] = (byte)v.Num;
-                return;
+                return data;
             }
             case OperandForm.ShiftImm:
                 if (!v.IsConstant)
@@ -1416,7 +1504,7 @@ public sealed class Assembler(AssemblerOptions? options = null) : IEvalContext
                     throw new AsmException($"{i.Op!.Mnemonic}: count {Fields.Format(v.Num)} out of range 0..31", col);
                 data[a] = i.Op!.Opcode;
                 data[a + 1] = (byte)(Isa.ShiftBits(i.Op.Mnemonic) | (int)v.Num);
-                return;
+                return data;
             case OperandForm.Tag:
             {
                 var v2 = Evaluator.Eval(i.Operand2!, this);
@@ -1429,7 +1517,7 @@ public sealed class Assembler(AssemblerOptions? options = null) : IEvalContext
                 data[a] = i.Op!.Opcode;
                 data[a + 1] = (byte)v.Num;
                 data[a + 2] = (byte)v2.Num;
-                return;
+                return data;
             }
             case OperandForm.RegImm8:
                 if (!v.IsConstant)
@@ -1439,7 +1527,7 @@ public sealed class Assembler(AssemblerOptions? options = null) : IEvalContext
                 data[a] = i.Op!.Opcode;
                 data[a + 1] = (byte)(Isa.Imm8Bits(i.Op.Mnemonic) | i.Register);
                 data[a + 2] = (byte)v.Num;
-                return;
+                return data;
             case OperandForm.MovImm:
                 // the constant is in byte 2, where no relocation can go: it must be known here
                 if (!v.IsConstant)
@@ -1449,12 +1537,11 @@ public sealed class Assembler(AssemblerOptions? options = null) : IEvalContext
                 data[a] = i.Op!.Opcode;
                 data[a + 1] = (byte)(0x80 | i.Register);     // bit 7 = 1: MOVI2
                 data[a + 2] = (byte)v.Num;
-                return;
+                return data;
             case OperandForm.Imm when len == 6:
             {
                 // LIT of a constant beyond 24 bits: LIT24 with the low 24 bits (sign-
-                // extended), then LITH puts the top byte over them. One line: Layout
-                // pads the 6 bytes as one piece.
+                // extended), then LITH puts the top byte over them
                 long n = Isa.ToSigned32(v.Num);
                 data[a] = 0xC0;                                    // LIT24
                 data[a + 1] = (byte)n;
@@ -1462,7 +1549,7 @@ public sealed class Assembler(AssemblerOptions? options = null) : IEvalContext
                 data[a + 3] = (byte)(n >> 16);
                 data[a + 4] = 0x45;                                // LITH
                 data[a + 5] = (byte)(n >> 24);
-                return;
+                return data;
             }
             case OperandForm.Imm:
             {
@@ -1475,8 +1562,8 @@ public sealed class Assembler(AssemblerOptions? options = null) : IEvalContext
                         throw new AsmException(i.Mode == InstrMode.LitAuto
                             ? $"constant {Fields.Format(v.Num)} does not fit in 24 bits: no LIT can load it" : err, col);
                 }
-                else AddReloc(i.Sec, a, type, v, i.Src);
-                return;
+                else AddReloc(i.Sec, i.Addr, type, v, i.Src);
+                return data;
             }
             case OperandForm.CondLocal:
             {
@@ -1489,11 +1576,11 @@ public sealed class Assembler(AssemblerOptions? options = null) : IEvalContext
                 }
                 else if (ReferenceEquals(v.Base, i.Sec))
                 {
-                    var err = Fields.Apply(data, a, RelocType.Cjmpl4, v.Num, a);
+                    var err = Fields.Apply(data, a, RelocType.Cjmpl4, v.Num, i.Addr);
                     if (err is not null) throw new AsmException(err, col);
                 }
-                else AddReloc(i.Sec, a, RelocType.Cjmpl4, v, i.Src);
-                return;
+                else AddReloc(i.Sec, i.Addr, RelocType.Cjmpl4, v, i.Src);
+                return data;
             }
             case OperandForm.CondRel:
             {
@@ -1501,8 +1588,8 @@ public sealed class Assembler(AssemblerOptions? options = null) : IEvalContext
                 var type = len == 3 ? RelocType.Cbr12 : RelocType.Cbrl20;
                 data[a] = len == 3 ? (byte)0x81 : (byte)0xC1;
                 data[a + 1] = (byte)(i.Cond << 4);
-                Relative(i, v, type, bits, col);
-                return;
+                Relative(data, i, v, type, bits, col);
+                return data;
             }
             case OperandForm.Local:                                 // UNEXT
             {
@@ -1515,18 +1602,18 @@ public sealed class Assembler(AssemblerOptions? options = null) : IEvalContext
                 }
                 else if (ReferenceEquals(v.Base, i.Sec))
                 {
-                    var err = Fields.Apply(data, a, RelocType.Cjmpl4, v.Num, a);
+                    var err = Fields.Apply(data, a, RelocType.Cjmpl4, v.Num, i.Addr);
                     if (err is not null) throw new AsmException(err, col);
                 }
-                else AddReloc(i.Sec, a, RelocType.Cjmpl4, v, i.Src);
-                return;
+                else AddReloc(i.Sec, i.Addr, RelocType.Cjmpl4, v, i.Src);
+                return data;
             }
             case OperandForm.RegRel:                                // NEXT2, NEXT3
             {
                 data[a] = len == 3 ? (byte)0x88 : (byte)0xC8;
                 data[a + 1] = (byte)i.Register;                     // opx 00
-                Relative(i, v, len == 3 ? RelocType.Next8 : RelocType.Next16, len == 3 ? 8 : 16, col);
-                return;
+                Relative(data, i, v, len == 3 ? RelocType.Next8 : RelocType.Next16, len == 3 ? 8 : 16, col);
+                return data;
             }
             case OperandForm.Rel:
             {
@@ -1534,17 +1621,17 @@ public sealed class Assembler(AssemblerOptions? options = null) : IEvalContext
                 bool jump = i.Mode == InstrMode.JumpAuto || (i.Op is { } o && (o.Opcode & 1) != 0);
                 data[a] = (byte)(((len - 1) << 6) | (jump ? 0x03 : 0x02));
                 var type = len switch { 2 => RelocType.Rel8, 3 => RelocType.Rel16, _ => RelocType.Rel24 };
-                Relative(i, v, type, (len - 1) * 8, col);
-                return;
+                Relative(data, i, v, type, (len - 1) * 8, col);
+                return data;
             }
         }
+        return data;
     }
 
     /// <summary>A branch or call: a number is the offset itself, a label in this section is resolved here.</summary>
-    private void Relative(InstrStmt i, Value v, RelocType type, int bits, int col)
+    private void Relative(byte[] data, InstrStmt i, Value v, RelocType type, int bits, int col)
     {
-        var data = i.Sec.Data;
-        int a = i.Addr;
+        const int a = 0;
         if (v.IsConstant)
         {
             if (!Isa.FitsSigned(v.Num, bits))
@@ -1555,14 +1642,19 @@ public sealed class Assembler(AssemblerOptions? options = null) : IEvalContext
         }
         else if (ReferenceEquals(v.Base, i.Sec))
         {
-            var err = Fields.Apply(data, a, type, v.Num, a);
+            var err = Fields.Apply(data, a, type, v.Num, i.Addr);
             if (err is not null) throw new AsmException(err, col);
         }
-        else AddReloc(i.Sec, a, type, v, i.Src);
+        else AddReloc(i.Sec, i.Addr, type, v, i.Src);
     }
 
     private void AddReloc(Section sec, int offset, RelocType type, Value v, SourceLine src)
     {
+        if (_trial)                       // only the bytes are wanted (Layout): not known yet
+        {
+            _trialReloc = true;
+            return;
+        }
         int symIndex = v.Base switch
         {
             Section s => s.SymbolIndex,
@@ -1645,7 +1737,7 @@ public sealed class Assembler(AssemblerOptions? options = null) : IEvalContext
                 {
                     case InstrStmt i:
                         first ??= st; pad += i.Pad;
-                        bytes.AddRange(i.Sec.Data.AsSpan(i.Addr, i.Size).ToArray());
+                        bytes.AddRange(i.Sec.Data.AsSpan(i.Addr, i.Length).ToArray());
                         break;
                     case DataStmt d:
                         first ??= st;

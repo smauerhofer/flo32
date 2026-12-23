@@ -120,8 +120,8 @@ A word with INL = n > 0 is copied: the first n bytes of its code (all but its `R
 go into the caller. Such code must not depend on where it is: no calls, and no branch
 out of the n bytes. The compiler copies it **instruction by instruction** (the length
 is in bits 7..6 of each opcode byte) and keeps the line rule. A `SKIP` in the code and
-the rest of its line are left out: the copy is padded where
-it needs it (a SKIP only works where it is).
+the rest of its line are left out, and an instruction cut off by the end of its line in
+the original gets its 0s back: the copy is padded or cut off where it needs it.
 
 Examples (bytes of code, `RET` not counted):
 
@@ -181,11 +181,25 @@ and a copy lands somewhere else in a line).
 
 An instruction that runs over the end of its 16-byte line is cut off there: its missing
 bytes read as 0, and the next instruction is at the start of the next line
-(`../cpu/isa.md`, the line rule). The compiler does not use that. It
-looks at each instruction before it lays it down: if it would cross the end of the
-line, it pads to the
-line's end first: a `SKIP` (`0x3C`), the rest 0. Fetch goes on at the next line in 1
-tick, however long the padding (with `NOP`s, before 2026-12-16, a tick a byte).
+(`../cpu/isa.md`, the line rule).
+
+Since 2026-12-23 the compiler lays down every instruction the same way (`c_ins` in
+`forth.s`), whichever it is: it is built in a 4-byte buffer (the register `r4`, the opcode in
+bits 7..0, whose bits 7..6 give the length), and when it would cross the end of the line,
+`c_fit` looks at its bytes past the end:
+
+- all 0: they are left out, and `HERE` is the start of the next line;
+- else a `SKIP` (`0x3C`) and 0s go up to the line's end first. Fetch goes on at the next
+  line in 1 tick, however long the padding.
+
+`c_op` puts an opcode byte (`r3`) in front of the operand bytes (`r4`) and goes on in
+`c_ins`. Only a branch or a call asks for room for all its bytes first (`c_room`): its offset
+counts from the next instruction, so it depends on where the instruction is. That costs
+nothing: a branch back never ends in a 0, and one forward goes nowhere yet when it is
+laid down (`c_resolve` fills in its offset later).
+
+**This kernel needs a bitstream of 2026-12-23 or later**: on an older one the
+instruction after a cut-off one is looked for in the wrong place.
 
 ### Literals
 

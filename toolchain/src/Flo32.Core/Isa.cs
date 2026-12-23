@@ -68,6 +68,28 @@ public static class Isa
     /// <summary>The size of a fetch line: an instruction must not cross it (unless the bytes past it are 0).</summary>
     public const int LineSize = 16;
 
+    /// <summary>
+    /// The address of the next instruction (the line rule, isa.md): place + length, but
+    /// never past the start of the next line. An instruction that runs over the end of
+    /// its line is cut off there, its missing bytes read as 0.
+    /// </summary>
+    public static long Next(long place, int length)
+    {
+        long line = place - (place & (LineSize - 1)) + LineSize;
+        return Math.Min(place + length, line);
+    }
+
+    /// <summary>
+    /// The address after a LEA at place: LIT24, then ADDR T, PC (2 bytes, never cut
+    /// off: its byte 1 is not 0, so a SKIP goes before it at the last byte of a line).
+    /// </summary>
+    public static long LeaEnd(long place)
+    {
+        long addr = Next(place, 4);
+        if ((addr & (LineSize - 1)) == LineSize - 1) addr++;
+        return addr + 2;
+    }
+
     /// <summary>SKIP: the PC goes on at the start of the next line (the rest of the line is not fetched).</summary>
     public const byte Skip = 0x3C;
 

@@ -20,7 +20,8 @@
 // A register is a constant (R0 .. R31, T, S, R, L, PC, PSP, ...: its selector + $100,
 // so a register and a number are told apart); a condition is a constant 0 .. 15 (EQ,
 // NE, ... A, TZ). Every instruction keeps the line rule: when it would cross the end of
-// a 16-byte line, a SKIP ($3C) and 0s pad to the line's end first. A branch or a call takes the
+// a 16-byte line, its bytes past the end are left out if they are all 0 (fetch reads them
+// as 0), else a SKIP ($3C) and 0s pad to the line's end first. A branch or a call takes the
 // address it goes to (HERE, BEGIN,, a word's xt: ' DUP CALL,); a forward branch is
 // IF, .. THEN, (structured, as FORTH's). The code of a CODE word starts at a line,
 // as every word's.
@@ -48,19 +49,35 @@ ALSO ASSEMBLER DEFINITIONS
 // LINE, ( -- ) a SKIP ($3C) and 0s up to the start of the next line (nothing at a
 // line's start): fetch goes on at the next line, 1 tick however long the padding
 : LINE, ( -- )  HERE 15 AND IF $3C C, BEGIN HERE 15 AND WHILE 0 C, REPEAT THEN ;
-// ROOM ( n -- ) room for an instruction of n bytes in this line: LINE, first if it
-// would cross the line's end (the line rule)
+// The 4-byte buffer of an instruction is a cell x: the opcode in bits 7..0, byte 1 above it ...
+// ILEN ( x -- n ) the length of the instruction x, 1 .. 4 (bits 7..6 of its opcode)
+: ILEN ( x -- n )  6 RSHIFT 3 AND 1+ ;
+// CUT ( x -- x n ) how many bytes of the instruction x go to HERE: its length; fewer,
+// up to the line's end, when the others are all 0 (fetch reads them as 0 and goes on
+// at the next line: the line rule); 0 when it does not fit here
+: CUT ( x -- x n )
+    DUP ILEN  16 HERE 15 AND -                 ( x len left )
+    2DUP > IF NIP 2DUP 8 * RSHIFT IF DROP 0 THEN ELSE DROP THEN ;
+// INS, ( x -- ) the instruction x at HERE, whichever it is (bytes above its length do
+// not matter): cut off at the line's end, or LINE, first, when it does not fit
+: INS, ( x -- )
+    4 OVER ILEN - 8 * TUCK LSHIFT SWAP RSHIFT  // its bytes only
+    CUT DUP 0= IF DROP LINE, CUT THEN LE, ;
+// >B ( x b -- x' ) the byte b below the bytes x
+: >B ( x b -- x' )  $FF AND SWAP 8 LSHIFT OR ;
+// ROOM ( n -- ) room for all n bytes of a branch or a call in this line, before its
+// offset is worked out (REL): LINE, first if it would cross the line's end
 : ROOM ( n -- )  HERE 15 AND + 16 > IF LINE, THEN ;
-// AT ( n -- a ) where an instruction of n bytes would start (after ROOM's padding)
+// AT ( n -- a ) where a branch of n bytes would start (after ROOM's padding)
 : AT ( n -- a )  HERE TUCK 15 AND + 16 > IF 15 OR 1+ THEN ;
 // OP1 ( b0 -- ) a 1-byte instruction
-: OP1 ( b0 -- )  1 ROOM B, ;
+: OP1 ( b0 -- )  INS, ;
 // OP2 ( b1 b0 -- ) a 2-byte instruction, b0 its opcode byte
-: OP2 ( b1 b0 -- )  2 ROOM B, B, ;
+: OP2 ( b1 b0 -- )  >B INS, ;
 // OP3 ( b2 b1 b0 -- ) a 3-byte instruction
-: OP3 ( b2 b1 b0 -- )  3 ROOM B, B, B, ;
+: OP3 ( b2 b1 b0 -- )  -ROT >B SWAP >B INS, ;
 // OP4 ( b3 b2 b1 b0 -- ) a 4-byte instruction
-: OP4 ( b3 b2 b1 b0 -- )  4 ROOM B, B, B, B, ;
+: OP4 ( b3 b2 b1 b0 -- )  2SWAP >B ROT >B SWAP >B INS, ;
 
 // ================================================================ operands
 // FITS? ( n bits -- f ) n fits in a signed field of that many bits
@@ -661,7 +678,7 @@ $C5 $80 $00 LD3: STR3,
 // ================================================================ jumps and branches
 // (JUMP) ( a op n -- ) a call or a jump of n bytes (opcode op) to a
 : (JUMP) ( a op n -- )
-    ROT OVER REL  OVER 1- 8 * ?FITS  SWAP DUP ROOM  ROT B,  1- LE, ;
+    ROT OVER REL  OVER 1- 8 * ?FITS  SWAP ROOM  SWAP >B INS, ;
 // JSRS, ( a -- ) JSRS ($42): a call of a (-128 .. 127 from the next instruction)
 : JSRS, ( a -- )  $42 2 (JUMP) ;
 // JSR, ( a -- ) JSR ($82): a call of a (+-32 KB)
@@ -687,8 +704,8 @@ $C5 $80 $00 LD3: STR3,
 // (BR) ( cond a n -- ) CBR (n 3) or CBRL (n 4) to a
 : (BR) ( cond a n -- )
     SWAP OVER REL  OVER 2 - 8 * 4 + ?FITS      ( cond n off )
-    ROT COND 4 LSHIFT OVER 15 AND OR >R  4 RSHIFT  ( n off>>4 )
-    OVER ROOM  OVER 4 = IF $C1 ELSE $81 THEN B,  R> B,  SWAP 2 - LE, ;
+    ROT COND 4 LSHIFT OVER 15 AND OR  SWAP 4 RSHIFT SWAP >B   ( n bytes1-3 )
+    OVER ROOM  SWAP 4 = IF $C1 ELSE $81 THEN >B INS, ;
 // CBR, ( cond a -- ) CBR ($81): to a if the condition holds (-2048 .. 2047)
 : CBR, ( cond a -- )  3 (BR) ;
 // CBRL, ( cond a -- ) CBRL ($C1): to a if the condition holds (+-512 KB)
@@ -698,17 +715,18 @@ $C5 $80 $00 LD3: STR3,
 // (LOCAL) ( x a op -- ) an instruction with a target in its own line (CJMPL, UNEXT):
 // byte 1 = x << 4 + a's offset in the line
 : (LOCAL) ( x a op -- )
-    2 ROOM  OVER HERE XOR -16 AND ABORT" asm: not in this line"
-    >R 15 AND SWAP 4 LSHIFT OR R> OP2 ;
+    >R DUP 15 AND ROT 4 LSHIFT OR R> >B        ( a x )
+    CUT 0= IF LINE, THEN
+    SWAP HERE XOR -16 AND ABORT" asm: not in this line"  INS, ;
 // CJMPL, ( cond a -- ) CJMPL ($41): to a, in the same line, if the condition holds
 : CJMPL, ( cond a -- )  SWAP COND SWAP $41 (LOCAL) ;
 // UNEXT, ( a -- ) UNEXT ($48): R <> 0: R = R - 1, to a in the same line; else drop R
 : UNEXT, ( a -- )  0 SWAP $48 (LOCAL) ;
 // NEXT2, ( reg a -- ) NEXT2 ($88): reg <> 0: reg = reg - 1, to a (-128 .. 127); else for
 // R drop R
-: NEXT2, ( reg a -- )  3 REL 8 ?FITS SWAP FREG $88 OP3 ;
+: NEXT2, ( reg a -- )  3 REL 8 ?FITS SWAP FREG  3 ROOM $88 OP3 ;
 // NEXT3, ( reg a -- ) NEXT3 ($C8): NEXT2, with a 16-bit offset
-: NEXT3, ( reg a -- )  4 REL 16 ?FITS DUP 8 RSHIFT SWAP ROT FREG $C8 OP4 ;
+: NEXT3, ( reg a -- )  4 REL 16 ?FITS DUP 8 RSHIFT SWAP ROT FREG  4 ROOM $C8 OP4 ;
 // NEXT, ( reg a -- ) NEXT2, or NEXT3, when NEXT2, does not reach
 : NEXT, ( reg a -- )  DUP 3 REL 8 FITS? IF NEXT2, ELSE NEXT3, THEN ;
 
