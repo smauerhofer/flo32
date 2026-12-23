@@ -265,7 +265,7 @@ BURSTS   patterns 1 and 2: the cannon's explosion (DIE-STEP shows
     S" ..#.########.#.." 2 PROW  S" #..##########..#" 3 PROW
     S" ..#.########.#.." 4 PROW  S" .#...#....#...#." 5 PROW
     S" #..#..#..#..#..#" 6 PROW ;
-: SHOT-PAT ( -- )  5 1 PAT  4 0 DO 1 0 I 5 PATTERN-PIXEL! LOOP ;
+: SHOT-PAT ( -- )  5 $F0 PAT  4 0 DO $F0 0 I 5 PATTERN-PIXEL! LOOP ;
 : ICON-PAT ( k p -- )   // image k (its first frame) as pattern p
     0 OVER PATTERN-FILL  SWAP 512 * IMGS + SWAP
     8 0 DO 16 0 DO
@@ -274,7 +274,7 @@ BURSTS   patterns 1 and 2: the cannon's explosion (DIE-STEP shows
 
 CREATE ZIG  0 C, 1 C, 2 C, 1 C,  ALIGN
 VARIABLE BP
-: BPIX ( c r -- )  1 -ROT BP @ PATTERN-PIXEL! ;
+: BPIX ( c r -- )  $F0 -ROT BP @ PATTERN-PIXEL! ;
 : SQUIGGLY ( f -- )  DUP 12 + BP !  0 BP @ PATTERN-FILL
     7 0 DO DUP I + 3 AND ZIG + C@ I BPIX LOOP DROP ;
 : PLUNGER ( f -- )  DUP 16 + BP !  0 BP @ PATTERN-FILL
