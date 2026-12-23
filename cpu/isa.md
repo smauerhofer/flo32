@@ -17,6 +17,29 @@ The first byte is the opcode byte:
 
 So each length has 64 opcodes.
 
+**The line rule** (2026-12-23). Code is read in 16-byte lines, and an instruction ends at
+the end of its line at the latest:
+
+- bytes it would take from past the 16-byte boundary are not fetched: they read as 0;
+- the next instruction then begins at the boundary, the first byte of the next line. No 0s
+  are put there for the missing bytes.
+
+      next = PC + length               if PC[3:0] + length <= 16
+      next = {PC[31:4] + 1, 4'h0}      otherwise
+
+"The next instruction" and "PC + length" (PC + 2, PC + 3, ...) mean this `next` everywhere
+below: what a branch, call or jump offset is counted from, the return address, the PC as
+an operand.
+
+    offset 14:  80 05       LIT16 5: its byte 2 (0) is cut off; T = 5
+    next line:  10 ...      offset 0: the next instruction (ADD)
+
+So an instruction may be cut off by the boundary when its missing bytes are 0; any other one that
+does not fit must be padded to the next line (SKIP). (Before 2026-12-23 the next
+instruction was always at PC + length, so the missing bytes had to be in the next line as
+0s. Code that never crosses a line, all that the assemblers and the FORTH compiler
+make, runs the same under both rules.)
+
 A register is selected with 6 bits: bit 5 = 0 for r0 .. r31 (bits 4..0), 1 for a
 special register (bits 1..0: 00 = T, 01 = S, 10 = R, 11 = L). The special registers
 are reached only by special opcodes.
@@ -727,8 +750,9 @@ instructions behind it are thrown away) and, when the target is in another line,
 the fill of that line.
 
 Byte 1 and byte 2 are all condition and offset (no opx bits). The line rule applies:
-a CBR may only cross the end of a line if the bytes it puts into the next line are
-0, so a CBR at offset 14 or 15 is only possible when those bytes happen to be 0.
+a CBR may only run over the end of its line if its missing bytes are 0, so a CBR at
+offset 14 or 15 is only possible when those bytes happen to be 0. Its offset then counts
+from the start of the next line.
 
 ### CBRL (0xC1)
 
@@ -747,8 +771,8 @@ Everything else is as CBR: the same conditions (TZ included), the same pipeline
 execute checks the condition and redirects), the same cost. The assembler picks CBR
 when the offset fits in 12 bits, CBRL when it does not.
 
-The line rule applies: a CBRL may only cross the end of a line if the bytes it puts
-into the next line are 0.
+The line rule applies: a CBRL may only run over the end of its line if its missing bytes
+are 0; its offset then counts from the start of the next line.
 
 ### CJMPL (0x41)
 
@@ -806,7 +830,7 @@ throws away the two instructions behind it (in decode and in fetch's output): it
 costs 2 ticks, but no memory access.
 
 Byte 1 is all condition and target (no opx bits), as in the LITs. A CJMPL at offset
-15 would get its byte 1 from the next line, which reads as 0 (EQ, offset 0): the
+15 has its byte 1 cut off, which reads as 0 (EQ, offset 0): the
 assembler must not put one there.
 
 ### Assembler syntax of the branches
@@ -1476,8 +1500,9 @@ already uses all of them. LIT24 followed by LITH loads any 32-bit constant in 6 
 (see LITH).
 
 The line rule applies: bytes past the end of a 16-byte line are read as 0, so a LIT
-may only cross the end of a line if the bytes it puts into the next line are 0
-(e.g. LIT16 5 at offset 14: its byte 2 is 0x00). Otherwise the assembler pads to the
+may only run over the end of its line if its missing bytes are 0 (e.g. LIT16 5 at
+offset 14: its byte 2 is 0x00; the next instruction is at offset 0 of the next line).
+Otherwise the assembler pads to the
 line's end (a SKIP, then 0s), or picks a shorter LIT when the constant fits.
 
 ### LITH (0x45)
@@ -1905,7 +1930,7 @@ by forwarding.
 
 ### Why 0x00 is a good NOP
 
-- Bytes past the end of a 16-byte line are read as 0: NOPs. (Padding to the next line
+- Padding is 0s. (Padding to the next line
   starts with a SKIP, 0x3C, so it costs 1 tick; the 0s after it are never fetched, and
   are NOPs should anything land on them.)
 - Memory that was never written (0 after loading the FPGA) runs as NOPs.
@@ -2103,8 +2128,7 @@ Two uses in programs:
    next:                ; offset 0 of the next line: both paths go on here
 
    The code after the SKIP must end its line itself (with a jump, a RET, or by running
-   into the end of the line: bytes past it read as 0, NOPs, and fetch goes on at the
-   next line).
+   into the end of the line: fetch goes on at the start of the next line).
 
 It is also the padding of the line rule: where an instruction would cross the end of a line,
 the assemblers (flo32as, the FORTH compiler, the ASSEMBLER vocabulary) put a SKIP in front
@@ -2392,8 +2416,8 @@ No flags change (a loop does not disturb a compare made in its body).
 - **UNEXT**: the counter is R, the target in the same 16-byte line as the UNEXT
   (`{PC of the UNEXT [31:4], byte 1 bits 3..0}`, as CJMPL). The body is in fetch's
   instruction buffer: the loop never makes fetch read memory. Byte 1 bits 7..4 must
-  be 0 (otherwise the instruction does nothing). At offset 15 its byte 1 would come
-  from the next line (read as 0): the assembler must not put one there.
+  be 0 (otherwise the instruction does nothing). At offset 15 its byte 1 is cut off
+  (read as 0): the assembler must not put one there.
 - **NEXT2**, **NEXT3**: the counter is any register of the register file (r0 ..
   r31, T, S, R, L; with another one the instruction does nothing), the target the
   next instruction + a signed offset: 8 bits (-128 .. +127) for NEXT2, 16 bits

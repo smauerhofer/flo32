@@ -111,9 +111,11 @@ The block RAM's base and size are parameters of `stage4/membus.v`.
 - The opcodes are in `isa.md`. 0x00 is NOP.
 - **Line boundary rule:** the fetch stage only sees one 16-byte line at a time.
   Bytes an instruction would take from past the end of its line are read as 0. The
-  next instruction still starts at PC + length (in the next line). So an instruction
-  may only cross the end of a line if the bytes it puts into the next line are 0;
-  otherwise the assembler pads to the start of the next line: a SKIP (0x3C, the PC goes
+  next instruction then starts at the 16-byte boundary, the start of the next line: the
+  missing bytes are nowhere in memory (since 2026-12-23; before, the next instruction
+  started at PC + length, so they had to be there as 0s). So an instruction whose last
+  bytes are 0 may be cut off at the end of a line; for any other one that does not fit the
+  assembler pads to the start of the next line: a SKIP (0x3C, the PC goes
   to the next line's start in 1 tick), the rest 0 (before 2026-12-16: NOPs, a tick a byte).
 
 ## Pipeline
@@ -259,6 +261,12 @@ The block RAM's base and size are parameters of `stage4/membus.v`.
   Line padding (assemblers, FORTH compiler) costs 1 tick instead of one per byte.
 - Gives decode `f_pc`, `f_instr` (4 bytes from the PC, 0 past the end of the line)
   and `f_len`, one instruction per tick while the PC's line is in the line store.
+- **The line's end** (2026-12-23): the PC never steps past the start of the next line
+  (`pc.v`): when PC[3:0] + length goes over 16, bits 1..0 of the sum are cleared.
+  `f_len` stays the length by the opcode; decode's `next` follows the same rule.
+  Size (YoWASP): 5 ALU more in each of the two, the LUT RAM and flip-flops unchanged.
+  Shown equal to the rule in `isa.md` for every PC and length (yosys `sat`), not yet run
+  in the test benches or on the board.
 - `stall` from decode holds the outputs; `redirect`/`redirect_pc` from a later stage
   moves the PC and throws away the instruction in the outputs.
 - Line port: `line_sel`, `line_addr[31:4]` held until `line_ready`; `line_data` is
@@ -278,7 +286,8 @@ control word of execute (see execute.v).
   with `d_*_sel`, forwarded in execute) or is a value made here (`d_*_use` = 0): a
   LIT's constant (sign-extended), a jump's target, a return address, the PC, the
   shift amount 1, the 0 of NEG.
-- **Addresses:** next = PC + length; one adder makes target = next + the offset of
+- **Addresses:** next = PC + length, or the start of the next line when the instruction
+  runs over the end of its own (as fetch's PC); one adder makes target = next + the offset of
   CBR, CBRL, JSRS, JSR, JSRL, JMPS, JMP, JMPL, NEXT2, NEXT3; CJMPL's and UNEXT's target is {PC[31:4],
   the offset in the line}.
 - **Calls** (JSRS, JSR, JSRL): decode redirects fetch itself as execute takes the
@@ -399,7 +408,8 @@ control word of execute (see execute.v).
 Test: `stage2/decode_tb.v`: the whole pipeline (fetch, decode, execute, memory
 access, writeback) on 64 KB of random machine code (every defined opcode, random
 operands, some undefined opcodes, which raise exception 1: a handler skips them;
-the code keeps the line rule), with a code memory
+the code keeps the line rule; now and then an instruction is cut off by the end of its
+line), with a code memory
 of 1 .. 8 ticks and a data memory of 1 .. 4 ticks. A byte-level reference runs the
 same code from PC 0, following every jump, for 40,000 instructions; every register
 write, every store and every jump of the pipeline must be the reference's, in

@@ -5,9 +5,9 @@
 //   iverilog -g2005 -o fetch_tb.vvp fetch_tb.v fetch.v pc.v irq_sequence.v
 //   vvp fetch_tb.vvp
 //
-// It makes a program of random instructions, 1 to 4 bytes, in 64 KB of memory. The
-// bytes an instruction would put past the end of a line are left random in the
-// memory: fetch must deliver them as 0. A simple line memory answers the line port
+// It makes a program of random instructions, 1 to 4 bytes, in 64 KB of memory. An
+// instruction that runs over the end of its line is cut off there: the next one is at the
+// start of the next line, and fetch must deliver the missing bytes as 0. A simple line memory answers the line port
 // after a random 1 to 8 ticks and checks that line_sel and line_addr are held.
 //
 // Phase 1 runs straight through, never stalled, to measure the speed.
@@ -107,7 +107,9 @@ module fetch_tb;
             if (mem[a] == 8'h3C) begin
                 a = (a | 15) + 1;
                 skips = skips + 1;
-            end else
+            end else if ((a % 16) + l > 16)
+                a = (a | 15) + 1;               // cut off: on at the next line's start
+            else
                 a = a + l;
             n_ins = n_ins + 1;
         end

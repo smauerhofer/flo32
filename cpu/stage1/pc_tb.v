@@ -6,7 +6,8 @@
 //   vvp pc_tb.vvp
 //
 // It checks reset, steps of 1 to 4 bytes, holding, load, load winning over step, a
-// pending interrupt stopping the step (but not a load), and the wrap from FFFFFFFF to 0. Then it runs thousands of random ticks against a model.
+// pending interrupt stopping the step (but not a load), the wrap from FFFFFFFF to 0,
+// and the line rule (never past the start of the next line). Then it runs thousands of random ticks against a model.
 
 `timescale 1ns/1ps
 
@@ -65,7 +66,14 @@ module pc_tb;
         tick(0, 1, 32'h0000_FF00, 1, 1, 4); expect(32'h0000_FF00, "interrupt: load works");
         tick(0, 0, 0, 0, 1, 2);           expect(32'h0000_FF02, "interrupt over: step");
         tick(0, 1, 32'hFFFF_FFFE, 0, 0, 1); expect(32'hFFFF_FFFE, "load near the top");
-        tick(0, 0, 0, 0, 1, 3);           expect(32'h0000_0001, "wrap");
+        tick(0, 0, 0, 0, 1, 3);           expect(32'h0000_0000, "wrap, to the line's start");
+        // the line rule: never past the start of the next line
+        tick(0, 1, 32'h0000_020D, 0, 0, 1); expect(32'h0000_020D, "load");
+        tick(0, 0, 0, 0, 1, 3);           expect(32'h0000_0210, "just fits the line");
+        tick(0, 1, 32'h0000_020D, 0, 0, 1); expect(32'h0000_020D, "load");
+        tick(0, 0, 0, 0, 1, 4);           expect(32'h0000_0210, "1 byte over");
+        tick(0, 1, 32'h0000_0FFF, 0, 0, 1); expect(32'h0000_0FFF, "load");
+        tick(0, 0, 0, 0, 1, 4);           expect(32'h0000_1000, "3 bytes over");
         tick(1, 1, 32'h1234_5678, 0, 1, 2); expect(32'h0000_1000, "reset wins");
 
         // random ticks against a model
@@ -80,7 +88,8 @@ module pc_tb;
             #1;
             if (reset)     model = 32'h0000_1000;
             else if (load) model = load_value;
-            else if (step & !irq_pending) model = model + len;
+            else if (step & !irq_pending) model = (model[3:0] + len > 16) ? {model[31:4] + 28'd1, 4'h0}
+                                                                   : model + len;
             @(posedge clk); #1;
             expect(model, "random");
         end

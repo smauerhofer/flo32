@@ -179,9 +179,11 @@ and a copy lands somewhere else in a line).
 
 ### The line rule
 
-Bytes past the end of a 16-byte line read as 0 (`../cpu/isa.md`). The compiler
+An instruction that runs over the end of its 16-byte line is cut off there: its missing
+bytes read as 0, and the next instruction is at the start of the next line
+(`../cpu/isa.md`, the line rule). The compiler does not use that. It
 looks at each instruction before it lays it down: if it would cross the end of the
-line (and the bytes that would land in the next line are not all 0), it pads to the
+line, it pads to the
 line's end first: a `SKIP` (`0x3C`), the rest 0. Fetch goes on at the next line in 1
 tick, however long the padding (with `NOP`s, before 2026-12-16, a tick a byte).
 

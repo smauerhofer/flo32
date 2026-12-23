@@ -17,12 +17,14 @@
 // ---------------------------------------------------------------- the line boundary
 // f_instr is the 4 bytes from PC[3:0] on, from the PC's line; a byte that would come
 // from beyond the end of the line (offset 16 and up) is 0, whatever the memory holds
-// there. The next PC is still PC + length, so an instruction that runs over the end
-// of a line is executed with its last bytes taken as 0, and the next instruction
-// starts after them, in the next line.
+// there. The next PC is PC + length, but never past the start of the next line (pc.v):
+// an instruction that runs over the end of its line is executed with its missing bytes
+// taken as 0, and the next instruction is the one at the start of the next line. The
+// missing bytes are nowhere in memory. (2026-12-23; before, the next instruction
+// started after them, so they had to be there, as 0s.)
 //
-// The assembler must make that harmless: an instruction may only cross the end of a
-// line if the bytes it puts into the next line are 0 (else pad first: SKIP).
+// So an instruction whose last bytes are 0 may be cut off at the end of a line; any
+// other one that does not fit needs padding in front of it (SKIP).
 //
 // ---------------------------------------------------------------- the line store
 // (2026-12-17; before: one line, the IB, and the line after it, the PB, in registers)
@@ -64,6 +66,8 @@
 // ---------------------------------------------------------------- the decode stage
 // f_valid, f_pc, f_instr and f_len are registers. When stall is 0 the decode stage
 // takes them at the next rising edge (if f_valid). When stall is 1 they are held.
+// f_len is the length by the opcode, also when the instruction is cut off by the line's
+// end: decode works out the next instruction's address by the same rule (decoder.v, next).
 // f_instr always holds 4 bytes: those after f_len belong to the next instruction
 // (or are 0 past the end of the line); the decode stage must ignore them.
 //

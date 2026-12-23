@@ -41,7 +41,7 @@
 //
 // A reference runs the same code one instruction at a time, from the same PC (0),
 // following every jump, with the same rule for the line (a byte past the end of the
-// line is 0). Where random code gets caught in a loop, the reference turns the jump
+// line is 0, and the next instruction is at the start of the next line). Where random code gets caught in a loop, the reference turns the jump
 // into a NOP and starts again (see `TRAP`). Its ALU and its conditions are separate instances of alu.v and cond.v.
 // It runs 60,000 instructions and records what they do: every register write (main
 // and second), every store (address and data) and every jump taken (calls too). The
@@ -481,7 +481,8 @@ module decode_tb;
             for (kk = 0; kk < 4; kk = kk + 1)
                 by[kk] = (r_pc[3:0] + kk >= 16) ? 8'h00 : cmem[(r_pc[15:0] + kk) & 16'hFFFF];
             op = by[0]; b1 = by[1]; b2 = by[2]; b3 = by[3];
-            len = op[7:6] + 1; nx = r_pc + len; pc_of = r_pc;
+            len = op[7:6] + 1; pc_of = r_pc;
+            nx = (r_pc[3:0] + len > 16) ? {r_pc[31:4] + 28'd1, 4'h0} : r_pc + len;    // the line rule
             t = sp[0]; s = sp[1]; rr = sp[2];
             g = b1[5:0]; to_t = b1[6];
             in_file = !g[5] | (g[4:2] == 0);
@@ -926,8 +927,8 @@ module decode_tb;
                 if ((o == 8'h41 || o == 8'h48) && (a % 16) >= 14) o = 8'h40;
                 n = o[7:6] + 1;
                 // the assembler's rule: an instruction does not cross the end of a line
-                // (pad with NOPs); now and then one does anyway, with 0s in the next line
-                if ((a % 16) + n > 16 && x[30:28] != 0) begin
+                // (pad with NOPs); now and then one does anyway: cut off, its missing bytes read as 0
+                if ((a % 16) + n > 16 && (x[30:28] != 0 || a >= 65520)) begin    // never in the last line
                     while (a % 16 != 0) begin cmem[a] = 8'h00; a = a + 1; end
                     if (a >= 65536) n = 0;
                 end
@@ -1039,11 +1040,10 @@ module decode_tb;
                 if (o == 8'h42 || o == 8'h43) cmem[(a + 1) & 16'hFFFF] = {1'b0, x[24:18]};   // calls, jumps
                 if (o == 8'h82 || o == 8'h83) cmem[(a + 2) & 16'hFFFF] = {1'b0, 2'b00, x[22:18]};
                 if (o == 8'hC2 || o == 8'hC3) cmem[(a + 3) & 16'hFFFF] = {1'b0, x[24:18]};
-                // crossing a line: the bytes in the next line are 0, as the assembler
-                // would only allow it then
-                if ((a % 16) + n > 16)
-                    for (i = 16 - (a % 16); i < n; i = i + 1) cmem[(a + i) & 16'hFFFF] = 8'h00;
-                a = a + n;
+                // crossing a line: the instruction is cut off, the next one is at the start
+                // of the next line (and overwrites what was put there above)
+                if ((a % 16) + n > 16) a = (a | 15) + 1;
+                else                   a = a + n;
                 end
             end
         end

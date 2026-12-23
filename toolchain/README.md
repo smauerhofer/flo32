@@ -167,7 +167,8 @@ error that says so.
 
 ### The 16-byte line rule
 
-Fetch reads 16-byte lines, and bytes past the end of a line read as 0. So the
+Fetch reads 16-byte lines: an instruction that runs over the end of its line is cut off
+(the missing bytes read as 0), and the next one starts at the next line. So the
 assembler never lets an instruction cross a line: when one would, it pads to the
 line's end in front of it with a SKIP (0x3C) and 0s, so fetch goes straight on at
 the next line (1 tick, where NOPs cost a tick per byte). A label in front of such an
@@ -184,8 +185,8 @@ follows it in the same line. Its two uses (isa.md, SKIP):
    through, but a jump to a label in it still gets there.
 
 Every segment starts on a 16-byte boundary, so the lines the
-assembler sees are the lines in memory. (isa.md allows a crossing when the bytes
-in the next line happen to be 0; the assembler does not use that.)
+assembler sees are the lines in memory. (isa.md allows an instruction to be cut off
+by the line's end when its missing bytes are 0; the assembler does not use that.)
 
 The listing (`-l`) shows the padding put in, as `+n` before the bytes.
 

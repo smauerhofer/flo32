@@ -267,7 +267,13 @@ module decoder (
         endcase
 
     // ================================================================ addresses and constants
-    wire [31:0] next = f_pc + {29'h0, f_len};
+    // next: the address of the next instruction, f_pc + f_len, but never past the start of
+    // the next line (the line rule, 2026-12-23): when the instruction runs over the end of
+    // its 16-byte line the sum's low 4 bits are 1 .. 3, and the next instruction is at 0.
+    // Fetch's PC goes the same way (../stage1/pc.v).
+    wire [4:0]  next_low = {1'b0, f_pc[3:0]} + {2'b00, f_len};       // bit 4: at or past the line's end
+    wire [31:0] next_sum = f_pc + {29'h0, f_len};
+    wire [31:0] next     = {next_sum[31:2], next_sum[1:0] & {2{!next_low[4]}}};
 
     reg  [31:0] offset;                           // for the adder: target = next + offset
     always @*
