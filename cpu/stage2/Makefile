@@ -24,7 +24,7 @@ BLOCKS = $(wildcard regfile.v sequencer.v decoder.v decode.v)
 OTHERS = ../cpu.v ../irqc.v ../stage1/fetch.v ../stage1/pc.v ../stage1/irq_sequence.v \
          ../stage3/execute.v ../stage3/forward.v ../stage3/alu.v ../stage3/mul.v \
          ../stage3/flags.v ../stage3/cond.v ../stage3/stackregs.v \
-         ../stage3/scratch.v ../stage3/tmplh.v \
+         ../stage3/scratch.v ../stage3/tmplh.v ../stage3/stackcache.v \
          ../stage4/memaccess.v ../stage5/writeback.v
 
 test: test-regfile test-sequencer test-decode test-lisp test-loop test-lith test-irq test-minmax

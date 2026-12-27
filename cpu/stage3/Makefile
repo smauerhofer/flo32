@@ -5,12 +5,13 @@
 #   make size           what the ALU takes on the chip (and that MUL uses the
 #                       on-chip multiplier)
 #   make size-execute   what the whole stage takes
+#   make prove          prove the stack cache right (yosys, no simulation)
 #   make clean          throw away what the build made
 BUILD ?= build
 
 # The building blocks of this stage. Test benches pick what they need.
 # wildcard keeps only the files that are already there, so you can build as you go.
-BLOCKS = $(wildcard stackregs.v forward.v scratch.v alu.v mul.v flags.v tmplh.v cond.v execute.v)
+BLOCKS = $(wildcard stackregs.v forward.v scratch.v alu.v mul.v flags.v tmplh.v cond.v stackcache.v execute.v)
 
 # The forwarding test runs a small pipeline: it needs the other stages too.
 OTHERS = ../stage2/regfile.v ../stage4/memaccess.v ../stage5/writeback.v
@@ -31,11 +32,17 @@ test-%: $(BUILD)/%_tb.vvp
 size: alu.v mul.v
 	yosys -p "read_verilog $^; synth_gowin -top alu -nowidelut; stat"
 
-size-execute: execute.v forward.v alu.v mul.v flags.v cond.v stackregs.v scratch.v tmplh.v
+size-execute: execute.v forward.v alu.v mul.v flags.v cond.v stackregs.v scratch.v tmplh.v stackcache.v
 	yosys -p "read_verilog $^; synth_gowin -top execute -nowidelut; stat"
+
+# by induction, for every address and every sequence of stores (stackcache_prove.v)
+prove: stackcache.v stackcache_prove.v
+	yosys -q -p "read_verilog -DSTACKC_PROVE $^; hierarchy -top stackcache_prove; proc; flatten; memory; \
+		opt; sat -verify -tempinduct -seq 1 -prove ok 1 -maxsteps 4 stackcache_prove"
+	@echo "stackcache: proved"
 
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: test size size-execute clean
+.PHONY: test size size-execute prove clean
 .PRECIOUS: $(BUILD)/%_tb.vvp

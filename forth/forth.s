@@ -1599,14 +1599,18 @@ scroll: LDR3    r1, r30, G_WOFF
         CALL    row_addr
         MOV2    r4, r0
         MOVI2   r7, 79                  ; its 80 cells blank
-; blank_words: r7 + 1 words from r4 on blank (a space in the colours). Uses r1, r2.
+; blank_words: r7 + 1 words from r4 on blank (a space in the colours). Uses r1, r2, r4,
+; one cell of the return stack; r7 is kept.
 blank_words:
         LDR3    r1, r30, G_COLOURS
         MOVI2   r2, ' '
         OR2     r1, r2
+        PUSH                            ; the count in R: UNEXT, no tick to jump back
+        MOV2    R, r7
+        .align  16
 @l:     STR     r1, r4
         INCWR   r4
-        NEXT    r7, @l
+        UNEXT   @l
         RET
 
 ; the cursor: the cell's FLASH bit set while KEY waits (it flashes at BLINK-RATE)
@@ -3893,11 +3897,14 @@ move_up:
 @w:     MOVI2   r7, 2
         LSR3    r5, r2, r7              ; the whole words (at least 3)
         DECR    r5
+        PUSH                            ; the count in R: UNEXT, no tick to jump back
+        MOV2    R, r5
+        .align  16
 @wl:    LDR     r3, r0
         STR     r3, r1
         INCWR   r0
         INCWR   r1
-        NEXT    r5, @wl
+        UNEXT   @wl
 @t:     AND2    r2, r6                  ; the bytes left over
 cmove_up:
         CMPI2   r2, 0
@@ -3963,11 +3970,14 @@ move_down:
 @w:     MOVI2   r7, 2
         LSR3    r5, r2, r7              ; the whole words (at least 3)
         DECR    r5
+        PUSH                            ; the count in R: UNEXT, no tick to jump back
+        MOV2    R, r5
+        .align  16
 @wl:    DECWR   r0
         DECWR   r1
         LDR     r3, r0
         STR     r3, r1
-        NEXT    r5, @wl
+        UNEXT   @wl
 @t:     AND2    r2, r6                  ; the bytes left over, below r0 / r1:
         SUB2    r0, r2                  ; cmove_down starts at from + n, to + n
         SUB2    r1, r2
@@ -4458,9 +4468,12 @@ cmove_down:
         MOVI2   r4, PIXELS >> 16
         LSL2    r4, r2
         LDA     r7, 480 * 640 / 4 - 1
+        PUSH                            ; the count in R: UNEXT, no tick to jump back
+        MOV2    R, r7
+        .align  16
 @l:     STR     r1, r4
         INCWR   r4
-        NEXT    r7, @l
+        UNEXT   @l
         RET
 ; T-ROW ( row -- ), G-ROW ( row -- ): a row of blocks text, graphics
         HEAD    w_trow, w_clg, "T-ROW", 5, 0, 0
@@ -4772,11 +4785,14 @@ cmove_down:
         MOVI2   r2, 16
         LSL2    r4, r2
         LDA     r7, 60 * 80 - 1
+        PUSH                            ; the count in R: UNEXT, no tick to jump back
+        MOV2    R, r7
+        .align  16
 @t:     LDR     r1, r4
         STR     r1, r0
         INCWR   r4
         INCWR   r0
-        NEXT    r7, @t
+        UNEXT   @t
         LDR3    r1, r30, G_WTOP
         STR3    r1, r0, 0
         LDR3    r1, r30, G_WROWS
@@ -4797,11 +4813,14 @@ cmove_down:
         MOVI2   r2, 16
         LSL2    r4, r2
         LDA     r7, 60 * 80 - 1
+        PUSH                            ; the count in R: UNEXT, no tick to jump back
+        MOV2    R, r7
+        .align  16
 @t:     LDR     r1, r0
         STR     r1, r4
         INCWR   r4
         INCWR   r0
-        NEXT    r7, @t
+        UNEXT   @t
         LDR3    r1, r0, 0
         STR3    r1, r30, G_WTOP
         LDR3    r1, r0, 4

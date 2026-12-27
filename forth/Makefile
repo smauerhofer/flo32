@@ -4,7 +4,8 @@
 #   make test       the whole computer in simulation (forth_tb.v): it boots the kernel
 #                   from the flash's model, and the test bench talks to it over the
 #                   serial port and the keyboard (about half an hour)
-#   make test-quick only the boot and the screen (a few minutes)
+#   make test-quick only the boot and the screen (hours: the kernel compiles
+#                   its editor at the start, and 10 ms take over a minute)
 #   make test-edit  only the boot and the block editor EDIT
 #   make heads      fill in the headers' links and lengths in forth.s (tools/heads.py;
 #                   make checks them before every build)
@@ -90,13 +91,14 @@ CPU = ../cpu/cpu.v ../cpu/irqc.v ../cpu/perf.v \
       ../cpu/stage3/execute.v ../cpu/stage3/forward.v ../cpu/stage3/alu.v \
       ../cpu/stage3/mul.v ../cpu/stage3/flags.v ../cpu/stage3/cond.v \
       ../cpu/stage3/stackregs.v ../cpu/stage3/scratch.v ../cpu/stage3/tmplh.v \
+      ../cpu/stage3/stackcache.v \
       ../cpu/stage4/memaccess.v ../cpu/stage5/writeback.v
 MEM = ../cpu/stage4/memsys.v ../cpu/stage4/membus.v ../cpu/stage4/bram.v \
       ../cache/cache.v ../cache/sdram.v
 DEV = $(COMP)/iodec.v ../uart/uart.v ../uart/uart_rx.v ../uart/uart_tx.v ../uart/fifo.v \
       ../sdcard/sdcard.v ../audio/audio.v ../keyboard/keyboard.v ../timer/timer.v ../rtc/i2c.v \
       ../extint/extint.v \
-      ../display/video.v ../display/sprites.v $(COMP)/raster.v $(COMP)/tmds.v \
+      ../display/video.v ../display/sprites.v ../display/blitter.v $(COMP)/raster.v $(COMP)/tmds.v $(COMP)/hdmi.v \
       ../net/eth.v ../net/rmii_rx.v ../net/rmii_tx.v ../net/crc32.v
 COMPUTER = $(COMP)/computer.v $(CPU) $(MEM) $(DEV)
 MODELS   = ../cache/sdram_model.v $(COMP)/flash_model.v ../sdcard/sd_model.v \

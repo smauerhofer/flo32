@@ -21,6 +21,9 @@
 #   make board BLIT=0
 #                   the same without the blitter (../display/blitter.v: its registers
 #                   read 0, no interrupt). Make clean first when switching
+#   make board STACKC=0
+#                   the same without the stack cache (../cpu/stage3/stackcache.v), to
+#                   compare. Make clean first when switching
 #   make board SEED=3
 #                   the same with another seed of the placer (nextpnr --seed): the
 #                   same design places differently, and cpu_clk's maximum moves by
@@ -71,6 +74,7 @@ RD_LAT  ?= 3
 RD_NEG  ?= 1
 PERF    ?= 1
 BLIT    ?= 1
+STACKC  ?= 1
 # the placer's seed (make board SEED=n; empty: nextpnr's own), and the ones make seeds tries
 SEED    ?=
 SEEDS   ?= 1 2 3 4
@@ -99,6 +103,7 @@ CPU = ../cpu/cpu.v ../cpu/irqc.v ../cpu/perf.v \
       ../cpu/stage3/execute.v ../cpu/stage3/forward.v ../cpu/stage3/alu.v \
       ../cpu/stage3/mul.v ../cpu/stage3/flags.v ../cpu/stage3/cond.v \
       ../cpu/stage3/stackregs.v ../cpu/stage3/scratch.v ../cpu/stage3/tmplh.v \
+      ../cpu/stage3/stackcache.v \
       ../cpu/stage4/memaccess.v ../cpu/stage5/writeback.v
 MEM = ../cpu/stage4/memsys.v ../cpu/stage4/membus.v ../cpu/stage4/bram.v \
       ../cache/cache.v ../cache/sdram.v
@@ -166,7 +171,7 @@ board: $(BUILD)/top.fs
 # find legal placement"). Without them: 77 % of the LUTs, and it places and routes.
 $(BUILD)/top.json: $(BOARD) $(DATA)
 	cd $(BUILD) && yosys -q -l synth.log -p "read_verilog $(addprefix ../,$(BOARD)); \
-		chparam -set PERF $(PERF) -set BLIT $(BLIT) computer; \
+		chparam -set PERF $(PERF) -set BLIT $(BLIT) -set STACKC $(STACKC) computer; \
 		chparam -set CPU_MHZ $(CPU_MHZ) -set CPU_PLL $(CPU_PLL) \
 			-set RD_LAT $(RD_LAT) -set RD_NEG $(RD_NEG) top; \
 		synth_gowin -top top -nowidelut -json top.json"

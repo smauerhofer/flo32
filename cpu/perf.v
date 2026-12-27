@@ -16,9 +16,10 @@
 //   +20  EMPTY     execute had no instruction: fetch or decode had none ready (after a
 //                  jump, while fetch reads a line)
 //   +24  JUMPS     execute sent fetch elsewhere: a jump or call taken, RET, INTR, EXC
-//   +28  LOADS     loads done (from the bus or the store buffer)
+//   +28  LOADS     loads done (from the bus, the store buffer or the stack cache)
 //   +32  STORES    stores done (into the store buffer, or to the I/O)
-//   +36  FORWARDS  loads answered by the store buffer
+//   +36  FORWARDS  loads answered by the store buffer or the stack cache (they wait for
+//                  no bus)
 //   +40  SBWAIT    ticks stage 4 waited for the store buffer (part of MEMWAIT)
 //
 // The counters go round at 2^32 (102 s at 42 MHz).

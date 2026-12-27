@@ -92,6 +92,7 @@ module forward (
     input  wire        e_x2_wen,
     input  wire [1:0]  e_x2_sel,
     input  wire        e_load,         // it is a load: in x_* its value is not there yet
+                                       // (0 for one the stack cache answers: stackcache.v)
 
     // the instruction in stage 4: stage 3's output registers
     input  wire        x_valid,
@@ -168,7 +169,9 @@ module forward (
             b_val <= d_b_data;
             {a_fx, a_fx2, a_fw, a_fw2} <= {n_a_fx, n_a_fx2, n_a_fw, n_a_fw2};
             {b_fx, b_fx2, b_fw, b_fw2} <= {n_b_fx, n_b_fx2, n_b_fw, n_b_fw2};
-            // at this edge the instruction in execute goes into x_*: x_load = e_load
+            // at this edge the instruction in execute goes into x_*. e_load = 0 must mean
+            // that x_result is right or x_load = 1 (load_use then waits); e_load = 1 that
+            // it is a load for sure: a loop that goes on is none (execute.v)
             a_fxr <= n_a_fx & !e_load;
             b_fxr <= n_b_fx & !e_load;
         end else begin                 // holding: keep what is forwarded now

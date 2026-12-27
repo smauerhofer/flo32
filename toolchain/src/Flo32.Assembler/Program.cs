@@ -11,6 +11,7 @@ public static class Program
 
           -o <file>        object file to write (default: source with .o)
           -l <file>        write a listing
+          --loops          list the loops that would fit in fewer 16-byte lines
           -I <dir>         add a directory for .include and .incbin
           -D <name>[=val]  define a symbol (default value 1)
           -h, --help       show this help
@@ -44,6 +45,7 @@ public static class Program
                     case "--version": stdout.WriteLine($"flo32as {typeof(Program).Assembly.GetName().Version}"); return 0;
                     case "-o": output = Next(); break;
                     case "-l": listing = Next(); break;
+                    case "--loops": opt.MakeLoopReport = true; break;
                     case "-I": opt.IncludePaths.Add(Next()); break;
                     case "-D": AddDefine(opt, Next()); break;
                     default:
@@ -79,6 +81,7 @@ public static class Program
         }
         File.WriteAllBytes(output, module.ToBytes());
         if (listing is not null) File.WriteAllText(listing, asm.Listing);
+        if (asm.LoopReport is not null) stdout.Write(asm.LoopReport);
         return 0;
     }
 

@@ -44,6 +44,7 @@
 ;   r17 = 1       PSP underflow (exception 9): a DROP
 ;   r30 = 2       RSP overflow (exception 10): a CALL and an ENTER
 ;   r31 = 1       RSP underflow (exception 11): a POP
+;   r19 = 3010    the passes of the UNEXT loop, 301 * 10
 ;   r18 = 2       device 2's handler ran twice (the two WAITs)
 ;   r20, r24      the interrupts the test bench raised on each device
 ;   r23           how often device 0 interrupted device 1's handler
@@ -326,6 +327,7 @@ start:  LIT16   $600
         SETE
         CALL    stacks
         CALL    waits
+        MOVI2   r19, 0
         LIT16   300
         MOVR    r1, T           ; 301 times round
 
@@ -383,7 +385,15 @@ loop:   ; ---- the flags between instructions
         MOVR    VEC, T
         MOVR    T, VEC
         MOVR    r12, T
-@nv:    NEXT    r1, loop
+@nv:    ; ---- a loop with UNEXT, 10 times: an INTR right behind the UNEXT must save the
+        ;      count after the countdown (until 2026-12-27 it saved the one before)
+        LIT8    9
+        PUSH
+        .align  16
+@u:     INCR    r19
+        STR3    r19, r8, 16 + 32        ; (a store: the UNEXT waits in execute at times)
+        UNEXT   @u
+        NEXT    r1, loop
 
         MOVI2   r0, 1
         STR3    r0, r8, 8       ; the end

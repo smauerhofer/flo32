@@ -265,7 +265,27 @@ module execute_tb;
             else if (have) gap_done <= 1;
         end
 
-    // ---- memory access (real) and a memory of 1 KB (addresses wrap)
+    // ---- memory access (real) and a memory. Every address is a word of its own, as in the
+    // SDRAM: the stack cache (stackcache.v) counts on it. (Until 2026-12-26 the memory was
+    // 1 KB and addresses wrapped, so many addresses named one word.) The words used so
+    // far are in a hash table, shared with the reference's memory: at gives the place of
+    // an address in it, a new one if need be.
+    localparam PLACES = 65536;
+    reg [31:2] at_addr [0:PLACES-1];
+    reg        at_used [0:PLACES-1];
+    integer    n_places = 0;
+    function integer at(input [31:0] a);
+        integer h;
+        begin
+            h = a[17:2] ^ a[31:16];
+            while (at_used[h] && at_addr[h] !== a[31:2]) h = (h + 1) % PLACES;
+            if (!at_used[h]) begin
+                at_used[h] = 1; at_addr[h] = a[31:2]; n_places = n_places + 1;
+                if (n_places == PLACES) begin $display("FAIL: the memory is full"); $finish; end
+            end
+            at = h;
+        end
+    endfunction
     wire        m_valid, m_wen, m2_wen;
     wire [5:0]  m_rd;
     wire [1:0]  m2_sel;
@@ -288,7 +308,7 @@ module execute_tb;
         .m2_wen(m2_wen), .m2_sel(m2_sel), .m2_data(m2_data)
     );
 
-    reg [31:0] mem [0:255];
+    reg [31:0] mem [0:PLACES-1];
     integer    seed = 77, wait_ticks = -1;
     always @(posedge clk) begin
         d_ready_ <= 0;
@@ -296,8 +316,8 @@ module execute_tb;
             if (wait_ticks < 0) wait_ticks = $random(seed) & 3;
             if (wait_ticks == 0) begin
                 d_ready_ <= 1;
-                if (d_we_) mem[d_addr_[9:2]] <= d_wdata_;
-                else       d_rdata_ <= mem[d_addr_[9:2]];
+                if (d_we_) mem[at(d_addr_)] <= d_wdata_;
+                else       d_rdata_ <= mem[at(d_addr_)];
                 wait_ticks = -1;
             end else
                 wait_ticks = wait_ticks - 1;
@@ -317,7 +337,7 @@ module execute_tb;
     reg [31:0] sp [0:3];                  // T S R L
     reg [31:0] r_psp, r_rsp, r_fp, r_tmpl, r_tmph, r_tmp;
     reg [3:0]  r_fl;
-    reg [31:0] rmem [0:255];
+    reg [31:0] rmem [0:PLACES-1];
 
     // its ALU and conditions: separate instances, tested on their own
     reg  [5:0]  ra_op;   reg [31:0] ra_a, ra_b;   reg ra_cin;
@@ -363,10 +383,10 @@ module execute_tb;
     endtask
 
     task rpush(inout [31:0] ptr, input [31:0] v);
-        begin rmem[ptr[9:2]] = v; ptr = ptr - 4; end
+        begin rmem[at(ptr)] = v; ptr = ptr - 4; end
     endtask
     task rpop(inout [31:0] ptr, output [31:0] v);
-        begin ptr = ptr + 4; v = rmem[ptr[9:2]]; end
+        begin ptr = ptr + 4; v = rmem[at(ptr)]; end
     endtask
 
     function [31:0] s3get(input [2:0] w);
@@ -514,7 +534,14 @@ module execute_tb;
                          begin add(kind, $random(seed), 0, 0, x[0]); shadow; end
                 K_MOV_TO, K_MOV_FROM, K_ADDR_T, K_ADDR_R:
                          add(kind, 0, any_reg(0), 0, x[0]);
-                K_MOV_TO3, K_MOV_FROM3, K_ADDR_3:
+                K_MOV_TO3: begin
+                             // PSP and RSP mostly get a place in the SDRAM where the two stacks
+                             // meet each other and their old words: the stack cache works there
+                             if ((x[10:8] % 3'd5) < 2 && x[14:12] != 0)
+                                 add(K_LIT, {22'h0, x[23:16], 2'b00}, 0, 0, 0);
+                             add(kind, 0, x[10:8] % 3'd5, 0, x[0]);
+                         end
+                K_MOV_FROM3, K_ADDR_3:
                          add(kind, 0, x[10:8] % 3'd5, 0, x[0]);
                 K_T_PC:  add(kind, $random(seed), 0, 0, x[0]);
                 default: add(kind, 0, 0, 0, x[0]);
@@ -525,7 +552,7 @@ module execute_tb;
             // the reference runs it
             for (i = 0; i < 32; i = i + 1) rf[i] = 0;
             for (i = 0; i < 4; i = i + 1)  sp[i] = 0;
-            for (i = 0; i < 256; i = i + 1) rmem[i] = 0;
+            for (i = 0; i < PLACES; i = i + 1) rmem[i] = 0;
             r_psp = 0; r_rsp = 0; r_fp = 0; r_tmpl = 0; r_tmph = 0; r_tmp = 0; r_fl = 0;
             // a taken jump throws away the instruction right after it
             i = 0;
@@ -537,7 +564,7 @@ module execute_tb;
     endtask
 
     // ================================================================ checks
-    integer errors = 0, n_got = 0, n_red = 0, ticks = 0, n_lu = 0, n_ms = 0;
+    integer errors = 0, n_got = 0, n_red = 0, ticks = 0, n_lu = 0, n_ms = 0, n_sc = 0;
 
     task fail(input [8*64-1:0] what);
         begin
@@ -550,6 +577,7 @@ module execute_tb;
         ticks = ticks + 1;
         if (ex.load_use) n_lu = n_lu + 1;
         if (mem_stall) n_ms = n_ms + 1;
+        if (ex.go & ex.sc_hit) n_sc = n_sc + 1;
         if (w_en || w2_en) begin
             if (n_got >= n_rec) fail("a write too many");
             else begin
@@ -598,10 +626,10 @@ module execute_tb;
             if (psp !== r_psp || rsp !== r_rsp || fp !== r_fp) fail("PSP/RSP/FP at the end");
             if (tmpl !== r_tmpl || tmph !== r_tmph) fail("TMPL/TMPH at the end");
             if (flags_out !== r_fl) fail("flags at the end");
-            for (i = 0; i < 256; i = i + 1)
+            for (i = 0; i < PLACES; i = i + 1)
                 if (mem[i] !== rmem[i]) begin
                     fail("memory at the end");
-                    if (errors <= 20) $display("   mem[%0d] = %h, expected %h", i, mem[i], rmem[i]);
+                    if (errors <= 20) $display("   mem[%h] = %h, expected %h", {at_addr[i], 2'b00}, mem[i], rmem[i]);
                 end
             if (n_got != n_rec) begin
                 fail("number of writes"); $display("   %0d, expected %0d", n_got, n_rec);
@@ -613,7 +641,7 @@ module execute_tb;
     endtask
 
     initial begin
-        for (i = 0; i < 256; i = i + 1) mem[i] = 0;
+        for (i = 0; i < PLACES; i = i + 1) begin mem[i] = 0; at_used[i] = 0; end
         make_program;
         @(posedge clk); @(posedge clk);
         #1 reset = 0;
@@ -621,8 +649,8 @@ module execute_tb;
         if (pc < N) fail("the pipeline got stuck");
         repeat (30) @(posedge clk);
         #1 final_check;
-        $display("%0d instructions in %0d ticks: %0d register writes, %0d jumps taken, %0d load-use waits, %0d ticks memory stall",
-                 N, ticks, n_rec, n_jumps, n_lu, n_ms);
+        $display("%0d instructions in %0d ticks: %0d register writes, %0d jumps taken, %0d load-use waits, %0d ticks memory stall, %0d loads from the stack cache",
+                 N, ticks, n_rec, n_jumps, n_lu, n_ms, n_sc);
         if (errors == 0) $display("PASS");
         else             $display("FAIL: %0d errors", errors);
         $finish;

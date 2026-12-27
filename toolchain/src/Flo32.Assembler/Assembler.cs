@@ -10,6 +10,8 @@ public sealed class AssemblerOptions
     /// <summary>Symbols defined on the command line (-D name=value).</summary>
     public Dictionary<string, long> Defines { get; } = new(StringComparer.Ordinal);
     public bool MakeListing { get; set; }
+    /// <summary>--loops: report the loops that would fit in fewer 16-byte lines.</summary>
+    public bool MakeLoopReport { get; set; }
 }
 
 /// <summary>
@@ -47,6 +49,7 @@ public sealed class Assembler(AssemblerOptions? options = null) : IEvalContext
 
     public DiagnosticBag Diagnostics { get; } = new();
     public string? Listing { get; private set; }
+    public string? LoopReport { get; private set; }
 
     private sealed record Macro(string Name, List<string> Params, List<string> Body, SourceLine DefinedAt);
 
@@ -99,6 +102,7 @@ public sealed class Assembler(AssemblerOptions? options = null) : IEvalContext
         if (Diagnostics.HasErrors) return null;
 
         if (_opt.MakeListing) Listing = MakeListing();
+        if (_opt.MakeLoopReport) LoopReport = MakeLoopReport();
         return BuildObject(Path.GetFileName(fileName));
     }
 
@@ -1787,6 +1791,86 @@ public sealed class Assembler(AssemblerOptions? options = null) : IEvalContext
         LabelStmt l => l.Symbol.Offset,
         _ => st.Addr,
     };
+
+    // ------------------------------------------------------------------ the loop report
+
+    private const int MaxLoopBytes = 256;     // a longer one gains little from a line less
+
+    /// <summary>
+    /// The loops that take up more 16-byte lines than they would if they began at the start
+    /// of a line. A loop is a jump back (not a call) of up to MaxLoopBytes; several jumps
+    /// back to the same place are one loop, up to the last of them. Nothing is changed.
+    /// </summary>
+    private string MakeLoopReport()
+    {
+        // every place jumped back to, with the last jump that goes there
+        var loops = new Dictionary<(Section Sec, int Start), InstrStmt>();
+        foreach (var i in _stmts.OfType<InstrStmt>())
+        {
+            if (JumpTarget(i) is not { } start || start > i.Addr || start < 0) continue;
+            if (i.Addr + i.Length - start > MaxLoopBytes) continue;
+            if (!loops.TryGetValue((i.Sec, start), out var last) || i.Addr > last.Addr) loops[(i.Sec, start)] = i;
+        }
+
+        var sb = new StringBuilder();
+        int found = 0;
+        foreach (var ((sec, start), jump) in loops)
+        {
+            int end = jump.Addr + jump.Length;
+            int now = (end - 1) / Isa.LineSize - start / Isa.LineSize + 1;
+            int could = LinesFromLineStart(sec, start, end);
+            if (could >= now) continue;
+            found++;
+            var at = _stmts.OfType<LabelStmt>().LastOrDefault(l => !l.Symbol.Hidden && l.Sec == sec && l.Symbol.Offset == start)?.Src ?? jump.Src;
+            int offset = start % Isa.LineSize;
+            sb.AppendLine($"{at.File}({at.Line}): loop: {end - start} bytes in {now} lines, {could} would do; " +
+                          $"starts at offset {offset}, .align 16 adds {Isa.LineSize - offset} bytes (jump back: line {jump.Src.Line})");
+        }
+        sb.AppendLine($"{loops.Count} loops up to {MaxLoopBytes} bytes, {found} would fit in fewer lines");
+        return sb.ToString();
+    }
+
+    /// <summary>Where a jump goes, as an offset in its section; null: not a jump, or not known here.</summary>
+    private int? JumpTarget(InstrStmt i)
+    {
+        bool local = i.Form is OperandForm.CondLocal or OperandForm.Local;      // CJMPL, UNEXT
+        bool jump = local || i.Form is OperandForm.CondRel or OperandForm.RegRel
+            || i.Mode == InstrMode.JumpAuto
+            || i.Op?.Mnemonic is "JMPS" or "JMP" or "JMPL";                     // not the calls
+        if (!jump || i.Operand is null || TryEval(i.Operand, i.Src) is not { } v) return null;
+        if (!v.IsConstant) return ReferenceEquals(v.Base, i.Sec) ? (int)v.Num : null;
+        return local ? i.Addr / Isa.LineSize * Isa.LineSize + (int)v.Num
+                     : (int)(Isa.Next(i.Addr, i.Size) + v.Num);
+    }
+
+    /// <summary>
+    /// The lines the statements from start to end would take, laid down from a line's start.
+    /// An instruction that crosses a line's end counts as padded (never as cut off: whether
+    /// its bytes would be 0 there is not known), so this is never too few.
+    /// </summary>
+    private int LinesFromLineStart(Section sec, int start, int end)
+    {
+        int pos = 0;
+        foreach (var st in _stmts)
+        {
+            if (st.Sec != sec || st is LabelStmt || st.Addr < start || st.Addr >= end) continue;
+            switch (st)
+            {
+                case InstrStmt i:
+                    foreach (var part in i.Part)
+                    {
+                        if (part.Size > Isa.LineSize - pos % Isa.LineSize) pos += Isa.LineSize - pos % Isa.LineSize;
+                        pos += part.Size;
+                    }
+                    break;
+                case DataStmt d: pos += d.Size; break;
+                case BytesStmt b: pos += b.Bytes.Length; break;
+                case ResStmt r: pos += r.Size; break;
+                case AlignStmt a: pos += (a.Align - pos % a.Align) % a.Align; break;
+            }
+        }
+        return (pos + Isa.LineSize - 1) / Isa.LineSize;
+    }
 
     // ------------------------------------------------------------------ errors
 

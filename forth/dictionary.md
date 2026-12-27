@@ -325,6 +325,28 @@ the same globals (`G_LAST` the xt, `STATE`, the LEAVE stack) without a name, so 
 lines are: a `FOR ... NEXT` whose body fits in the rest of the line becomes
 `UNEXT`; otherwise `NEXT2` / `NEXT3`.
 
+The kernel's own busy loops end with `UNEXT` too (2026-12-27): the word loops of `CMOVE`,
+`CMOVE>` and `MOVE`, the fill of `CLG`, the blanking of `CLS`, `PAGE` and scrolling, the
+copies of `SCREEN-SAVE` and `SCREEN-RESTORE`. In assembler:
+
+            PUSH                    ; R to the return stack, T kept
+            MOV2    R, r7           ; the count: the body runs r7 + 1 times
+            .align  16
+    @l:     STR     r1, r4
+            INCWR   r4
+            UNEXT   @l              ; at the end R is the old R again
+
+`NEXT r7, @l` costs 2 ticks each time it jumps back, `UNEXT` none (fetch predicts it).
+Measured on the board (ticks, before -> after): `CLG` 543,020 -> 372,568, `CLS` 30,644 ->
+23,488, `SCREEN-SAVE` 74,272 -> 66,506, `SCREEN-RESTORE` 62,719 -> 55,656. `MOVE` by words,
+up and down, with every length from 16 to 19,196 bytes in steps of 4: no word outside the
+target written (the words just before and after it checked).
+
+**This kernel needs a bitstream of 2026-12-27 or later**: until then a bug of the processor
+made an interrupt right behind an `UNEXT` save R from before the countdown, so the loop ran once more, and
+`MOVE` wrote a word too many. `FOR ... NEXT` compiled as `UNEXT` had the same fault
+(`../cpu/cpu.md`, Forwarding).
+
 ## Control structures
 
 What the compiling words lay down (`forth.s`). A forward branch is a `CBRL` (20-bit

@@ -851,4 +851,72 @@ public class AssemblerTests
     [Fact]
     public void StackLimitsAreStage3Registers() =>
         Assert.Contains(Asm.Errors("  ADD2 PSPL, RSP\n"), e => e.Contains("at most one"));
+
+    // ---------------------------------------------------------------- the loop report
+
+    private static string[] Loops(string source)
+    {
+        var a = new Assembler.Assembler(new Assembler.AssemblerOptions { MakeLoopReport = true });
+        var m = a.AssembleText(source, "t.s");
+        Assert.True(m is not null, string.Join("\n", a.Diagnostics.Items));
+        return a.LoopReport!.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim()).ToArray();
+    }
+
+    [Fact]
+    public void LoopReportNamesALoopThatCrossesALine()
+    {
+        // 12 NOPs, then 4 + 3 bytes: offsets 12 .. 18
+        var r = Loops("  .res 12, 0\nl:\n  NOP\n  NOP\n  NOP\n  NOP\n  NEXT r1, l\n");
+        Assert.Equal(2, r.Length);
+        Assert.StartsWith("t.s(2): loop: 7 bytes in 2 lines, 1 would do; starts at offset 12, .align 16 adds 4 bytes", r[0]);
+        Assert.Contains("line 7", r[0]);
+        Assert.StartsWith("1 loops up to 256 bytes, 1 would fit", r[1]);
+    }
+
+    [Theory]
+    [InlineData("l:\n  NOP\n  NEXT r1, l\n", 1)]                                       // in one line
+    [InlineData("  .res 12, 0\n  .align 16\nl:\n  NOP\n  NEXT r1, l\n", 1)]           // aligned
+    [InlineData("  .res 4, 0\nl:\n  .res 25, 0\n  B NE, l\n", 1)]                      // 28 bytes: 2 lines either way
+    [InlineData("  .res 12, 0\nl:\n  .res 5, 0\n  CALL l\n", 0)]                       // a call is no loop
+    [InlineData("  .res 12, 0\n  B A, l\n  .res 5, 0\nl:\n  NOP\n", 0)]               // forward
+    [InlineData("  .res 12, 0\nl:\n  .res 300, 0\n  B NE, l\n", 0)]                    // too long
+    public void LoopReportIsSilent(string source, int loops)
+    {
+        var r = Loops(source);
+        Assert.Single(r);
+        Assert.StartsWith($"{loops} loops up to 256 bytes, 0 would fit", r[0]);
+    }
+
+    [Fact]
+    public void LoopReportCountsThePaddingInsideTheLoop()
+    {
+        // 13 + 4 + 3 bytes from a line's start: the ADD3 is padded, so 2 lines, as now
+        var r = Loops("  .res 1, 0\nl:\n  .res 13, 0\n  ADD3 r1, r2, r3\n  NEXT r1, l\n");
+        Assert.Single(r);
+    }
+
+    [Fact]
+    public void LoopReportTakesTheLastJumpToTheSamePlace()
+    {
+        var r = Loops("  .res 10, 0\nl:\n  NOP\n  B EQ, l\n  NOP\n  NOP\n  B NE, l\n");
+        Assert.Equal(2, r.Length);
+        Assert.Contains("line 7", r[0]);
+        Assert.StartsWith("1 loops", r[1]);
+    }
+
+    [Fact]
+    public void LoopReportKnowsUnextAndOffsetsAsNumbers()
+    {
+        Assert.StartsWith("1 loops", Loops("l:\n  NOP\n  UNEXT l\n")[^1]);
+        var r = Loops("  .res 14, 0\n  NOP\n  NOP\n  B NE, -5\n");
+        Assert.Contains("5 bytes in 2 lines, 1 would do", r[0]);
+    }
+
+    [Fact]
+    public void LoopReportChangesNoByte()
+    {
+        const string src = "  .res 12, 0\nl:\n  NOP\n  NOP\n  NOP\n  NOP\n  NEXT r1, l\n";
+        var a = new Assembler.Assembler(new Assembler.AssemblerOptions { MakeLoopReport = true });
+        Assert.Equal(Asm.Ok(src).ToBytes(), a.AssembleText(src, "t.s")!.ToBytes());
+    }
 }

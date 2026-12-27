@@ -393,6 +393,14 @@ module cache #(
     reg [31:0]           data_wd;          // the same for all four: data_we says whose it is
     reg [TW-1:0]         tag_wd;
 
+    // The word written by the processor: the line's word with its bytes put in.
+    // (Not with the block RAM's byte enables: that was tried on 2026-12-20, and on the
+    // board the memory came out wrong. Whole words only.)
+    wire [31:0] merged = {cpu_be[3] ? cpu_wdata[31:24] : cpu_rdata[31:24],
+                          cpu_be[2] ? cpu_wdata[23:16] : cpu_rdata[23:16],
+                          cpu_be[1] ? cpu_wdata[15:8]  : cpu_rdata[15:8],
+                          cpu_be[0] ? cpu_wdata[7:0]   : cpu_rdata[7:0]};
+
     always @* begin
         data_we = 4'b0000;
         tag_we  = 1'b0;
@@ -423,14 +431,6 @@ module cache #(
         default: ;
         endcase
     end
-
-    // The word written by the processor: the line's word with its bytes put in.
-    // (Not with the block RAM's byte enables: that was tried on 2026-12-20, and on the
-    // board the memory came out wrong. Whole words only.)
-    wire [31:0] merged = {cpu_be[3] ? cpu_wdata[31:24] : cpu_rdata[31:24],
-                          cpu_be[2] ? cpu_wdata[23:16] : cpu_rdata[23:16],
-                          cpu_be[1] ? cpu_wdata[15:8]  : cpu_rdata[15:8],
-                          cpu_be[0] ? cpu_wdata[7:0]   : cpu_rdata[7:0]};
 
     // the data RAM: one block for each word of the line, way w of set s at {w, s}
     genvar g;

@@ -2,7 +2,7 @@
 
 A 32-bit computer of my own, in Verilog, for one small FPGA board: the Sipeed Tang Nano 20K.
 
-The processor is new: a pipelined 32-bit CPU with 1 to 4 byte opcodes, 32 registers and a stack machine's T, S and R, made for FORTH, C and LISP. Around it: the board's 8 MB SDRAM behind an 8 KB 2-way cache, an HDMI picture of 640 x 480, a USB keyboard and mouse, sound (the speaker, the HDMI cable or both), a serial port, the microSD card and the SPI flash. After the boot loader, the computer is a FORTH machine that takes its words from the keyboard or the serial port alike.
+The processor is new: a pipelined 32-bit CPU with 1 to 4 byte opcodes, 32 registers and a stack machine's T, S and R, made for FORTH, C and LISP; a small stack cache answers most pops without a wait. Around it: the board's 8 MB SDRAM behind an 8 KB 2-way cache, an HDMI picture of 640 x 480, a USB keyboard and mouse, sound (the speaker, the HDMI cable or both), a serial port, the microSD card and the SPI flash. After the boot loader, the computer is a FORTH machine that takes its words from the keyboard or the serial port alike.
 
 It grew out of the book and video series *Our Own 6502, Gate by Gate* by Yves Robert, and reuses some of its code (below).
 

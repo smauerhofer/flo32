@@ -468,7 +468,7 @@ where they go: `STEPS` (an instruction went on), `MEMWAIT` (stage 4 held: a load
 I/O, the store buffer; `SBWAIT` the part for the store buffer), `LUWAIT` (waiting for
 a load just before), `EMPTY` (execute had nothing: after a jump, while fetch reads a
 line), which add up to `TICKS`; and `JUMPS`, `LOADS`, `STORES`, `FORWARDS` (loads
-answered by the store buffer). `PERF` ( xt -- ) runs a word and shows them, with the
+answered by the store buffer or the stack cache). `PERF` ( xt -- ) runs a word and shows them, with the
 ticks a step; `PERF-START`, `PERF-STOP`, `n PERF@`, `.PERF` by hand. They count the
 whole machine, interrupts and other tasks too.
 

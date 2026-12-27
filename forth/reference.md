@@ -887,7 +887,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `PERF-IO` | `( -- a )` | F | the performance counters: +0 CTRL (bit 0 RUN; write bit 1 = 1: clear), +4 TICKS, +8 STEPS, +12 MEMWAIT, +16 LUWAIT, +20 EMPTY, +24 JUMPS, +28 LOADS, +32 STORES, +36 FORWARDS, +40 SBWAIT |
 | `PERF-START` | `( -- )` | F | every counter to 0, and counting |
 | `PERF-STOP` | `( -- )` | F | stop counting; the counts stay (PERF@, .PERF) |
-| `PERF@` | `( n -- u )` | F | counter n: 1 TICKS, 2 STEPS, 3 MEMWAIT, 4 LUWAIT, 5 EMPTY, 6 JUMPS, 7 LOADS, 8 STORES, 9 FORWARDS (loads answered by the store buffer), 10 SBWAIT (ticks of MEMWAIT spent waiting for the store buffer) |
+| `PERF@` | `( n -- u )` | F | counter n: 1 TICKS, 2 STEPS, 3 MEMWAIT, 4 LUWAIT, 5 EMPTY, 6 JUMPS, 7 LOADS, 8 STORES, 9 FORWARDS (loads answered by the store buffer or the stack cache), 10 SBWAIT (ticks of MEMWAIT spent waiting for the store buffer) |
 | `PIXEL-RAM` | `( -- a )` | F | the pixels: 480 lines of 640 bytes, x y at PIXEL-RAM + 640 y + x |
 | `RTC!` | `( sec min hour day month year -- f )` | F | set the DS3231 (not the clock: TIME! and DATE! set both), and clear its OSF; its second starts now: SQW ticks a second later; false: it did not answer |
 | `RTC-ADDR` | `( -- dev )` | F | the DS3231's I2C address |

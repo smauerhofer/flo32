@@ -21,6 +21,11 @@
 ;   r8  = 0
 ;   r10 = 0     NEXT2 with a counter of 0: no branch, the counter stays 0
 ;   r12 = 1     ... and its body ran once
+;   r13 = 10    UNEXT with R = 4, the first instruction of the body reads R (operand B):
+;               4 + 3 + 2 + 1 + 0. It is right behind the UNEXT (predicted), so R is
+;               forwarded from it (wrong until 2026-12-27: 14)
+;   r14 = 10    the same with R as operand A
+;   r15 = 6     MOV2 r15, R + 1 in a loop that ends: R after the last time is 5, + 1
 ;   R   = $66, RSP = $3E8 (two words on the return stack: what R was at the start, $55)
 
 start:
@@ -77,6 +82,24 @@ inner:  INCR    r9
         MOVI2   r10, 0
 z:      INCR    r12
         NEXT2   r10, z
+
+        ; ---- 6: R read right behind the UNEXT: as operand B, as operand A, and after the end
+        MOVI2   r13, 0
+        MOVI2   r14, 0
+        LIT8    5
+        PUSH                    ; R = 5
+        LIT8    4
+        PUSH                    ; R = 4, 5 below it
+        .align  16
+rb:     ADD2    r13, R
+        UNEXT   rb
+        MOV2    r15, R          ; 5
+        INCR    r15
+        PUSH                    ; T is 4 still: R = 4 again
+        .align  16
+ra:     ADD3    r14, R, r14
+        UNEXT   ra
+        RDROP                   ; the 5: R = $66
 
         .align  16
 done:   CJMPL   A, done

@@ -25,7 +25,7 @@ CORE = ../stage1/fetch.v ../stage1/pc.v ../stage1/irq_sequence.v \
        ../stage2/decode.v ../stage2/decoder.v ../stage2/regfile.v ../stage2/sequencer.v \
        ../stage3/execute.v ../stage3/forward.v ../stage3/alu.v ../stage3/mul.v \
        ../stage3/flags.v ../stage3/cond.v ../stage3/stackregs.v ../stage3/scratch.v \
-       ../stage3/tmplh.v ../stage4/memaccess.v ../stage4/bram.v ../stage5/writeback.v
+       ../stage3/tmplh.v ../stage3/stackcache.v ../stage4/memaccess.v ../stage4/bram.v ../stage5/writeback.v
 
 test: $(BUILD)/core_tb.vvp
 	cd $(BUILD) && vvp core_tb.vvp

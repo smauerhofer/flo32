@@ -37,7 +37,7 @@ From the MinGW shell (rename `Makefile.txt` to `Makefile` first):
 
 ## The assembler: flo32as
 
-    flo32as [-o file.o] [-l file.lst] [-I dir] [-D name[=value]] source.s
+    flo32as [-o file.o] [-l file.lst] [--loops] [-I dir] [-D name[=value]] source.s
 
 Errors come as `file(line,col): error AS: message`, which Visual Studio and
 MSBuild understand.
@@ -199,6 +199,30 @@ Every segment starts on a 16-byte boundary, so the lines the
 assembler sees are the lines in memory.
 
 The listing (`-l`) shows the padding put in, as `+n` before the bytes.
+
+### Loops that cross a line: --loops
+
+`flo32as --loops` lists the loops that take up more 16-byte lines than they would if they
+began at the start of a line:
+
+    forth.s(1023): loop: 8 bytes in 2 lines, 1 would do; starts at offset 13, .align 16 adds 3 bytes (jump back: line 1025)
+
+It only reports: the object file is the same with and without it. The place named is the
+loop's label, where the `.align 16` (or a `SKIP`) would go. It moves what follows, so run the
+report again after each change.
+
+A line less gains little by itself: fetch keeps 16 lines (`cpu/stage1/fetch.v`), so once a
+loop's lines are in, crossing from one to the next costs no tick. What it saves is one line
+to read when the loop starts, and 1 tick a pass where a SKIP in the loop goes away. The real
+gain is that a loop in one line can end with `UNEXT` (the counter in R): fetch predicts it,
+so the jump back costs nothing, where a taken `NEXT` or `B` costs 2 ticks.
+
+- A loop is a jump back of up to 256 bytes: B, NEXT, GOTO and the opcodes they stand for,
+  CJMPL, UNEXT; not a call. Several jumps back to one place are one loop, up to the last. A
+  jump back that is no loop (to a shared exit, say) is taken for one.
+- The bytes include the padding inside the loop as it lies now. The lines it would take are
+  counted with the padding it would need there, so 17 bytes can fit in one line.
+- A loop that crosses a line but could not do with fewer is not listed.
 
 ### Directives
 

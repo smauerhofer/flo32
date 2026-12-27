@@ -3,7 +3,7 @@
 //   stage1/fetch.v      fetch          (with pc.v and irq_sequence.v: INTR / EXC)
 //   stage2/decode.v     decode         (with decoder.v, regfile.v, sequencer.v)
 //   stage3/execute.v    execute        (with forward.v, alu.v, mul.v, flags.v, cond.v,
-//                                       stackregs.v, scratch.v, tmplh.v)
+//                                       stackregs.v, scratch.v, tmplh.v, stackcache.v)
 //   stage4/memaccess.v  memory access
 //   stage5/writeback.v  writeback
 //
@@ -31,7 +31,8 @@ module cpu #(
     parameter [31:0] RESET_PC  = 32'hF000_0000,
     parameter [31:0] VEC_RESET = RESET_PC,
     parameter        PREFETCH  = 1,         // fetch's prefetch of the next line: 0 = left out
-    parameter        PREDRET   = 1          // fetch takes a RET itself when it can: 0 = left out
+    parameter        PREDRET   = 1,         // fetch takes a RET itself when it can: 0 = left out
+    parameter        STACKC    = 1          // the stack cache (stage3/stackcache.v): 0 = left out
 ) (
     input  wire         clk,
     input  wire         reset,          // synchronous, active high
@@ -193,7 +194,8 @@ module cpu #(
                     !e_wr_r &
                     !(x_valid & ((x_wen & (x_rd == R_)) | (x2_wen & (x2_sel == 2'd2))));
 
-    execute #(.VEC_RESET(VEC_RESET)) ex (
+    wire        x_sc;                   // a load the stack cache answered
+    execute #(.VEC_RESET(VEC_RESET), .STACKC(STACKC)) ex (
         .clk(clk), .reset(reset),
         .d_valid(d_valid), .d_a_use(d_a_use), .d_a_sel(d_a_sel), .d_a_data(d_a_data),
         .d_b_use(d_b_use), .d_b_sel(d_b_sel), .d_b_data(d_b_data),
@@ -212,7 +214,7 @@ module cpu #(
         .x_valid(x_valid), .x_load(x_load), .x_store(x_store), .x_size(x_size),
         .x_signed(x_signed), .x_addr(x_addr), .n_mem(n_mem), .n_addr(n_addr),
         .x_wdata(x_wdata), .x_wen(x_wen),
-        .x_rd(x_rd), .x_result(x_result), .x2_wen(x2_wen), .x2_sel(x2_sel), .x2_data(x2_data),
+        .x_rd(x_rd), .x_result(x_result), .x_sc(x_sc), .x2_wen(x2_wen), .x2_sel(x2_sel), .x2_data(x2_data),
         .w_en(w_en), .w_sel(w_sel), .w_data(w_data),
         .w2_en(w2_en), .w2_sel(w2_sel), .w2_data(w2_data),
         .redirect(ex_redirect), .redirect_pc(ex_redirect_pc),
@@ -245,11 +247,13 @@ module cpu #(
     // each tick is one of: an instruction step goes on (0), stage 4 holds (1), a
     // load-use or WAIT hold (2), execute empty (3); and events: a redirect from execute
     // (4: a jump taken, CALL, RET, INTR, EXC, ...), a load (5), a store (6), a load
-    // forwarded from the store buffer (7), a tick waiting for the store buffer (8).
+    // answered by the store buffer or the stack cache (7), a tick waiting for the store
+    // buffer (8). A load the stack cache answered is no load for stage 4 (x_sc instead).
     // Through a register, so the counters add nothing to the pipeline's paths.
+    wire p_sc = x_valid & x_sc & !mem_stall;
     always @(posedge clk)
         perf <= reset ? 9'h0 :
-                {p_sbwait, p_fwd, p_store, p_load, ex_redirect,
+                {p_sbwait, p_fwd | p_sc, p_store, p_load | p_sc, ex_redirect,
                  !mem_stall & p_empty, !mem_stall & p_lu, mem_stall, p_go};
 
     // ---------------------------------------------------------------- stage 5

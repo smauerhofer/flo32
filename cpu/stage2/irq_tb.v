@@ -134,6 +134,8 @@ module irq_tb;
         expect("r11: EXC 3",             quiet.processor.dec.regs.regs_a[11], 32'd19);
         expect("r12: VEC read back",     quiet.processor.dec.regs.regs_a[12], 32'h400);
         expect("r13: system calls",      quiet.processor.dec.regs.regs_a[13], 32'd4510);
+        expect("r19: UNEXT passes",      quiet.processor.dec.regs.regs_a[19], 32'd3010);
+        expect("busy: UNEXT passes",     busy.processor.dec.regs.regs_a[19], 32'd3010);
         expect("E at the end",           quiet.ie, 1'b1);
 
         // ---- the interrupts

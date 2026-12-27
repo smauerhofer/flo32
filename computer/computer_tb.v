@@ -41,6 +41,7 @@
 `timescale 1ns/1ps
 
 module computer_tb;
+    integer c_ready_n = 0, c_retry_n = 0;   // the cache's answers and wrong early tags (counted below)
     reg clk = 0, pixel_clk = 0;
     always #11.905 clk = ~clk;                 // 42 MHz
     always #19.841 pixel_clk = ~pixel_clk;     // 25.2 MHz
@@ -493,7 +494,6 @@ module computer_tb;
         $finish;
     end
     // the cache's early tag (../cache/cache.v, timing): how often the guess was wrong
-    integer c_ready_n = 0, c_retry_n = 0;
     always @(posedge clk) begin
         if (dut.memory.cache.cpu_ready)                         c_ready_n = c_ready_n + 1;
         if (dut.memory.cache.state == 3'd2 && !dut.memory.cache.wr_q &&     // S_CHECK, and

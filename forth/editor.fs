@@ -264,8 +264,8 @@ $FFFF0C00 CONSTANT PERF-IO
 // PERF-STOP ( -- ) stop counting; the counts stay (PERF@, .PERF)
 : PERF-STOP ( -- )  0 PERF-IO ! ;
 // PERF@ ( n -- u ) counter n: 1 TICKS, 2 STEPS, 3 MEMWAIT, 4 LUWAIT, 5 EMPTY, 6 JUMPS,
-// 7 LOADS, 8 STORES, 9 FORWARDS (loads answered by the store buffer), 10 SBWAIT (ticks
-// of MEMWAIT spent waiting for the store buffer)
+// 7 LOADS, 8 STORES, 9 FORWARDS (loads answered by the store buffer or the stack
+// cache), 10 SBWAIT (ticks of MEMWAIT spent waiting for the store buffer)
 : PERF@ ( n -- u )  CELLS PERF-IO + @ ;
 // (PERF.) ( n -- ) counter n, right-aligned in 12 columns
 : (PERF.) ( n -- )  PERF@ 12 U.R ;
@@ -286,7 +286,7 @@ $FFFF0C00 CONSTANT PERF-IO
     CR ." EMPTY    " 5 (PERF.) 5 (PERF%)
     CR ." JUMPS    " 6 (PERF.)
     CR ." LOADS    " 7 (PERF.)
-    CR ." FORWARDS " 9 (PERF.) ."   (loads from the store buffer)"
+    CR ." FORWARDS " 9 (PERF.) ."   (loads that needed no bus)"
     CR ." STORES   " 8 (PERF.) ;
 // PERF ( i*x xt -- j*x ) run xt with the counters, then show them (.PERF): e.g.
 // ' WORDS PERF, or 1300 ' LOAD PERF

@@ -64,6 +64,7 @@ module computer #(
     parameter        ETH_SLOTS    = 3,             // Ethernet: 2 ** 3 receive slots of 2 KB
     parameter        PERF         = 1,             // the performance counters (iodec.v): 1 = in (the default since 2026-12-16), 0 = left out
     parameter        BLIT         = 1,             // the blitter (../display/blitter.v): 0 = left out
+    parameter        STACKC       = 1,             // the stack cache (../cpu/stage3/stackcache.v): 0 = left out
     parameter        PREFETCH     = 1              // fetch's prefetch of the next line (../cpu/stage1/fetch.v):
                                                    // 0 = left out (since 2026-12-17 fetch keeps its 4
                                                    // lines in LUT RAM: the prefetch costs little)
@@ -142,7 +143,7 @@ module computer #(
     wire [8:0]   perf;              // the processor's events, for the counters (in iodec.v)
     wire         data_next;         // the next load or store (a guess, for the cache)
     wire [31:0]  data_next_addr;
-    cpu #(.RESET_PC(32'hF000_0000), .VEC_RESET(32'hF000_0000), .PREFETCH(PREFETCH)) processor (
+    cpu #(.RESET_PC(32'hF000_0000), .VEC_RESET(32'hF000_0000), .PREFETCH(PREFETCH), .STACKC(STACKC)) processor (
         .clk(clk), .reset(reset), .irq(irq), .irq_num(irq_num), .irq_live(irq_live),
         .irq_ack(irq_ack), .irq_ack_num(irq_ack_num),
         .line_sel(line_sel), .line_addr(line_addr), .line_data(line_data),

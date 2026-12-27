@@ -7,6 +7,7 @@
 //   stackregs.v  PSP, RSP, FP, LSP (two PSP and RSP: the program's and the interrupts')
 //   scratch.v    TMP (for the two steps of ROT, DROT)
 //   tmplh.v      TMPL, TMPH
+//   stackcache.v the words the stack instructions stored last: most pops need no stage 4
 //   (here)       HLIM, the heap limit of CONS; VEC, the vector table; E, interrupts
 //                enabled; I, in an interrupt; PSPL, PSPH, RSPL, RSPH, the limits of
 //                the stacks (two sets of them, as PSP and RSP); LSPL, LSPH, the
@@ -168,7 +169,8 @@
 // `advance` tells decode that stage 3 takes its instruction at this edge.
 
 module execute #(
-    parameter [31:0] VEC_RESET = 32'hF000_0000    // VEC after reset: the vector table in the boot RAM
+    parameter [31:0] VEC_RESET = 32'hF000_0000,   // VEC after reset: the vector table in the boot RAM
+    parameter        STACKC    = 1                // the stack cache (stackcache.v): 0 = left out
 ) (
     input  wire        clk,
     input  wire        reset,          // synchronous, active high
@@ -257,6 +259,7 @@ module execute #(
     output reg         x_wen,
     output reg  [5:0]  x_rd,
     output reg  [31:0] x_result,
+    output reg         x_sc,           // it was a load, answered by the stack cache (for the counters)
     output reg         x2_wen,
     output reg  [1:0]  x2_sel,
     output reg  [31:0] x2_data,
@@ -316,6 +319,8 @@ module execute #(
     reg        e_trap, e_hl_we, e_loop, e_pred;
     reg        e_bsel;                 // ALU input b = s3 (a register of stage 3, or d_imm)
     reg        e_short;                // an adder or logic op: its results from ya, flags_s
+    reg        e_sc;                   // a load the stack cache may answer
+    reg        e_salloc;               // if it is a store: a word, by a stack instruction
     reg [15:0] e_s3h;                  // d_s3 one-hot: bit k = s3 is source k (timing)
 
     // ================================================================ the operands
@@ -326,12 +331,19 @@ module execute #(
     reg  irq_q;
     always @(posedge clk) irq_q <= irq & !reset;
     wire wait_hold;
+    wire sc_hit;                       // the load in execute: the stack cache has its word (below)
 
+    // e_load to forward: "in x_* its value may not be there". Not for UNEXT, NEXT2 R,
+    // NEXT3 R: one that goes on (ltake) loads nothing, its x_result is the counter - 1,
+    // and the instruction right behind a predicted UNEXT (an INTR, or one that reads R)
+    // must get that (until 2026-12-27 it got the counter before). One that ends does load
+    // (x_load = 1): then load_use holds the reader, whatever it was told here. (Not
+    // !ltake: that is the counter's 32-bit compare, for no gain.)
     forward fwd (
         .clk(clk), .reset(reset), .mem_stall(mem_stall), .flush(redirect), .hold(wait_hold),
         .d_valid(d_valid), .d_a_use(d_a_use), .d_a_sel(d_a_sel), .d_a_data(d_a_data),
         .d_b_use(d_b_use), .d_b_sel(d_b_sel), .d_b_data(d_b_data),
-        .e_wen(e_wen), .e_rd(e_rd), .e_x2_wen(e_x2_wen), .e_x2_sel(e_x2_sel), .e_load(e_load),
+        .e_wen(e_wen), .e_rd(e_rd), .e_x2_wen(e_x2_wen), .e_x2_sel(e_x2_sel), .e_load(e_load & !sc_hit & !e_loop),
         .x_valid(x_valid), .x_wen(x_wen), .x_load(x_load), .x_rd(x_rd),
         .x_result(x_result), .x2_wen(x2_wen), .x2_sel(x2_sel), .x2_data(x2_data),
         .w_en(w_en), .w_sel(w_sel), .w_data(w_data),
@@ -358,6 +370,8 @@ module execute #(
             e_rti <= d_rti;        e_ralt <= d_ralt;      e_walt <= d_walt;
             e_lim_we <= d_lim_we;  e_chk <= d_chk;        e_wait <= d_wait; e_pc <= d_pc;
             e_bsel <= d_b_s3 | d_b_imm;
+            e_sc    <= d_load  & !d_addr & (d_size == 2'b10) & !d_loop & (STACKC != 0);
+            e_salloc <= !d_addr & (d_size == 2'b10) & (d_sp_sel != 3'd3);
             e_s3h  <= 16'b1 << d_s3;
             e_short <= (d_alu_op <= 6'd6) | (d_alu_op == 6'd26) | (d_alu_op == 6'd27);
         end
@@ -601,6 +615,32 @@ module execute #(
     assign n_mem  = e_valid & (e_load | e_store);
     assign n_addr = e_addr ? ya : sp_addr;
 
+    // ================================================================ the stack cache
+    // The load in execute looks its word up at the address from stackregs (sp_addr: PSP,
+    // RSP, FP, LSP, or a register for LDR). Found: it goes to stage 4 as an instruction
+    // with a result, not as a load. Not asked for bytes and halfwords, an address from the
+    // ALU (e_addr), and the loops' pop (their result r is the counter). Whether it is a
+    // hit only goes into x_load and forwarding's a_fxr / b_fxr; the result is picked by
+    // e_sc alone (when it is no hit, x_load = 1 and nobody looks at x_result): timing.
+    // n_mem is not told of a hit: it is a guess, and at worst fetch's next access finds
+    // the wrong tag read (2 ticks).
+    wire [31:0] sc_data;
+    reg         x_salloc;
+    generate
+        if (STACKC) begin : with_sc
+            wire found;
+            stackcache sc (
+                .clk(clk), .reset(reset), .l_addr(sp_addr[31:2]), .hit(found), .data(sc_data),
+                .s_en(x_valid & x_store), .s_alloc(x_salloc), .s_addr(x_addr[31:2]),
+                .s_data(x_wdata)
+            );
+            assign sc_hit = e_sc & found;
+        end else begin : no_sc
+            assign sc_hit  = 1'b0;
+            assign sc_data = 32'h0;
+        end
+    endgenerate
+
     // ================================================================ the ALU
     // s3, picked with the one-hot e_s3h (decoded from d_s3 as it is held): an AND-OR,
     // so each source goes through one level of gates, not a tree of multiplexers
@@ -684,7 +724,9 @@ module execute #(
             x_valid <= 1'b0;
         else if (!mem_stall) begin
             x_valid  <= e_valid & !load_use;
-            x_load   <= e_load & !ltake & act;
+            x_load   <= e_load & !ltake & act & !sc_hit;
+            x_sc     <= sc_hit & act;
+            x_salloc <= e_salloc;
             x_store  <= e_store & act;
             x_size   <= e_size;
             x_signed <= e_signed;
@@ -692,7 +734,7 @@ module execute #(
             x_wdata  <= e_wdata ? e_b : e_a;
             x_wen    <= e_wen & act & (!e_loop | ltake | e_load);
             x_rd     <= e_rd;
-            x_result <= r;
+            x_result <= e_sc ? sc_data : r;
             x2_wen   <= e_x2_wen & act;
             x2_sel   <= e_x2_sel;
             x2_data  <= r2;

@@ -79,7 +79,7 @@ module forth_tb;
         .we_n(sd_wen_n), .dqm(sd_dqm), .addr(sd_addr), .ba(sd_ba), .dq(sd_dq)
     );
 
-    flash_model #(.BASE(24'h400000), .SIZE(131072)) flash (   // the kernel is over 64 KB
+    flash_model #(.BASE(24'h400000), .SIZE(262144)) flash (   // the kernel is over 128 KB
         .sclk(f_clk), .cs_n(f_cs_n), .mosi(f_mosi), .miso(f_miso)
     );
 

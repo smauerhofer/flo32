@@ -158,7 +158,8 @@ The block RAM's base and size are parameters of `stage4/membus.v`.
   It holds PSP, RSP and FP, so the stack instructions can work out their memory
   address and step the stack pointer in the same stage, the ALU and its flags
   (`stage3/alu.v`, `stage3/flags.v`), TMPL and TMPH (`stage3/tmplh.v`), the scratch
-  register TMP (`stage3/scratch.v`), and the forwarding (`stage3/forward.v`).
+  register TMP (`stage3/scratch.v`), the forwarding (`stage3/forward.v`) and the stack
+  cache (`stage3/stackcache.v`).
 - **Memory access:** loads and stores to the SDRAM (through the cache), the mapped
   block RAM and the I/O range. Stage 3 supplies the address and, for a store, the
   data; the data a load reads goes to stage 5 for writeback. Stage 4 has priority
@@ -668,6 +669,17 @@ NEXT2 on T at the end of its loop gave the next instruction T - 1.)
 ### Branch conditions (`stage3/cond.v`)
 
 - `take` = 1 when the 4-bit condition holds for the flags: EQ NE CS CC MI PL VS VC
+**An UNEXT that goes on loads nothing** (fixed 2026-12-27). Forwarding was told `e_load` for
+it, because it pops R when the loop ends; so the instruction right behind a predicted UNEXT
+got R from before the countdown, and did not wait either (`x_load` was 0). An interrupt there
+saved the old count and the loop ran once more: 11 to 47 extra passes in a million on the
+board, and `MOVE` wrote a word too many. A loop whose first instruction reads R was wrong
+every time. Now `execute.v` gives forwarding `e_load & !e_loop`; at the loop's end `x_load` =
+1 makes the reader wait as before. `loop.s` (R read right behind the UNEXT, as operand A and
+B) and `irq.s` (an UNEXT loop under interrupts) test it; both fail without the fix. On the
+board with the fix: 13,000,000 passes of `FOR 1+ NEXT` with interrupts, none too many; the
+loop that adds up R is right. 53.43 MHz (seed 1), for 42.
+
   (the 6502's eight; CS is also called HS, CC also LO), HI LS GE LT GT LE (the
   compares after a CMP), A (always), TZ (T == 0, whatever the flags; `tz` comes
   from operand B, where decode puts T for a jump). From 0x0 to 0xD each odd code is
@@ -786,6 +798,52 @@ against a reference running one instruction at a time.
   a byte or halfword load), `x_addr`, `x_wdata`, `x_wen`, `x_rd`, `x_result` for the
   register write, and `x2_wen`, `x2_sel`, `x2_data` for the second write (a special
   register, passed straight on). It drives the memory bus (`d_sel`, `d_we`, `d_be`, `d_addr`
+### The stack cache (`stage3/stackcache.v`)
+
+(2026-12-26) The 16 words the stack instructions stored last, in LUT RAM. A pop looks its
+word up in execute; when it is there, the pop goes to stage 4 as an instruction with a
+result (`x_load` = 0): no bus, no MEMWAIT, no load-use wait. Before, every load waited at
+least 1 tick, a cache hit too, unless the store buffer had its word.
+
+- **Lookup:** every load of a word at an address from `stackregs` (`e_addr` = 0: pops,
+  LEAVE, `LDR` from PSP / RSP / FP / LSP or a register). Not the loops' pop of R (UNEXT,
+  NEXT2, NEXT3), bytes, halfwords, or `LDR3` (its address comes from the ALU).
+- **Filled** by whole words that stack instructions store (pushes, ENTER, `STR` to PSP /
+  RSP / FP / LSP), as they are in stage 4. Every store goes to memory as before, so nothing
+  is ever written back. Any other store empties the slot if it may hold that word (bits
+  13..6 compared, with a second copy of that part of the tag).
+- **A pop right after its push** (the push is in stage 4) is no hit: the store buffer
+  answers it, as before.
+- **The slot** is address bits 5..2 with bits 10 and 9 mixed into the upper two. FORTH's
+  stacks start at `FFC`, `BFC`, `DFC` and `3FC` (`../forth/memory.md`): by bits 5..2 alone
+  their tops would share slots. Now each starts in a quarter of its own.
+- **Never in it:** the SDRAM from 0x780000 up (the blitter writes there without the
+  processor), the block RAM, the I/O.
+- **Timing:** the hit goes only into `x_load` and forwarding's `a_fxr` / `b_fxr`;
+  `x_result` is picked by `e_sc`, a register.
+- **The counters:** a pop it answers counts in LOADS and in FORWARDS.
+- `STACKC` = 0 (`make board STACKC=0` in `../computer`, after `make clean`) leaves it out.
+- **Proved** (`make prove` in `stage3`, yosys, by induction): for every address and every
+  sequence of stores, a hit gives the word stored last. The proof covers `stackcache.v`,
+  not its wiring in `execute.v`; that is what the test benches check.
+- **Tested** (2026-12-26): execute_tb, lisp_tb, lith_tb, loop_tb, irq_tb, minmax_tb pass.
+  `execute_tb` failed at first, because of its own memory: 1 KB where addresses wrapped, so
+  many addresses named one word, which the SDRAM never does. Every address is a word of its
+  own there now, and PSP and RSP are mostly set to a small part of the SDRAM. Its 20,000
+  instructions: 39,513 ticks without the stack cache, 35,672 with it (-9.7 %; memory
+  stalls 10,504 -> 6,832), 1,495 loads answered. Three faults put into the wiring and the unit
+  on purpose all made it fail. `computer_tb` passes too, but says nothing about the stack
+  cache: the boot loader's stacks are at 0x7FFE00, where it is off (the same 108,437 ticks
+  with and without it). FORTH's stacks are where it works: `make test-quick` in `../forth`,
+  stopped by hand after hours, before the banner: of the first 1,320,000 loads (the loader
+  and FORTH's start, which compiles the editor) the stack cache answered 36,733 (2.8 %), and
+  none differed from the word stored last at its address. The test has not come to its end,
+  with or without the stack cache. On the board (2026-12-27) FORTH runs with the stack cache.
+- **Size** (yosys, the whole computer): 13,703 -> 13,807 LUT, 87 -> 102 RAM16SDP4, ALU
+  and block RAMs unchanged. nextpnr: 17,151 LUT4 (82 %, was 81 %); seeds 1 .. 4
+  place and route at 42 MHz, `cpu_clk` 56.80, 54.72, 55.70, 55.97 MHz (54.87 before, the
+  default seed). The stack cache is on the critical path with seed 2 only.
+
   (32 bits), `d_wdata`, `d_rdata`, `d_ready`, the cache's handshake) from `x_*` or
   the store buffer, and holds stage 3 with `stall` while a load waits.
 - **The store buffer** (2026-12-12), one entry (`sb_addr`, `sb_be`, `sb_wdata`): a
@@ -825,8 +883,8 @@ against a reference running one instruction at a time.
   depth: a block RAM is at most 36 bits wide). Answers 2 ticks after sel (until
   2026-12-13: 8 KB, 4 block RAMs, 128 bits wide, 1 tick). It can be loaded with the
   FPGA from a `$readmemh` file of 64-bit rows (parameter `BRAM_INIT`).
-- A cache hit takes 2 ticks, a block RAM access 3, so every load stalls at least 1
-  tick; a store does not stall while the buffer is free. The cache's tag is read a
+- A cache hit takes 2 ticks, a block RAM access 3, so every load that comes here stalls at
+  least 1 tick (one the stack cache answers does not come here as a load); a store does not stall while the buffer is free. The cache's tag is read a
   tick early, for the access the bus guesses comes next (`c_hint`); a wrong guess
   adds 2 ticks (see Timing).
 - The cache (2026-12-15: 2-way set-associative, 256 sets of 2 lines, LRU; before:
@@ -892,7 +950,7 @@ Tests, run with `make test` in `stage4`:
 Ten 32-bit counters, at 0xFFFF_0C00 (in the I/O decoder, `../computer/iodec.v`):
 +0 CTRL (bit 0 RUN, 1 after reset; a write with bit 1 = 1 clears them all), +4
 TICKS, +8 STEPS, +12 MEMWAIT, +16 LUWAIT, +20 EMPTY, +24 JUMPS, +28 LOADS, +32
-STORES, +36 FORWARDS, +40 SBWAIT. Every tick counted is exactly one of STEPS (an
+STORES, +36 FORWARDS (loads the store buffer or the stack cache answered), +40 SBWAIT. Every tick counted is exactly one of STEPS (an
 instruction, or a step of one, goes from execute to stage 4), MEMWAIT (stage 4
 holds), LUWAIT (load-use or WAIT) and EMPTY (execute has nothing), so they add up to
 TICKS. The events come from cpu.v (`perf`, 9 bits) through a register: the counters
