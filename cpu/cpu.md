@@ -839,6 +839,22 @@ least 1 tick, a cache hit too, unless the store buffer had its word.
   and FORTH's start, which compiles the editor) the stack cache answered 36,733 (2.8 %), and
   none differed from the word stored last at its address. The test has not come to its end,
   with or without the stack cache. On the board (2026-12-27) FORTH runs with the stack cache.
+- **Gain**, measured on the board (2026-12-27): `PERF` in FORTH, the same kernel, bitstreams
+  with `STACKC` = 1 and 0, both seed 1, 42 MHz. The three that print a number (sieve, Fibonacci, GCD) print the same.
+
+  | program | ticks without | with | fewer |
+  |---|---|---|---|
+  | prime sieve, 8192 flags | 925,724 | 763,847 | 17.5 % |
+  | Towers of Hanoi, 12 discs | 645,205 | 537,291 | 16.7 % |
+  | bubble sort, 300 numbers | 3,783,705 | 3,169,511 | 16.2 % |
+  | Fibonacci of 20, recursive | 342,837 | 309,973 | 9.6 % |
+  | GCD of 17,641 pairs | 6,544,309 | 6,236,393 | 4.7 % |
+  | EVALUATE of a short text, 200 times | 18,884,151 | 18,845,805 | 0.2 % |
+  | WORDS (waits for the serial line) | 4,735,649 | 4,739,021 | none |
+
+  The gain is in MEMWAIT, and in LUWAIT for the loops that use a popped value at once. The
+  interpreter's loads go to the dictionary, not to the stacks. This build: 17,171 LUT4 with,
+  16,925 without; 102 and 87 RAM16SDP4; `cpu_clk` 53.43 and 57.71 MHz (one seed each).
 - **Size** (yosys, the whole computer): 13,703 -> 13,807 LUT, 87 -> 102 RAM16SDP4, ALU
   and block RAMs unchanged. nextpnr: 17,151 LUT4 (82 %, was 81 %); seeds 1 .. 4
   place and route at 42 MHz, `cpu_clk` 56.80, 54.72, 55.70, 55.97 MHz (54.87 before, the
