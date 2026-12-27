@@ -1410,6 +1410,11 @@ critical path is from TMPL / the stack pointers through the ALU's adder to
   MHz (see Timing): it would take execute split in two stages (forward and add in one,
   the flags, the condition, the stack check and the enables in the next), with a tick
   more for a taken jump and one more forwarding source. For now 42 MHz.
+- 54 MHz: decided against (2026-12-27), the computer stays at 42 MHz. It would need the
+  second rPLL (27 x 2; 126 MHz does not divide to 54), the SD card would get slower (DIV 0
+  is 27 MHz, over the card's 25; stretched 13.5 MHz instead of 21), and `cpu_clk` routes at
+  53.4 .. 56.8 MHz, so there would be next to nothing to spare. Eight seeds with 54 MHz as
+  the target were started and stopped before they had a result.
 - `../display`: at 42 and 54 MHz (`make test-clocks`) the video test bench reports 78
   wrong pixels in scrolled.bmp (at 100 MHz none): that picture reads 5 lines past the
   demo pixels, which the processor's random traffic has not written into the SDRAM
