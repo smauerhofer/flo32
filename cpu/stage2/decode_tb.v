@@ -7,7 +7,7 @@
 //            sequencer.v ../stage1/fetch.v ../stage1/pc.v ../stage1/irq_sequence.v \
 //            ../stage3/execute.v ../stage3/forward.v ../stage3/alu.v ../stage3/mul.v \
 //            ../stage3/flags.v ../stage3/cond.v ../stage3/stackregs.v \
-//            ../stage3/scratch.v ../stage3/tmplh.v ../stage4/memaccess.v \
+//            ../stage3/scratch.v ../stage3/tmplh.v ../stage3/stackcache.v ../stage4/memaccess.v \
 //            ../stage5/writeback.v
 //   vvp decode_tb.vvp
 //
@@ -27,17 +27,26 @@
 //
 // The stack limits: MOVR and the other register ops write PSPL, PSPH, RSPL, RSPH with
 // random values now and then (bit 0, the check, on half the time), so pushes and pops
-// fail their check and raise exceptions 8 .. 11. Their handlers (VEC + 32 .. 44) turn
-// the failed check off (MOVI2 PSPL, 0 and so on) and RET: the instruction runs again.
+// fail their check and raise exceptions 8 .. 11; LSPL, LSPH (the Lisp stack: LPUSH, LPOP)
+// 12, 13. Their handlers (VEC + 32 .. 52) turn the failed check off (MOVI2 PSPL, 0 and so
+// on) and RET: the instruction runs again.
+//
+// Jumps that fetch takes itself: an UNEXT that goes on is no redirect (its end is one, to
+// the next instruction). A RET is a redirect from execute, or, when R is settled (r_free,
+// wired here as in ../cpu.v), taken in fetch: then the address fetch goes on at is checked
+// as the RET leaves execute, at the RET's place in the order of the jumps.
 //
 // WAIT: execute's irq is tied to 1 here, so a WAIT waits one tick and goes on (a jump
 // to the next instruction).
 //
 // 64 KB of random machine code: instructions of every defined opcode (and some that
 // are not defined, which trap), with random operands, one after the other. The
-// code memory answers fetch's line reads after 1 to 8 ticks; the data memory (1 KB,
-// addresses wrap) answers stage 4 after 1 to 4 ticks. Code and data are separate here,
-// so stores cannot change the code.
+// code memory answers fetch's line reads after 1 to 8 ticks; the data memory answers
+// stage 4 after 1 to 4 ticks. Every address is a word of its own in it (a hash table of the
+// words stored; until 2026-12-27 it was 1 KB where addresses wrapped, which the stack
+// cache, right for every real memory, does not go with). A word never stored reads as a
+// scrambled address, at 0x0040_xxxx as the code. Code and data are separate here, so
+// stores cannot change the code. PSP and RSP start in the SDRAM, where the stack cache works.
 //
 // A reference runs the same code one instruction at a time, from the same PC (0),
 // following every jump, with the same rule for the line (a byte past the end of the
@@ -68,7 +77,7 @@ module decode_tb;
     localparam [5:0] T_ = 6'b100000, S_ = 6'b100001, R_ = 6'b100010, L_ = 6'b100011;
 
     reg [7:0] cmem [0:65535];             // the code
-    integer   seed = 5;
+    integer   seed = 8;                   // a program that meets every minimum at the end (5 did not)
 
     // ================================================================ the pipeline
     reg reset = 1;
@@ -86,8 +95,11 @@ module decode_tb;
     wire         stall, redirect, redirect_exc;
     wire [31:0]  redirect_pc;
     wire [7:0]   redirect_exc_n;
+    wire         r_free;                  // no instruction in decode .. memory access writes R
+    wire [31:0]  r_now;
 
-    fetch #(.RESET_PC(32'h0)) fe (
+    fetch #(.RESET_PC(32'h0), .PREDRET(1)) fe (
+        .r_free(r_free), .r(r_now),
         .clk(clk), .reset(reset),
         .redirect(redirect), .redirect_pc(redirect_pc),
         .redirect_exc(redirect_exc), .redirect_exc_n(redirect_exc_n),
@@ -96,7 +108,7 @@ module decode_tb;
         .stall(stall), .f_valid(f_valid), .f_pc(f_pc), .f_instr(f_instr), .f_len(f_len),
         .f_inject(f_inject), .f_pred(f_pred), .f_next_instr(f_next_instr), .f_load(f_load),
         .line_sel(line_sel), .line_addr(line_addr), .line_data(line_data),
-        .line_ready(line_ready), .pc(pc)
+        .line_ready(line_ready), .next_line(), .pc(pc)
     );
 
     integer cwait = -1, i;
@@ -130,12 +142,12 @@ module decode_tb;
     wire        d_b_imm;  wire [31:0] d_imm;
     wire        d_wen, d_x2_wen;  wire [1:0] d_x2_sel, d_x2;
     wire        d_load, d_store, d_signed, d_wdata, d_addr;  wire [1:0] d_size;
-    wire [1:0]  d_sp_sel;  wire [2:0] d_sp_op;
+    wire [2:0]  d_sp_sel;  wire [2:0] d_sp_op;
     wire        d_tmp_we, d_tmp_src, d_tl_we, d_th_we, d_th_y2, d_tl_shl, d_tl_shr, d_st_we;
     wire        d_jump, d_tgt;  wire [3:0] d_cond;
     wire        d_trap, d_hl_we, d_loop, d_pred;
     wire        d_vec, d_hw, d_vec_we;  wire [1:0] d_ie;  wire d_rti, d_ralt, d_walt;
-    wire [3:0]  d_lim_we;  wire [1:0] d_chk;  wire d_wait;  wire [31:0] d_pc;
+    wire [5:0]  d_lim_we;  wire [2:0] d_chk;  wire d_wait;  wire [31:0] d_pc;
 
     decode dec (
         .clk(clk), .reset(reset),
@@ -159,7 +171,7 @@ module decode_tb;
         .d_jump(d_jump), .d_cond(d_cond), .d_tgt(d_tgt), .d_trap(d_trap), .d_hl_we(d_hl_we), .d_loop(d_loop), .d_pred(d_pred),
         .d_vec(d_vec), .d_hw(d_hw), .d_ie(d_ie), .d_vec_we(d_vec_we), .d_rti(d_rti), .d_ralt(d_ralt), .d_walt(d_walt),
         .d_lim_we(d_lim_we), .d_chk(d_chk), .d_wait(d_wait), .d_pc(d_pc),
-        .t(), .s(), .r(), .l()
+        .t(), .s(), .r(r_now), .l()
     );
 
     // ---- stage 3: execute (real)
@@ -170,6 +182,11 @@ module decode_tb;
     wire [5:0]  x_rd;
     wire [3:0]  flags_out;
     wire [31:0] psp, rsp, fp, tmpl, tmph;
+    wire        p_go, x_sc, e_wr_r;
+    // as in cpu.v
+    assign r_free = !(f_valid & ((d_wen & (d_rd == R_)) | (d_x2_wen & (d_x2_sel == 2'd2)))) &
+                    !e_wr_r &
+                    !(x_valid & ((x_wen & (x_rd == R_)) | (x2_wen & (x2_sel == 2'd2))));
 
     execute #(.VEC_RESET(VEC)) ex (
         .clk(clk), .reset(reset),
@@ -185,17 +202,17 @@ module decode_tb;
         .d_jump(d_jump), .d_cond(d_cond), .d_tgt(d_tgt), .d_trap(d_trap), .d_hl_we(d_hl_we), .d_loop(d_loop), .d_pred(d_pred),
         .d_vec(d_vec), .d_hw(d_hw), .d_ie(d_ie), .d_vec_we(d_vec_we), .d_rti(d_rti), .d_ralt(d_ralt), .d_walt(d_walt),
         .d_lim_we(d_lim_we), .d_chk(d_chk), .d_wait(d_wait), .d_pc(d_pc),
-        .irq(1'b1), .irq_num(8'h0),               // 1: a WAIT goes on at once (no INTR is injected here)
-        .advance(advance), .mem_stall(mem_stall),
+        .irq(1'b1), .irq_num(8'h0), .irq_live(16'hFFFF),               // 1: a WAIT goes on at once (no INTR is injected here)
+        .advance(advance), .p_go(p_go), .mem_stall(mem_stall),
         .x_valid(x_valid), .x_load(x_load), .x_store(x_store), .x_size(x_size),
         .x_signed(x_signed), .x_addr(x_addr), .x_wdata(x_wdata), .x_wen(x_wen),
-        .x_rd(x_rd), .x_result(x_result), .x2_wen(x2_wen), .x2_sel(x2_sel), .x2_data(x2_data),
+        .x_rd(x_rd), .x_result(x_result), .x_sc(x_sc), .x2_wen(x2_wen), .x2_sel(x2_sel), .x2_data(x2_data),
         .w_en(w_en), .w_sel(w_sel), .w_data(w_data),
         .w2_en(w2_en), .w2_sel(w2_sel), .w2_data(w2_data),
         .redirect(ex_redirect), .redirect_pc(ex_redirect_pc),
         .redirect_exc(ex_redirect_exc), .redirect_exc_n(ex_redirect_exc_n),
         .flags_out(flags_out), .psp(psp), .rsp(rsp), .fp(fp), .tmpl(tmpl), .tmph(tmph), .hlim(),
-        .vec(), .ie(), .ie_off()
+        .vec(), .ie(), .ie_off(), .e_wr_r(e_wr_r)
     );
 
     // ---- stage 4: memory access (real), with the data memory
@@ -221,8 +238,53 @@ module decode_tb;
         .m2_wen(m2_wen), .m2_sel(m2_sel), .m2_data(m2_data)
     );
 
-    reg [31:0] dmem [0:255];
     integer    dwait = -1;
+
+    // ================================================================ the data memories
+    // one for the pipeline (which = 0) and one for the reference (1): each a hash table of
+    // the words stored, open addressing. An entry counts when its h_gen is the memory's
+    // generation, so a memory is emptied by a new generation.
+    localparam HB = 17;                   // 2^HB words each (at most NREF * 2 are stored)
+    reg [31:0] h_data [0:(2 << HB) - 1];
+    reg [29:0] h_tag  [0:(2 << HB) - 1];
+    integer    h_gen  [0:(2 << HB) - 1];
+    integer    generation [0:1];
+
+    function integer h_find(input which, input [31:0] addr);    // its entry, or the free one for it
+        reg [HB-1:0] h;
+        reg          found;
+        begin
+            h = addr[31:2] ^ (addr[31:2] >> 11);
+            found = 0;
+            while (!found) begin
+                h_find = {which, h};
+                if (h_gen[h_find] !== generation[which] || h_tag[h_find] === addr[31:2]) found = 1;
+                else h = h + 1'b1;
+            end
+        end
+    endfunction
+    function [31:0] h_read(input which, input [31:0] addr);
+        integer    e;
+        reg [31:0] x;
+        begin
+            e = h_find(which, addr);
+            if (h_gen[e] === generation[which]) h_read = h_data[e];
+            else if (addr[31:16] == 16'h0040)                                // the code
+                h_read = {cmem[{addr[15:2], 2'd3}], cmem[{addr[15:2], 2'd2}],
+                          cmem[{addr[15:2], 2'd1}], cmem[{addr[15:2], 2'd0}]};
+            else begin
+                x = {addr[31:2], 2'b00} * 32'h9E37_79B1;
+                h_read = x ^ (x >> 15);
+            end
+        end
+    endfunction
+    task h_write(input which, input [31:0] addr, input [31:0] v);
+        integer e;
+        begin
+            e = h_find(which, addr);
+            h_gen[e] = generation[which]; h_tag[e] = addr[31:2]; h_data[e] = v;
+        end
+    endtask
 
     // ---- stage 5: writeback (real)
     writeback wb (
@@ -235,6 +297,7 @@ module decode_tb;
     // ================================================================ the reference
     reg [31:0] rf [0:31];
     reg [31:0] sp [0:3];                  // T S R L
+    reg [31:0] r_lsp, r_lspl, r_lsph;     // the Lisp stack and its limits
     reg [31:0] r_psp, r_rsp, r_fp, r_tmpl, r_tmph, r_hlim, r_pc, r_vec;
     reg [31:0] r_lim [0:3];               // PSPL PSPH RSPL RSPH (of the bank in use)
     reg [31:0] o_psp, o_rsp;              // the other bank: PSP, RSP ...
@@ -242,8 +305,6 @@ module decode_tb;
     reg        r_ie;                      // E
     reg        r_in;                      // I: the bank in use is the interrupts'
     reg [3:0]  r_fl;
-    reg [31:0] rmem [0:255];
-    reg [31:0] mem0 [0:255];              // what the data memory starts with
 
     reg  [5:0]  ra_op;   reg [31:0] ra_a, ra_b;   reg ra_cin;
     wire [31:0] ra_y, ra_y2;   wire [3:0] ra_f;
@@ -258,7 +319,7 @@ module decode_tb;
     integer    n_cons, n_gc;              // CONS allocated, CONS trapped (in the reference)
     integer    n_loop, n_lend;            // UNEXT, NEXT2, NEXT3: branched back, ended
     integer    n_intr, n_exc, n_undef;    // INTR, EXC from memory, undefined opcodes
-    integer    n_strap [8:11];            // stack exceptions 8 .. 11
+    integer    n_strap [8:13];            // stack exceptions 8 .. 13
     integer    n_wait;
     integer    n_swap;                    // RTI changed I: the banks swapped
 
@@ -300,18 +361,14 @@ module decode_tb;
     endtask
     task rpush(inout [31:0] ptr, input [31:0] v);
         begin
-            rmem[ptr[9:2]] = v;
+            h_write(1, ptr, v);
             e_st_a[n_st] = {ptr[31:2], 2'b00}; e_st_d[n_st] = v; e_st_be[n_st] = 4'hF; n_st = n_st + 1;
             ptr = ptr - 4;
         end
     endtask
     // a word as the data memory answers: 0x0040_xxxx is the code (for the handler that
-    // skips an undefined instruction), all else the 1 KB of data (the address wraps)
-    function [31:0] memword(input [31:0] addr);
-        memword = (addr[31:16] == 16'h0040) ? {cmem[{addr[15:2], 2'd3}], cmem[{addr[15:2], 2'd2}],
-                                               cmem[{addr[15:2], 2'd1}], cmem[{addr[15:2], 2'd0}]}
-                                            : rmem[addr[9:2]];
-    endfunction
+    // skips an undefined instruction), unless something was stored there
+    function [31:0] memword(input [31:0] addr); memword = h_read(1, addr); endfunction
     task rpop(inout [31:0] ptr, output [31:0] v);
         begin ptr = ptr + 4; v = memword(ptr); end
     endtask
@@ -326,9 +383,9 @@ module decode_tb;
                 2'b01:   begin be = addr[1] ? 4'b1100 : 4'b0011; d = {2{v[15:0]}}; end
                 default: begin be = 4'b1111; d = v; end
             endcase
-            m = rmem[addr[9:2]];
+            m = memword(addr);
             for (j = 0; j < 4; j = j + 1) if (be[j]) m[8*j +: 8] = d[8*j +: 8];
-            rmem[addr[9:2]] = m;
+            h_write(1, addr, m);
             e_st_a[n_st] = (size == 2'b00) ? addr : (size == 2'b01) ? {addr[31:1], 1'b0} : {addr[31:2], 2'b00};
             e_st_d[n_st] = d; e_st_be[n_st] = be; n_st = n_st + 1;
         end
@@ -372,22 +429,24 @@ module decode_tb;
     // the stage 3 registers and PC, as decode numbers them: 0 PSP 1 RSP 2 FP 4 TMPL 5 TMPH
     // 6 ST (the flags in bits 3..0, E in bit 4, I in bit 5; a write sets the flags, after
     // what the ALU set, and leaves E and I) 7 HLIM 8 VEC (bits 9..0 are 0) 9 .. 12 PSPL
-    // PSPH RSPL RSPH. alt: an i-name, the other bank (r_* is the bank in use, o_* the
+    // PSPH RSPL RSPH 13 LSP 14 LSPL 15 LSPH; 16 none. alt: an i-name, the other bank (r_* is the bank in use, o_* the
     // other: the names swap with I)
-    function [31:0] s3get(input [3:0] w, input alt);
+    function [31:0] s3get(input [4:0] w, input alt);
         case (w) 0: s3get = alt ? o_psp : r_psp; 1: s3get = alt ? o_rsp : r_rsp; 2: s3get = r_fp;
                  4: s3get = r_tmpl; 6: s3get = {26'h0, r_in, r_ie, r_fl}; 7: s3get = r_hlim;
                  8: s3get = r_vec;
                  9, 10, 11, 12: s3get = alt ? o_lim[w - 9] : r_lim[w - 9];
+                 13: s3get = r_lsp; 14: s3get = r_lspl; 15: s3get = r_lsph;
                  default: s3get = r_tmph; endcase
     endfunction
-    task s3put(input [3:0] w, input alt, input [31:0] v);
+    task s3put(input [4:0] w, input alt, input [31:0] v);
         case (w) 0: if (alt) o_psp = v; else r_psp = v;
                  1: if (alt) o_rsp = v; else r_rsp = v;
                  2: r_fp = v;
                  4: r_tmpl = v; 6: r_fl = v[3:0]; 7: r_hlim = v;
                  8: r_vec = {v[31:10], 10'h0};
                  9, 10, 11, 12: if (alt) o_lim[w - 9] = v; else r_lim[w - 9] = v;
+                 13: r_lsp = v; 14: r_lspl = v; 15: r_lsph = v;
                  default: r_tmph = v; endcase
     endtask
     // by selector
@@ -407,9 +466,9 @@ module decode_tb;
 
     // a register as byte 1 / 2 names it: in the register file, its stage 3 / PC number
     function file_of(input [5:0] g); file_of = !g[5] | (g[4:2] == 0); endfunction
-    // 15: none. FP 100110, PC 100111, TMPL .. VEC 101000 .. 101100; the stack registers
+    // 16: none. LSP, LSPL, LSPH 101101 .. 101111, FP 100110, PC 100111, TMPL .. VEC 101000 .. 101100; the stack registers
     // 1 1b0xy: PSP 110000, RSP 110010, PSPL .. RSPH 110100 .. 110111; b = 1: the i-names
-    function [3:0] w_of(input [5:0] g);
+    function [4:0] w_of(input [5:0] g);
         case (g)
             6'b100110: w_of = 2;
             6'b100111: w_of = 3; 6'b101000: w_of = 4; 6'b101001: w_of = 5;
@@ -417,15 +476,16 @@ module decode_tb;
             6'b110000, 6'b111000: w_of = 0;  6'b110010, 6'b111010: w_of = 1;
             6'b110100, 6'b111100: w_of = 9;  6'b110101, 6'b111101: w_of = 10;
             6'b110110, 6'b111110: w_of = 11; 6'b110111, 6'b111111: w_of = 12;
-            default:   w_of = 15;
+            6'b101101: w_of = 13; 6'b101110: w_of = 14; 6'b101111: w_of = 15;
+            default:   w_of = 16;
         endcase
     endfunction
-    // PSP RSP FP TMPL TMPH ST HLIM VEC PSPL PSPH RSPL RSPH, the i-names
-    function is_s3(input [5:0] g); is_s3 = (w_of(g) != 15) && (w_of(g) != 3); endfunction
+    // PSP RSP FP TMPL TMPH ST HLIM VEC PSPL PSPH RSPL RSPH LSP LSPL LSPH, the i-names
+    function is_s3(input [5:0] g); is_s3 = (w_of(g) != 16) && (w_of(g) != 3); endfunction
 
     // the opcodes of the instruction set (byte 0)
     function defined(input [7:0] o);
-        defined = (o <= 8'h3C && o != 8'h34 && o != 8'h35) || (o >= 8'h40 && o <= 8'h4C) || o == 8'h7F ||
+        defined = (o <= 8'h3C) || (o >= 8'h40 && o <= 8'h4C) || o == 8'h7F ||
                   (o >= 8'h50 && o <= 8'h57) || (o >= 8'h80 && o <= 8'h8C) ||
                   (o >= 8'h90 && o <= 8'h9C) || (o >= 8'hA0 && o <= 8'hA3) ||
                   o == 8'hC0 || o == 8'hC1 || o == 8'hC2 || o == 8'hC3 ||
@@ -435,10 +495,10 @@ module decode_tb;
 
     reg [7:0]  by [0:3];                   // the bytes of the instruction (step)
 
-    // the stack check: the exception (8 .. 11) the instruction raises, 0 if none. The
+    // the stack check: the exception (8 .. 13) the instruction raises, 0 if none. The
     // pointers as they are before it; a check is on when bit 0 of its limit is 1.
     function [7:0] stack_exc(input [7:0] op, input [7:0] b1);
-        reg ovp, unp, ovr, unr, ove, unl;
+        reg ovp, unp, ovr, unr, ove, unl, ovs, uns;
         reg [32:0] en;
         reg [31:0] n;
         begin
@@ -450,7 +510,12 @@ module decode_tb;
             en  = {1'b0, r_rsp} - 33'd4 - {1'b0, n[29:0], 2'b00};
             ove = r_lim[2][0] && (en[32] || en[31:2] < r_lim[2][31:2]);
             unl = r_lim[3][0] && (r_fp[31:2] >= r_lim[3][31:2]);
+            ovs = r_lspl[0] && (r_lsp[31:2] <= r_lspl[31:2]);
+            uns = r_lsph[0] && (r_lsp[31:2] >= r_lsph[31:2]);
             case (op)
+                // LPUSH, LPOP: both stack ops, the later pop first
+                8'h34: stack_exc = unp ? 9 : ovs ? 12 : 0;
+                8'h35: stack_exc = uns ? 13 : ovp ? 8 : 0;
                 8'h02, 8'h05, 8'h06, 8'h08:                          stack_exc = ovp ? 8 : 0;     // PSP pushes
                 8'h03, 8'h07, 8'h09, 8'h0E, 8'h0F, 8'h10, 8'h11, 8'h12, 8'h13,
                 8'h18, 8'h19, 8'h1A, 8'h31, 8'h32, 8'h33:           stack_exc = unp ? 9 : 0;     // PSP pops (CONS: step 3's)
@@ -471,7 +536,7 @@ module decode_tb;
         reg [31:0] t, s, rr, v, nx, tg, pc_of;
         reg [2:0]  len;
         reg [5:0]  g;
-        reg [3:0]  w;
+        reg [4:0]  w;
         reg        in_file, to_t;
         reg [5:0]  g1, g2, g3;
         reg [31:0] v1, v2;
@@ -574,6 +639,8 @@ module decode_tb;
                            rpop(r_psp, v1); rec(1, S_, v1, 1, 3, v + 8);
                        end
                    end
+            8'h34: begin rpush(r_lsp, t); rpop(r_psp, v); rec(1, S_, v, 1, 0, s); end   // LPUSH: push T on LSP, DROP
+            8'h35: begin rpush(r_psp, s); w1(S_, t); rpop(r_lsp, v); w1(T_, v); end     // LPOP: DUP, T = pop LSP
             8'h7F: if (b1[7:4] == 4'h0) begin                                           // EXT
                        if (!b1[3])              r_fl[b1[2:1]] = b1[0];                  // CLRC .. SETV
                        else if (b1[2:1] == 2'd0) r_ie = b1[0];                          // CLRE, SETE
@@ -619,8 +686,8 @@ module decode_tb;
                    end
             8'hC4, 8'hC5: begin                                                         // LDR3, STR3
                        g2 = b2[5:0]; g3 = b3[5:0];
-                       if (b1[7:6] != 2'b11 && file_of(g) && (file_of(g2) || w_of(g2) != 15) &&
-                           (b2[6] || ((file_of(g3) || w_of(g3) != 15) && w_of(g3) != 3)) &&   // offset: imm, or not PC
+                       if (b1[7:6] != 2'b11 && file_of(g) && (file_of(g2) || w_of(g2) != 16) &&
+                           (b2[6] || ((file_of(g3) || w_of(g3) != 16) && w_of(g3) != 3)) &&   // offset: imm, or not PC
                            !(is_s3(g2) && !b2[6] && is_s3(g3)) &&
                            (!op[0] || (!b2[7] && !(file_of(g2) && !b2[6] && file_of(g3))))) begin
                            v1 = file_of(g2) ? get(g2) : (w_of(g2) == 3) ? nx : s3g(g2);   // base
@@ -630,7 +697,7 @@ module decode_tb;
                            else       w1(g, rload(v, b1[7:6], b2[7]));
                        end
                    end
-            8'h44: if (in_file || w != 15) begin                                         // INCR .. DECWR
+            8'h44: if (in_file || w != 16) begin                                         // INCR .. DECWR
                        if (in_file)     v = get(g);
                        else if (w == 3) v = nx;
                        else             v = s3g(g);
@@ -653,8 +720,11 @@ module decode_tb;
                    end
             8'h48: if (b1[7:4] == 4'h0) begin                                           // UNEXT
                        tg = {pc_of[31:4], b1[3:0]};
-                       if (rr != 0) begin w1(R_, rr - 1); jump(tg); n_loop = n_loop + 1; end
-                       else         begin rpop(r_rsp, v); w1(R_, v); n_lend = n_lend + 1; end  // R dropped
+                       if (rr != 0) begin                               // goes on: fetch has jumped, no redirect
+                           w1(R_, rr - 1); r_pc = tg; last_jump = cur_pc; n_loop = n_loop + 1;
+                       end else begin                                   // R dropped; execute sends fetch on
+                           rpop(r_rsp, v); w1(R_, v); jump_nb(nx); n_lend = n_lend + 1;
+                       end
                    end
             8'h88, 8'hC8: if (b1[7:6] == 2'b00 && in_file) begin                       // NEXT2, NEXT3
                        tg = nx + ((op == 8'h88) ? {{24{b2[7]}}, b2} : {{16{b3[7]}}, b3, b2});
@@ -682,12 +752,12 @@ module decode_tb;
                            if (to_t) w1(T_, get(g)); else w1(g, t);
                        end else if (w == 3) begin
                            if (to_t) w1(T_, nx); else jump(t);
-                       end else if (w != 15) begin
+                       end else if (w != 16) begin
                            if (to_t) w1(T_, s3g(g)); else s3p(g, t);
                        end
                    end
             8'h50, 8'h51, 8'h52, 8'h53, 8'h54, 8'h55, 8'h56, 8'h57:                    // ADDR .. CMPR
-                   if (!b1[7] && (in_file || w != 15)) begin
+                   if (!b1[7] && (in_file || w != 16)) begin
                        // the register's value
                        if (in_file)     v = get(g);
                        else if (w == 3) v = nx;
@@ -716,7 +786,7 @@ module decode_tb;
             8'h90, 8'h91, 8'h92, 8'h93, 8'h94, 8'h95, 8'h96, 8'h97: begin              // ADD2 .. CMP2
                        g1 = b1[5:0]; g2 = b2[5:0];
                        // both must exist, at most one in stage 3, byte 1 bits 7..6 (opx) 0
-                       if (b1[7:6] == 0 && (file_of(g1) || w_of(g1) != 15) && (file_of(g2) || w_of(g2) != 15)
+                       if (b1[7:6] == 0 && (file_of(g1) || w_of(g1) != 16) && (file_of(g2) || w_of(g2) != 16)
                            && !(!file_of(g1) && w_of(g1) != 3 && !file_of(g2) && w_of(g2) != 3)) begin
                            v1 = file_of(g1) ? get(g1) : (w_of(g1) == 3) ? nx : s3g(g1);
                            v2 = file_of(g2) ? get(g2) : (w_of(g2) == 3) ? nx : s3g(g2);
@@ -739,8 +809,8 @@ module decode_tb;
                    end
             8'h8C: begin                                                                // MOV2, MOVI2
                        g1 = b1[5:0]; g2 = b2[5:0];
-                       if (!b1[6] && (file_of(g1) || w_of(g1) != 15) &&
-                           (b1[7] || file_of(g2) || w_of(g2) != 15)) begin
+                       if (!b1[6] && (file_of(g1) || w_of(g1) != 16) &&
+                           (b1[7] || file_of(g2) || w_of(g2) != 16)) begin
                            if (b1[7])              v = {{24{b2[7]}}, b2};            // MOVI2
                            else if (file_of(g2))   v = get(g2);
                            else if (w_of(g2) == 3) v = nx;
@@ -752,8 +822,8 @@ module decode_tb;
                    end
             8'hD0, 8'hD1, 8'hD2, 8'hD3, 8'hD4, 8'hD5, 8'hD6, 8'hD7: begin              // ADD3 .. CMP3
                        g1 = b1[5:0]; g2 = b2[5:0]; g3 = b3[5:0];
-                       if (b1[7:6] == 0 && (file_of(g1) || w_of(g1) != 15) && (file_of(g2) || w_of(g2) != 15)
-                           && (file_of(g3) || w_of(g3) != 15)
+                       if (b1[7:6] == 0 && (file_of(g1) || w_of(g1) != 16) && (file_of(g2) || w_of(g2) != 16)
+                           && (file_of(g3) || w_of(g3) != 16)
                            && !(is_s3(g2) && is_s3(g3))
 
                            && !(op == 8'hD7 && g1 == 6'h27)) begin                          // CMP3 PC, ..: no
@@ -793,7 +863,7 @@ module decode_tb;
                            w1(g1, rc_take ? (b2[0] ? 32'd1 : 32'hFFFF_FFFF) : 32'h0);
                        end
                    end
-            8'h8A: if (!b1[7] && (in_file || (w != 15 && w != 3))) begin                 // ADDI2, CMPI2
+            8'h8A: if (!b1[7] && (in_file || (w != 16 && w != 3))) begin                 // ADDI2, CMPI2
                        v = in_file ? get(g) : s3g(g);
                        v1 = {{24{b2[7]}}, b2};
                        if (b1[6]) alu_(A_SUB, v, v1, 1, 4'hF);                              // CMPI2: flags of reg - k
@@ -806,11 +876,12 @@ module decode_tb;
                        g1 = b1[5:0]; g2 = b2[5:0];
                        if (b1[7:6] != 3 && file_of(g1) && file_of(g2)) begin
                            case (b1[7:6])
-                               0: alu_(A_ABS,  get(g2), 0, r_fl[0], 4'hE);
+                               0: begin alu_(A_SUB, get(g2), 0, 1, 4'hF);           // ABS: the flags of CMP src, 0
+                                        v = get(g2); if (v[31]) v = 0 - v; end
                                1: alu_(A_CLZ,  get(g2), 0, r_fl[0], 4'h6);
                                default: alu_(A_PCNT, get(g2), 0, r_fl[0], 4'h6);
                            endcase
-                           w1(g1, ra_y);
+                           w1(g1, (b1[7:6] == 0) ? v : ra_y);
                        end
                    end
             8'h98, 8'h99, 8'h9A, 8'h9B, 8'h9C, 8'hD8, 8'hD9, 8'hDA, 8'hDB, 8'hDC,      // register shifts
@@ -819,19 +890,22 @@ module decode_tb;
                        if (op[6]) begin v1 = get(g2); v2 = get(g3); end                 // three registers
                        else       begin v1 = get(g1); v2 = get(g2); end                 // two
                        if (b1[7:6] == 0 && file_of(g1) && file_of(g2) && (!op[6] || file_of(g3))) begin
-                           if (op[5]) case (op[1:0])                                    // 0xA0 .., 0xE0 ..
-                               0: alu_(A_MIN,  v1, v2, r_fl[0], 4'h6);
-                               1: alu_(A_MAX,  v1, v2, r_fl[0], 4'h6);
-                               2: alu_(A_MINU, v1, v2, r_fl[0], 4'h6);
-                               default: alu_(A_MAXU, v1, v2, r_fl[0], 4'h6);
-                           endcase else case (op[2:0])
+                           if (op[5]) begin                                             // 0xA0 .., 0xE0 ..
+                               alu_(A_SUB, v1, v2, 1, 4'hF);                            // the flags of CMP v1, v2
+                               case (op[1:0])
+                                   0: v = ($signed(v1) < $signed(v2)) ? v1 : v2;
+                                   1: v = ($signed(v1) > $signed(v2)) ? v1 : v2;
+                                   2: v = (v1 < v2) ? v1 : v2;
+                                   default: v = (v1 > v2) ? v1 : v2;
+                               endcase
+                           end else case (op[2:0])
                                0: alu_(A_LSL, v1, v2, r_fl[0], 4'hF);
                                1: alu_(A_LSR, v1, v2, r_fl[0], 4'hF);
                                2: alu_(A_ASR, v1, v2, r_fl[0], 4'hF);
                                3: alu_(A_ROL, v1, v2, r_fl[0], 4'hF);
                                default: alu_(A_ROR, v1, v2, r_fl[0], 4'hF);
                            endcase
-                           w1(g1, ra_y);
+                           w1(g1, op[5] ? v : ra_y);
                        end
                    end
             default: if (!defined(op)) begin                                            // undefined: exception 1
@@ -867,6 +941,7 @@ module decode_tb;
             endcase
             // the stack limits PSPL .. RSPH now and then
             if (x[31:29] == 0) g = {2'b11, x[25] & x[26], 1'b1, x[17:16]};    // (the i-names rarely)
+            if (x[31:29] == 1) g = (x[18:16] == 0) ? 6'b101101 : (x[18:16] <= 4) ? 6'b101110 : 6'b101111;    // LSP, LSPL, LSPH
             // PC as a destination (a jump through T) only now and then
             if (g == 6'b100111 && !x[6] && x[22:21] != 0) g = 6'b100000;
             reg_byte = {(x[20:16] == 0), x[6], g};          // bit 7 now and then 1
@@ -883,6 +958,7 @@ module decode_tb;
             for (o = 8'h01; o <= 8'h2B; o = o + 1) opcode(o);
             opcode(8'h30); opcode(8'h46); opcode(8'h86); opcode(8'hC6);
             for (o = 8'h2C; o <= 8'h2F; o = o + 1) opcode(o);
+            for (n = 0; n < 4; n = n + 1) begin opcode(8'h34); opcode(8'h35); end   // LPUSH, LPOP: often
             opcode(8'h31); opcode(8'h31); opcode(8'h32); opcode(8'h33); opcode(8'h47); opcode(8'h87);
             opcode(8'h00);
             opcode(8'h40); opcode(8'h41); opcode(8'h42); opcode(8'h43); opcode(8'h44); opcode(8'h4C);
@@ -910,7 +986,14 @@ module decode_tb;
             // passes it; L comes near it now and then (MOVR L, T), so it also traps
             cmem[0] = 8'hC0; cmem[1] = 8'hFF; cmem[2] = 8'hFF; cmem[3] = 8'h7F;    // LIT24 $7FFFFF
             cmem[4] = 8'h4C; cmem[5] = 8'h2B;                                       // MOVR HLIM, T
-            a = 6;
+            // PSP = $300000, RSP = $200000: in the SDRAM, where the stack cache works
+            cmem[6]  = 8'h80; cmem[7]  = 8'h30; cmem[8]  = 8'h00;                   // LIT16 $30
+            cmem[9]  = 8'h47; cmem[10] = 8'h10;                                     // LSLI 16
+            cmem[11] = 8'h4C; cmem[12] = 8'h30;                                     // MOVR PSP, T
+            cmem[13] = 8'h3C;                                                       // SKIP
+            cmem[16] = 8'hC0; cmem[17] = 8'h00; cmem[18] = 8'h00; cmem[19] = 8'h20; // LIT24 $200000
+            cmem[20] = 8'h4C; cmem[21] = 8'h32;                                     // MOVR RSP, T
+            a = 22;
             while (a < 65536) begin
                 x = $random(seed);
                 if (x[7:0] < 8) o = $random(seed);                       // anything, rarely
@@ -1050,6 +1133,9 @@ module decode_tb;
     endtask
 
     // ================================================================ checks
+    reg        f_new = 0, ex_ret = 0;
+    reg [31:0] f_goes = 0, ex_ret_pc = 0;
+    integer    n_pret = 0, n_sc = 0;      // RETs taken in fetch, loads the stack cache answered
     integer errors = 0, g_rec = 0, g_st = 0, g_jmp = 0, ticks = 0;
 
     task fail(input [8*48-1:0] what);
@@ -1060,6 +1146,8 @@ module decode_tb;
     endtask
 
     // the data memory: checks every store as it happens
+    reg [31:0] dm;
+    integer    dj;
     always @(posedge clk) begin
         b_ready <= 0;
         if (b_sel && !b_ready) begin
@@ -1067,10 +1155,9 @@ module decode_tb;
             if (dwait == 0) begin
                 b_ready <= 1;
                 if (b_we) begin
-                    if (b_be[0]) dmem[b_addr[9:2]][7:0]   <= b_wdata[7:0];
-                    if (b_be[1]) dmem[b_addr[9:2]][15:8]  <= b_wdata[15:8];
-                    if (b_be[2]) dmem[b_addr[9:2]][23:16] <= b_wdata[23:16];
-                    if (b_be[3]) dmem[b_addr[9:2]][31:24] <= b_wdata[31:24];
+                    dm = h_read(0, b_addr);
+                    for (dj = 0; dj < 4; dj = dj + 1) if (b_be[dj]) dm[8*dj +: 8] = b_wdata[8*dj +: 8];
+                    h_write(0, b_addr, dm);
                     if (g_st < n_st && (b_addr !== e_st_a[g_st] || b_wdata !== e_st_d[g_st] ||
                                         b_be !== e_st_be[g_st])) begin
                         fail("store");
@@ -1081,11 +1168,8 @@ module decode_tb;
                     $fdisplay(trace_f, "%0d S %h %h %h", ticks, b_addr, b_wdata, b_be);
 `endif
                     g_st = g_st + 1;
-                end else if (b_addr[31:16] == 16'h0040)                      // the code
-                    b_rdata <= {cmem[{b_addr[15:2], 2'd3}], cmem[{b_addr[15:2], 2'd2}],
-                                cmem[{b_addr[15:2], 2'd1}], cmem[{b_addr[15:2], 2'd0}]};
-                else
-                    b_rdata <= dmem[b_addr[9:2]];
+                end else
+                    b_rdata <= h_read(0, b_addr);
                 dwait = -1;
             end else dwait = dwait - 1;
         end
@@ -1115,18 +1199,33 @@ module decode_tb;
 `endif
             g_rec = g_rec + 1;
         end
-        if (redirect) begin
+        // a RET that fetch has taken, as it leaves execute (if the stack check stops it,
+        // execute redirects instead); it is older than a call in decode
+        if (p_go && ex_ret && !ex_redirect) begin jumped(ex_ret_pc); n_pret = n_pret + 1; end
+        if (redirect) jumped(redirect_pc);
+        if (x_valid && x_sc && !mem_stall) n_sc = n_sc + 1;
+
+        // where fetch went on after the RET in f_*: its PC in the tick after it was loaded
+        if (f_new) f_goes = pc;
+        f_new = f_load;
+        if (advance) begin
+            ex_ret    = f_valid & f_pred & !f_inject & (f_instr[7:0] == 8'h01) & !ex_redirect;
+            ex_ret_pc = f_goes;
+        end
+    end
+
+    task jumped(input [31:0] to);
+        begin
 `ifdef TRACE
-            $fdisplay(trace_f, "%0d J %h", ticks, redirect_pc);
+            $fdisplay(trace_f, "%0d J %h", ticks, to);
 `endif
-            if (g_jmp < n_jmp && redirect_pc !== e_jump[g_jmp]) begin
+            if (g_jmp < n_jmp && to !== e_jump[g_jmp]) begin
                 fail("jump");
-                if (errors <= 20) $display("   jump %0d: got %h, expected %h",
-                                           g_jmp, redirect_pc, e_jump[g_jmp]);
+                if (errors <= 20) $display("   jump %0d: got %h, expected %h", g_jmp, to, e_jump[g_jmp]);
             end
             g_jmp = g_jmp + 1;
         end
-    end
+    endtask
 
     integer k, n_kinds, n_traps;
 `ifdef TRACE
@@ -1147,9 +1246,9 @@ module decode_tb;
         skip_code[14] = 8'h01;                                                 // RET
     end
     initial begin
-        // the data memory starts with random words (the same in both), so loads see
-        // negative bytes and halfwords too
-        for (k = 0; k < 256; k = k + 1) begin mem0[k] = $random(seed); dmem[k] = mem0[k]; count[k] = 0; end
+        for (k = 0; k < 256; k = k + 1) count[k] = 0;
+        for (k = 0; k < (2 << HB); k = k + 1) h_gen[k] = 0;
+        generation[0] = 1; generation[1] = 1;
         for (k = 0; k < 65536; k = k + 1) cmem[k] = 0;
         make_code;
         // the vector table and the handlers (four lines, whole)
@@ -1163,6 +1262,11 @@ module decode_tb;
             cmem[VEC[15:0] + 32 + 4 * k] = 8'h8C; cmem[VEC[15:0] + 33 + 4 * k] = 8'hB4 + k;
             cmem[VEC[15:0] + 34 + 4 * k] = 8'h00; cmem[VEC[15:0] + 35 + 4 * k] = 8'h01;
         end
+        // 12, 13, the limits of the Lisp stack: MOVI2 LSPL / LSPH, 0, RET
+        for (k = 0; k < 2; k = k + 1) begin
+            cmem[VEC[15:0] + 48 + 4 * k] = 8'h8C; cmem[VEC[15:0] + 49 + 4 * k] = 8'hAE + k;
+            cmem[VEC[15:0] + 50 + 4 * k] = 8'h00; cmem[VEC[15:0] + 51 + 4 * k] = 8'h01;
+        end
         // skip ($9040): R = R + the length of the instruction at R
         for (k = 0; k < 15; k = k + 1) cmem[VEC[15:0] + 64 + k] = skip_code[k];
         cmem[GC[15:0] + 0] = 8'h8C; cmem[GC[15:0] + 1] = 8'hA3; cmem[GC[15:0] + 2] = 8'h01;   // MOVI2 L, 1
@@ -1175,12 +1279,14 @@ module decode_tb;
         while (trapped) begin
             for (k = 0; k < 32; k = k + 1) rf[k] = 0;
             for (k = 0; k < 4; k = k + 1)  sp[k] = 0;
-            for (k = 0; k < 256; k = k + 1) begin rmem[k] = mem0[k]; count[k] = 0; end
+            for (k = 0; k < 256; k = k + 1) count[k] = 0;
+            generation[1] = generation[1] + 1;                       // its data memory: empty
+            r_lsp = 0; r_lspl = 0; r_lsph = 0;
             for (k = 0; k < 65536; k = k + 1) hits[k] = 0;
             r_psp = 0; r_rsp = 0; r_fp = 0; r_tmpl = 0; r_tmph = 0; r_hlim = 0; r_fl = 0; r_pc = 0;
             r_vec = VEC; r_ie = 0; r_in = 0; o_psp = 0; o_rsp = 0;
             for (k = 0; k < 4; k = k + 1) begin r_lim[k] = 0; o_lim[k] = 0; end
-            for (k = 8; k < 12; k = k + 1) n_strap[k] = 0;
+            for (k = 8; k < 14; k = k + 1) n_strap[k] = 0;
             n_wait = 0; n_swap = 0;
             n_cons = 0; n_gc = 0; n_loop = 0; n_lend = 0; n_intr = 0; n_exc = 0; n_undef = 0;
             n_rec = 0; n_st = 0; n_jmp = 0; trapped = 0; last_jump = 0;
@@ -1202,6 +1308,7 @@ module decode_tb;
             $display("   writes %0d / %0d, stores %0d / %0d, jumps %0d / %0d",
                      g_rec, n_rec, g_st, n_st, g_jmp, n_jmp);
         end
+        if (dec.predecode_errors != 0) fail("the pre-decode was wrong (decode.v)");
         // the most frequent opcodes
         for (i = 0; i < 3; i = i + 1) begin : top
             integer best, bk;
@@ -1218,9 +1325,11 @@ module decode_tb;
         $display("   CONS: %0d allocated, %0d trapped to the GC vector", n_cons, n_gc);
         $display("   UNEXT, NEXT2, NEXT3: %0d branched, %0d ended", n_loop, n_lend);
         $display("   INTR %0d, EXC %0d, undefined opcodes (exception 1) %0d", n_intr, n_exc, n_undef);
-        $display("   stack exceptions: PSP overflow %0d, underflow %0d, RSP overflow %0d, underflow %0d; WAIT %0d",
-                 n_strap[8], n_strap[9], n_strap[10], n_strap[11], n_wait);
-        for (k = 8; k < 12; k = k + 1)
+        $display("   stack exceptions: PSP overflow %0d, underflow %0d, RSP overflow %0d, underflow %0d, LSP overflow %0d, underflow %0d; WAIT %0d",
+                 n_strap[8], n_strap[9], n_strap[10], n_strap[11], n_strap[12], n_strap[13], n_wait);
+        $display("   RETs taken in fetch: %0d of %0d; loads the stack cache answered: %0d", n_pret, count[1], n_sc);
+        if (n_pret < 10 || n_sc < 100) fail("too few RETs taken in fetch or stack cache hits");
+        for (k = 8; k < 14; k = k + 1)
             if (n_strap[k] < 10) fail("too few stack exceptions of one kind");
         $display("   RTI with I changing (the stack banks swapped): %0d", n_swap);
         if (n_swap < 10) fail("too few bank swaps");
@@ -1229,7 +1338,7 @@ module decode_tb;
             fail("too few CONS of one kind");
         end
         for (k = 0; k < 256; k = k + 1)
-            if ((k <= 8'h2F || (k >= 8'h31 && k <= 8'h33) || k == 8'h47 || k == 8'h87 || k == 8'h30 || k == 8'h46 || k == 8'h86 || k == 8'hC6 || k == 8'h40 || k == 8'h41 || k == 8'h42 || k == 8'h43 || k == 8'h44 || k == 8'h45 || k == 8'h4C ||
+            if ((k <= 8'h2F || (k >= 8'h31 && k <= 8'h35) || k == 8'h3C || k == 8'h47 || k == 8'h87 || k == 8'h30 || k == 8'h46 || k == 8'h86 || k == 8'hC6 || k == 8'h40 || k == 8'h41 || k == 8'h42 || k == 8'h43 || k == 8'h44 || k == 8'h45 || k == 8'h4C ||
                  (k >= 8'h50 && k <= 8'h57) || k == 8'h80 || k == 8'h81 || k == 8'h83 || k == 8'h84 || k == 8'h85 || k == 8'h8C || (k >= 8'h90 && k <= 8'h97) || k == 8'h82 || k >= 8'hC0 && k <= 8'hC3 || k == 8'hC4 || k == 8'hC5 || k >= 8'hD0 && k <= 8'hD7 ||
                  k == 8'h48 || k == 8'h88 || k == 8'hC8 || (k >= 8'h36 && k <= 8'h3B) || k == 8'h7F || k == 8'h49 || k == 8'h4A ||
                  k == 8'h4B || (k >= 8'h89 && k <= 8'h8B) || (k >= 8'h98 && k <= 8'h9C) || (k >= 8'hA0 && k <= 8'hA3) ||

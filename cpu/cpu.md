@@ -266,8 +266,8 @@ The block RAM's base and size are parameters of `stage4/membus.v`.
   (`pc.v`): when PC[3:0] + length goes over 16, bits 1..0 of the sum are cleared.
   `f_len` stays the length by the opcode; decode's `next` follows the same rule.
   Size (YoWASP): 5 ALU more in each of the two, the LUT RAM and flip-flops unchanged.
-  Shown equal to the rule in `isa.md` for every PC and length (yosys `sat`), not yet run
-  in the test benches or on the board.
+  Shown equal to the rule in `isa.md` for every PC and length (yosys `sat`); fetch_tb and
+  decode_tb run it (2026-12-27), and fail without it.
 - `stall` from decode holds the outputs; `redirect`/`redirect_pc` from a later stage
   moves the PC and throws away the instruction in the outputs.
 - Line port: `line_sel`, `line_addr[31:4]` held until `line_ready`; `line_data` is
@@ -407,14 +407,16 @@ control word of execute (see execute.v).
   280 LUTs and 50 ALU by yosys 0.33.
 
 Test: `stage2/decode_tb.v`: the whole pipeline (fetch, decode, execute, memory
-access, writeback) on 64 KB of random machine code (every defined opcode, random
-operands, some undefined opcodes, which raise exception 1: a handler skips them;
+access, writeback) on 64 KB of random machine code (every defined opcode, LPUSH and LPOP
+too, random operands, some undefined opcodes, which raise exception 1: a handler skips them;
 the code keeps the line rule; now and then an instruction is cut off by the end of its
 line), with a code memory
-of 1 .. 8 ticks and a data memory of 1 .. 4 ticks. A byte-level reference runs the
-same code from PC 0, following every jump, for 40,000 instructions; every register
+of 1 .. 8 ticks and a data memory of 1 .. 4 ticks (every address a word of its own, as the
+stack cache needs). A byte-level reference runs the
+same code from PC 0, following every jump, for 60,000 instructions; every register
 write, every store and every jump of the pipeline must be the reference's, in
-order.
+order; a RET taken in fetch counts as a jump, an UNEXT that goes on does not (its end
+does). The test fails too when decode's own check of the pre-decode finds an error.
 With `-DTRACE` decode_tb also writes every register write, store and jump, tick
 by tick, to `decode_trace.txt`: a change that must not change what the processor
 does (a decoder clean-up, a timing fix) must give the same file before and after.
@@ -439,7 +441,8 @@ isa.md, "Which byte feeds which ALU input".
   steps 1 .. 3.
 
 Test: `stage2/sequencer_tb.v`, with the real fetch stage, random holds, redirects
-and interrupts; checks that the steps of ROT, DROT and CONS always follow each other
+and interrupts; checks that the steps of ROT, DROT, LPUSH, LPOP, ABS, MIN2 .. MAXU2,
+MIN3 .. MAXU3 (two each) and CONS (four) always follow each other
 directly, with nothing in between, even with an interrupt pending, and that a CONS
 whose step 0 traps leaves the next instruction at step 0.
 
@@ -666,9 +669,6 @@ The choice is made a tick early from `e_wen`, but execute can still drop the wri
 then the operand is the older value. (Found by the random code of `decode_tb.v`: a
 NEXT2 on T at the end of its loop gave the next instruction T - 1.)
 
-### Branch conditions (`stage3/cond.v`)
-
-- `take` = 1 when the 4-bit condition holds for the flags: EQ NE CS CC MI PL VS VC
 **An UNEXT that goes on loads nothing** (fixed 2026-12-27). Forwarding was told `e_load` for
 it, because it pops R when the loop ends; so the instruction right behind a predicted UNEXT
 got R from before the countdown, and did not wait either (`x_load` was 0). An interrupt there
@@ -680,6 +680,9 @@ B) and `irq.s` (an UNEXT loop under interrupts) test it; both fail without the f
 board with the fix: 13,000,000 passes of `FOR 1+ NEXT` with interrupts, none too many; the
 loop that adds up R is right. 53.43 MHz (seed 1), for 42.
 
+### Branch conditions (`stage3/cond.v`)
+
+- `take` = 1 when the 4-bit condition holds for the flags: EQ NE CS CC MI PL VS VC
   (the 6502's eight; CS is also called HS, CC also LO), HI LS GE LT GT LE (the
   compares after a CMP), A (always), TZ (T == 0, whatever the flags; `tz` comes
   from operand B, where decode puts T for a jump). From 0x0 to 0xD each odd code is
@@ -787,17 +790,14 @@ forwarding, memory access and writeback, with a made-up ALU and a memory of 1..4
 ticks latency, on 20,000 random instructions using only r0 .. r3, T and S, so nearly
 every one depends on the one before. Among them: constants on port A with
 `d_a_use` = 0 and a random register field, loads with a second write (often exactly
-DROP), two-write instructions without memory, and two-step pairs that carry a value
-through the real TMP. Every register write and the memory at the end are checked
+DROP), two-write instructions without memory, two-step pairs that carry a value
+through the real TMP, and counted loops (since 2026-12-27) whose end drops the write or
+turns it into a load. Instructions coming from decode are thrown away at random (`flush`),
+and one that reads no register is held at random (`hold`, as a WAIT). `hold` is right only
+for such an instruction: one that reads a register, held right behind a loop that ended
+without its write, would take the dropped value from `w_data`. WAIT reads none. Every register write and the memory at the end are checked
 against a reference running one instruction at a time.
 
-### Stage 4: memory access (`stage4/memaccess.v`, `stage4/membus.v`, `stage4/bram.v`, `stage4/memsys.v`)
-
-- `memaccess.v` takes stage 3's output registers `x_*`: `x_load` / `x_store`,
-  `x_size` (00 = byte, 01 = halfword, 10 = word), `x_signed` (sign- or zero-extend
-  a byte or halfword load), `x_addr`, `x_wdata`, `x_wen`, `x_rd`, `x_result` for the
-  register write, and `x2_wen`, `x2_sel`, `x2_data` for the second write (a special
-  register, passed straight on). It drives the memory bus (`d_sel`, `d_we`, `d_be`, `d_addr`
 ### The stack cache (`stage3/stackcache.v`)
 
 (2026-12-26) The 16 words the stack instructions stored last, in LUT RAM. A pop looks its
@@ -844,6 +844,13 @@ least 1 tick, a cache hit too, unless the store buffer had its word.
   place and route at 42 MHz, `cpu_clk` 56.80, 54.72, 55.70, 55.97 MHz (54.87 before, the
   default seed). The stack cache is on the critical path with seed 2 only.
 
+### Stage 4: memory access (`stage4/memaccess.v`, `stage4/membus.v`, `stage4/bram.v`, `stage4/memsys.v`)
+
+- `memaccess.v` takes stage 3's output registers `x_*`: `x_load` / `x_store`,
+  `x_size` (00 = byte, 01 = halfword, 10 = word), `x_signed` (sign- or zero-extend
+  a byte or halfword load), `x_addr`, `x_wdata`, `x_wen`, `x_rd`, `x_result` for the
+  register write, and `x2_wen`, `x2_sel`, `x2_data` for the second write (a special
+  register, passed straight on). It drives the memory bus (`d_sel`, `d_we`, `d_be`, `d_addr`
   (32 bits), `d_wdata`, `d_rdata`, `d_ready`, the cache's handshake) from `x_*` or
   the store buffer, and holds stage 3 with `stall` while a load waits.
 - **The store buffer** (2026-12-12), one entry (`sb_addr`, `sb_be`, `sb_wdata`): a
@@ -1124,9 +1131,9 @@ PERF=1`): 18,074 LUT4 (87 %), no placement. On the board (Stefan's Windows build
 starts to fail. Tests: `regfile_tb.v` (new: 200,000 random ticks, the selectors of
 the next tick, writes at the edge of the read), `minmax_tb.v` (new: ABS, MIN .. MAXU
 through the whole pipeline, minmax.s by hand), alu_tb, execute_tb, lisp_tb, lith_tb,
-loop_tb, irq_tb pass. (`decode_tb` and `sequencer_tb` fail with the same counts, 56,028
-and 954, on the sources before these changes too: they have been out of date since
-earlier opcodes.)
+loop_tb, irq_tb pass. (`decode_tb` and `sequencer_tb` failed then, before these changes
+too: they were out of date since earlier opcodes. Up to date again, and passing, since
+2026-12-27, with `fetch_tb` and `forward_tb`.)
 
 **2026-12-15, adders and the shifter on the DSPs.** The chip has 24 DSP macros (each
 two 18 x 18 multipliers and one 54-bit adder, ALU54D); MUL and the sound's volume used

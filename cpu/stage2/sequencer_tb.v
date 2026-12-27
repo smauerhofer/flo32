@@ -6,8 +6,12 @@
 //            ../stage1/fetch.v ../stage1/pc.v ../stage1/irq_sequence.v
 //   vvp sequencer_tb.vvp
 //
-// A program of random instructions of 1 to 4 bytes, many of them ROT (0x0E), DROT
-// (0x0F) and CONS (0x31). The rest of the pipeline is played by the test bench: it
+// A program of random instructions of 1 to 4 bytes, many of them of several steps: ROT
+// (0x0E), DROT (0x0F), LPUSH (0x34), LPOP (0x35), ABS (0x89 with byte 1 bits 7..6 = 00; CLZ
+// and PCNT, the others of 0x89, are one step), MIN2 .. MAXU2 (0xA0 .. 0xA3) and MIN3 ..
+// MAXU3 (0xE0 .. 0xE3) in two, CONS (0x31) in four. After a SKIP (0x3C) the program goes on
+// at the next line's start. There is no UNEXT that jumps (fetch would take its jump:
+// loop_tb, decode_tb) and no RET taken in fetch (fetch_tb). The rest of the pipeline is played by the test bench: it
 // holds decode at random (hold), redirects at random to the start of an instruction
 // (only when decode is at step 0, as a branch in execute would; and right after step 0
 // of a CONS, as its trap does), and makes interrupts pending at random (it
@@ -15,7 +19,7 @@
 // later).
 //
 // Every issued step is checked: instructions come in program order, one step for an
-// ordinary one, steps 0, 1 for ROT and DROT, steps 0 .. 3 for CONS, and between the
+// ordinary one, steps 0, 1 for those of two, steps 0 .. 3 for CONS, and between the
 // steps of one instruction nothing else comes out, not even an instruction of the
 // injected INTR. A CONS that traps after step 0 starts the next instruction at
 // step 0. The test also counts how often an interrupt was pending while a later step
@@ -31,7 +35,19 @@ module sequencer_tb;
     reg clk = 0;
     always #18.5 clk = ~clk;              // 27 MHz
 
-    localparam [7:0] ROT = 8'h0E, DROT = 8'h0F, CONS = 8'h31;
+    localparam [7:0] ROT = 8'h0E, DROT = 8'h0F, CONS = 8'h31, LPUSH = 8'h34, LPOP = 8'h35,
+                     SKIP = 8'h3C, UNEXT = 8'h48;
+
+    // the number of steps of an instruction (isa.md)
+    function [2:0] steps(input [7:0] o, input [7:0] b1);
+        case (o)
+            ROT, DROT, LPUSH, LPOP:                                         steps = 2;
+            CONS:                                                           steps = 4;
+            8'h89:                                                          steps = (b1[7:6] == 0) ? 2 : 1;
+            8'hA0, 8'hA1, 8'hA2, 8'hA3, 8'hE0, 8'hE1, 8'hE2, 8'hE3:         steps = 2;
+            default:                                                        steps = 1;
+        endcase
+    endfunction
 
     reg          reset = 1;
     reg          redirect = 0;
@@ -56,16 +72,17 @@ module sequencer_tb;
         .redirect(redirect), .redirect_pc(redirect_pc),
         .redirect_exc(1'b0), .redirect_exc_n(8'h0),
         .snoop_we(1'b0), .snoop_line(28'h0),       // no stores into code here
+        .r_free(1'b0), .r(32'h0),                  // no RET taken in fetch
         .irq_pending(irq_pending), .irq_num(8'h10),
         .stall(stall), .f_valid(f_valid), .f_pc(f_pc), .f_instr(f_instr), .f_len(f_len),
         .f_inject(f_inject), .f_pred(f_pred), .f_next_instr(), .f_load(),
         .line_sel(line_sel), .line_addr(line_addr), .line_data(line_data),
-        .line_ready(line_ready), .pc(pc)
+        .line_ready(line_ready), .next_line(), .pc(pc)
     );
 
     sequencer dut (
         .clk(clk), .reset(reset), .redirect(redirect),
-        .f_valid(f_valid), .f_opcode(f_instr[7:0]), .hold(hold),
+        .f_valid(f_valid), .f_opcode(f_instr[7:0]), .f_byte1(f_instr[15:8]), .hold(hold),
         .d_step(d_step), .d_last(d_last), .stall(stall)
     );
 
@@ -73,6 +90,7 @@ module sequencer_tb;
     reg [7:0]  mem    [0:65535];
     reg [31:0] exp_pc [0:MAX_INS-1];
     reg [2:0]  exp_n  [0:MAX_INS-1];    // its number of steps: 1, 2 or 4
+    reg [7:0]  exp_op [0:MAX_INS-1];
     integer    n_ins = 0, seed = 9, a, i, l;
 
     initial begin
@@ -83,11 +101,23 @@ module sequencer_tb;
             if ((a % 16) + l > 16) l = 16 - (a % 16);          // stay in the line
             mem[a] = {l[1:0] - 2'd1, 6'h00} | ($random(seed) & 8'h3F);
             if (l == 1 && ($random(seed) & 1))
-                mem[a] = (($random(seed) & 3) == 0) ? ROT : (($random(seed) & 1) ? DROT : CONS);
+                case ($random(seed) & 7)
+                    0:       mem[a] = ROT;
+                    1, 2:    mem[a] = DROT;
+                    3:       mem[a] = LPUSH;
+                    4:       mem[a] = LPOP;
+                    default: mem[a] = CONS;
+                endcase
+            if (l == 3 && ($random(seed) & 3) == 0)
+                mem[a] = ($random(seed) & 1) ? 8'h89 : 8'hA0 | ($random(seed) & 3);
+            if (l == 4 && ($random(seed) & 7) == 0) mem[a] = 8'hE0 | ($random(seed) & 3);
             for (i = 1; i < l; i = i + 1) mem[a + i] = $random(seed);
+            if (mem[a] == UNEXT) mem[a + 1] = mem[a + 1] | 8'h80;     // none that jumps
             exp_pc[n_ins] = a;
-            exp_n[n_ins]  = (mem[a] == ROT) || (mem[a] == DROT) ? 2 : (mem[a] == CONS) ? 4 : 1;
-            a = a + l;
+            exp_op[n_ins] = mem[a];
+            exp_n[n_ins]  = steps(mem[a], mem[a + 1]);
+            if (mem[a] == SKIP) a = (a | 15) + 1;
+            else                a = a + l;
             n_ins = n_ins + 1;
         end
     end
@@ -110,6 +140,9 @@ module sequencer_tb;
     // ================================================================ checking
     integer errors = 0, idx = 0, issued = 0, two_steps = 0, ticks = 0, conses = 0, traps = 0;
     integer irq_during_step1 = 0, hold_during_step1 = 0, injected = 0, interrupts = 0;
+    integer done [0:255];                 // instructions of several steps finished, by opcode
+    integer n_min, few;
+    initial for (i = 0; i < 256; i = i + 1) done[i] = 0;
     integer want = 0;                     // the next step of the instruction going out (0: none)
     reg [31:0] step0_pc;
     reg        trap_now = 0;              // CONS step 0 just went out: trap at this edge
@@ -136,7 +169,10 @@ module sequencer_tb;
                     fail("something came between the steps");
                 if (d_last !== (want == exp_n[idx] - 1)) fail("last step wrong");
                 want = want + 1;
-                if (want == exp_n[idx]) begin want = 0; idx = idx + 1; end
+                if (want == exp_n[idx]) begin
+                    done[exp_op[idx]] = done[exp_op[idx]] + 1;
+                    want = 0; idx = idx + 1;
+                end
             end else if (f_inject) begin
                 injected = injected + 1;
                 n_seq = n_seq + 1;
@@ -191,11 +227,23 @@ module sequencer_tb;
         repeat (2) @(posedge clk);
         #1 reset = 0;
         repeat (TICKS) @(posedge clk);
-        $display("%0d issued, %0d ROT/DROT, %0d CONS (%0d trapped), %0d interrupts, %0d injected; while a later step was waiting: %0d ticks an interrupt was pending, %0d ticks hold",
+        $display("%0d issued, %0d of two steps, %0d CONS (%0d trapped), %0d interrupts, %0d injected; while a later step was waiting: %0d ticks an interrupt was pending, %0d ticks hold",
                  issued, two_steps, conses, traps, interrupts, injected, irq_during_step1, hold_during_step1);
         if (two_steps < 1000 || conses < 1000 || traps < 200 || interrupts < 100 || irq_during_step1 < 50) begin
             errors = errors + 1;
             $display("too few cases tried");
+        end
+        n_min = 0;
+        for (i = 0; i < 4; i = i + 1) n_min = n_min + done[8'hA0 + i] + done[8'hE0 + i];
+        $display("   ROT %0d, DROT %0d, LPUSH %0d, LPOP %0d, ABS %0d, MIN .. MAXU %0d",
+                 done[ROT], done[DROT], done[LPUSH], done[LPOP], done[8'h89], n_min);
+        few = (done[ROT] < 100) || (done[DROT] < 100) || (done[LPUSH] < 100) || (done[LPOP] < 100) ||
+              (done[8'h89] < 100);
+        for (i = 0; i < 4; i = i + 1)
+            if (done[8'hA0 + i] < 50 || done[8'hE0 + i] < 50) few = 1;
+        if (few) begin
+            errors = errors + 1;
+            $display("too few of one kind of instruction");
         end
         if (errors == 0) $display("PASS");
         else             $display("FAIL: %0d errors", errors);

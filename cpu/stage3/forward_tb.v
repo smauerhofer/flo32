@@ -19,6 +19,21 @@
 //   RT1  mem[a] = b, rd = TMP           DROT: the real scratch register TMP carries
 //                                       a value from the first to the second
 //
+//   LPR  if b goes on: rd = b - 1       a loop's counter in R (UNEXT, NEXT2 R): rd and b
+//        else          rd = mem[a]      are the same register; the pop only at the end
+//   LPN  if b goes on: rd = b - 1       a loop with another counter: at its end nothing
+//        else          nothing          is written, though e_wen said so (x_wen = 0)
+//
+// (2026-12-27: LPR and LPN; "goes on" is b[1:0] != 0 here, so that both happen often.)
+// For LPR e_load is 0, as in execute.v: when it goes on it is no load, and x_result must be
+// forwarded; when it ends x_load is 1, and its reader must wait.
+//
+// The test bench also holds an LI in execute at random (hold: as the design holds a WAIT,
+// which reads no register either; forward.v counts on that, see e_wait) and throws away the
+// instruction coming from decode at random (flush, a jump taken): it is issued again.
+// The register file reads its block RAM a tick early: a_nsel, b_nsel are the selectors of
+// the instruction that will be in decode after the edge.
+//
 // LI's constant n is made by decode and comes on port A as a value, as if from a
 // register, with d_a_use = 0; its register field is still random, so a forwarding
 // that did not respect d_a_use would overwrite it. There is no other path for
@@ -42,7 +57,8 @@ module forward_tb;
 
     parameter N = 20000;                  // instructions
 
-    localparam ADD = 0, LI = 1, LD = 2, ST = 3, STW = 4, LD2 = 5, MV2 = 6, RT0 = 7, RT1 = 8;
+    localparam ADD = 0, LI = 1, LD = 2, ST = 3, STW = 4, LD2 = 5, MV2 = 6, RT0 = 7,
+               LPR = 8, LPN = 9, RT1 = 10;
 
     // ================================================================ the program
     integer      p_op  [0:N-1];
@@ -58,12 +74,12 @@ module forward_tb;
     reg          r_two  [0:N-1];         // a second write too
     reg  [1:0]   r_sp   [0:N-1];
     reg  [31:0]  r_data2[0:N-1];
-    integer      n_writes = 0;
+    integer      n_writes = 0, n_goes = 0, n_ends = 0;
     reg  [31:0]  ref_regs [0:35];
     reg  [31:0]  ref_mem  [0:63];
     reg  [31:0]  ref_tmp;
 
-    integer seed = 17, i, k;
+    integer seed = 17, seed2 = 18, i, k;
 
     // 0..31 the register file, 32..35 T, S, R, L, 36: a special selector that is not
     // in the register file (bits 4..2 not 000: in stage 3); it reads as 0
@@ -89,18 +105,20 @@ module forward_tb;
 
     task make_program;
         reg [31:0] a, b, ad;
+        reg        writes;
         begin
             for (i = 0; i < 36; i = i + 1) ref_regs[i] = 0;
             for (i = 0; i < 64; i = i + 1) ref_mem[i]  = 0;
             for (k = 0; k < N; k = k + 1) begin
                 if (k > 0 && p_op[k-1] == RT0) p_op[k] = RT1;   // the second step
                 else begin
-                    p_op[k] = (($random(seed) & 32'h7FFF_FFFF) % 8);
+                    p_op[k] = (($random(seed) & 32'h7FFF_FFFF) % 10);
                     if (k == N - 1 && p_op[k] == RT0) p_op[k] = ADD;
                 end
                 p_rd[k]  = random_reg(0);
                 p_ra[k]  = random_reg(0);
                 p_rb[k]  = random_reg(0);
+                if (p_op[k] == LPR || p_op[k] == LPN) p_rb[k] = p_rd[k];   // the counter
                 p_sp[k]  = $random(seed) & 1;          // T or S
                 if (p_op[k] == LD2 && ($random(seed) & 1)) begin
                     p_rd[k] = 6'b100001; p_ra[k] = 6'b100001; p_sp[k] = 2'b00;  // DROP
@@ -119,6 +137,9 @@ module forward_tb;
                 MV2: begin r_sel[n_writes] = p_rd[k]; r_data[n_writes] = a + b; end
                 RT0: begin r_sel[n_writes] = p_rd[k]; r_data[n_writes] = ref_mem[ad[7:2]]; end
                 RT1: begin r_sel[n_writes] = p_rd[k]; r_data[n_writes] = ref_tmp; end
+                LPR: begin r_sel[n_writes] = p_rd[k];
+                           r_data[n_writes] = (b[1:0] != 0) ? b - 1 : ref_mem[ad[7:2]]; end
+                LPN: begin r_sel[n_writes] = p_rd[k]; r_data[n_writes] = b - 1; end
                 default: ;
                 endcase
                 r_two[n_writes]   = (p_op[k] == LD2 || p_op[k] == MV2);
@@ -126,7 +147,10 @@ module forward_tb;
                 r_data2[n_writes] = (p_op[k] == LD2) ? a : b;
                 if (p_op[k] == ST || p_op[k] == STW || p_op[k] == RT1) ref_mem[ad[7:2]] = b;
                 if (p_op[k] == RT0) ref_tmp = b;
-                if (p_op[k] != ST) begin
+                writes = (p_op[k] != ST) && !(p_op[k] == LPN && b[1:0] == 0);
+                if (p_op[k] == LPR || p_op[k] == LPN)
+                    if (b[1:0] != 0) n_goes = n_goes + 1; else n_ends = n_ends + 1;
+                if (writes) begin
                     if (r_two[n_writes]) ref_regs[32 + p_sp[k]] = r_data2[n_writes];
                     ref_regs[index(r_sel[n_writes])] = r_data[n_writes];   // main wins
                     n_writes = n_writes + 1;
@@ -147,7 +171,8 @@ module forward_tb;
     wire        d_a_use = (p_op[pc < N ? pc : 0] != LI);
     wire        d_b_use = (p_op[pc < N ? pc : 0] == ADD) || (p_op[pc < N ? pc : 0] == ST) ||
                           (p_op[pc < N ? pc : 0] == STW) || (p_op[pc < N ? pc : 0] == MV2) ||
-                          (p_op[pc < N ? pc : 0] == RT0) || (p_op[pc < N ? pc : 0] == RT1);
+                          (p_op[pc < N ? pc : 0] == RT0) || (p_op[pc < N ? pc : 0] == RT1) ||
+                          (p_op[pc < N ? pc : 0] == LPR) || (p_op[pc < N ? pc : 0] == LPN);
     wire [31:0] a_data, b_data;
     // decode: LI's constant goes out on port A instead of the register's value
     wire        d_const = (p_op[pc < N ? pc : 0] == LI);
@@ -158,9 +183,14 @@ module forward_tb;
     wire [1:0]  w2_sel;
     wire [31:0] w_data, w2_data;
 
+    // the instruction in decode after the next edge: its selectors go to the block RAM now
+    wire        advance, flush;
+    wire        taken = !reset & advance & d_valid & !flush;
+    wire [31:0] pc_n  = taken ? pc + 1 : pc;
     regfile regs (
         .clk(clk), .reset(reset),
-        .a_sel(d_a_sel), .a_data(a_data), .b_sel(d_b_sel), .b_data(b_data),
+        .a_sel(d_a_sel), .a_nsel(p_ra[pc_n < N ? pc_n : 0]), .a_data(a_data),
+        .b_sel(d_b_sel), .b_nsel(p_rb[pc_n < N ? pc_n : 0]), .b_data(b_data),
         .w_en(w_en), .w_sel(w_sel), .w_data(w_data),
         .w2_en(w2_en), .w2_sel(w2_sel), .w2_data(w2_data),
         .t(), .s(), .r(), .l()
@@ -168,7 +198,7 @@ module forward_tb;
 
     // ---- stage 3: forwarding (real) and the ALU (the test bench)
     wire        mem_stall;
-    wire        e_valid, load_use, advance;
+    wire        e_valid, load_use;
     wire [31:0] e_a, e_b;
 
     reg         x_valid = 0, x_load = 0, x_store = 0, x_wen = 0;
@@ -183,8 +213,23 @@ module forward_tb;
     reg  [5:0]  e_rd;
     reg  [1:0]  e_sp;
 
+    // a WAIT and a jump taken, at random (a jump goes out as its instruction goes on)
+    // (hold only for an instruction that reads no register, as WAIT: held behind an LPN that
+    // ends, a reader of its counter would take the write that was dropped from w_data)
+    reg         hold_r = 0, jump = 0;
+    wire        hold = hold_r && (e_op == LI);
+    always @(posedge clk) begin
+        hold_r <= ($random(seed2) & 7) == 0;
+        jump <= ($random(seed2) & 7) == 0;
+    end
+    assign      flush = jump & e_valid & advance;
+
+    // LPR, LPN: the counter says that the loop goes on
+    wire        e_loop = (e_op == LPR) || (e_op == LPN);
+    wire        ltake  = e_loop && (e_b[1:0] != 0);
+
     forward fw (
-        .clk(clk), .reset(reset), .mem_stall(mem_stall), .flush(1'b0), .hold(1'b0),
+        .clk(clk), .reset(reset), .mem_stall(mem_stall), .flush(flush), .hold(hold),
         .d_valid(d_valid), .d_a_use(d_a_use), .d_a_sel(d_a_sel), .d_a_data(d_a_val),
         .d_b_use(d_b_use), .d_b_sel(d_b_sel), .d_b_data(b_data),
         .e_wen(e_op != ST), .e_rd(e_rd), .e_x2_wen((e_op == LD2) || (e_op == MV2)),
@@ -206,10 +251,10 @@ module forward_tb;
     always @(posedge clk) begin
         // decode moves on when stage 3 takes its instruction
         if (!reset && advance) begin
-            if (d_valid) begin
+            if (d_valid && !flush) begin
                 e_op <= p_op[pc]; e_rd <= p_rd[pc]; e_sp <= p_sp[pc];
                 pc <= pc + 1; gap_done <= 0;
-            end else if (pc < N)
+            end else if (pc < N && !flush)
                 gap_done <= 1;
         end
         // stage 3's output registers
@@ -217,9 +262,9 @@ module forward_tb;
             x_valid <= 0;
         else if (!mem_stall) begin
             x_valid  <= e_valid & !load_use;
-            x_load   <= (e_op == LD) || (e_op == LD2) || (e_op == RT0);
+            x_load   <= (e_op == LD) || (e_op == LD2) || (e_op == RT0) || (e_op == LPR && !ltake);
             x_store  <= (e_op == ST) || (e_op == STW) || (e_op == RT1);
-            x_wen    <= (e_op != ST);
+            x_wen    <= (e_op != ST) && !(e_op == LPN && !ltake);
             x_rd     <= e_rd;
             x_addr   <= word_addr(e_a);
             x_wdata  <= e_b;
@@ -227,7 +272,8 @@ module forward_tb;
                         (e_op == LI)  ? e_a       :
                         (e_op == STW) ? e_a       :
                         (e_op == MV2) ? e_a + e_b :
-                        (e_op == RT1) ? tmp       : 32'hx;
+                        (e_op == RT1) ? tmp       :
+                        e_loop        ? e_b - 1   : 32'hx;   // (also when the loop ends)
             x2_wen   <= (e_op == LD2) || (e_op == MV2);
             x2_sel   <= e_sp;
             x2_data  <= (e_op == LD2) ? e_a : e_b;
@@ -284,11 +330,13 @@ module forward_tb;
     );
 
     // ================================================================ checks
-    integer errors = 0, n_got = 0, ticks = 0, n_load_use = 0, n_hold = 0;
+    integer errors = 0, n_got = 0, ticks = 0, n_load_use = 0, n_hold = 0, n_wait = 0, n_flush = 0;
 
     always @(posedge clk) if (!reset) begin
         ticks = ticks + 1;
-        if (load_use) n_load_use = n_load_use + 1;
+        if (load_use && !hold) n_load_use = n_load_use + 1;
+        if (e_valid && hold)   n_wait  = n_wait + 1;
+        if (flush && d_valid)  n_flush = n_flush + 1;
         if (!advance) n_hold = n_hold + 1;
         if (w_en || w2_en) begin
             if (n_got >= n_writes) begin
@@ -334,6 +382,12 @@ module forward_tb;
             end
         $display("%0d instructions in %0d ticks, %0d load-use stalls, %0d ticks held",
                  N, ticks, n_load_use, n_hold);
+        $display("%0d loops went on, %0d ended; %0d ticks of WAIT, %0d instructions thrown away and issued again",
+                 n_goes, n_ends, n_wait, n_flush);
+        if (n_goes < 500 || n_ends < 500 || n_wait < 200 || n_flush < 500) begin
+            errors = errors + 1;
+            $display("too few cases tried");
+        end
         if (errors == 0) $display("PASS");
         else             $display("FAIL: %0d errors", errors);
         $finish;

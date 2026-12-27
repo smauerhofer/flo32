@@ -25,12 +25,19 @@
 // address of the next instruction of the program (the PC did not move). Between it and
 // the jump nothing may come out.
 //
-// (2026-12-17) Phase 2 also jumps back a little now and then (a loop, a return: the
-// victim line), and drops lines at random with the store snoop (snoop_we, a line near
-// the PC; the memory stays as it is, so nothing may change but the fills). Phase 3 runs
-// a loop over two lines and counts its line reads: with the victim line (VICTIM = 1)
-// there must be none after the first rounds; a snoop of the loop's line must then
-// cost one read again.
+// (2026-12-17) Phase 2 also jumps back a little now and then (a loop, a return: lines the
+// line store still holds), and drops lines at random with the store snoop (snoop_we, a
+// line near the PC; the memory stays as it is, so nothing may change but the fills).
+//
+// (2026-12-27) Phase 2 plays R too (PREDRET = 1, as in cpu.v): r_free and r change at
+// random, r is the address of some instruction, now and then with bit 31 set. A RET (0x01)
+// that goes into f_* while r_free is 1 and r's bit 31 is 0 must come out with f_pred = 1,
+// and the next instruction is the one at r; any other instruction has f_pred = 0 and is
+// followed by the next one in the program.
+//
+// Phase 3 runs a loop over 2 lines, then one over 15 (with the line prefetched behind it
+// 16: all the line store holds), and counts their line reads: after the first rounds there
+// must be none. A snoop of the loop's line must then cost a read again.
 
 `timescale 1ns/1ps
 
@@ -62,8 +69,13 @@ module fetch_tb;
     reg          snoop_we = 0;
     reg  [31:4]  snoop_line = 0;
 
+    reg          r_free = 0;              // for a RET: R is settled ...
+    reg  [31:0]  r = 0;                   // ... and its value
+    integer      r_idx = 0;               // the instruction at r
+
     // The program here starts at 0, so the PC must too (the default is 0xF000_0000).
-    fetch #(.RESET_PC(32'h0000_0000)) dut (
+    fetch #(.RESET_PC(32'h0000_0000), .PREDRET(1)) dut (
+        .r_free(r_free), .r(r),
         .clk(clk), .reset(reset),
         .redirect(redirect), .redirect_pc(redirect_pc),
         .redirect_exc(redirect_exc), .redirect_exc_n(redirect_exc_n),
@@ -72,7 +84,7 @@ module fetch_tb;
         .stall(stall), .f_valid(f_valid), .f_pc(f_pc), .f_instr(f_instr), .f_len(f_len),
         .f_inject(f_inject), .f_pred(f_pred), .f_next_instr(), .f_load(),
         .line_sel(line_sel), .line_addr(line_addr), .line_data(line_data),
-        .line_ready(line_ready), .pc(pc)
+        .line_ready(line_ready), .next_line(), .pc(pc)
     );
 
     // ================================================================ the program
@@ -90,6 +102,7 @@ module fetch_tb;
         while (a + 4 <= PROG_END && n_ins < MAX_INS) begin
             l = 1 + ($random(seed) & 3);
             mem[a] = {l[1:0] - 2'd1, 6'h00} | ($random(seed) & 8'h3F);
+            if (l == 1 && ($random(seed) & 15) == 0) mem[a] = 8'h01;       // RET, more often
             for (i = 1; i < l; i = i + 1) mem[a + i] = $random(seed);
             // no UNEXT (0x48, byte 1 bits 7..4 = 0): fetch takes its jump (2026-12-16),
             // and this program runs straight through (loop_tb tests UNEXT's jump)
@@ -165,7 +178,12 @@ module fetch_tb;
     reg     irq_prev  = 0;       // at the edge before: an interrupt pending, f_* loaded,
     reg     took_prev = 0;       // no redirect
     reg     redir_prev = 0;
-
+    reg     ld_free = 0;         // r_free, r and r_idx at the edge that loaded f_*
+    reg [31:0] ld_r = 0;
+    integer ld_idx = 0;
+    integer rets = 0, rets_pred = 0;
+    // phase 3, the loop
+    integer rounds = 0, loop_start = 0, loop_end = 0;
 
     task fail(input [8*40-1:0] what);
         begin
@@ -188,6 +206,7 @@ module fetch_tb;
                     fail("injected with nothing pending");
                 if (f_pc !== exp_pc[idx] || f_instr !== ref_instr || f_len !== 3'd2)
                     fail("wrong injected instruction");
+                if (f_pred !== 1'b0) fail("f_pred with an injected instruction");
                 if (exc_exp) exceptions = exceptions + 1;
                 else         interrupts = interrupts + 1;
                 injected = injected + 1;
@@ -204,6 +223,15 @@ module fetch_tb;
                 if (f_pc !== exp_pc[idx] || f_instr !== exp_ins[idx] ||
                     f_len !== exp_len[idx])
                     fail("wrong instruction");
+                if (exp_ins[idx][7:0] == 8'h01) begin              // a RET
+                    rets = rets + 1;
+                    if (f_pred !== (ld_free & !ld_r[31])) fail("RET: wrong f_pred");
+                    if (ld_free & !ld_r[31]) begin                 // fetch goes on at r
+                        rets_pred = rets_pred + 1;
+                        idx = ld_idx - 1;
+                    end
+                end else if (f_pred !== 1'b0)
+                    fail("f_pred without a RET");
                 idx     = idx + 1;
                 checked = checked + 1;
             end
@@ -220,6 +248,7 @@ module fetch_tb;
         irq_prev   = irq_pending;
         took_prev  = !stall || !f_valid;
         redir_prev = redirect;
+        if (took_prev) begin ld_free = r_free; ld_r = r; ld_idx = r_idx; end
         if (redirect) begin
             idx       = target;
             seq_done  = 0;
@@ -245,6 +274,12 @@ module fetch_tb;
             redirect_exc <= 0;
             snoop_we   <= ($random(seed) & 15) == 0;            // a store near the PC
             snoop_line <= pc[31:4] + (($random(seed) & 3) - 1);
+            r_free <= $random(seed);
+            if (($random(seed) & 3) == 0) begin
+                i      = ($random(seed) & 32'h7FFF_FFFF) % (n_ins - 64);
+                r_idx <= i;
+                r     <= exp_pc[i] | ((($random(seed) & 7) == 0) ? 32'h8000_0000 : 32'h0);
+            end
             if (!irq_pending && !seq_done && ($random(seed) & 63) == 0) begin
                 irq_pending <= 1;
                 irq_num     <= $random(seed);
@@ -271,7 +306,50 @@ module fetch_tb;
     end
 
     // ================================================================ the run
-    integer t0, f0, f1, rounds = 0, loop_start = 0, loop_end = 0, r0;
+    integer t0, f0, f1, r0;
+
+    // a loop over n lines, from an instruction in the middle of a line to one in the last
+    task run_loop(input integer n);
+        begin
+            phase = 0;
+            loop_start = 1000;
+            while (exp_pc[loop_start] % 16 < 6 || exp_pc[loop_start] % 16 > 10)
+                loop_start = loop_start + 1;
+            loop_end = loop_start + 1;
+            while (exp_pc[loop_end] < (exp_pc[loop_start] & ~15) + 16 * (n - 1) + 6)
+                loop_end = loop_end + 1;
+            rounds = 0;
+            @(posedge clk);
+            target      = loop_start;
+            redirect    <= 1;
+            redirect_pc <= exp_pc[loop_start];
+            @(posedge clk);
+            redirect    <= 0;
+            phase       = 3;
+            wait (rounds >= 8);  f0 = fills;  t0 = ticks;
+            wait (rounds >= 108); f1 = fills;
+            $display("phase 3: a loop of %0d instructions over %0d lines: %0d line reads in 100 rounds, %0.1f ticks a round",
+                     loop_end - loop_start, n, f1 - f0, (ticks - t0) / 100.0);
+            if (f1 - f0 > 0) begin
+                errors = errors + 1;
+                $display("the loop reads its lines again");
+            end
+            @(posedge clk);
+            snoop_line <= exp_pc[loop_start] >> 4;           // a store into the loop's line
+            snoop_we   <= 1;
+            @(posedge clk);
+            snoop_we   <= 0;
+            f0 = fills;
+            r0 = rounds;
+            wait (rounds >= r0 + 10);
+            $display("         after a store into its line: %0d line reads in 10 rounds", fills - f0);
+            if (fills - f0 < 1) begin
+                errors = errors + 1;
+                $display("the store into the loop's line was not seen");
+            end
+        end
+    endtask
+
     initial begin
         #1;
         $display("program: %0d instructions, %0d bytes, %0d cross the end of a line, %0d SKIPs",
@@ -301,53 +379,26 @@ module fetch_tb;
                  checked, redirects, irq_ticks);
         $display("         %0d INTR, %0d EXC injected (%0d redirects asked for an exception)",
                  interrupts, exceptions, exc_redirects);
+        $display("         %0d RET, %0d of them taken in fetch", rets, rets_pred);
         if (interrupts < 100 || exceptions < 100) begin
             errors = errors + 1;
             $display("too few interrupts or exceptions");
         end
+        if (rets_pred < 200 || rets - rets_pred < 200) begin
+            errors = errors + 1;
+            $display("too few RETs of one kind");
+        end
 
-        // ---- phase 3: a loop over two lines; its line reads
+        // ---- phase 3: loops that fit the line store; their line reads
         phase = 0;
         snoop_we <= 0;
         stall    <= 0;
+        r_free   <= 0;
         wait (!seq_done);
         irq_pending <= 0;
         repeat (20) @(posedge clk);
-        // from an instruction in the middle of a line to one in the line after it
-        loop_start = 1000;
-        while (exp_pc[loop_start] % 16 < 6 || exp_pc[loop_start] % 16 > 10)
-            loop_start = loop_start + 1;
-        loop_end = loop_start + 1;
-        while (exp_pc[loop_end] < (exp_pc[loop_start] & ~15) + 16 + 6)
-            loop_end = loop_end + 1;
-        @(posedge clk);
-        target      = loop_start;
-        redirect    <= 1;
-        redirect_pc <= exp_pc[loop_start];
-        @(posedge clk);
-        redirect    <= 0;
-        phase       = 3;
-        wait (rounds >= 8);  f0 = fills;  t0 = ticks;
-        wait (rounds >= 108); f1 = fills;
-        $display("phase 3: a loop of %0d instructions over 2 lines: %0d line reads in 100 rounds, %0.1f ticks a round",
-                 loop_end - loop_start, f1 - f0, (ticks - t0) / 100.0);
-        if (f1 - f0 > 2) begin
-            errors = errors + 1;
-            $display("the loop reads its lines again");
-        end
-        @(posedge clk);
-        snoop_line <= exp_pc[loop_start] >> 4;           // a store into the loop's line
-        snoop_we   <= 1;
-        @(posedge clk);
-        snoop_we   <= 0;
-        f0 = fills;
-        r0 = rounds;
-        wait (rounds >= r0 + 10);
-        $display("         after a store into its line: %0d line reads in 10 rounds", fills - f0);
-        if (fills - f0 < 1) begin
-            errors = errors + 1;
-            $display("the store into the loop's line was not seen");
-        end
+        run_loop(2);
+        run_loop(15);
         phase = 0;
 
         if (errors == 0 && port_errors == 0)
