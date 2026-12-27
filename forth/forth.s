@@ -90,7 +90,7 @@
 
 ; ---------------------------------------------------------------- macros
 ; A word's header: the padding, the name, the header cell, then the code at xt (a
-; 16-byte boundary). prev is the word before it, len the name's length: both are
+; 16-byte boundary). prev is the word before it in its thread, len the name's length: both are
 ; filled in and checked by tools/heads.py (make runs it).
 .macro HEAD hxt, hprev, hname, hlen, hflags, hinl
         .align  16
@@ -1079,14 +1079,15 @@ cold:   CLRE
         LDA     r0, INLINE_MAX          ; colon words of up to 15 bytes are inlined
         MOVI2   r1, 15
         STR     r1, r0
-        LIT     KERNEL_LAST
-        STR3    T, r30, G_FORTHWL
-        LIT     SYSTEM_LAST
-        STR3    T, r30, G_SYSWL
-        LIT     COMPUTER_LAST
-        STR3    T, r30, G_COMPWL
-        LIT     ROOT_LAST
-        STR3    T, r30, G_ROOTWL
+        LDA     r0, wl_init             ; the four word lists: only the kernel's words
+        LDA     r1, WL_FORTH
+        LDA     r2, 4 * NTHREADS        ; (128: too big for MOVI2)
+@wls:   LDR     r3, r0
+        STR     r3, r1
+        INCWR   r0
+        INCWR   r1
+        DECR    r2
+        B       NE, @wls
         LIT     LEAVES
         STR3    T, r30, G_LSP
         LIT     -$F500                  ; $FFFF_0B00: the SD card, not started yet
@@ -1177,12 +1178,12 @@ cold:   CLRE
         STR3    T, r31, U_HLD
         LIT     OP_PAD
         STR3    T, r31, U_PAD
-        LIT     GLOBALS + $38           ; G_FORTHWL's address: the FORTH word list
+        LIT     WL_FORTH                ; the FORTH word list
         STR3    T, r31, U_CURRENT       ; fs_text defines into FORTH, and finds
         STR3    T, r31, U_CONTEXT + 4   ; the system's variables and the hardware's
-        LIT     GLOBALS + $80 + G_SYSWL ; words: the search order SYSTEM FORTH
+        LIT     WL_SYSTEM               ; words: the search order SYSTEM FORTH
         STR3    T, r31, U_CONTEXT       ; COMPUTER (COLD makes it FORTH COMPUTER
-        LIT     GLOBALS + $80 + G_COMPWL ; after it)
+        LIT     WL_COMPUTER             ; after it)
         STR3    T, r31, U_CONTEXT + 8
         MOVI2   r0, 3
         STR3    r0, r31, U_NORDER
@@ -1291,10 +1292,10 @@ cold:   CLRE
 ; only_forth: the search order FORTH COMPUTER, the definitions into FORTH (ONLY FORTH
 ; DEFINITIONS). Uses r0.
 only_forth:
-        LDA     r0, GLOBALS + $38
+        LDA     r0, WL_FORTH
         STR3    r0, r31, U_CURRENT
         STR3    r0, r31, U_CONTEXT
-        LDA     r0, GLOBALS + $80 + G_COMPWL
+        LDA     r0, WL_COMPUTER
         STR3    r0, r31, U_CONTEXT + 4
         MOVI2   r0, 2
         STR3    r0, r31, U_NORDER
@@ -3274,32 +3275,32 @@ t_ploop_end:
         HEAD    w_dup, 0, "DUP", 3, 0, 1
         DUP
         RET
-        HEAD    w_drop, w_dup, "DROP", 4, 0, 1
+        HEAD    w_drop, 0, "DROP", 4, 0, 1
         DROP
         RET
-        HEAD    w_swap, w_drop, "SWAP", 4, 0, 1
+        HEAD    w_swap, 0, "SWAP", 4, 0, 1
         SWAP
         RET
-        HEAD    w_over, w_swap, "OVER", 4, 0, 1
+        HEAD    w_over, 0, "OVER", 4, 0, 1
         OVER
         RET
-        HEAD    w_nip, w_over, "NIP", 3, 0, 1
+        HEAD    w_nip, 0, "NIP", 3, 0, 1
         NIP
         RET
-        HEAD    w_tuck, w_nip, "TUCK", 4, 0, 1
+        HEAD    w_tuck, 0, "TUCK", 4, 0, 1
         TUCK
         RET
-        HEAD    w_rot, w_tuck, "ROT", 3, 0, 1
+        HEAD    w_rot, 0, "ROT", 3, 0, 1
         ROT
         RET
-        HEAD    w_mrot, w_rot, "-ROT", 4, 0, 1
+        HEAD    w_mrot, w_over, "-ROT", 4, 0, 1
         DROT
         RET
-        HEAD    w_2dup, w_mrot, "2DUP", 4, 0, 2
+        HEAD    w_2dup, 0, "2DUP", 4, 0, 2
         OVER
         OVER
         RET
-        HEAD    w_2drop, w_2dup, "2DROP", 5, 0, 2
+        HEAD    w_2drop, w_swap, "2DROP", 5, 0, 2
         DROP
         DROP
         RET
@@ -3311,18 +3312,18 @@ t_ploop_end:
         DUP
         POP
         RET
-        HEAD    w_2over, w_2swap, "2OVER", 5, 0, 10
+        HEAD    w_2over, w_rot, "2OVER", 5, 0, 10
         DUP
         LDR3    T, PSP, 12
         DUP
         LDR3    T, PSP, 12
         RET
-        HEAD    w_qdup, w_2over, "?DUP", 4, 0, 0
+        HEAD    w_qdup, 0, "?DUP", 4, 0, 0
         CMPI2   T, 0
         B       EQ, @r
         DUP
 @r:     RET
-        HEAD    w_pick, w_qdup, "PICK", 4, 0, 0
+        HEAD    w_pick, 0, "PICK", 4, 0, 0
         CMPI2   T, 0
         B       EQ, @s
         LSLI    2
@@ -3330,7 +3331,7 @@ t_ploop_end:
         RET
 @s:     MOV2    T, S
         RET
-        HEAD    w_depth, w_pick, "DEPTH", 5, 0, 15
+        HEAD    w_depth, 0, "DEPTH", 5, 0, 15
         MOV2    r0, PSP
         LDR3    r1, r31, U_S0
         SUB2    r1, r0
@@ -3338,7 +3339,7 @@ t_ploop_end:
         MOVR    T, r1
         ASRI    2
         RET
-        HEAD    w_tor, w_depth, ">R", 2, F_COMPILE, 2
+        HEAD    w_tor, 0, ">R", 2, F_COMPILE, 2
         PUSH
         DROP
         RET
@@ -3346,152 +3347,152 @@ t_ploop_end:
         DUP
         POP
         RET
-        HEAD    w_rfetch, w_rfrom, "R@", 2, F_COMPILE, 3
+        HEAD    w_rfetch, 0, "R@", 2, F_COMPILE, 3
         DUP
         MOVR    T, R
         RET
-        HEAD    w_2tor, w_rfetch, "2>R", 3, F_COMPILE, 5
+        HEAD    w_2tor, w_2swap, "2>R", 3, F_COMPILE, 5
         SWAP
         PUSH
         DROP
         PUSH
         DROP
         RET
-        HEAD    w_2rfrom, w_2tor, "2R>", 3, F_COMPILE, 5
+        HEAD    w_2rfrom, w_qdup, "2R>", 3, F_COMPILE, 5
         DUP
         POP
         DUP
         POP
         SWAP
         RET
-        HEAD    w_rdup, w_2rfrom, "RDUP", 4, F_COMPILE, 1
+        HEAD    w_rdup, w_2dup, "RDUP", 4, F_COMPILE, 1
         RDUP                            ; ( R: x -- x x ): DUP of the return stack
         RET
-        HEAD    w_rdrop, w_rdup, "RDROP", 5, F_COMPILE, 1
+        HEAD    w_rdrop, w_2tor, "RDROP", 5, F_COMPILE, 1
         RDROP                           ; ( R: x -- ): DROP of the return stack
         RET
 
 ; ---------------------------------------------------------------- arithmetic, logic
-        HEAD    w_plus, w_rdrop, "+", 1, 0, 1
+        HEAD    w_plus, w_dup, "+", 1, 0, 1
         ADD
         RET
-        HEAD    w_minus, w_plus, "-", 1, 0, 1
+        HEAD    w_minus, 0, "-", 1, 0, 1
         SUB
         RET
-        HEAD    w_and, w_minus, "AND", 3, 0, 1
+        HEAD    w_and, 0, "AND", 3, 0, 1
         AND
         RET
-        HEAD    w_or, w_and, "OR", 2, 0, 1
+        HEAD    w_or, w_tuck, "OR", 2, 0, 1
         OR
         RET
-        HEAD    w_xor, w_or, "XOR", 3, 0, 1
+        HEAD    w_xor, 0, "XOR", 3, 0, 1
         XOR
         RET
-        HEAD    w_invert, w_xor, "INVERT", 6, 0, 1
+        HEAD    w_invert, w_or, "INVERT", 6, 0, 1
         INV
         RET
-        HEAD    w_negate, w_invert, "NEGATE", 6, 0, 1
+        HEAD    w_negate, 0, "NEGATE", 6, 0, 1
         NEG
         RET
-        HEAD    w_1plus, w_negate, "1+", 2, 0, 1
+        HEAD    w_1plus, 0, "1+", 2, 0, 1
         INC
         RET
-        HEAD    w_1minus, w_1plus, "1-", 2, 0, 1
+        HEAD    w_1minus, 0, "1-", 2, 0, 1
         DEC
         RET
-        HEAD    w_2star, w_1minus, "2*", 2, 0, 1
+        HEAD    w_2star, w_1plus, "2*", 2, 0, 1
         LSL
         RET
-        HEAD    w_2slash, w_2star, "2/", 2, 0, 1
+        HEAD    w_2slash, w_invert, "2/", 2, 0, 1
         ASR
         RET
-        HEAD    w_cellplus, w_2slash, "CELL+", 5, 0, 1
+        HEAD    w_cellplus, w_2rfrom, "CELL+", 5, 0, 1
         INCW
         RET
-        HEAD    w_cells, w_cellplus, "CELLS", 5, 0, 2
+        HEAD    w_cells, w_minus, "CELLS", 5, 0, 2
         LSLI    2
         RET
-        HEAD    w_charplus, w_cells, "CHAR+", 5, 0, 1
+        HEAD    w_charplus, w_cellplus, "CHAR+", 5, 0, 1
         INC
         RET
-        HEAD    w_chars, w_charplus, "CHARS", 5, 0, 1
+        HEAD    w_chars, w_cells, "CHARS", 5, 0, 1
         NOP
         RET
-        HEAD    w_abs, w_chars, "ABS", 3, 0, 3
+        HEAD    w_abs, w_plus, "ABS", 3, 0, 3
         ABS
         RET
-        HEAD    w_min, w_abs, "MIN", 3, 0, 5
+        HEAD    w_min, w_2star, "MIN", 3, 0, 5
         MIN3    T, S, T
         NIP
         RET
-        HEAD    w_max, w_min, "MAX", 3, 0, 5
+        HEAD    w_max, w_and, "MAX", 3, 0, 5
         MAX3    T, S, T
         NIP
         RET
-        HEAD    w_lshift, w_max, "LSHIFT", 6, 0, 5
+        HEAD    w_lshift, w_rdup, "LSHIFT", 6, 0, 5
         LSL3    T, S, T
         NIP
         RET
-        HEAD    w_rshift, w_lshift, "RSHIFT", 6, 0, 5
+        HEAD    w_rshift, 0, "RSHIFT", 6, 0, 5
         LSR3    T, S, T
         NIP
         RET
-        HEAD    w_arshift, w_rshift, "ARSHIFT", 7, 0, 5
+        HEAD    w_arshift, 0, "ARSHIFT", 7, 0, 5
         ASR3    T, S, T                 ; ( x u -- x' ): the sign shifted in
         NIP
         RET
-        HEAD    w_lrotate, w_arshift, "LROTATE", 7, 0, 5
+        HEAD    w_lrotate, w_drop, "LROTATE", 7, 0, 5
         ROL3    T, S, T                 ; ( x u -- x' ): rotated left by u (mod 32)
         NIP
         RET
-        HEAD    w_rrotate, w_lrotate, "RROTATE", 7, 0, 5
+        HEAD    w_rrotate, w_min, "RROTATE", 7, 0, 5
         ROR3    T, S, T                 ; ( x u -- x' ): rotated right by u (mod 32)
         NIP
         RET
-        HEAD    w_umin, w_rrotate, "UMIN", 4, 0, 5
+        HEAD    w_umin, w_rdrop, "UMIN", 4, 0, 5
         MINU3   T, S, T
         NIP
         RET
-        HEAD    w_umax, w_umin, "UMAX", 4, 0, 5
+        HEAD    w_umax, w_depth, "UMAX", 4, 0, 5
         MAXU3   T, S, T
         NIP
         RET
-        HEAD    w_pcnt, w_umax, "PCNT", 4, 0, 3
+        HEAD    w_pcnt, w_max, "PCNT", 4, 0, 3
         PCNT                            ; ( x -- n ): the 1 bits of x, 0 .. 32
         RET
-        HEAD    w_clz, w_pcnt, "CLZ", 3, 0, 3
+        HEAD    w_clz, w_1minus, "CLZ", 3, 0, 3
         CLZ                             ; ( x -- n ): the 0 bits above the highest 1, 0 .. 32
         RET
-        HEAD    w_log2, w_clz, "LOG2", 4, 0, 7
+        HEAD    w_log2, 0, "LOG2", 4, 0, 7
         CLZ                             ; ( u -- n ): the highest 1 bit, 31 - CLZ (-1 for 0)
         INV                             ; ~n + 32 = 31 - n
         ADDI2   T, 32
         RET
-        HEAD    w_star, w_log2, "*", 1, 0, 2
+        HEAD    w_star, 0, "*", 1, 0, 2
         MUL
         NIP
         RET
-        HEAD    w_umstar, w_star, "UM*", 3, 0, 2
+        HEAD    w_umstar, w_log2, "UM*", 3, 0, 2
         MUL
         SWAP
         RET
-        HEAD    w_mstar, w_umstar, "M*", 2, 0, 2
+        HEAD    w_mstar, w_negate, "M*", 2, 0, 2
         SMUL
         SWAP
         RET
-        HEAD    w_stod, w_mstar, "S>D", 3, 0, 3
+        HEAD    w_stod, 0, "S>D", 3, 0, 3
         DUP
         ASRI    31
         RET
 
 ; ---------------------------------------------------------------- double cells
 ; d is ( lo hi ): the high cell on top. r0, r1 the second double's cells.
-        HEAD    w_umplus, w_stod, "UM+", 3, 0, 4
+        HEAD    w_umplus, w_2slash, "UM+", 3, 0, 4
         ADD                             ; ( u1 u2 -- u carry ): carry 0 / 1
         DUP
         SETB    CS
         RET
-        HEAD    w_dplus, w_umplus, "D+", 2, 0, 12
+        HEAD    w_dplus, w_umax, "D+", 2, 0, 12
         MOVR    r1, T                   ; ( d1 d2 -- d )
         DROP
         MOVR    r0, T
@@ -3499,7 +3500,7 @@ t_ploop_end:
         ADD2    S, r0
         ADC2    T, r1
         RET
-        HEAD    w_dminus, w_dplus, "D-", 2, 0, 12
+        HEAD    w_dminus, w_charplus, "D-", 2, 0, 12
         MOVR    r1, T                   ; ( d1 d2 -- d ): d1 - d2
         DROP
         MOVR    r0, T
@@ -3507,7 +3508,7 @@ t_ploop_end:
         SUB2    S, r0
         SBC2    T, r1
         RET
-        HEAD    w_mplus, w_dminus, "M+", 2, 0, 15
+        HEAD    w_mplus, w_stod, "M+", 2, 0, 15
         DUP                             ; ( d n -- d' ): n sign-extended, then D+
         ASRI    31
         MOVR    r1, T
@@ -3517,35 +3518,35 @@ t_ploop_end:
         ADD2    S, r0
         ADC2    T, r1
         RET
-        HEAD    w_dnegate, w_mplus, "DNEGATE", 7, 0, 11
+        HEAD    w_dnegate, 0, "DNEGATE", 7, 0, 11
         MOVI2   r0, 0                   ; ( d -- -d )
         SUB3    S, r0, S
         SBC3    T, r0, T
         RET
-        HEAD    w_dabs, w_dnegate, "DABS", 4, 0, 0
+        HEAD    w_dabs, w_chars, "DABS", 4, 0, 0
         CMPI2   T, 0                    ; ( d -- ud )
         B       GE, @r
         MOVI2   r0, 0
         SUB3    S, r0, S
         SBC3    T, r0, T
 @r:     RET
-        HEAD    w_d2star, w_dabs, "D2*", 3, 0, 4
+        HEAD    w_d2star, w_dplus, "D2*", 3, 0, 4
         SWAP                            ; ( d -- d*2 )
         LSL                             ; C = the low cell's bit 31
         SWAP
         ROLC
         RET
-        HEAD    w_d2slash, w_d2star, "D2/", 3, 0, 4
+        HEAD    w_d2slash, 0, "D2/", 3, 0, 4
         ASR                             ; ( d -- d/2 ): C = the high cell's bit 0
         SWAP
         RORC
         SWAP
         RET
-        HEAD    w_dzequal, w_d2slash, "D0=", 3, 0, 3
+        HEAD    w_dzequal, 0, "D0=", 3, 0, 3
         OR                              ; ( d -- f )
         SET     TZ
         RET
-        HEAD    w_dequal, w_dzequal, "D=", 2, 0, 15
+        HEAD    w_dequal, w_umplus, "D=", 2, 0, 15
         MOVR    r1, T                   ; ( d1 d2 -- f )
         DROP
         MOVR    r0, T
@@ -3555,7 +3556,7 @@ t_ploop_end:
         OR
         SET     TZ
         RET
-        HEAD    w_dless, w_dequal, "D<", 2, 0, 15
+        HEAD    w_dless, w_umstar, "D<", 2, 0, 15
         MOVR    r1, T                   ; ( d1 d2 -- f ): signed
         DROP
         MOVR    r0, T
@@ -3565,7 +3566,7 @@ t_ploop_end:
         NIP
         SET     LT
         RET
-        HEAD    w_duless, w_dless, "DU<", 3, 0, 15
+        HEAD    w_duless, w_dequal, "DU<", 3, 0, 15
         MOVR    r1, T                   ; ( ud1 ud2 -- f ): unsigned
         DROP
         MOVR    r0, T
@@ -3576,7 +3577,7 @@ t_ploop_end:
         SET     LO
         RET
 
-        HEAD    w_ummod, w_duless, "UM/MOD", 6, 0, 0
+        HEAD    w_ummod, w_pick, "UM/MOD", 6, 0, 0
         MOVR    r2, T                   ; ( ud u -- urem uquot )
         DROP
         MOVR    r1, T
@@ -3589,7 +3590,7 @@ t_ploop_end:
         DUP
         MOVR    T, r0
         RET
-        HEAD    w_smrem, w_ummod, "SM/REM", 6, 0, 0
+        HEAD    w_smrem, w_lshift, "SM/REM", 6, 0, 0
         MOVR    r2, T                   ; ( d n -- rem quot ), symmetric
         DROP
         MOVR    r1, T
@@ -3618,7 +3619,7 @@ t_ploop_end:
         DUP
         MOVR    T, r0
         RET
-        HEAD    w_fmmod, w_smrem, "FM/MOD", 6, 0, 0
+        HEAD    w_fmmod, w_dnegate, "FM/MOD", 6, 0, 0
         MOV2    r12, T                  ; ( d n -- rem quot ), floored
         CALL    w_smrem
         CMPI2   S, 0
@@ -3632,7 +3633,7 @@ t_ploop_end:
 ; double of it and went through SM/REM and udiv): |n1| / |n2| with 33 DIVS, then the
 ; signs: the remainder's is n1's, the quotient's n1's xor n2's. The common case, nothing
 ; negative, runs straight through, with no jump. Use r0, r2, r5, r6, TMPL, the flags.
-        HEAD    w_slashmod, w_fmmod, "/MOD", 4, 0, 0
+        HEAD    w_slashmod, w_abs, "/MOD", 4, 0, 0
         CMPI2   T, 0                    ; ( n1 n2 -- rem quot )
         B       EQ, divzero
         MOV2    r5, S                   ; the remainder's sign
@@ -3652,7 +3653,7 @@ t_ploop_end:
 @nr:    MOVI2   r0, 0
         SUB3    S, r0, S
         RET
-        HEAD    w_slash, w_slashmod, "/", 1, 0, 0
+        HEAD    w_slash, w_ummod, "/", 1, 0, 0
         CMPI2   T, 0                    ; ( n1 n2 -- quot )
         B       EQ, divzero
         XOR3    r6, S, T
@@ -3666,7 +3667,7 @@ t_ploop_end:
         RET
 @nq:    NEG
         RET
-        HEAD    w_mod, w_slash, "MOD", 3, 0, 0
+        HEAD    w_mod, w_rfetch, "MOD", 3, 0, 0
         CMPI2   T, 0                    ; ( n1 n2 -- rem )
         B       EQ, divzero
         MOV2    r5, S
@@ -3679,7 +3680,7 @@ t_ploop_end:
         RET
 @nr:    NEG
         RET
-        HEAD    w_ssmod, w_mod, "*/MOD", 5, 0, 0
+        HEAD    w_ssmod, w_dminus, "*/MOD", 5, 0, 0
         PUSH                            ; ( n1 n2 n3 -- rem quot ), n1 * n2 in 64 bits
         DROP
         SMUL
@@ -3687,7 +3688,7 @@ t_ploop_end:
         DUP
         POP
         B       A, w_smrem
-        HEAD    w_starslash, w_ssmod, "*/", 2, 0, 0
+        HEAD    w_starslash, w_dabs, "*/", 2, 0, 0
         CALL    w_ssmod
         NIP
         RET
@@ -3698,56 +3699,56 @@ t_ploop_end:
         NIP
         SET     EQ
         RET
-        HEAD    w_nequal, w_equal, "<>", 2, 0, 4
+        HEAD    w_nequal, w_arshift, "<>", 2, 0, 4
         CMP
         NIP
         SET     NE
         RET
-        HEAD    w_less, w_nequal, "<", 1, 0, 4
+        HEAD    w_less, w_mstar, "<", 1, 0, 4
         CMP
         NIP
         SET     LT
         RET
-        HEAD    w_greater, w_less, ">", 1, 0, 4
+        HEAD    w_greater, 0, ">", 1, 0, 4
         CMP
         NIP
         SET     GT
         RET
-        HEAD    w_uless, w_greater, "U<", 2, 0, 4
+        HEAD    w_uless, w_ssmod, "U<", 2, 0, 4
         CMP
         NIP
         SET     LO
         RET
-        HEAD    w_ugreater, w_uless, "U>", 2, 0, 4
+        HEAD    w_ugreater, w_star, "U>", 2, 0, 4
         CMP
         NIP
         SET     HI
         RET
-        HEAD    w_zequal, w_ugreater, "0=", 2, 0, 2
+        HEAD    w_zequal, 0, "0=", 2, 0, 2
         SET     TZ
         RET
-        HEAD    w_znequal, w_zequal, "0<>", 3, 0, 3
+        HEAD    w_znequal, w_d2star, "0<>", 3, 0, 3
         SET     TZ
         INV
         RET
-        HEAD    w_zless, w_znequal, "0<", 2, 0, 2
+        HEAD    w_zless, 0, "0<", 2, 0, 2
         ASRI    31
         RET
-        HEAD    w_zgreater, w_zless, "0>", 2, 0, 5
+        HEAD    w_zgreater, w_fmmod, "0>", 2, 0, 5
         CMPI2   T, 0
         SET     GT
         RET
-        HEAD    w_lesseq, w_zgreater, "<=", 2, 0, 4
+        HEAD    w_lesseq, w_equal, "<=", 2, 0, 4
         CMP
         NIP
         SET     LE
         RET
-        HEAD    w_greatereq, w_lesseq, ">=", 2, 0, 4
+        HEAD    w_greatereq, w_greater, ">=", 2, 0, 4
         CMP
         NIP
         SET     GE
         RET
-        HEAD    w_ulesseq, w_greatereq, "U<=", 3, 0, 4
+        HEAD    w_ulesseq, w_ugreater, "U<=", 3, 0, 4
         CMP
         NIP
         SET     LS
@@ -3757,7 +3758,7 @@ t_ploop_end:
         NIP
         SET     HS
         RET
-        HEAD    w_zlesseq, w_ugreatereq, "0<=", 3, 0, 5
+        HEAD    w_zlesseq, w_zgreater, "0<=", 3, 0, 5
         CMPI2   T, 0
         SET     LE
         RET
@@ -3765,7 +3766,7 @@ t_ploop_end:
         ASRI    31                      ; -1 if negative, then the other way
         INV
         RET
-        HEAD    w_within, w_zgreatereq, "WITHIN", 6, 0, 11
+        HEAD    w_within, 0, "WITHIN", 6, 0, 11
         OVER                            ; ( x lo hi -- f ): x - lo U< hi - lo
         SUB
         PUSH
@@ -3777,11 +3778,11 @@ t_ploop_end:
         NIP
         SET     LO
         RET
-        HEAD    w_true, w_within, "TRUE", 4, 0, 3
+        HEAD    w_true, w_greatereq, "TRUE", 4, 0, 3
         DUP
         LIT8    -1
         RET
-        HEAD    w_false, w_true, "FALSE", 5, 0, 3
+        HEAD    w_false, w_zgreatereq, "FALSE", 5, 0, 3
         DUP
         LIT8    0
         RET
@@ -3791,36 +3792,36 @@ t_ploop_end:
         RET
 
 ; ---------------------------------------------------------------- memory
-        HEAD    w_fetch, w_bl, "@", 1, 0, 3
+        HEAD    w_fetch, w_nip, "@", 1, 0, 3
         LDR     T, T
         RET
-        HEAD    w_store, w_fetch, "!", 1, 0, 5
+        HEAD    w_store, w_duless, "!", 1, 0, 5
         STR     S, T
         DROP
         DROP
         RET
-        HEAD    w_cfetch, w_store, "C@", 2, 0, 3
+        HEAD    w_cfetch, w_mrot, "C@", 2, 0, 3
         LDRB    T, T
         RET
-        HEAD    w_cstore, w_cfetch, "C!", 2, 0, 5
+        HEAD    w_cstore, w_smrem, "C!", 2, 0, 5
         STRB    S, T
         DROP
         DROP
         RET
-        HEAD    w_plusstore, w_cstore, "+!", 2, 0, 11
+        HEAD    w_plusstore, w_zless, "+!", 2, 0, 11
         LDR     r0, T
         ADD2    r0, S
         STR     r0, T
         DROP
         DROP
         RET
-        HEAD    w_2fetch, w_plusstore, "2@", 2, 0, 9
+        HEAD    w_2fetch, w_mod, "2@", 2, 0, 9
         DUP
         LDR3    T, T, 4
         SWAP
         LDR     T, T
         RET
-        HEAD    w_2store, w_2fetch, "2!", 2, 0, 14
+        HEAD    w_2store, w_ugreatereq, "2!", 2, 0, 14
         STR     S, T
         LDR3    r0, PSP, 4
         STR3    r0, T, 4
@@ -3828,19 +3829,19 @@ t_ploop_end:
         DROP
         DROP
         RET
-        HEAD    w_count, w_2store, "COUNT", 5, 0, 7
+        HEAD    w_count, w_nequal, "COUNT", 5, 0, 7
         LDRB    r0, T
         INC
         DUP
         MOVR    T, r0
         RET
-        HEAD    w_sstring, w_count, "/STRING", 7, 0, 8
+        HEAD    w_sstring, w_true, "/STRING", 7, 0, 8
         MOVR    r0, T
         DROP
         SUBR    T, r0
         ADD2    S, r0
         RET
-        HEAD    w_cmove, w_sstring, "CMOVE", 5, 0, 0
+        HEAD    w_cmove, w_xor, "CMOVE", 5, 0, 0
         MOVR    r2, T                   ; ( from to n -- ), upwards
         DROP
         MOVR    r1, T
@@ -3916,7 +3917,7 @@ cmove_up:
         DECR    r2
         B       A, cmove_up
 @r:     RET
-        HEAD    w_cmoveup, w_cmove, "CMOVE>", 6, 0, 0
+        HEAD    w_cmoveup, w_umin, "CMOVE>", 6, 0, 0
         MOVR    r2, T                   ; ( from to n -- ), downwards
         DROP
         MOVR    r1, T
@@ -3993,7 +3994,7 @@ cmove_down:
         DECR    r2
         B       A, @l
 @r:     RET
-        HEAD    w_move, w_cmoveup, "MOVE", 4, 0, 0
+        HEAD    w_move, w_d2slash, "MOVE", 4, 0, 0
         MOVR    r2, T                   ; ( from to n -- ), either way
         DROP
         MOVR    r1, T
@@ -4019,46 +4020,46 @@ cmove_down:
 @r:     RET
 
 ; ---------------------------------------------------------------- variables
-        USERV   w_base, w_fill, "BASE", 4, U_BASE
-        USERV   w_state, w_base, "STATE", 5, U_STATE
-        USERV   w_toin, w_state, ">IN", 3, U_IN
+        USERV   w_base, w_within, "BASE", 4, U_BASE
+        USERV   w_state, w_sstring, "STATE", 5, U_STATE
+        USERV   w_toin, w_zequal, ">IN", 3, U_IN
 ; @chain COMPUTER
 ; the hardware's words: in the word list COMPUTER (searched after FORTH), a chain of
-; their own (COMPUTER_LAST): the frame counter and the clock here, the screen, the SD
+; their own: the frame counter and the clock here, the screen, the SD
 ; card and the fonts below
         GLOBV   w_frames, 0, "FRAMES", 6, G_FRAMES
-        GLOBV   w_jiffies, w_frames, "JIFFIES", 7, G_FRAMES
-        GLOBV   w_clockj, w_jiffies, "CLOCK-JIFFY", 11, G_JIFFY
-        GLOBV   w_clock, w_clockj, "CLOCK", 5, G_CLOCK
-        GLOBV   w_vrate, w_clock, "VSYNC-RATE", 10, G_VRATE
-        GLOBV   w_days, w_vrate, "DAYS", 4, G_DAYS
-        GLOBV   w_millis, w_days, "MILLIS", 6, G_TICKS
-        GLOBV   w_clockrtc, w_millis, "CLOCK-RTC", 9, G_RTC
+        GLOBV   w_jiffies, 0, "JIFFIES", 7, G_FRAMES
+        GLOBV   w_clockj, 0, "CLOCK-JIFFY", 11, G_JIFFY
+        GLOBV   w_clock, 0, "CLOCK", 5, G_CLOCK
+        GLOBV   w_vrate, 0, "VSYNC-RATE", 10, G_VRATE
+        GLOBV   w_days, 0, "DAYS", 4, G_DAYS
+        GLOBV   w_millis, 0, "MILLIS", 6, G_TICKS
+        GLOBV   w_clockrtc, 0, "CLOCK-RTC", 9, G_RTC
 ; GUI-CODE ( -- a ): the GUI running now, by its code (0: none; LCARS 1). A GUI sets
 ; it when it starts and clears it when it ends, so it does not start twice and a
 ; program knows the screen is the GUI's. GUI-XT ( -- a ): the xt that starts the GUI
 ; loaded last (0: none yet), set by the GUI when it is loaded: GUI-XT @ EXECUTE
-        HEAD    w_guicode, w_clockrtc, "GUI-CODE", 8, 0, 0
+        HEAD    w_guicode, 0, "GUI-CODE", 8, 0, 0
         PUSHL   GUI_CODE
         RET
-        HEAD    w_guixt, w_guicode, "GUI-XT", 6, 0, 0
+        HEAD    w_guixt, 0, "GUI-XT", 6, 0, 0
         PUSHL   GUI_XT
         RET
 ; @chain SYSTEM
 ; the system's variables: in the word list SYSTEM (ALSO SYSTEM finds them), a chain of
-; their own (SYSTEM_LAST)
+; their own
         USERV   w_context, 0, "CONTEXT", 7, U_CONTEXT
-        USERV   w_norder, w_context, "#ORDER", 6, U_NORDER
-        USERV   w_current, w_norder, "CURRENT", 7, U_CURRENT
+        USERV   w_norder, 0, "#ORDER", 6, U_NORDER
+        USERV   w_current, w_context, "CURRENT", 7, U_CURRENT
 ; INLINE-MAX ( -- a ): ; marks a colon word of at most so many bytes of code to be inlined
-        HEAD    w_inlmax, w_current, "INLINE-MAX", 10, 0, 0
+        HEAD    w_inlmax, 0, "INLINE-MAX", 10, 0, 0
         PUSHL   INLINE_MAX
         RET
 ; DICT-LIMIT! ( a -- ): the dictionary ends at a, the FORTH heap (ALLOCATE: G_HEAP)
 ; begins there and goes up to LISP-HEAP; COLD sets it back to DICT_END / HEAP0. a must be
 ; on a 16-byte line, not below HERE and not above LISP-HEAP (else THROW -24); the FORTH
 ; heap must be empty (else THROW -279: its blocks would be lost). The Lisp heap stays
-        HEAD    w_dictlim, w_inlmax, "DICT-LIMIT!", 11, 0, 0
+        HEAD    w_dictlim, 0, "DICT-LIMIT!", 11, 0, 0
         CALL    fheap_check             ; THROW -279 when in use
         MOV2    r0, T                   ; r0 = a
         MOVI2   r1, 15
@@ -4083,7 +4084,7 @@ cmove_down:
 ; startup block, before anything is ALLOCATEd or CONSed: a must be on a 16-byte line,
 ; not below the FORTH heap's start (G_HEAP) and not above HEAP_END (else THROW -24), and
 ; both heaps must be empty (else THROW -279, -274)
-        HEAD    w_lisplim, w_dictlim, "LISP-LIMIT!", 11, 0, 0
+        HEAD    w_lisplim, 0, "LISP-LIMIT!", 11, 0, 0
         CALL    fheap_check             ; THROW -279 when in use
         CALL    lheap_check             ; THROW -274 when in use
         MOV2    r0, T                   ; r0 = a
@@ -4107,23 +4108,31 @@ cmove_down:
         B       A, throw_r0
 ; FORTH-HEAP ( -- a ): the FORTH heap's start (DICT-LIMIT! sets it). LISP-HEAP ( -- a ):
 ; the Lisp heap's start, the FORTH heap's end (LISP-LIMIT! sets it); it ends at HEAP_END
-        GLOBV   w_fheap, w_lisplim, "FORTH-HEAP", 10, G_HEAP
-        HEAD    w_lheap, w_fheap, "LISP-HEAP", 9, 0, 0
+        GLOBV   w_fheap, 0, "FORTH-HEAP", 10, G_HEAP
+        HEAD    w_lheap, 0, "LISP-HEAP", 9, 0, 0
         PUSHL   LISP_HEAP
         RET
 ; @chain ROOT
 ; the words found whatever the search order is: (FIND) searches ROOT after it, a
-; chain of its own (ROOT_LAST); wordlists.fs adds FORTH ONLY ALSO PREVIOUS ORDER ...
-        GLOBV   w_forthwl, 0, "FORTH-WORDLIST", 14, G_FORTHWL
-        GLOBV   w_rootwl, w_forthwl, "ROOT-WORDLIST", 13, G_ROOTWL
+; chain of its own; wordlists.fs adds FORTH ONLY ALSO PREVIOUS ORDER ...
+        HEAD    w_forthwl, 0, "FORTH-WORDLIST", 14, 0, 0
+        PUSHL   WL_FORTH
+        RET
+        HEAD    w_rootwl, 0, "ROOT-WORDLIST", 13, 0, 0
+        PUSHL   WL_ROOT
+        RET
 ; @chain FORTH
-        GLOBV   w_syswl, w_toin, "SYSTEM-WORDLIST", 15, G_SYSWL
-        GLOBV   w_compwl, w_syswl, "COMPUTER-WORDLIST", 17, G_COMPWL
-        HEAD    w_hex, w_compwl, "HEX", 3, 0, 0
+        HEAD    w_syswl, w_fill, "SYSTEM-WORDLIST", 15, 0, 0
+        PUSHL   WL_SYSTEM
+        RET
+        HEAD    w_compwl, w_pcnt, "COMPUTER-WORDLIST", 17, 0, 0
+        PUSHL   WL_COMPUTER
+        RET
+        HEAD    w_hex, w_store, "HEX", 3, 0, 0
         MOVI2   r0, 16
         STR3    r0, r31, U_BASE
         RET
-        HEAD    w_decimal, w_hex, "DECIMAL", 7, 0, 0
+        HEAD    w_decimal, w_slashmod, "DECIMAL", 7, 0, 0
         MOVI2   r0, 10
         STR3    r0, r31, U_BASE
         RET
@@ -4131,7 +4140,7 @@ cmove_down:
         DUP
         LDR3    T, r31, U_PAD
         RET
-        HEAD    w_source, w_pad, "SOURCE", 6, 0, 10
+        HEAD    w_source, w_rrotate, "SOURCE", 6, 0, 10
         DUP
         LDR3    T, r31, U_SOURCE
         DUP
@@ -4139,29 +4148,29 @@ cmove_down:
         RET
 
 ; ---------------------------------------------------------------- the dictionary
-        HEAD    w_here, w_source, "HERE", 4, 0, 5
+        HEAD    w_here, w_znequal, "HERE", 4, 0, 5
         DUP
         LDR3    T, r31, U_DP
         RET
-        HEAD    w_allot, w_here, "ALLOT", 5, 0, 0
+        HEAD    w_allot, w_mplus, "ALLOT", 5, 0, 0
         LDR3    r0, r31, U_DP
         ADD2    r0, T
         STR3    r0, r31, U_DP
         DROP
         RET
-        HEAD    w_align, w_allot, "ALIGN", 5, 0, 0
+        HEAD    w_align, w_2fetch, "ALIGN", 5, 0, 0
         LDR3    r0, r31, U_DP
         ADDI2   r0, 3
         MOVI2   r1, -4
         AND2    r0, r1
         STR3    r0, r31, U_DP
         RET
-        HEAD    w_aligned, w_align, "ALIGNED", 7, 0, 8
+        HEAD    w_aligned, w_rshift, "ALIGNED", 7, 0, 8
         ADDI2   T, 3
         MOVI2   r0, -4
         ANDR    T, r0
         RET
-        HEAD    w_comma, w_aligned, ",", 1, 0, 0
+        HEAD    w_comma, w_less, ",", 1, 0, 0
         LDR3    r0, r31, U_DP           ; ( x -- ), at HERE aligned
         ADDI2   r0, 3
         MOVI2   r1, -4
@@ -4171,29 +4180,29 @@ cmove_down:
         STR3    r0, r31, U_DP
         DROP
         RET
-        HEAD    w_ccomma, w_comma, "C,", 2, 0, 0
+        HEAD    w_ccomma, w_here, "C,", 2, 0, 0
         LDR3    r0, r31, U_DP
         STRB    T, r0
         INCR    r0
         STR3    r0, r31, U_DP
         DROP
         RET
-        HEAD    w_unused, w_ccomma, "UNUSED", 6, 0, 0
+        HEAD    w_unused, w_slash, "UNUSED", 6, 0, 0
         DUP
         LDR3    r0, r31, U_DP
         LDR3    T, r30, G_DICTEND
         SUBR    T, r0
         RET
-        HEAD    w_tobody, w_unused, ">BODY", 5, 0, 3
+        HEAD    w_tobody, w_count, ">BODY", 5, 0, 3
         ADDI2   T, BODY
         RET
-        HEAD    w_execute, w_tobody, "EXECUTE", 7, 0, 0
+        HEAD    w_execute, w_ccomma, "EXECUTE", 7, 0, 0
         PUSH                            ; R = xt: RET jumps there, it returns to our
         DROP                            ; caller
         RET
 
 ; ---------------------------------------------------------------- tasks
-        HEAD    w_pause, w_execute, "PAUSE", 5, 0, 0
+        HEAD    w_pause, w_allot, "PAUSE", 5, 0, 0
         DUP                             ; T and S into memory
         DUP
         PUSH                            ; R (where this task goes on) too
@@ -4246,40 +4255,40 @@ cmove_down:
         DROP
         DROP                            ; T, S
         RET
-        HEAD    w_stop, w_pause, "STOP", 4, 0, 0
+        HEAD    w_stop, w_cmoveup, "STOP", 4, 0, 0
         MOVI2   r0, 0
         STR3    r0, r31, U_STATUS
         B       A, w_pause
-        HEAD    w_wake, w_stop, "WAKE", 4, 0, 0
+        HEAD    w_wake, w_clz, "WAKE", 4, 0, 0
         MOVI2   r0, 1                   ; ( task -- )
         STR3    r0, T, U_STATUS
         DROP
         RET
-        HEAD    w_sleep, w_wake, "SLEEP", 5, 0, 0
+        HEAD    w_sleep, w_compwl, "SLEEP", 5, 0, 0
         MOVI2   r0, 0                   ; ( task -- ), until WAKE: the timer must not
         STR3    r0, T, U_MS             ; wake it, so a wait in MS is over then
         STR3    r0, T, U_STATUS
         DROP
         RET
-        HEAD    w_upfetch, w_sleep, "UP@", 3, 0, 4
+        HEAD    w_upfetch, w_lrotate, "UP@", 3, 0, 4
         DUP                             ; ( -- task ): the running task's UP
         MOV2    T, r31
         RET
 
 ; ---------------------------------------------------------------- the terminal
-        HEAD    w_emit, w_upfetch, "EMIT", 4, 0, 0
+        HEAD    w_emit, w_state, "EMIT", 4, 0, 0
         DUP                             ; the task's 'EMIT
         LDR3    T, r31, U_EMIT
         PUSH
         DROP
         RET
-        HEAD    w_key, w_emit, "KEY", 3, 0, 0
+        HEAD    w_key, w_stop, "KEY", 3, 0, 0
         DUP                             ; the task's 'KEY
         LDR3    T, r31, U_KEY
         PUSH
         DROP
         RET
-        HEAD    w_keyq, w_key, "KEY?", 4, 0, 0
+        HEAD    w_keyq, w_plusstore, "KEY?", 4, 0, 0
         DUP
         LDR3    r0, r30, G_INTAIL
         LDR3    r1, r30, G_INHEAD
@@ -4288,7 +4297,7 @@ cmove_down:
         RET
 ; (EMIT) ( c -- ): into the serial port's output queue (asleep while it is full),
 ; then onto the screen
-        HEAD    w_pemit, w_keyq, "(EMIT)", 6, 0, 0
+        HEAD    w_pemit, w_pad, "(EMIT)", 6, 0, 0
 @again: CLRE
         LDR3    r1, r30, G_OUTHEAD
         MOV2    r2, r1
@@ -4316,7 +4325,7 @@ cmove_down:
         DROP
         B       A, scr_putc
 ; (KEY) ( -- c ): the next character of the input queue (asleep while it is empty)
-        HEAD    w_pkey, w_pemit, "(KEY)", 5, 0, 0
+        HEAD    w_pkey, w_syswl, "(KEY)", 5, 0, 0
 @again: CLRE
         LDR3    r0, r30, G_INTAIL
         LDR3    r1, r30, G_INHEAD
@@ -4339,7 +4348,7 @@ cmove_down:
         DUP
         LDRB    T, r1
         B       A, cursor_off
-        HEAD    w_type, w_pkey, "TYPE", 4, 0, 0
+        HEAD    w_type, w_emit, "TYPE", 4, 0, 0
         CMPI2   T, 0                    ; ( a n -- )
         B       LE, @done
 @l:     OVER
@@ -4351,15 +4360,15 @@ cmove_down:
 @done:  DROP
         DROP
         RET
-        HEAD    w_cr, w_type, "CR", 2, 0, 0
+        HEAD    w_cr, w_pemit, "CR", 2, 0, 0
         PUSHL   13
         CALL    w_emit
         PUSHL   10
         B       A, w_emit
-        HEAD    w_space, w_cr, "SPACE", 5, 0, 0
+        HEAD    w_space, w_type, "SPACE", 5, 0, 0
         PUSHL   ' '
         B       A, w_emit
-        HEAD    w_spaces, w_space, "SPACES", 6, 0, 0
+        HEAD    w_spaces, w_aligned, "SPACES", 6, 0, 0
 @l:     CMPI2   T, 0                    ; ( n -- )
         B       LE, @done
         CALL    w_space
@@ -4367,7 +4376,7 @@ cmove_down:
         B       A, @l
 @done:  DROP
         RET
-        HEAD    w_page, w_spaces, "PAGE", 4, 0, 0
+        HEAD    w_page, w_comma, "PAGE", 4, 0, 0
         MOVI2   r0, 0                   ; the text window blank, not scrolled, the
         STR3    r0, r30, G_WOFF         ; cursor at its top (the rows outside it stay)
         CALL    set_scroll
@@ -4389,7 +4398,7 @@ cmove_down:
         LDR3    r0, r30, G_WTOP
         STR3    r0, r30, G_ROW
         RET
-        HEAD    w_atxy, w_page, "AT-XY", 5, 0, 0
+        HEAD    w_atxy, w_unused, "AT-XY", 5, 0, 0
         MOVR    r1, T                   ; ( col row -- ): the screen's cursor
         DROP
         MOVR    r0, T
@@ -4406,7 +4415,7 @@ cmove_down:
 ; rows that scroll; then PAGE (the window blank, the cursor at its top). top 0 .. 59,
 ; rows 1 .. 60 - top (clamped). The rows outside it keep their text and do not
 ; scroll: graphics, a status line, ...
-        HEAD    w_twin, w_guixt, "TEXT-WINDOW", 11, 0, 0
+        HEAD    w_twin, 0, "TEXT-WINDOW", 11, 0, 0
         MOVR    r1, T                   ; rows
         DROP
         MOVR    r0, T                   ; top
@@ -4423,7 +4432,7 @@ cmove_down:
         STR3    r1, r30, G_WROWS
         B       A, w_page
 ; TEXT-WINDOW@ ( -- top rows ): the text window
-        HEAD    w_twinat, w_twin, "TEXT-WINDOW@", 12, 0, 0
+        HEAD    w_twinat, 0, "TEXT-WINDOW@", 12, 0, 0
         DUP
         LDR3    T, r30, G_WTOP
         DUP
@@ -4437,7 +4446,7 @@ cmove_down:
 ; (0 .. 59, 0 .. 79), pixels x 0 .. 639, y 0 .. 479; what lies outside is left out.
 ; CLS ( -- ): all 60 rows of text blank (a space in the colours), the text window
 ; not scrolled, the cursor at its top
-        HEAD    w_cls, w_twinat, "CLS", 3, 0, 0
+        HEAD    w_cls, 0, "CLS", 3, 0, 0
         MOVI2   r0, 0
         STR3    r0, r30, G_WOFF
         CALL    set_scroll
@@ -4453,7 +4462,7 @@ cmove_down:
         STR3    r0, r30, G_ROW
         RET
 ; CLG ( -- ): all the pixels in the paper colour
-        HEAD    w_clg, w_cls, "CLG", 3, 0, 0
+        HEAD    w_clg, 0, "CLG", 3, 0, 0
         LDR3    r1, r30, G_COLOURS      ; the paper: byte 2
         MOVI2   r2, 8
         LSL2    r1, r2
@@ -4476,37 +4485,37 @@ cmove_down:
         UNEXT   @l
         RET
 ; T-ROW ( row -- ), G-ROW ( row -- ): a row of blocks text, graphics
-        HEAD    w_trow, w_clg, "T-ROW", 5, 0, 0
+        HEAD    w_trow, 0, "T-ROW", 5, 0, 0
         MOVR    r1, T
         DROP
         MOVI2   r0, 0
         B       A, layer_row
-        HEAD    w_grow, w_trow, "G-ROW", 5, 0, 0
+        HEAD    w_grow, 0, "G-ROW", 5, 0, 0
         MOVR    r1, T
         DROP
         MOVI2   r0, 1
         B       A, layer_row
 ; T-COL ( col -- ), G-COL ( col -- ): a column of blocks text, graphics
-        HEAD    w_tcol, w_grow, "T-COL", 5, 0, 0
+        HEAD    w_tcol, w_vrate, "T-COL", 5, 0, 0
         MOVR    r2, T
         DROP
         MOVI2   r0, 0
         B       A, layer_col
-        HEAD    w_gcol, w_tcol, "G-COL", 5, 0, 0
+        HEAD    w_gcol, 0, "G-COL", 5, 0, 0
         MOVR    r2, T
         DROP
         MOVI2   r0, 1
         B       A, layer_col
 ; T-XY ( col row -- ), G-XY ( col row -- ): one 8 x 8 block text, graphics (col row
 ; as AT-XY)
-        HEAD    w_txy, w_gcol, "T-XY", 4, 0, 0
+        HEAD    w_txy, 0, "T-XY", 4, 0, 0
         MOVR    r1, T
         DROP
         MOVR    r2, T
         DROP
         MOVI2   r0, 0
         B       A, layer_cell
-        HEAD    w_gxy, w_txy, "G-XY", 4, 0, 0
+        HEAD    w_gxy, w_jiffies, "G-XY", 4, 0, 0
         MOVR    r1, T
         DROP
         MOVR    r2, T
@@ -4514,16 +4523,16 @@ cmove_down:
         MOVI2   r0, 1
         B       A, layer_cell
 ; TEXT ( -- ), GRAPHIC ( -- ): every block text, graphics
-        HEAD    w_text, w_gxy, "TEXT", 4, 0, 0
+        HEAD    w_text, 0, "TEXT", 4, 0, 0
         MOVI2   r0, 0
         B       A, layer_all
-        HEAD    w_graphic, w_text, "GRAPHIC", 7, 0, 0
+        HEAD    w_graphic, w_txy, "GRAPHIC", 7, 0, 0
         MOVI2   r0, 1
         B       A, layer_all
 ; T-WINDOW ( top rows -- ): a stripe of text: rows top .. top + rows - 1 text and the
 ; text window (TEXT-WINDOW: then blank, the cursor at its top), every other row
 ; graphics
-        HEAD    w_twindow, w_graphic, "T-WINDOW", 8, 0, 0
+        HEAD    w_twindow, w_clock, "T-WINDOW", 8, 0, 0
         CALL    w_twin
         LDR3    r8, r30, G_WTOP
         LDR3    r9, r30, G_WROWS
@@ -4541,7 +4550,7 @@ cmove_down:
         RET
 ; T! ( c row col ink paper -- ): the character c into the text at row, col, in the
 ; colours ink (foreground) and paper (background), the font, the LAYER, BLINK of COLOURS
-        HEAD    w_tstore, w_twindow, "T!", 2, 0, 0
+        HEAD    w_tstore, 0, "T!", 2, 0, 0
         MOVR    r5, T                   ; paper
         DROP
         MOVR    r6, T                   ; ink
@@ -4583,16 +4592,16 @@ cmove_down:
 @ret:   RET
 ; COLOURS ( -- a ): the colours EMIT and T! write in: the text cell's bytes 1 .. 3,
 ; font + LAYER (bits 13..12) + BLINK (bit 15), paper << 16, ink << 24
-        GLOBV   w_colours, w_tstore, "COLOURS", 7, G_COLOURS
+        GLOBV   w_colours, 0, "COLOURS", 7, G_COLOURS
 ; BLINK ( -- ), -BLINK ( -- ): what EMIT and T! write from now on blinks, does not
 ; (bit 15 of COLOURS)
-        HEAD    w_blink, w_colours, "BLINK", 5, 0, 0
+        HEAD    w_blink, 0, "BLINK", 5, 0, 0
         LDR3    r1, r30, G_COLOURS
         LDA     r2, BLINK
         OR2     r1, r2
         STR3    r1, r30, G_COLOURS
         RET
-        HEAD    w_noblink, w_blink, "-BLINK", 6, 0, 0
+        HEAD    w_noblink, 0, "-BLINK", 6, 0, 0
         LDR3    r1, r30, G_COLOURS
         LDA     r2, BLINK
         OR2     r1, r2
@@ -4602,7 +4611,7 @@ cmove_down:
 ; LAYER ( n -- ): what EMIT and T! write from now on has the LAYER n (bits 13..12 of
 ; COLOURS): 0 text alone (at the start), 1 graphics alone (the text is there, unseen),
 ; 2 the graphics over the text (by their alpha), 3 the ink over the graphics
-        HEAD    w_layer, w_noblink, "LAYER", 5, 0, 0
+        HEAD    w_layer, w_grow, "LAYER", 5, 0, 0
         MOVI2   r1, 3
         AND2    T, r1
         MOVI2   r1, 12
@@ -4617,7 +4626,7 @@ cmove_down:
         RET
 ; LAYER-XY ( n col row -- ): one 8 x 8 block (col row as AT-XY) gets the LAYER n, its
 ; character stays
-        HEAD    w_layerxy, w_layer, "LAYER-XY", 8, 0, 0
+        HEAD    w_layerxy, w_clg, "LAYER-XY", 8, 0, 0
         MOVR    r1, T
         DROP
         MOVR    r2, T
@@ -4627,7 +4636,7 @@ cmove_down:
         DROP
         B       A, layer_cell
 ; LAYER-ALL ( n -- ): every block gets the LAYER n
-        HEAD    w_layerall, w_layerxy, "LAYER-ALL", 9, 0, 0
+        HEAD    w_layerall, w_guixt, "LAYER-ALL", 9, 0, 0
         MOVI2   r0, 3
         AND2    r0, T
         DROP
@@ -4635,7 +4644,7 @@ cmove_down:
 ; BLINK-RATE ( n -- ): blinking characters shown for n frames, then hidden for n
 ; (the video unit's BLINK, 0 .. 63; 30 after the FPGA is loaded: once a second;
 ; 0: they do not blink)
-        HEAD    w_blinkrate, w_layerall, "BLINK-RATE", 10, 0, 0
+        HEAD    w_blinkrate, w_graphic, "BLINK-RATE", 10, 0, 0
         MOVR    r1, T
         DROP
         MOVI2   r2, 63
@@ -4644,7 +4653,7 @@ cmove_down:
         STR3    r1, r2, V_BLINK
         RET
 ; P! ( x y colour -- ): a pixel
-        HEAD    w_pixstore, w_blinkrate, "P!", 2, 0, 0
+        HEAD    w_pixstore, w_twindow, "P!", 2, 0, 0
         MOVR    r7, T
         DROP
         MOVR    r1, T
@@ -4653,7 +4662,7 @@ cmove_down:
         DROP
         B       A, plot
 ; P@ ( x y -- colour ): a pixel's colour (0 outside the screen)
-        HEAD    w_pixfetch, w_pixstore, "P@", 2, 0, 0
+        HEAD    w_pixfetch, w_blink, "P@", 2, 0, 0
         MOVR    r1, T
         DROP
         MOVR    r0, T
@@ -4664,7 +4673,7 @@ cmove_down:
         LDRB    T, r2
 @ret:   RET
 ; P-HLINE ( x0 x1 y colour -- ): a horizontal line from x0 to x1 (either way round)
-        HEAD    w_phline, w_pixfetch, "P-HLINE", 7, 0, 0
+        HEAD    w_phline, 0, "P-HLINE", 7, 0, 0
         MOVR    r7, T
         DROP
         MOVR    r1, T                   ; y
@@ -4730,7 +4739,7 @@ cmove_down:
 @ret:   RET
 ; P-LINE ( x0 y0 x1 y1 colour -- ): a line from x0 y0 to x1 y1 (Bresenham), the
 ; pixels outside the screen left out
-        HEAD    w_pline, w_pvline, "P-LINE", 6, 0, 0
+        HEAD    w_pline, w_days, "P-LINE", 6, 0, 0
         MOVR    r7, T
         DROP
         MOVR    r17, T                  ; y1
@@ -4778,7 +4787,7 @@ cmove_down:
 ; 80 cells with their LAYERs, as they are in the memory: 19,200 bytes), the text
 ; window with its scroll, the cursor, the colours (24). SCREEN-RESTORE ( a -- ) puts
 ; it all back: a program can take the screen and leave it as it found it (EDIT).
-        HEAD    w_scrsave, w_pline, "SCREEN-SAVE", 11, 0, 0
+        HEAD    w_scrsave, w_layer, "SCREEN-SAVE", 11, 0, 0
         MOVR    r0, T
         DROP
         MOVI2   r4, TEXT >> 16
@@ -4806,7 +4815,7 @@ cmove_down:
         LDR3    r1, r30, G_COLOURS
         STR3    r1, r0, 20
         RET
-        HEAD    w_scrrestore, w_scrsave, "SCREEN-RESTORE", 14, 0, 0
+        HEAD    w_scrrestore, w_millis, "SCREEN-RESTORE", 14, 0, 0
         MOVR    r0, T
         DROP
         MOVI2   r4, TEXT >> 16
@@ -4837,7 +4846,7 @@ cmove_down:
         STR3    r1, r30, G_CURSOR
         B       A, set_scroll
 ; @chain FORTH
-        HEAD    w_accept, w_atxy, "ACCEPT", 6, 0, 0
+        HEAD    w_accept, w_lesseq, "ACCEPT", 6, 0, 0
         OVER                            ; ( a n -- n' ): a line, edited with BS
         ADD
         OVER                            ; ( a end p )
@@ -4906,18 +4915,18 @@ cmove_down:
         B       A, w_cr                 ; the output starts on the next line
 
 ; ---------------------------------------------------------------- numbers out
-        HEAD    w_hold, w_accept, "HOLD", 4, 0, 0
+        HEAD    w_hold, w_bl, "HOLD", 4, 0, 0
         LDR3    r0, r31, U_HLD          ; ( c -- )
         DECR    r0
         STRB    T, r0
         STR3    r0, r31, U_HLD
         DROP
         RET
-        HEAD    w_lessnum, w_hold, "<#", 2, 0, 0
+        HEAD    w_lessnum, w_fetch, "<#", 2, 0, 0
         LDR3    r0, r31, U_HOLD
         STR3    r0, r31, U_HLD
         RET
-        HEAD    w_sharp, w_lessnum, "#", 1, 0, 0
+        HEAD    w_sharp, w_key, "#", 1, 0, 0
         MOVR    r1, T                   ; ( ud -- ud' ): one digit
         DROP
         MOVR    r0, T
@@ -4935,7 +4944,7 @@ cmove_down:
         STRB    r3, r4
         STR3    r4, r31, U_HLD
         RET
-        HEAD    w_sharps, w_sharp, "#S", 2, 0, 0
+        HEAD    w_sharps, w_upfetch, "#S", 2, 0, 0
 @l:     CALL    w_sharp
         OVER
         OVER
@@ -4943,20 +4952,20 @@ cmove_down:
         DROP
         B       NE, @l
         RET
-        HEAD    w_numgreater, w_sharps, "#>", 2, 0, 0
+        HEAD    w_numgreater, w_hex, "#>", 2, 0, 0
         LDR3    r0, r31, U_HLD          ; ( ud -- a n )
         LDR3    r1, r31, U_HOLD
         MOV2    S, r0
         SUB3    T, r1, r0
         RET
-        HEAD    w_sign, w_numgreater, "SIGN", 4, 0, 0
+        HEAD    w_sign, w_cfetch, "SIGN", 4, 0, 0
         CMPI2   T, 0
         DROP
         B       GE, @r
         PUSHL   '-'
         B       A, w_hold
 @r:     RET
-        HEAD    w_dot, w_sign, ".", 1, 0, 0
+        HEAD    w_dot, w_space, ".", 1, 0, 0
         DUP
         ABS
         PUSHL   0
@@ -4967,14 +4976,14 @@ cmove_down:
         CALL    w_numgreater
         CALL    w_type
         B       A, w_space
-        HEAD    w_udot, w_dot, "U.", 2, 0, 0
+        HEAD    w_udot, w_sign, "U.", 2, 0, 0
         PUSHL   0
         CALL    w_lessnum
         CALL    w_sharps
         CALL    w_numgreater
         CALL    w_type
         B       A, w_space
-        HEAD    w_dotr, w_udot, ".R", 2, 0, 0
+        HEAD    w_dotr, w_dless, ".R", 2, 0, 0
         PUSH                            ; ( n w -- )
         DROP
         DUP
@@ -4991,7 +5000,7 @@ cmove_down:
         SUB
         CALL    w_spaces
         B       A, w_type
-        HEAD    w_udotr, w_dotr, "U.R", 3, 0, 0
+        HEAD    w_udotr, 0, "U.R", 3, 0, 0
         PUSH                            ; ( u w -- )
         DROP
         PUSHL   0
@@ -5004,7 +5013,7 @@ cmove_down:
         SUB
         CALL    w_spaces
         B       A, w_type
-        HEAD    w_question, w_udotr, "?", 1, 0, 0
+        HEAD    w_question, w_atxy, "?", 1, 0, 0
         LDR     T, T
         B       A, w_dot
 ; hexdot ( u -- ): 8 hex digits
@@ -5027,7 +5036,7 @@ hexdot: LDR3    r0, r31, U_BASE
         STR3    T, r31, U_BASE
         DROP
         RET
-        HEAD    w_dots, w_question, ".S", 2, 0, 0
+        HEAD    w_dots, w_numgreater, ".S", 2, 0, 0
         CALL    w_depth                 ; ( -- ): the stack, bottom first
         PUSHL   '['
         CALL    w_emit
@@ -5055,7 +5064,7 @@ hexdot: LDR3    r0, r31, U_BASE
         POP
 @none:  DROP
         RET
-        HEAD    w_dump, w_dots, "DUMP", 4, 0, 0
+        HEAD    w_dump, w_sharps, "DUMP", 4, 0, 0
         LDR3    r0, r31, U_BASE         ; ( a n -- ): bytes in hex
         DUP
         MOVR    T, r0
@@ -5100,7 +5109,7 @@ hexdot: LDR3    r0, r31, U_BASE
 ; ---------------------------------------------------------------- numbers in
 ; NUMBER? ( a n -- x -1 | 0 ): a number in BASE, with - in front, $ # % for hex,
 ; decimal, binary, or a character as 'c'
-        HEAD    w_number, w_dump, "NUMBER?", 7, 0, 0
+        HEAD    w_number, w_align, "NUMBER?", 7, 0, 0
         MOVR    r1, T
         DROP
         MOVR    r0, T
@@ -5179,7 +5188,7 @@ hexdot: LDR3    r0, r31, U_BASE
         RET
 
 ; ---------------------------------------------------------------- parsing
-        HEAD    w_parsename, w_number, "PARSE-NAME", 10, 0, 0
+        HEAD    w_parsename, w_question, "PARSE-NAME", 10, 0, 0
         LDR3    r0, r31, U_SOURCE       ; ( -- a n ): the next word (0 at the end)
         LDR3    r1, r31, U_NSOURCE
         LDR3    r2, r31, U_IN
@@ -5213,7 +5222,7 @@ hexdot: LDR3    r0, r31, U_BASE
         DUP
         MOVR    T, r5
         RET
-        HEAD    w_parse, w_parsename, "PARSE", 5, 0, 0
+        HEAD    w_parse, w_pause, "PARSE", 5, 0, 0
         MOVR    r6, T                   ; ( c -- a n ): up to c (or the end)
         LDR3    r0, r31, U_SOURCE
         LDR3    r1, r31, U_NSOURCE
@@ -5237,7 +5246,7 @@ hexdot: LDR3    r0, r31, U_BASE
         DUP
         MOVR    T, r5
         RET
-        HEAD    w_word, w_parse, "WORD", 4, 0, 0
+        HEAD    w_word, w_parsename, "WORD", 4, 0, 0
         MOVR    r6, T                   ; ( c -- c-addr ): a counted string in 'WORD
         LDR3    r0, r31, U_SOURCE
         LDR3    r1, r31, U_NSOURCE
@@ -5296,12 +5305,12 @@ hexdot: LDR3    r0, r31, U_BASE
         STRB    r3, r8
         MOVR    T, r7
         RET
-        HEAD    w_char, w_word, "CHAR", 4, 0, 0
+        HEAD    w_char, w_page, "CHAR", 4, 0, 0
         CALL    w_parsename
         DROP
         LDRB    T, T
         RET
-        HEAD    w_paren, w_char, "(", 1, F_IMMEDIATE, 0
+        HEAD    w_paren, w_execute, "(", 1, F_IMMEDIATE, 0
         PUSHL   ')'
         CALL    w_parse
         DROP
@@ -5309,7 +5318,7 @@ hexdot: LDR3    r0, r31, U_BASE
         RET
 ; // a line comment (as in C++): to the end of the line (in a block: of its 72
 ; characters; in a source of several lines, EVALUATE: up to the next LF or CR)
-        HEAD    w_slashslash, w_paren, "//", 2, F_IMMEDIATE, 0
+        HEAD    w_slashslash, w_wake, "//", 2, F_IMMEDIATE, 0
         LDR3    r0, r30, G_BLK          ; LOADing a block: to the end of its line
         CMPI2   r0, 0
         B       NE, @blk
@@ -5341,7 +5350,7 @@ hexdot: LDR3    r0, r31, U_BASE
         RET
 ; /* a comment (as in C) up to */, over lines: in a block or EVALUATE up to the
 ; source's end at most; at the terminal it reads the next lines until the */ comes
-        HEAD    w_slashstar, w_slashslash, "/*", 2, F_IMMEDIATE, 0
+        HEAD    w_slashstar, w_accept, "/*", 2, F_IMMEDIATE, 0
 @scan:  LDR3    r0, r31, U_SOURCE
         LDR3    r1, r31, U_NSOURCE
         LDR3    r2, r31, U_IN
@@ -5381,33 +5390,58 @@ refill: LDR3    r0, r31, U_TIB
         MOVI2   r0, 0
         STR3    r0, r31, U_IN
         RET
-        HEAD    w_dotparen, w_slashstar, ".(", 2, F_IMMEDIATE, 0
+        HEAD    w_dotparen, w_dump, ".(", 2, F_IMMEDIATE, 0
         PUSHL   ')'
         CALL    w_parse
         B       A, w_type
 
 ; ---------------------------------------------------------------- finding words
+; A word list is NTHREADS cells, each the newest word of one thread; a name can only be
+; in the thread its hash says, so only that one is searched.
+; name_thread: the name of r1 characters at r0: r14 = 4 * its thread, the cell's offset in
+; a word list. The thread is (length + first + last character) mod 32: the same for
+; capitals and small letters (they are 32 apart). tools/heads.py works it out the same way
+; for the kernel's words. r4 is used
+name_thread:
+        MOVI2   r14, 0
+        CMPI2   r1, 0
+        B       EQ, @r                  ; no name
+        LDRB    r14, r0
+        ADD2    r14, r1
+        ADD3    r4, r0, r1
+        LDRB3   r4, r4, -1
+        ADD2    r14, r4
+        MOVI2   r4, NTHREADS - 1
+        AND2    r14, r4
+        ADD2    r14, r14
+        ADD2    r14, r14
+@r:     RET
 ; (FIND) ( a n -- a n 0 | xt h -1 ): the word named a n in the search order, then in
 ; ROOT (always searched last: FORTH, ONLY, ALSO, ORDER, ... are found whatever the
 ; order is); h is its header cell. Names are compared without case (they are kept in
 ; capitals).
-        HEAD    w_sfind, w_dotparen, "(FIND)", 6, 0, 0
+        HEAD    w_sfind, w_cr, "(FIND)", 6, 0, 0
         MOVR    r1, T
         MOV2    r0, S
+        CALL    name_thread
         LDR3    r9, r31, U_NORDER
         MOV2    r8, r31
         ADDI2   r8, U_CONTEXT
         MOVI2   r12, 1                  ; ROOT still to be searched
         LDA     r11, H_LINK_MASK
+        MOVI2   r15, H_LEN_SHIFT
 sf_wl:  CMPI2   r9, 0
         B       EQ, sf_root
         LDR     r2, r8
-        LDR     r2, r2                  ; the word list's newest word
-sf_w:   CMPI2   r2, 0
-        B       EQ, sf_nextwl
+sf_th:  ADD2    r2, r14
+        LDR     r2, r2                  ; the newest word of the name's thread
+        CMPI2   r2, 0
+        B       A, sf_w
+sf_link:
+        AND3    r2, r3, r11             ; the next older word (Z: none)
+sf_w:   B       EQ, sf_nextwl
         LDR3    r3, r2, -4              ; its header cell
-        MOVI2   r4, H_LEN_SHIFT
-        LSR3    r4, r3, r4
+        LSR3    r4, r3, r15
         CMP2    r4, r1
         B       NE, sf_link
         MOVI2   r4, F_HIDDEN
@@ -5434,9 +5468,6 @@ sf_f:   CMP2    r4, r10
         MOVR    T, r3
         PUSHL   -1
         RET
-sf_link:
-        AND3    r2, r3, r11
-        B       A, sf_w
 sf_nextwl:
         INCWR   r8
         DECR    r9
@@ -5446,24 +5477,25 @@ sf_root:
         B       EQ, sf_none
         MOVI2   r12, 0
         MOVI2   r9, 1                   ; one word list: sf_nextwl ends it
-        LDR3    r2, r30, G_ROOTWL
-        B       A, sf_w
+        LDA     r2, WL_ROOT
+        B       A, sf_th
 sf_none:
         PUSHL   0
         RET
 ; (SEARCH) ( a n wid -- a n 0 | xt h -1 ): the word named a n in the word list wid
 ; only (not the search order, not ROOT): SEARCH-WORDLIST
-        HEAD    w_search, w_sfind, "(SEARCH)", 8, 0, 0
+        HEAD    w_search, w_char, "(SEARCH)", 8, 0, 0
         MOVR    r2, T                   ; wid
         DROP
         MOVR    r1, T
         MOV2    r0, S
-        LDR     r2, r2                  ; its newest word
+        CALL    name_thread
         MOVI2   r9, 1                   ; one word list, no ROOT after it
         MOVI2   r12, 0
         LDA     r11, H_LINK_MASK
-        B       A, sf_w
-        HEAD    w_find, w_search, "FIND", 4, 0, 0
+        MOVI2   r15, H_LEN_SHIFT
+        B       A, sf_th
+        HEAD    w_find, w_keyq, "FIND", 4, 0, 0
         DUP                             ; ( c-addr -- c-addr 0 | xt 1 | xt -1 )
         CALL    w_count
         CALL    w_sfind
@@ -5482,7 +5514,7 @@ sf_none:
 @no:    NIP
         NIP
         RET
-        HEAD    w_tick, w_find, "'", 1, 0, 0
+        HEAD    w_tick, w_toin, "'", 1, 0, 0
         CALL    w_parsename             ; ( "name" -- xt )
         CALL    w_sfind
         CMPI2   T, 0
@@ -5502,24 +5534,44 @@ undefined:
         MOVI2   T, -13
         B       A, w_throw
 ; @chain ROOT
-        HEAD    w_words, w_rootwl, "WORDS", 5, 0, 0
+        HEAD    w_words, 0, "WORDS", 5, 0, 0
+; newest first: from the threads always the word with the highest address
         LDR3    r0, r31, U_CONTEXT      ; the first word list of the search order
-        LDR     r0, r0
-        DUP
-        MOVR    T, r0                   ; ( xt )
+        MOVI2   r1, NTHREADS
+@c:     LDR     r2, r0                  ; a copy of its cells on the stack: where each
+        DUP                             ; thread goes on
+        MOVR    T, r2
+        INCWR   r0
+        DECR    r1
+        B       NE, @c
+        DUP                             ; ( .. xt ): S (not used) and T in registers, the
+        DUP                             ; copy at PSP + 4 ..
         MOVI2   r1, 0
-        DUP
         MOVR    T, r1
         PUSH                            ; R: the column
-        DROP
-@l:     CMPI2   T, 0
+@l:     MOV2    r0, PSP                 ; r1: the highest xt, r2: its cell
+        MOVI2   r1, 0
+        MOVI2   r3, NTHREADS
+@m:     INCWR   r0
+        LDR     r4, r0
+        CMP2    r4, r1
+        B       LS, @m1
+        MOV2    r1, r4
+        MOV2    r2, r0
+@m1:    DECR    r3
+        B       NE, @m
+        CMPI2   r1, 0
         B       EQ, @end
+        MOVR    T, r1
         LDR3    r0, T, -4
+        LDA     r1, H_LINK_MASK
+        AND3    r1, r0, r1
+        STR     r1, r2                  ; its thread goes on with the next older word
         MOVI2   r1, H_LEN_SHIFT
         LSR3    r2, r0, r1              ; its length
         MOVI2   r1, F_HIDDEN
         AND2    r1, r0
-        B       NE, @next
+        B       NE, @l
         ADD3    r3, R, r2
         INCR    r3
         CMPI2   r3, 79
@@ -5538,19 +5590,17 @@ undefined:
         MOVR    T, r2
         CALL    w_type
         CALL    w_space
-@next:  LDR3    r0, T, -4
-        LDA     r1, H_LINK_MASK
-        AND3    T, r0, r1
         B       A, @l
-@end:   DROP
-        DUP
-        POP
-        DROP
+@end:   POP                             ; (the column)
+        MOVI2   r0, NTHREADS + 2
+@d:     DROP
+        DECR    r0
+        B       NE, @d
         B       A, w_cr
 
 ; @chain FORTH
 ; ---------------------------------------------------------------- the interpreter
-        HEAD    w_interpret, w_tick, "INTERPRET", 9, 0, 0
+        HEAD    w_interpret, w_cstore, "INTERPRET", 9, 0, 0
 @l:     CALL    w_parsename             ; ( a n )
         CMPI2   T, 0
         B       EQ, @done
@@ -5603,7 +5653,7 @@ undefined:
 @done:  DROP
         DROP
         RET
-        HEAD    w_evaluate, w_interpret, "EVALUATE", 8, 0, 0
+        HEAD    w_evaluate, w_rfrom, "EVALUATE", 8, 0, 0
         LDR3    r0, r31, U_SOURCE       ; ( a n -- ): the source kept on the return stack
         LDR3    r1, r31, U_NSOURCE
         LDR3    r2, r31, U_IN
@@ -5698,7 +5748,7 @@ lheap_check:
 ; and the HANDLER before; HANDLER points at it. THROW goes back to it.
 ;   HANDLER + 4   the HANDLER before      + 8   PSP        + 12  T
 ;   HANDLER + 16  S                       + 20  the return address of CATCH
-        HEAD    w_catch, w_evaluate, "CATCH", 5, 0, 0
+        HEAD    w_catch, w_hold, "CATCH", 5, 0, 0
         MOVR    r0, T                   ; the xt
         DROP
         PUSHS                           ; the return address into memory, R = S
@@ -5788,7 +5838,7 @@ throw_prog:
         MOVR    T, r0
         CALL    error_msg
         B       A, w_quit
-        HEAD    w_abort, w_throw, "ABORT", 5, 0, 0
+        HEAD    w_abort, w_parse, "ABORT", 5, 0, 0
         PUSHL   -1
         B       A, w_throw
 
@@ -5858,7 +5908,7 @@ errword:
         B       A, w_type
 
 ; ---------------------------------------------------------------- QUIT
-        HEAD    w_quit, w_abort, "QUIT", 4, 0, 0
+        HEAD    w_quit, w_2over, "QUIT", 4, 0, 0
         LDR3    r0, r31, U_R0           ; the return stack empty
         MOV2    RSP, r0
         MOVI2   r0, 0
@@ -5894,13 +5944,13 @@ errword:
         STR3    r0, r31, U_STATE
         SETE
         B       A, @line
-        HEAD    w_cold, w_quit, "COLD", 4, 0, 0
+        HEAD    w_cold, w_base, "COLD", 4, 0, 0
         MOVI2   r14, 0                  ; no loader's row: the cursor on row 8
         B       A, cold
 
 ; ---------------------------------------------------------------- defining words
 ; HEADER ( a n -- ): a header for the name a n, in CURRENT; HERE = its xt
-        HEAD    w_header, w_cold, "HEADER", 6, 0, 0
+        HEAD    w_header, w_slashslash, "HEADER", 6, 0, 0
         MOVR    r1, T
         DROP
         MOVR    r0, T
@@ -5935,14 +5985,17 @@ errword:
         INCR    r2
         DECR    r5
         B       NE, @n
-        LDR3    r6, r31, U_CURRENT      ; the header cell: the link and the length
-        LDR     r7, r6
+        SUB3    r0, r2, r1              ; its thread in CURRENT
+        CALL    name_thread
+        LDR3    r6, r31, U_CURRENT
+        ADD2    r6, r14
+        LDR     r7, r6                  ; the header cell: the link and the length
         MOVI2   r4, H_LEN_SHIFT
         LSL3    r8, r1, r4
         OR2     r8, r7
         STR     r8, r2
         INCWR   r2                      ; the xt
-        STR     r2, r6                  ; the newest word of CURRENT
+        STR     r2, r6                  ; the newest word of its thread
         STR3    r2, r30, G_LAST
         STR3    r2, r31, U_DP
         MOVI2   r0, 0
@@ -5957,7 +6010,7 @@ errword:
         B       A, throw_r0
 @long:  MOVI2   r0, -19
         B       A, throw_r0
-        HEAD    w_colon, w_header, ":", 1, 0, 0
+        HEAD    w_colon, w_2store, ":", 1, 0, 0
         CALL    w_parsename
         CALL    w_header
         LDR3    r0, r30, G_LAST         ; hidden until ;
@@ -5973,7 +6026,7 @@ errword:
         STR3    r0, r30, G_CALLAT
         STR3    r0, r30, G_LABEL
         RET
-        HEAD    w_semicolon, w_colon, ";", 1, F_IC, 0
+        HEAD    w_semicolon, w_sfind, ";", 1, F_IC, 0
         CALL    c_tail                  ; the last thing a call (and no branch to
         CMPI2   r5, 0                   ; the end)? then a jump instead
         B       NE, @end
@@ -5996,7 +6049,7 @@ errword:
 ; :NONAME ( -- xt ): a definition without a name, ended by ; as :'s. Its code starts
 ; at a 16-byte line with a header cell of 0 in front (no name, no link, INL 0: it is
 ; called), which COMPILE, and ; read as any word's. It is in no word list.
-        HEAD    w_noname, w_semicolon, ":NONAME", 7, 0, 0
+        HEAD    w_noname, w_interpret, ":NONAME", 7, 0, 0
         LDR3    r2, r31, U_DP
         MOV2    r3, r2                  ; the padding: -(HERE + 4) & 15
         ADDI2   r3, 4
@@ -6029,14 +6082,14 @@ errword:
         STR3    r0, r1, P_CMPEND
         STR3    r0, r1, P_POPEND
         RET
-        HEAD    w_immediate, w_noname, "IMMEDIATE", 9, 0, 0
+        HEAD    w_immediate, w_semicolon, "IMMEDIATE", 9, 0, 0
         LDR3    r0, r30, G_LAST
         LDR3    r1, r0, -4
         MOVI2   r2, F_IMMEDIATE
         OR2     r1, r2
         STR3    r1, r0, -4
         RET
-        HEAD    w_create, w_immediate, "CREATE", 6, 0, 0
+        HEAD    w_create, w_find, "CREATE", 6, 0, 0
         CALL    w_parsename
         CALL    w_header
         LDR3    r0, r30, G_LAST
@@ -6061,7 +6114,7 @@ errword:
         STRB3   r4, r0, 5
         STR3    r3, r31, U_DP           ; HERE: the body
         RET
-        HEAD    w_variable, w_create, "VARIABLE", 8, 0, 0
+        HEAD    w_variable, w_dots, "VARIABLE", 8, 0, 0
         CALL    w_create
         LDR3    r0, r30, G_LAST         ; inlined: its DUP LIT24 (5 bytes)
         LDR3    r1, r0, -4
@@ -6076,7 +6129,7 @@ errword:
         INCWR   r0
         STR3    r0, r31, U_DP
         RET
-        HEAD    w_constant, w_variable, "CONSTANT", 8, 0, 0
+        HEAD    w_constant, w_word, "CONSTANT", 8, 0, 0
         CALL    w_parsename             ; ( x "name" -- )
         CALL    w_header
         LDR3    r0, r30, G_LAST
@@ -6118,7 +6171,7 @@ errword:
         ADDI2   r0, 16
         STR3    r0, r31, U_DP
         RET
-        HEAD    w_does, w_constant, "DOES>", 5, F_IC, 0
+        HEAD    w_does, w_sharp, "DOES>", 5, F_IC, 0
         LDA     r6, w_pdoes             ; (DOES>), then the code of DOES>
         CALL    c_call
         CALL    c_label
@@ -6129,7 +6182,7 @@ errword:
 ; line becomes DUP LIT24 body, JMPL code. Then back to the caller of the defining
 ; word. JMPL (24-bit offset, +-8 MB), not CBRL (20 bits, +-512 KB): a word CREATEd
 ; more than 512 KB above its DOES> code (VOCABULARY's, in wordlists.fs) jumped 1 MB off.
-        HEAD    w_pdoes, w_does, "(DOES>)", 7, 0, 0
+        HEAD    w_pdoes, w_dotparen, "(DOES>)", 7, 0, 0
         LDR3    r0, r30, G_LAST
         MOV2    r6, R                   ; the code after DOES>
         MOVI2   r4, -61                 ; $C3 JMPL at xt + 5
@@ -6148,11 +6201,11 @@ errword:
         RET
 
 ; ---------------------------------------------------------------- compiling
-        HEAD    w_lbracket, w_pdoes, "[", 1, F_IMMEDIATE, 0
+        HEAD    w_lbracket, w_immediate, "[", 1, F_IMMEDIATE, 0
         MOVI2   r0, 0
         STR3    r0, r31, U_STATE
         RET
-        HEAD    w_rbracket, w_lbracket, "]", 1, 0, 0
+        HEAD    w_rbracket, w_slashstar, "]", 1, 0, 0
         MOVI2   r0, -1
         STR3    r0, r31, U_STATE
         LDA     r1, PEEP                ; no peephole across [ ... ]
@@ -6161,7 +6214,7 @@ errword:
         STR3    r0, r1, P_CMPEND
         STR3    r0, r1, P_POPEND
         RET
-        HEAD    w_compilecomma, w_rbracket, "COMPILE,", 8, 0, 0
+        HEAD    w_compilecomma, w_lbracket, "COMPILE,", 8, 0, 0
         MOVR    r6, T                   ; ( xt -- ): a call, or its code inlined
         DROP
         LDR3    r1, r6, -4
@@ -6231,24 +6284,24 @@ errword:
         B       EQ, c_call
         B       A, c_inl
 @ret:   RET
-        HEAD    w_literal, w_compilecomma, "LITERAL", 7, F_IC, 0
+        HEAD    w_literal, w_constant, "LITERAL", 7, F_IC, 0
         MOVR    r6, T
         DROP
         B       A, c_lit
-        HEAD    w_recurse, w_literal, "RECURSE", 7, F_IC, 0
+        HEAD    w_recurse, w_source, "RECURSE", 7, F_IC, 0
         LDR3    r6, r30, G_LAST
         B       A, c_call
-        HEAD    w_bracktick, w_recurse, "[']", 3, F_IC, 0
+        HEAD    w_bracktick, w_rbracket, "[']", 3, F_IC, 0
         CALL    w_tick
         MOVR    r6, T
         DROP
         B       A, c_lit
-        HEAD    w_brackchar, w_bracktick, "[CHAR]", 6, F_IC, 0
+        HEAD    w_brackchar, w_recurse, "[CHAR]", 6, F_IC, 0
         CALL    w_char
         MOVR    r6, T
         DROP
         B       A, c_lit
-        HEAD    w_postpone, w_brackchar, "POSTPONE", 8, F_IC, 0
+        HEAD    w_postpone, w_dot, "POSTPONE", 8, F_IC, 0
         CALL    w_parsename
         CALL    w_sfind
         CMPI2   T, 0
@@ -6275,13 +6328,13 @@ errword:
         RET
 
 ; ---------------------------------------------------------------- control
-        HEAD    w_if, w_exit, "IF", 2, F_IC, 0
+        HEAD    w_if, w_paren, "IF", 2, F_IC, 0
         CALL    c_cond                  ; ( -- orig ): r8 the branch's condition
         CALL    c_fwd
         DUP
         MOVR    T, r10
         RET
-        HEAD    w_else, w_if, "ELSE", 4, F_IC, 0
+        HEAD    w_else, w_create, "ELSE", 4, F_IC, 0
         MOVI2   r8, $E                  ; ( orig -- orig' )
         CALL    c_fwd
         MOV2    r12, r10
@@ -6291,35 +6344,35 @@ errword:
         CALL    c_label
         MOVR    T, r12
         RET
-        HEAD    w_then, w_else, "THEN", 4, F_IC, 0
+        HEAD    w_then, w_noname, "THEN", 4, F_IC, 0
         MOVR    r10, T                  ; ( orig -- )
         DROP
         LDR3    r6, r31, U_DP
         CALL    c_resolve
         B       A, c_label
-        HEAD    w_begin, w_then, "BEGIN", 5, F_IC, 0
+        HEAD    w_begin, w_colon, "BEGIN", 5, F_IC, 0
         CALL    c_label                 ; ( -- dest )
         DUP
         MOVR    T, r0
         RET
-        HEAD    w_until, w_begin, "UNTIL", 5, F_IC, 0
+        HEAD    w_until, w_then, "UNTIL", 5, F_IC, 0
         CALL    c_cond                  ; ( dest -- ): r8 the branch's condition
         MOVR    r6, T
         DROP
         B       A, c_cbrl
-        HEAD    w_again, w_until, "AGAIN", 5, F_IC, 0
+        HEAD    w_again, w_number, "AGAIN", 5, F_IC, 0
         MOVR    r6, T                   ; ( dest -- )
         DROP
         MOVI2   r8, $E
         B       A, c_cbrl
-        HEAD    w_while, w_again, "WHILE", 5, F_IC, 0
+        HEAD    w_while, w_lessnum, "WHILE", 5, F_IC, 0
         CALL    w_if                    ; ( dest -- orig dest )
         SWAP
         RET
-        HEAD    w_repeat, w_while, "REPEAT", 6, F_IC, 0
+        HEAD    w_repeat, w_spaces, "REPEAT", 6, F_IC, 0
         CALL    w_again                 ; ( orig dest -- )
         B       A, w_then
-        HEAD    w_do, w_repeat, "DO", 2, F_IC, 0
+        HEAD    w_do, w_begin, "DO", 2, F_IC, 0
         LDA     r6, t_do                ; ( -- dest )
         LDA     r7, t_do_end - t_do
 do_common:
@@ -6330,7 +6383,7 @@ do_common:
         DUP
         MOVR    T, r0
         RET
-        HEAD    w_qdo, w_do, "?DO", 3, F_IC, 0
+        HEAD    w_qdo, w_if, "?DO", 3, F_IC, 0
         LDA     r6, t_qdo
         LDA     r7, t_qdo_end - t_qdo
         CALL    c_copy
@@ -6343,11 +6396,11 @@ do_common:
         DUP
         MOVR    T, r0
         RET
-        HEAD    w_leave, w_qdo, "LEAVE", 5, F_IC, 0
+        HEAD    w_leave, w_pkey, "LEAVE", 5, F_IC, 0
         MOVI2   r8, $E
         CALL    c_fwd
         B       A, c_lpush
-        HEAD    w_loop, w_leave, "LOOP", 4, F_IC, 0
+        HEAD    w_loop, w_header, "LOOP", 4, F_IC, 0
         LDA     r6, t_loop              ; ( dest -- )
         LDA     r7, t_loop_end - t_loop
         CALL    c_copy
@@ -6368,19 +6421,19 @@ loop_common:
         DROP
         MOVI2   r8, 5                   ; PL: the sign did not change
         B       A, loop_common
-        HEAD    w_unloop, w_ploop, "UNLOOP", 6, F_COMPILE, 7
+        HEAD    w_unloop, w_cold, "UNLOOP", 6, F_COMPILE, 7
         LDR3    R, RSP, 8
         ADDI2   RSP, 8
         RET
-        HEAD    w_i, w_unloop, "I", 1, F_COMPILE, 3
+        HEAD    w_i, w_uless, "I", 1, F_COMPILE, 3
         DUP
         MOVR    T, R
         RET
-        HEAD    w_j, w_i, "J", 1, F_COMPILE, 5
+        HEAD    w_j, w_do, "J", 1, F_COMPILE, 5
         DUP
         LDR3    T, RSP, 8
         RET
-        HEAD    w_for, w_j, "FOR", 3, F_IC, 0
+        HEAD    w_for, w_bracktick, "FOR", 3, F_IC, 0
         LDA     r6, w_tor               ; ( -- dest ): PUSH DROP
         MOVI2   r7, 2
         CALL    c_copy
@@ -6388,7 +6441,7 @@ loop_common:
         DUP
         MOVR    T, r0
         RET
-        HEAD    w_next, w_for, "NEXT", 4, F_IC, 0
+        HEAD    w_next, w_until, "NEXT", 4, F_IC, 0
         MOVR    r6, T                   ; ( dest -- ): UNEXT in the line, or NEXT2 R
         DROP                            ; / NEXT3 R
         LDR3    r0, r31, U_DP
@@ -6448,7 +6501,7 @@ c_string:
         MOVI2   r0, 0
         STR3    r0, r30, G_CALLAT
         RET
-        HEAD    w_squote, w_next, "S\"", 2, F_IMMEDIATE, 0
+        HEAD    w_squote, w_compilecomma, "S\"", 2, F_IMMEDIATE, 0
         PUSHL   '"'                     ; ( "ccc" -- a n )
         CALL    w_parse
         LDR3    r0, r31, U_STATE
@@ -6471,7 +6524,7 @@ c_string:
         DECR    r1
         B       A, @l
 @r:     RET
-        HEAD    w_psquote, w_squote, "(S\")", 4, 0, 0
+        HEAD    w_psquote, w_j, "(S\")", 4, 0, 0
         DUP                             ; ( -- a n ): the string after the call
         MOVR    T, R
         LDRB    r0, T
@@ -6481,13 +6534,13 @@ c_string:
         ADD3    r1, S, T
         MOV2    R, r1                   ; back after it
         RET
-        HEAD    w_dotquote, w_psquote, ".\"", 2, F_IC, 0
+        HEAD    w_dotquote, w_evaluate, ".\"", 2, F_IC, 0
         PUSHL   '"'
         CALL    w_parse
         LDA     r6, w_pdotquote
         CALL    c_call
         B       A, c_string
-        HEAD    w_pdotquote, w_dotquote, "(.\")", 4, 0, 0
+        HEAD    w_pdotquote, w_psquote, "(.\")", 4, 0, 0
         DUP
         MOVR    T, R
         LDRB    r0, T
@@ -6497,13 +6550,13 @@ c_string:
         ADD3    r1, S, T
         MOV2    R, r1
         B       A, w_type
-        HEAD    w_abortq, w_pdotquote, "ABORT\"", 6, F_IC, 0
+        HEAD    w_abortq, w_quit, "ABORT\"", 6, F_IC, 0
         PUSHL   '"'
         CALL    w_parse
         LDA     r6, w_pabortq
         CALL    c_call
         B       A, c_string
-        HEAD    w_pabortq, w_abortq, "(ABORT\")", 8, 0, 0
+        HEAD    w_pabortq, w_search, "(ABORT\")", 8, 0, 0
         DUP                             ; ( f -- ): THROW -2 if f
         MOVR    T, R
         LDRB    r0, T
@@ -6522,14 +6575,14 @@ c_string:
 
 ; ---------------------------------------------------------------- the SD card, blocks
 ; @chain COMPUTER
-        HEAD    w_sdread, w_scrrestore, "SD-READ", 7, 0, 0
+        HEAD    w_sdread, w_noblink, "SD-READ", 7, 0, 0
         MOVR    r9, T                   ; ( addr lba -- ior ): the card's block lba
         DROP                            ; (512 bytes) to addr; ior 0: done
         MOVR    r10, T
         CALL    sd_read
         MOVR    T, r0
         RET
-        HEAD    w_sdwrite, w_sdread, "SD-WRITE", 8, 0, 0
+        HEAD    w_sdwrite, w_twinat, "SD-WRITE", 8, 0, 0
         MOVR    r9, T                   ; ( addr lba -- ior ): 512 bytes from addr
         DROP                            ; to the card's block lba
         MOVR    r10, T
@@ -6537,7 +6590,7 @@ c_string:
         MOVR    T, r0
         RET
 ; @chain FORTH
-        HEAD    w_block, w_pabortq, "BLOCK", 5, 0, 0
+        HEAD    w_block, w_dotquote, "BLOCK", 5, 0, 0
         MOVR    r0, T                   ; ( u -- addr ): block u in a buffer, read
         MOVI2   r20, 1
 block_common:
@@ -6546,17 +6599,17 @@ block_common:
         B       NE, throw_r0
         MOVR    T, r14
         RET
-        HEAD    w_buffer, w_block, "BUFFER", 6, 0, 0
+        HEAD    w_buffer, w_abort, "BUFFER", 6, 0, 0
         MOVR    r0, T                   ; ( u -- addr ): a buffer for block u, not read
         MOVI2   r20, 0
         B       A, block_common
-        HEAD    w_update, w_buffer, "UPDATE", 6, 0, 0
+        HEAD    w_update, w_ploop, "UPDATE", 6, 0, 0
         LDR3    r16, r30, G_BCUR        ; the last BLOCK / BUFFER was changed
         CALL    buf_ptrs
         MOVI2   r1, 1
         STR3    r1, r15, 4
         RET
-        HEAD    w_savebufs, w_update, "SAVE-BUFFERS", 12, 0, 0
+        HEAD    w_savebufs, w_block, "SAVE-BUFFERS", 12, 0, 0
         MOVI2   r21, 0                  ; the changed buffers onto the card
 @l:     MOV2    r16, r21
         CALL    buf_save
@@ -6568,15 +6621,15 @@ block_common:
         RET
 @err:   MOVI2   r0, -34
         B       A, throw_r0
-        HEAD    w_emptybufs, w_savebufs, "EMPTY-BUFFERS", 13, 0, 0
+        HEAD    w_emptybufs, w_udot, "EMPTY-BUFFERS", 13, 0, 0
         B       A, empty_bufs           ; forgotten, changed or not
-        HEAD    w_flush, w_emptybufs, "FLUSH", 5, 0, 0
+        HEAD    w_flush, w_i, "FLUSH", 5, 0, 0
         CALL    w_savebufs
         B       A, empty_bufs
-        GLOBV   w_blk, w_flush, "BLK", 3, G_BLK
-        GLOBV   w_scr, w_blk, "SCR", 3, G_SCR
-        GLOBV   w_received, w_scr, "RECEIVED", 8, G_RECVLEN
-        HEAD    w_damaged, w_received, "DAMAGED?", 8, 0, 0
+        GLOBV   w_blk, w_throw, "BLK", 3, G_BLK
+        GLOBV   w_scr, w_sleep, "SCR", 3, G_SCR
+        GLOBV   w_received, w_brackchar, "RECEIVED", 8, G_RECVLEN
+        HEAD    w_damaged, w_unloop, "DAMAGED?", 8, 0, 0
         DUP                             ; ( -- f ): the block of the last BLOCK did
         LDR3    r16, r30, G_BCUR        ; not match its CRC when it was read (a
         CALL    buf_ptrs                ; source block, a directory block)
@@ -6586,7 +6639,7 @@ block_common:
         SET     TZ
         INV
         RET
-        HEAD    w_load, w_damaged, "LOAD", 4, 0, 0
+        HEAD    w_load, w_again, "LOAD", 4, 0, 0
         LDR3    r0, r30, G_BLK          ; ( u -- ): interpret block u
         DUP
         MOVR    T, r0
@@ -6643,7 +6696,7 @@ block_common:
         STR3    T, r30, G_BLK
         DROP
         B       A, throw_r0
-        HEAD    w_thru, w_load, "THRU", 4, 0, 0
+        HEAD    w_thru, w_cmove, "THRU", 4, 0, 0
 @l:     CMP                             ; ( u1 u2 -- ): LOAD u1 .. u2
         B       GT, @done
         OVER
@@ -6658,25 +6711,25 @@ block_common:
 ; \S ?\S \\S ?\\S: a block ends its own LOAD. \S skips the rest of the source (>IN =
 ; #SOURCE); LOAD then goes on with the block it CHAINs to. \\S also sets BLK to 0, so
 ; LOAD follows no CHAIN; an outer LOAD or THRU goes on. At the prompt: the rest of the line.
-        HEAD    w_bslashs, w_thru, "\\S", 2, 0, 0
+        HEAD    w_bslashs, w_qdo, "\\S", 2, 0, 0
         LDR3    r0, r31, U_NSOURCE      ; ( -- ): the rest of the source skipped
         STR3    r0, r31, U_IN
         RET
-        HEAD    w_qbslashs, w_bslashs, "?\\S", 3, 0, 0
+        HEAD    w_qbslashs, w_pdotquote, "?\\S", 3, 0, 0
         CMPI2   T, 0                    ; ( f -- ): \S if f is true
         DROP
         B       NE, w_bslashs
         RET
-        HEAD    w_bslash2s, w_qbslashs, "\\\\S", 3, 0, 0
+        HEAD    w_bslash2s, w_savebufs, "\\\\S", 3, 0, 0
         MOVI2   r0, 0                   ; ( -- ): \S, and no CHAIN after this block
         STR3    r0, r30, G_BLK
         B       A, w_bslashs
-        HEAD    w_qbslash2s, w_bslash2s, "?\\\\S", 4, 0, 0
+        HEAD    w_qbslash2s, w_leave, "?\\\\S", 4, 0, 0
         CMPI2   T, 0                    ; ( f -- ): \\S if f is true
         DROP
         B       NE, w_bslash2s
         RET
-        HEAD    w_list, w_qbslash2s, "LIST", 4, 0, 0
+        HEAD    w_list, w_dzequal, "LIST", 4, 0, 0
         STR3    T, r30, G_SCR           ; ( u -- ): source block u, 56 lines of 72
         CALL    w_block
         CALL    src_check
@@ -6771,7 +6824,7 @@ src_check:
         B       A, throw_r0
 @dmg:   LDA     r0, -261
         B       A, throw_r0
-        HEAD    w_newsource, w_list, "NEW-SOURCE", 10, 0, 0
+        HEAD    w_newsource, w_exit, "NEW-SOURCE", 10, 0, 0
         STR3    T, r30, G_SCR           ; ( u -- ): block u a new source block: the
         CALL    w_buffer                ; magic, the header 0, the text blank; changed
         MOVR    r0, T
@@ -6790,7 +6843,7 @@ src_check:
         INCWR   r0
         NEXT    r2, @s
         B       A, w_update
-        HEAD    w_line, w_newsource, "LINE", 4, 0, 0
+        HEAD    w_line, w_qbslashs, "LINE", 4, 0, 0
         DUP                             ; ( n -- addr ): line n (0 .. 55) of the
         LDR3    T, r30, G_SCR           ; source block SCR (LIST, NEW-SOURCE set it)
         CALL    w_block
@@ -6805,14 +6858,14 @@ src_check:
         ADDI2   T, SRC_HEAD
         RET
 ; @chain COMPUTER
-        HEAD    w_sdinit, w_sdwrite, "SD-INIT", 7, 0, 0
+        HEAD    w_sdinit, 0, "SD-INIT", 7, 0, 0
         MOVI2   r0, -1                  ; ( -- ior ): start the card (again)
         STR3    r0, r30, G_SDHC
         CALL    sd_start
         DUP
         MOVR    T, r0
         RET
-        HEAD    w_sdblocks, w_sdinit, "SD-BLOCKS", 9, 0, 0
+        HEAD    w_sdblocks, w_clockrtc, "SD-BLOCKS", 9, 0, 0
         LDR3    r0, r30, G_SDBLKS       ; ( -- u ): the card's blocks of 512 bytes
         CMPI2   r0, 0                   ; (0: no card)
         B       NE, @r
@@ -6822,12 +6875,12 @@ src_check:
         MOVR    T, r0
         RET
 ; @chain FORTH
-        HEAD    w_blocks, w_line, "BLOCKS", 6, 0, 0
+        HEAD    w_blocks, w_for, "BLOCKS", 6, 0, 0
         CALL    w_sdblocks              ; ( -- u ): FORTH's blocks on the card
         LSRI    BLK_SHIFT
         RET
 ; @chain COMPUTER
-        HEAD    w_sdcsd, w_sdblocks, "SD-CSD", 6, 0, 5
+        HEAD    w_sdcsd, w_colours, "SD-CSD", 6, 0, 5
         DUP                             ; ( -- addr ): the card's CSD, 16 bytes
         LIT     SD_CSD
         RET
@@ -6835,7 +6888,7 @@ src_check:
         DUP                             ; ( -- addr ): its CID, 16 bytes
         LIT     SD_CID
         RET
-        HEAD    w_sdinfo, w_sdcid, "SD-INFO", 7, 0, 0
+        HEAD    w_sdinfo, 0, "SD-INFO", 7, 0, 0
         CALL    w_sdblocks              ; ( -- ): what the card is
         CMPI2   T, 0
         B       EQ, @none
@@ -6940,7 +6993,7 @@ digit_emit:
         ADDI2   T, 7
 @d:     ADDI2   T, '0'
         B       A, w_emit
-        HEAD    w_font, w_sdinfo, "FONT", 4, 0, 0
+        HEAD    w_font, w_sdread, "FONT", 4, 0, 0
         PUSHL   fonts_first             ; ( n f -- ): the card's font n (its 4 card
         CALL    w_catch                 ; blocks from 8 * FONTS + 4n) into font f of
         CMPI2   T, 0                    ; the font RAM; FONTS: the range, else
@@ -6993,7 +7046,7 @@ no_range:
 
 ; @chain FORTH
 ; ---------------------------------------------------------------- source blocks
-        HEAD    w_title, w_blocks, "TITLE", 5, 0, 0
+        HEAD    w_title, w_received, "TITLE", 5, 0, 0
         DUP                             ; ( addr n -- ): the title of block SCR
         LDR3    T, r30, G_SCR           ; (32 characters at most)
         CALL    w_block
@@ -7019,7 +7072,7 @@ no_range:
         CMPI2   r4, SRC_TLEN
         B       LO, @c
         B       A, w_update
-        HEAD    w_chain, w_title, "CHAIN", 5, 0, 0
+        HEAD    w_chain, w_qbslash2s, "CHAIN", 5, 0, 0
         DUP                             ; ( u -- ): LOAD of block SCR goes on with
         LDR3    T, r30, G_SCR           ; block u (0: no more)
         CALL    w_block
@@ -7028,7 +7081,7 @@ no_range:
         DROP
         DROP
         B       A, w_update
-        HEAD    w_shadow, w_chain, "SHADOW", 6, 0, 0
+        HEAD    w_shadow, w_blk, "SHADOW", 6, 0, 0
         DUP                             ; ( u -- ): block u documents block SCR
         LDR3    T, r30, G_SCR           ; (0: none)
         CALL    w_block
@@ -7037,7 +7090,7 @@ no_range:
         DROP
         DROP
         B       A, w_update
-        HEAD    w_doc, w_shadow, "DOC", 3, 0, 0
+        HEAD    w_doc, w_udotr, "DOC", 3, 0, 0
         CALL    w_block                 ; ( u -- ): LIST block u's shadow block
         CALL    src_check
         LDR3    T, T, SRC_SHADOW
@@ -7045,7 +7098,7 @@ no_range:
         B       NE, w_list
         LDA     r0, -264
         B       A, throw_r0
-        HEAD    w_index, w_doc, "INDEX", 5, 0, 0
+        HEAD    w_index, w_next, "INDEX", 5, 0, 0
 @l:     CMP                             ; ( from to -- ): a line for each source
         B       GT, @done               ; block: its number, its title
         OVER
@@ -7127,7 +7180,7 @@ range_find:
 @none:  MOVI2   T, 0
         RET
 
-        HEAD    w_newvolume, w_index, "NEW-VOLUME", 10, 0, 0
+        HEAD    w_newvolume, w_newsource, "NEW-VOLUME", 10, 0, 0
         CALL    w_blocks                ; ( addr n -- ): block 0 a new volume block,
         PUSHL   0                       ; named addr n, with the ranges BOOT, FONTS,
         CALL    w_buffer                ; SYSTEM, SOURCE, DIR, DATA; no startup block
@@ -7202,7 +7255,7 @@ range_find:
         STR3    r7, r3, VOL_ENTRY + 4   ; how many: the rest
         CALL    w_update
         B       A, w_savebufs
-        HEAD    w_volume, w_newvolume, "VOLUME", 6, 0, 0
+        HEAD    w_volume, w_while, "VOLUME", 6, 0, 0
         CALL    vol_block               ; ( -- ): the volume: its name, the startup
         ZDOTQ   "volume "               ; block, the ranges
         DUP
@@ -7236,7 +7289,7 @@ range_find:
         B       A, @l
 @end:   DROP
         B       A, w_cr
-        HEAD    w_range, w_volume, "RANGE", 5, 0, 0
+        HEAD    w_range, w_tobody, "RANGE", 5, 0, 0
         CALL    w_parsename             ; ( "name" -- u n ): the range's first block
         CALL    range_find              ; and how many
         CMPI2   T, 0
@@ -7246,7 +7299,7 @@ range_find:
         SWAP
         LDR3    T, T, 12
         RET
-        HEAD    w_setrange, w_range, "SET-RANGE", 9, 0, 0
+        HEAD    w_setrange, w_volume, "SET-RANGE", 9, 0, 0
         CALL    w_parsename             ; ( u n "name" -- ): the range, new or changed
         OVER                            ; ( u n a len )
         OVER
@@ -7295,7 +7348,7 @@ range_find:
         STR3    r3, r4, 12
         CALL    w_update
         B       A, w_savebufs
-        HEAD    w_startup, w_setrange, "STARTUP", 7, 0, 0
+        HEAD    w_startup, w_doc, "STARTUP", 7, 0, 0
         CALL    vol_block               ; ( u -- ): COLD loads block u (0: none)
         STR3    S, T, VOL_STARTUP
         DROP
@@ -7433,7 +7486,7 @@ blocks_put:
         DROP
         DROP
         B       A, w_savebufs
-        HEAD    w_receive, w_startup, "RECEIVE", 7, 0, 0
+        HEAD    w_receive, w_title, "RECEIVE", 7, 0, 0
         CALL    recv_image              ; ( u -- ): an image from the serial port: its
         ADDI2   T, -32                  ; payload (without the header) into blocks
         STR3    T, r30, G_RECVLEN       ; u, u + 1, ...; its length: RECEIVED
@@ -7442,7 +7495,7 @@ blocks_put:
         SWAP
         ROT
         B       A, blocks_put
-        HEAD    w_install, w_receive, "INSTALL", 7, 0, 0
+        HEAD    w_install, w_range, "INSTALL", 7, 0, 0
         PUSHL   str_boot                ; ( -- ): a boot image from the serial port
         PUSHL   4                       ; into the range BOOT (header and all): the
         CALL    range_find              ; loader boots it from the card
@@ -7642,7 +7695,27 @@ fs_text:
         .incbin "editor.fs"
 fs_end:
 
-KERNEL_LAST = w_install
-SYSTEM_LAST = w_lheap                   ; the newest word of the word list SYSTEM
-COMPUTER_LAST = w_font                  ; the newest word of the word list COMPUTER
-ROOT_LAST = w_words                     ; the newest word of the word list ROOT
+; the kernel's word lists: the newest word of each of their NTHREADS threads (0: none),
+; for COLD, in the order of WL_FORTH .. (memmap.inc); make heads writes the lines
+        .align  4
+wl_init:
+; @last FORTH
+        .word   w_update, w_setrange, w_dotr, w_variable, w_list, w_emptybufs, w_index, w_does
+        .word   w_scr, w_abortq, w_startup, w_damaged, w_repeat, w_thru, w_else, w_tick
+        .word   w_shadow, w_bslashs, w_bslash2s, w_flush, w_load, w_line, w_chain, w_squote
+        .word   w_pdoes, w_pabortq, w_buffer, w_blocks, w_install, w_newvolume, w_receive, w_literal
+; @last COMPUTER
+        .word   w_sdwrite, w_layerall, 0, w_scrsave, w_gxy, w_tcol, w_scrrestore, w_clockj
+        .word   0, w_sdinfo, 0, 0, w_text, w_layerxy, w_sdinit, w_sdblocks
+        .word   w_trow, w_blinkrate, w_pixfetch, w_pixstore, w_guicode, 0, w_twin, w_tstore
+        .word   w_gcol, w_cls, 0, w_pline, w_pvline, w_sdcid, w_font, w_frames
+; @last SYSTEM
+        .word   w_fheap, 0, 0, 0, 0, w_lheap, 0, 0
+        .word   0, 0, 0, w_inlmax, 0, 0, 0, 0
+        .word   w_dictlim, 0, 0, 0, 0, 0, 0, 0
+        .word   w_lisplim, 0, 0, w_norder, 0, 0, w_current, 0
+; @last ROOT
+        .word   0, 0, 0, 0, 0, 0, 0, 0
+        .word   w_forthwl, 0, 0, 0, 0, 0, 0, w_words
+        .word   0, 0, 0, w_rootwl, 0, 0, 0, 0
+        .word   0, 0, 0, 0, 0, 0, 0, 0

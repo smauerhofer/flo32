@@ -120,7 +120,7 @@ in one set. The globals stay where they were (apps use their addresses).
 | `002C` | -84 | `FORTH-HEAP` | the FORTH heap's start, the dictionary's end (`DICT-LIMIT!`) |
 | `0030` | -80 | `DICT-END` | the end of the dictionary |
 | `0034` | -76 | `BOOTED` | where the image came from (1 flash, 2 card, 3 serial) |
-| `0038` | -72 | `FORTH-WORDLIST` | its newest word |
+| `0038` | -72 | | free |
 | `003C` | -68 | `SCREEN` | facility: the task that owns it, 0 = free (`GET`, `RELEASE`) |
 | `0040` | -64 | `SERIAL` | facility: the serial port's output |
 | `0044` | -60 | `KEYS` | facility: the input |
@@ -159,9 +159,7 @@ in one set. The globals stay where they were (apps use their addresses).
 | `00D4` | 84 | `VSYNC-RATE` | the vertical sync rate: the jiffies a second (60, COLD) |
 | `00D8` | 88 | `G_DAY` | 86400: the seconds of a day (for the frame handler) |
 | `00DC` | 92 | `DAYS` | the date: the days since 2020-01-01, + 1 at midnight |
-| `00E0` | 96 | `SYSTEM-WORDLIST` | the word list SYSTEM: its newest word |
-| `00E4` | 100 | `COMPUTER-WORDLIST` | the word list COMPUTER: its newest word |
-| `00E8` | 104 | `ROOT-WORDLIST` | the word list ROOT: its newest word (searched after every search order) |
+| `00E0 - 00E8` | 96 .. 104 | | free |
 | `00EC` | 108 | `G_TIMER` | `$FFFF_0700`: the timers (for timer 0's handler) |
 | `00F0` | 112 | `G_T0ACK` | `$303`: T0CTRL with F, OVR cleared and EN, IE kept |
 | `00F4` | 116 | `RECEIVED` | the length of the last `RECEIVE`'s payload (`RECEIVE-FILE`) |
@@ -173,7 +171,12 @@ in one set. The globals stay where they were (apps use their addresses).
 | `010C` | | | free |
 | `0110 - 013F` | | `PEEP` | the compiler's peephole (`memmap.inc`: `P_LITAT` `P_LITEND` `P_LITVAL` `P_LITOP` `P_LITXT` the last literal or push, `P_CMPAT` `P_CMPEND` `P_CMPCC` `P_CMPN` `P_CMPV` the last comparison, `P_POPEND` `P_POPOP` the last pop of S; `dictionary.md`) |
 | `0140` | | `INLINE-MAX` | `;` marks a colon word of at most so many bytes to be inlined (15 at COLD; `dictionary.md`) |
-| `0144 - 03FF` | | | free |
+| `0144 - 017F` | | | free |
+| `0180 - 01FF` | | `FORTH-WORDLIST` | the word list FORTH: 32 cells, the newest word of each thread (`dictionary.md`) |
+| `0200 - 027F` | | `COMPUTER-WORDLIST` | the word list COMPUTER |
+| `0280 - 02FF` | | `SYSTEM-WORDLIST` | the word list SYSTEM |
+| `0300 - 037F` | | `ROOT-WORDLIST` | the word list ROOT (searched after every search order) |
+| `0380 - 03FF` | | | free |
 
 `GUI-CODE`, `GUI-XT`, `LISP-HEAP` and `PEEP` are beyond GP's reach (an `LDR3` reaches -128 ..
 124): the kernel only clears them at COLD (`LISP-HEAP`: sets it), FORTH uses them by

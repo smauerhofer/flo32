@@ -14,12 +14,14 @@
 DECIMAL
 
 // ================================================================ word lists
-// A word list (wid) is one cell: the xt of its newest word (0: none). The search order
+// A word list (wid) is 32 cells, one for each of its threads: the xt of the newest word
+// in that thread, 0 for none. A name's thread is (length + first + last character) mod 32,
+// so a search looks at few of the words (dictionary.md). The search order
 // is CONTEXT (8 cells, CONTEXT @ searched first) and #ORDER, the definitions go into
 // CURRENT. COLD makes it ONLY FORTH DEFINITIONS: FORTH COMPUTER. After the search
 // order (FIND) always searches ROOT: the words to change the order (FORTH ONLY ALSO
 // PREVIOUS DEFINITIONS ORDER ...) are in ROOT, so they are found whatever the order
-// is. A vocabulary is a word list with a name: its body is the wid, then VOC-LINK's
+// is. A vocabulary is a word list with a name: its body is the 32 cells, then VOC-LINK's
 // link, then the name (for ORDER).
 
 // GET-CURRENT ( -- wid ) the word list new definitions go into
@@ -27,7 +29,7 @@ DECIMAL
 // SET-CURRENT ( wid -- ) new definitions go into the word list wid
 : SET-CURRENT ( wid -- )  CURRENT ! ;
 // WORDLIST ( -- wid ) a new word list, empty
-: WORDLIST ( -- wid )  ALIGN HERE 0 , ;
+: WORDLIST ( -- wid )  ALIGN HERE  32 0 DO 0 , LOOP ;
 // (VOC) ( wid -- ) the word list wid in place of the first of the search order
 : (VOC) ( wid -- )  CONTEXT !  #ORDER @ 0= IF 1 #ORDER ! THEN ;
 // SYSTEM ( -- ) the word list SYSTEM (the system's variables) in place of the first of
@@ -72,7 +74,7 @@ FORTH-WORDLIST SET-CURRENT
 // of the search order
 : VOCABULARY ( "name" -- )
     >IN @ PARSE-NAME ROT >IN !  CREATE  ( a n: the name, for ORDER )
-    HERE >R  0 ,  VOC-LINK @ ,  R> VOC-LINK !
+    WORDLIST  VOC-LINK @ ,  VOC-LINK !
     DUP C,  HERE OVER ALLOT SWAP MOVE  ALIGN
     DOES> (VOC) ;
 // .VOC ( wid -- ) a word list's name (a vocabulary's, FORTH), else its address
@@ -83,8 +85,8 @@ FORTH-WORDLIST SET-CURRENT
     DUP ROOT-WORDLIST = IF DROP ." ROOT " EXIT THEN
     VOC-LINK @
     BEGIN DUP WHILE
-        2DUP = IF NIP 2 CELLS + COUNT TYPE SPACE EXIT THEN
-        CELL+ @
+        2DUP = IF NIP 33 CELLS + COUNT TYPE SPACE EXIT THEN
+        32 CELLS + @
     REPEAT
     DROP U. ;
 ROOT-WORDLIST SET-CURRENT              // ORDER into ROOT too

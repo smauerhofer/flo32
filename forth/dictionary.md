@@ -34,8 +34,8 @@ from the header to the code.
 | xt | header cell | `xt - 4` |
 | xt | name | `xt - 4 - len` (len from the header cell) |
 | xt | body | `xt + 16` (`>BODY`, a CREATE'd word) |
-| header cell | next older word | its LINK field |
-| a word list | its newest word | the word list's cell holds an xt |
+| header cell | next older word of its thread | its LINK field |
+| a word list | the newest word of thread t | the word list's cell t holds an xt |
 
 The padding is at most 15 bytes a word: `:` puts HERE so that `HERE + len + 4` is a
 multiple of 16.
@@ -46,7 +46,7 @@ One 32-bit cell holds everything but the name:
 
     bits 31..27  LEN    the name's length, 0 .. 31 (FORTH 2012 needs 31)
     bits 26..23  INL    0: a call; 1 .. 15: inline this many bytes of the code
-    bits 22..4   LINK   the next older word's xt, bits 22..4 (0: the end of the list)
+    bits 22..4   LINK   the xt of the next older word in its thread, bits 22..4 (0: the end)
     bits  3..0   FLAGS  bit 0 IMMEDIATE    runs while compiling
                         bit 1 COMPILE-ONLY  only while compiling (IF, ;, ...)
                         bit 2 HIDDEN        not found: while it is being defined
@@ -64,9 +64,16 @@ All fields add up without overlapping, so the assembler writes a header cell as 
 
 ## Finding a word
 
-A word list is one cell: the xt of its newest word. `FIND` walks LINK from it:
+A word list is 32 cells, one for each **thread**: the xt of the thread's newest word (0:
+none). A name is always in the same thread, so only that one is searched:
 
-    xt = the word list's cell
+    thread = (length + first character + last character) mod 32
+
+Capitals and small letters are 32 apart, so they give the same thread. The sum spreads the
+names as evenly as one over all their characters would (FORTH's 372 words: 3 .. 19 a
+thread). `FIND` walks LINK from the thread's cell:
+
+    xt = the word list's cell of the name's thread
     while xt != 0:
         h = mem[xt - 4]
         if (h >> 27) == len and not HIDDEN and the len bytes at xt - 4 - len match:
@@ -79,7 +86,7 @@ one load and a compare. Names are kept in capitals and compared without case: `d
 
 The search order (`CONTEXT`, `#ORDER`) and `CURRENT` are in the user area; FORTH
 2012's word lists (`WORDLIST`, `SET-ORDER`, `VOCABULARY`, ...) are in `wordlists.fs`. A
-`WORDLIST` is a cell at HERE; a `VOCABULARY`'s body is its word list's cell, then a
+`WORDLIST` is 32 cells at HERE; a `VOCABULARY`'s body is its word list's 32 cells, then a
 link to the vocabulary before (`VOC-LINK`), then its name (for `ORDER`). The kernel's
 words and those of `wordlists.fs` and `editor.fs` are in FORTH, the words that use the hardware (the screen, the
 SD card, the fonts, the frames and the clock, the device addresses) in COMPUTER, the
@@ -88,11 +95,33 @@ own words (`FORTH ONLY ALSO PREVIOUS DEFINITIONS ORDER WORDS FORTH-WORDLIST ...`
 ROOT. The search order after COLD (and `ONLY`) is FORTH COMPUTER; `(FIND)` always
 searches ROOT after the search order, so those words are found whatever it is (and
 `SEARCH-WORDLIST` uses `(SEARCH)`, one word list without ROOT). In `forth.s` a line `; @chain SYSTEM` (or
-`; @chain COMPUTER`, `; @chain ROOT`) makes the headers after it a chain of their own (each links to the
-word before it in that chain, the first to 0) until `; @chain FORTH`; a chain may be
-taken up again further on. `SYSTEM_LAST`, `COMPUTER_LAST` and `ROOT_LAST` are their
-newest words, as `KERNEL_LAST` is FORTH's, and COLD puts them into SYSTEM-WORDLIST's,
-COMPUTER-WORDLIST's and ROOT-WORDLIST's cells. `tools/heads.py` checks each chain.
+`; @chain COMPUTER`, `; @chain ROOT`) puts the headers after it into a word list of their own (each links
+to the word before it in its thread, the first to 0) until `; @chain FORTH`; a word list
+may be taken up again further on. The table `wl_init` at the end of `forth.s` holds the
+newest word of every thread, and COLD copies it into the four word lists (`WL_FORTH` ..
+`WL_ROOT`, `memmap.inc`). `tools/heads.py` checks every thread and the table.
+
+Until 2026-12-27 a word list was a single thread. A number was looked for in all 676 words
+of FORTH, COMPUTER and ROOT before it was taken as a number, `DUP`, one of the oldest
+words, in 398, and the headers did not fit into the cache. First it got 8 threads, the same
+day 32 (a found word of FORTH takes about 7 headers instead of 25, a number about 18
+instead of 82; 64 would bring little more, and the hash is not as even there). Measured
+on the board (42 MHz), in ticks per search; the last column compares 32 threads with 1:
+
+| | 1 thread | 8 threads | 32 threads | |
+|---|---:|---:|---:|---:|
+| `+` | 8,218 | 763 | 340 | 24 x |
+| `DUP` | 9,517 | 910 | 404 | 24 x |
+| `SWAP` | 9,848 | 968 | 365 | 27 x |
+| `DROP` | 9,861 | 912 | 344 | 29 x |
+| `1` (a number, not found) | 17,055 | 1,387 | 510 | 33 x |
+| a missing name of 30 characters | 16,600 | 1,173 | 392 | 42 x |
+| the newest word | 376 | 142 | 133 | 2.8 x |
+| `EVALUATE` of `1 2 + DROP DUP DROP SWAP SWAP` | 94,229 | 10,116 | 4,520 | 21 x |
+
+The search loop became shorter too, and the headers of a search now fit into the cache.
+Searching is still about 70 % of that `EVALUATE` (97 % with 1 thread). `WORDS` still lists
+the newest word first: it takes the highest xt of all the threads each time.
 
 ## Compiling
 
@@ -391,11 +420,10 @@ The kernel (`forth.s`) is assembled, and its words get the same headers from a m
             DUP
             RET
 
-The assembler cannot fill in `hprev` (the word before) and `hlen` (the name's length)
+The assembler cannot fill in `hprev` (the word before in its thread) and `hlen` (the name's length)
 itself: a `.res` cannot depend on a label difference, and an equate cannot be set
 twice. `tools/heads.py` does it: `make` checks every `HEAD` (and `USERV`, `GLOBV`, the
 same with a user or global variable's offset) before it assembles, `make heads` fills
 them in. A new kernel word only needs its xt and its name right; write `_` for prev
-and len and run `make heads`. `KERNEL_LAST` (the last line of `forth.s`) is the newest
-word: where the `FORTH` word list starts after COLD; new words follow at HERE, right
-after the image.
+and len and run `make heads`. It also writes the table `wl_init` (the end of `forth.s`),
+where the word lists start after COLD; new words follow at HERE, right after the image.
