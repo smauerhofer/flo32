@@ -1,0 +1,1107 @@
+patrol.fb: Rim Patrol on the flo32, in FORTH: a shooter in space.
+
+  make blocks FB=source/patrol.fb FIRST=2000 PORT=COM4
+  on the board:  2000 RECEIVE   then  2000 LOAD   (loads it and starts it)
+
+A patrol ship holds the rim over a blue planet. Each sector has five
+waves out of eight kinds of enemies, each with its own way to move,
+then an asteroid field, then the Dreadnought:
+  scouts        come down swinging from side to side
+  interceptors  cross the field and drop a little at each edge
+  mines         drift slantwise; shot, they throw 3 splinters
+  raiders       sweep over the whole field
+  sentinels     turn in rings of four; their shields take a hit
+  the convoy    one long armoured train of 12 wagons, winding down
+  lancers       hang still, then charge towards the ship
+  ghosts        cloak until only their running lights show
+From sector 3 on every other enemy of a wave is of the next kind. Who
+gets past the bottom comes back from the top.
+The Dreadnought, 96 x 64 pixels, is hit only while its reactor is open;
+it fires fans, launches scouts and lunges at the ship. Under half its
+strength the fans get wider.
+
+The fuel runs out all the time. Now and then a supply beam rises from
+the planet: stand in it to fill up. Each shot heats the gun; at the top
+of its gauge it is blocked until it is down to a quarter. Once a sector
+the drag field slows the enemies and their fire to a quarter for 4
+seconds. Every hit without a miss between raises the streak (up to x8),
+and the points are multiplied by it; a shot that leaves the top sets it
+back to x1. The fuel left at the end of a sector is added to the score.
+A new ship every 10000 points.
+
+The screen: the field on the left, graphics, 448 x 480 pixels (the
+columns 0 .. 55); the columns 56 .. 79 are the panel, text. The messages
+are LAYER 3 cells: letters with the stars behind them.
+
+Keys (held keys, from the keyboard's last report) and the mouse: Left
+Right or A D move, or the mouse; Space, Up or W or the left button fire
+(held: again and again), E or Down or the right button the drag field,
+P pauses, M sound on / off, ESC ends. RIM-PATROL starts it again; its
+words are in the vocabulary RIM (ALSO RIM finds them).
+
+These lines, before the first @block, are a comment: they stay on the PC.
+
+@block title="Rim Patrol" type=app
+// Rim Patrol: the vocabulary, the constants, the variables
+[DEFINED] GUI-AGAIN [IF] GUI-AGAIN [THEN]   // LCARS after the game
+[DEFINED] RIM-PATROL [IF] RIM-PATROL \\S [THEN]   // only started
+DECIMAL
+VOCABULARY RIM
+ALSO RIM DEFINITIONS               // the game's words into RIM
+
+$770C00 CONSTANT KEYS-HELD     // the keyboard's last report (DRIVERS)
+5 CONSTANT SF                  // font 5: the big letters
+$1C CONSTANT PANEL-P           // the panel's paper
+56 CONSTANT PANEL-X            // the panel's first column
+430 CONSTANT SHIP-Y             // the ship's middle, y
+1000 CONSTANT FUEL-MAX          // a full tank
+100 CONSTANT HEAT-MAX         // the gun is blocked here
+
+VARIABLE SEED   VARIABLE QUIT?   VARIABLE PAUSED  VARIABLE MUTE
+VARIABLE SCORE  VARIABLE BEST    VARIABLE SHIPS    VARIABLE SECTOR-N
+VARIABLE STAGE  VARIABLE WAIT-T  VARIABLE GAME-OVER  VARIABLE EXTRA
+VARIABLE P-WAS  VARIABLE M-WAS   VARIABLE GO-WAS  VARIABLE E-WAS
+VARIABLE SHIP-X  VARIABLE ALIVE   VARIABLE WAVE    VARIABLE STREAK
+VARIABLE FUEL    VARIABLE HEAT   VARIABLE BLOCKED VARIABLE GUN-T
+VARIABLE DRAG    VARIABLE DRAG-T   VARIABLE TICK    VARIABLE ROCKS
+0 BEST !  FALSE MUTE !
+
+: RND ( n -- u )   // a random number 0 .. n-1
+    SEED @ 1103515245 * 12345 + DUP SEED !
+    16 RSHIFT 32767 AND SWAP MOD ;
+: HELD? ( code -- f )   // the key (its USB code) is down now
+    8 2 DO
+      DUP KEYS-HELD I + C@ = IF DROP TRUE UNLOOP EXIT THEN
+    LOOP DROP FALSE ;
+: EDGE? ( f a -- f )   // f now, not at the last look (a: was)
+    OVER SWAP DUP @ >R ! R> 0= AND ;
+: PRESSED? ( code a -- f )  SWAP HELD? SWAP EDGE? ;
+: DRAIN ( -- )  BEGIN KEY? WHILE KEY DROP REPEAT ;
+: SND ( hz ms -- )  MUTE @ IF 2DROP ELSE TONE THEN ;
+: ]P ( a i -- a' )  CELLS + ;
+: NEAR? ( a b d -- f )  >R - ABS R> < ;   // a and b less than d apart
+: SIN ( a -- s )   // a 0 .. 255 a whole turn; x 256
+    255 AND  DUP 127 > >R  127 AND  DUP 128 SWAP - * 16 /
+    R> IF NEGATE THEN ;
+@shadow
+The first line: started in LCARS (BROWSE), LCARS comes back after ESC.
+The second guards the app: when RIM-PATROL is there already, a second
+LOAD only starts it (\\S: no more of the LOAD).
+
+KEYS-HELD  the keyboard's last report: bytes 2 .. 7 the USB codes held
+SF PANEL-P PANEL-X SHIP-Y FUEL-MAX HEAT-MAX  the numbers to turn
+
+SCORE BEST SHIPS (left) SECTOR-N (1 ..) WAVE (0 .. 4 the enemies, 5
+the rocks, 6 the Dreadnought); STAGE what the game does (STEP), WAIT-T
+its frames; EXTRA the score of the next new ship; STREAK 1 .. 8
+FUEL 0 .. FUEL-MAX;  HEAT 0 .. HEAT-MAX;  BLOCKED the gun is blocked;
+GUN-T frames to the next shot;  DRAG the drag field is still there,
+DRAG-T its frames to go;  TICK the frames of the game;  ROCKS still to
+fall. The *-WAS variables: the keys at the last look (EDGE?).
+
+NEAR?      ( a b d -- f ) for the hits: one axis at a time
+SIN        a parabola for each half turn, a (128 - a) / 16: 5 % off at
+           most, no table
+
+@block title="Rim Patrol: text" type=part
+// text cells: 60 rows of 80, a cell = character, font, paper, ink
+VARIABLE PEN    // a text cell's upper three bytes, as PUT writes them
+: PEN! ( ink paper font -- )
+    8 LSHIFT SWAP 16 LSHIFT OR SWAP 24 LSHIFT OR PEN ! ;
+: PUT ( c col row -- )   // character c into the cell, in PEN
+    80 * + CELLS TEXT-RAM +  SWAP 255 AND PEN @ OR  SWAP ! ;
+VARIABLE TCX  VARIABLE TCY
+: AT ( col row -- )  TCY ! TCX ! ;
+: CH ( c -- )  TCX @ TCY @ PUT  1 TCX +! ;
+: TXT ( a n -- )  0 ?DO DUP I + C@ CH LOOP DROP ;
+: BLANKS ( n -- )  0 ?DO BL CH LOOP ;
+: RJ ( a n w -- )  OVER - 0 MAX BLANKS TXT ;   // right-justified
+: NUM ( n -- a n )  S>D <# #S #> ;
+: SAY ( a n row ink -- )   // centred over the field, on the stars
+    0 $30 PEN!  >R DUP 2/ 28 SWAP - R> AT TXT ;
+: UNSAY ( -- )  36 16 DO 56 0 DO I J G-XY LOOP LOOP ;
+CREATE MBUF 40 ALLOT   VARIABLE MLEN    // a message put together
+: M0 ( -- )  0 MLEN ! ;
+: M+ ( a n -- )  TUCK MBUF MLEN @ + SWAP MOVE  MLEN +! ;
+: M# ( n -- )  NUM M+ ;
+: M$ ( -- a n )  MBUF MLEN @ ;
+
+// big letters: font 0's, each pixel 2 x 2, four characters of font 5
+: BIGSET ( -- a n )  S" RIMPATOLSECGVDNUHY" ;
+: BIG-CODE ( ch -- c )   // its first character (32 ..); 0: none
+    BIGSET 0 DO
+      2DUP I + C@ = IF 2DROP I 4 * 32 + UNLOOP EXIT THEN
+    LOOP 2DROP 0 ;
+: WIDE ( b -- w )   // 8 pixels to 16: each bit twice
+    0 8 0 DO  2* 2*  OVER 128 I RSHIFT AND IF 3 OR THEN  LOOP NIP ;
+: BIG-LETTER ( ch -- )
+    DUP 8 * FONT-RAM +  SWAP BIG-CODE 8 * SF FONT-ADDR +   ( s d )
+    8 0 DO
+      OVER I + C@ WIDE                                   ( s d w )
+      OVER I 4 / 16 * + I 3 AND 2* +                     ( s d w a )
+      OVER 8 RSHIFT OVER C!  OVER 8 RSHIFT OVER 1+ C!
+      OVER 255 AND OVER 8 + C!  SWAP 255 AND SWAP 9 + C!
+    LOOP 2DROP ;
+: GLYPHS ( -- )
+    SF FONT-ADDR 256 0 FILL
+    BIGSET 0 DO DUP I + C@ BIG-LETTER LOOP DROP ;
+: BIG-CH ( c -- )   // at TCX TCY, then two cells to the right
+    DUP BL = IF DROP ELSE
+      BIG-CODE 4 0 DO
+        DUP I +  TCX @ I 1 AND +  TCY @ I 2/ +  PUT
+      LOOP DROP
+    THEN 2 TCX +! ;
+: BIG-TXT ( a n -- )  0 ?DO DUP I + C@ BIG-CH LOOP DROP ;
+: BIG-MSG ( a n row ink -- )   // in the field's middle
+    0 SF $30 OR PEN!  >R  DUP 28 SWAP -  R> AT BIG-TXT ;
+@shadow
+A text cell (TEXT-RAM): byte 0 the character, byte 1 the font and the
+LAYER (bits 4 5 of the byte), byte 2 the paper, byte 3 the ink. PUT
+writes all of it, so it also says what the block shows: LAYER 0 text
+alone (the panel), LAYER 3 ($30) the letters over the graphics (SAY,
+BIG-MSG).
+
+PEN! PUT AT CH TXT BLANKS RJ NUM  a cell, a place, a character, a
+         string, spaces, right-justified in w cells, n as digits
+SAY      ( a n row ink -- ) a string in the middle of the field
+UNSAY    the field's rows 16 .. 35 graphics alone again
+M0 M+ M# M$  a message put together from pieces
+
+BIGSET   the big letters font 5 holds, 4 characters each from 32: b top
+         left, b + 1 top right, b + 2 and b + 3 under them
+WIDE     ( b -- w ) a row of 8 pixels as 16
+BIG-LETTER ( ch -- ) font 0's letter doubled: row I of it is the rows
+         2 I and 2 I + 1 of the big one; the left halves go into the
+         characters b, b + 2 (16 bytes on), the right ones 8 bytes after
+BIG-CH BIG-TXT BIG-MSG  a big letter in PEN, a string, a string in the
+         middle of the field
+
+@block title="Rim Patrol: pictures 1" type=part
+// the pictures: strings, a row each; a character not . is a pixel
+CREATE SRC 256 ALLOT
+: COLOUR ( ch -- n )
+    CASE
+      [CHAR] W OF $F0 ENDOF  [CHAR] R OF $A1 ENDOF
+      [CHAR] O OF $A2 ENDOF  [CHAR] Y OF $A4 ENDOF
+      [CHAR] G OF $A7 ENDOF  [CHAR] C OF $D9 ENDOF
+      [CHAR] P OF $BE ENDOF  [CHAR] V OF $6E ENDOF
+      [CHAR] S OF $90 ENDOF  [CHAR] D OF $50 ENDOF
+      $B0 SWAP
+    ENDCASE ;
+: DOT ( ch x y -- )   // into SRC, unless it is .
+    16 * + SRC +  OVER [CHAR] . = IF 2DROP ELSE
+      SWAP COLOUR SWAP C! THEN ;
+: ART ( a n y -- )   // a whole row, 16 characters
+    -ROT 0 ?DO  2DUP I + C@  I ROT DOT  LOOP 2DROP ;
+: HALF ( a n y -- )   // the left 8 characters, mirrored to the right
+    -ROT 0 ?DO
+      2DUP I + C@ I ROT DOT   2DUP I + C@ 15 I - ROT DOT
+    LOOP 2DROP ;
+: NEW ( -- )  SRC 256 0 FILL ;
+: TO-P ( p -- )  SRC SWAP PATTERN! ;
+: SHIP ( -- )
+    S" .......C" 0 HALF  S" .......W" 1 HALF  S" ......WW" 2 HALF
+    S" ...R..WW" 3 HALF  S" ...S..WC" 4 HALF  S" ...S.WCC" 5 HALF
+    S" ...SWWCC" 6 HALF  S" ..SSWWWC" 7 HALF  S" .SSWWWWW" 8 HALF
+    S" .SWWSWWW" 9 HALF  S" SSWWSWWW" 10 HALF  S" SWWSSWSS" 11 HALF
+    S" SW..SWSS" 12 HALF  S" S...SOOS" 13 HALF  S" ....YOO." 14 HALF
+    S" .....Y.." 15 HALF ;
+: SCOUT-A ( -- )
+    S" ..G....." 2 HALF  S" ..GG..GG" 3 HALF  S" ...GGGGG" 4 HALF
+    S" ....GGYY" 5 HALF  S" ...GGGYR" 6 HALF  S" ..GGSGYY" 7 HALF
+    S" .GG.SGGG" 8 HALF  S" GG...GGG" 9 HALF  S" G.....SG" 10 HALF
+    S" G.....SS" 11 HALF  S" .......Y" 12 HALF ;
+: SCOUT-B ( -- )
+    S" G.....GG" 3 HALF  S" GG..GGGG" 4 HALF  S" .GGGGGYY" 5 HALF
+    S" ..GGGGYR" 6 HALF  S" ...GSGYY" 7 HALF  S" ...GSGGG" 8 HALF
+    S" ..GG.GGG" 9 HALF  S" ..G...SG" 10 HALF  S" ..G...SS" 11 HALF
+    S" .......O" 12 HALF  S" .......Y" 13 HALF ;
+: DART-A ( -- )
+    S" SSRR............" 4 ART  S" .SRRRR.........." 5 ART
+    S" YYRRRRRRSS......" 6 ART  S" OYRRRRRRRRRCCW.." 7 ART
+    S" OYRRRRRRRRRCCW.." 8 ART  S" YYRRRRRRSS......" 9 ART
+    S" .SRRRR.........." 10 ART  S" SSRR............" 11 ART ;
+: DART-B ( -- )
+    S" SSRR............" 4 ART  S" .SRRRR.........." 5 ART
+    S" .YRRRRRRSS......" 6 ART  S" YORRRRRRRRRCCW.." 7 ART
+    S" YORRRRRRRRRCCW.." 8 ART  S" .YRRRRRRSS......" 9 ART
+    S" .SRRRR.........." 10 ART  S" SSRR............" 11 ART ;
+@shadow
+SRC      a picture of 16 x 16 colour numbers (0 transparent)
+COLOUR   ( ch -- n ) W white, R red, O orange, Y yellow, G green, C pale
+         cyan, P magenta, V dark magenta, S grey, D dark grey
+DOT      ( ch x y -- ) a pixel into SRC
+ART      ( a n y -- ) row y of the picture, 16 characters
+HALF     ( a n y -- ) row y of a picture with two equal halves: the left
+         8 characters, and mirrored
+NEW      SRC transparent;  TO-P ( p -- ) SRC into pattern p
+
+SHIP     the patrol ship, its nose up
+SCOUT-A SCOUT-B  a scout, its wings swept and spread
+DART-A DART-B  an interceptor, its engine flickering; it looks to the
+         right (S-HFLIP: to the left)
+
+@block title="Rim Patrol: pictures 2" type=part
+// the mine, the raider, the sentinel, the rock, the small things
+: MINE ( -- )
+    S" .......S" 0 HALF  S" .......S" 1 HALF  S" .S....SS" 2 HALF
+    S" ..S.SSSS" 3 HALF  S" ...SSDDS" 4 HALF  S" ..SSDDDD" 5 HALF
+    S" ..SDDDRR" 6 HALF  S" SSSDDRRY" 7 HALF  S" SSSDDRRY" 8 HALF
+    S" ..SDDDRR" 9 HALF  S" ..SSDDDD" 10 HALF  S" ...SSDDS" 11 HALF
+    S" ..S.SSSS" 12 HALF  S" .S....SS" 13 HALF  S" .......S" 14 HALF
+    S" .......S" 15 HALF ;
+: RAIDER-A ( -- )
+    S" P......." 1 HALF  S" PP....VV" 2 HALF  S" PPP..VVV" 3 HALF
+    S" .PPPVVVV" 4 HALF  S" ..PPVVCC" 5 HALF  S" ..PPVVCW" 6 HALF
+    S" .PPPVVCC" 7 HALF  S" .PP.VVVV" 8 HALF  S" PP...VVV" 9 HALF
+    S" P.....VV" 10 HALF  S" P.....PP" 11 HALF  S" .......P" 12 HALF ;
+: RAIDER-B ( -- )
+    S" ......VV" 2 HALF  S" .....VVV" 3 HALF  S" ..PPVVVV" 4 HALF
+    S" .PPPVVCC" 5 HALF  S" PPPPVVCW" 6 HALF  S" PPPPVVCC" 7 HALF
+    S" PP..VVVV" 8 HALF  S" P....VVV" 9 HALF  S" P.....VV" 10 HALF
+    S" P.....PP" 11 HALF  S" .P.....P" 12 HALF  S" .P......" 13 HALF ;
+: SENTINEL ( -- )
+    S" .....CCC" 0 HALF  S" ...CC..." 1 HALF  S" ..C...SS" 2 HALF
+    S" .C..SSSS" 3 HALF  S" .C.SSOOS" 4 HALF  S" C..SOOOO" 5 HALF
+    S" C.SSOOWW" 6 HALF  S" C.SOOWRR" 7 HALF  S" C.SOOWRR" 8 HALF
+    S" C.SSOOWW" 9 HALF  S" C..SOOOO" 10 HALF  S" .C.SSOOS" 11 HALF
+    S" .C..SSSS" 12 HALF  S" ..C...SS" 13 HALF  S" ...CC..." 14 HALF
+    S" .....CCC" 15 HALF ;
+: ROCK ( -- )
+    S" .....SSSS......." 1 ART  S" ...SSSSSSSS....." 2 ART
+    S" ..SSWSSSSSSSS..." 3 ART  S" .SSWSSSSDDSSSS.." 4 ART
+    S" .SSSSSSDDSSSSS.." 5 ART  S" SSSSSSSSSSSSSDD." 6 ART
+    S" SSSDDSSSSSSSDDD." 7 ART  S" SSDDSSSSSWSSSDD." 8 ART
+    S" .SSSSSSSSSSSDDD." 9 ART  S" .DSSSSDDSSSDDD.." 10 ART
+    S" ..DDSSSSSDDDD..." 11 ART  S" ....DDDDDDD....." 12 ART ;
+: BOLT ( -- )   11 3 DO S" .......C" I HALF LOOP  S" .......W" 3 HALF ;
+: SPIT ( -- )   S" .......R" 5 HALF  S" ......RY" 6 HALF
+    S" ......RY" 7 HALF  S" ......RY" 8 HALF  S" .......R" 9 HALF ;
+: MOTE ( -- )   S" .......G" 6 HALF  S" .....GGW" 7 HALF
+    S" .....GGW" 8 HALF  S" .......G" 9 HALF ;
+VARIABLE RR   VARIABLE RP
+: RING ( f -- )   // a ring of fire: pattern 16 + f
+    DUP 16 + RP !  3 * 4 + RR !  0 RP @ PATTERN-FILL
+    16 0 DO 16 0 DO
+      I 2* 15 - DUP *  J 2* 15 - DUP * +  RR @ DUP * - ABS
+      RR @ 4 * 4 + <  3 RND 0<> AND IF
+        2 RND IF $A4 ELSE $B2 THEN  I J RP @ PATTERN-PIXEL!
+      THEN
+    LOOP LOOP ;
+@shadow
+MINE     a ball with spikes, its fuse glowing
+RAIDER-A RAIDER-B  a raider, its wings up and down
+SENTINEL a round guard in its shield;  ROCK an asteroid
+
+BOLT     the ship's bolt;  SPIT the enemies' (and a mine's splinters)
+MOTE     a mote of light of the supply beam
+
+RING     ( f -- ) f 0 .. 3: who is hit goes up in a ring of fire that
+         grows: the pixels about RR half pixels from the middle, a third
+         of them left out at random
+
+@block title="Rim Patrol: pictures 3" type=part
+// the convoy, the ghost, the lancer
+: WAGON ( -- )
+    S" ..SSSSSS" 2 HALF  S" .SSDDDDD" 3 HALF  S" .SDOOOOD" 4 HALF
+    S" .SDOYYOD" 5 HALF  S" .SDOOOOD" 6 HALF  S" .SDDDDDD" 7 HALF
+    S" .SDDDDDD" 8 HALF  S" .SDOOOOD" 9 HALF  S" .SDOYYOD" 10 HALF
+    S" .SDOOOOD" 11 HALF  S" .SSDDDDD" 12 HALF  S" ..SSSSSS" 13 HALF ;
+: ENGINE ( -- )
+    S" ..SSSSSS" 1 HALF  S" .SSOOOOO" 2 HALF  S" .SOOOOOO" 3 HALF
+    S" SSOOSSSS" 4 HALF  S" SOOSCCCC" 5 HALF  S" SOOSCCCC" 6 HALF
+    S" SOOOSSSS" 7 HALF  S" SOOOOOOO" 8 HALF  S" SSOORROO" 9 HALF
+    S" .SOORROO" 10 HALF  S" .SSOOOOO" 11 HALF  S" ..SSOOOO" 12 HALF
+    S" ...SSYYO" 13 HALF  S" .....SSY" 14 HALF  S" .......S" 15 HALF ;
+: GHOST-LIT ( -- )
+    S" ..R....." 7 HALF  S" .......W" 11 HALF ;
+: GHOST ( -- )
+    S" .......G" 1 HALF  S" ......GG" 2 HALF  S" .....GGG" 3 HALF
+    S" ....GGGG" 4 HALF  S" ...GGGSS" 5 HALF  S" ..GGGSSS" 6 HALF
+    S" .GGGGSSS" 7 HALF  S" GGG.GGSS" 8 HALF  S" GG..GGGG" 9 HALF
+    S" G....GGG" 10 HALF  S" ......GG" 11 HALF  S" ......GG" 12 HALF
+    S" .......G" 13 HALF
+    GHOST-LIT ;
+: LANCER-A ( -- )   // it hangs
+    S" .......W" 0 HALF  S" .......S" 1 HALF  S" ......SS" 2 HALF
+    S" ......RR" 3 HALF  S" .S....RR" 4 HALF  S" .S...RRR" 5 HALF
+    S" .SS..RRR" 6 HALF  S" ..SSRRRY" 7 HALF  S" ...SRRYY" 8 HALF
+    S" ....RRRY" 9 HALF  S" .....RRR" 10 HALF  S" ......SS" 11 HALF
+    S" .......S" 12 HALF ;
+: LANCER-B ( -- )   // it charges
+    S" .......Y" 0 HALF  S" ......YO" 1 HALF  S" ......OO" 2 HALF
+    S" .......O" 3 HALF  S" ......SS" 4 HALF  S" .....RRR" 5 HALF
+    S" ....RRRR" 6 HALF  S" ..SSRRRY" 7 HALF  S" .SS.RRYY" 8 HALF
+    S" .S..RRRY" 9 HALF  S" .S...RRR" 10 HALF  S" .S...RRR" 11 HALF
+    S" ......RR" 12 HALF  S" ......SS" 13 HALF  S" .......S" 14 HALF
+    S" .......W" 15 HALF ;
+@shadow
+WAGON ENGINE  one wagon of the convoy, and the first one
+GHOST GHOST-LIT  the ghost; cloaked, only its running lights
+LANCER-A LANCER-B  the lancer at rest, and charging with its drive lit
+
+@block title="Rim Patrol: the Dreadnought" type=part
+// its picture: 48 x 32 pixels, the left half as rows of 24
+: B-DOT ( ch x y p -- )   // pattern p + y / 16
+    OVER 16 / +  SWAP 15 AND SWAP
+    >R >R >R  DUP [CHAR] . = IF DROP 0 ELSE COLOUR THEN
+    R> R> R> PATTERN-PIXEL! ;
+VARIABLE MID   // the middle's pattern: 28, or 30 for the eye shut
+: E-ROW ( a n y -- )   // 8 characters and their mirror image
+    -ROT 0 DO                                            ( y a )
+      2DUP I + C@ SWAP  I SWAP MID @ B-DOT
+      2DUP I + C@ SWAP  15 I - SWAP MID @ B-DOT
+    LOOP 2DROP ;
+: B-ROW ( a n y -- )   // 24 characters: 16 the side, 8 the middle
+    NIP SWAP                                             ( y a )
+    16 0 DO  2DUP I + C@ SWAP  I SWAP 26 B-DOT  LOOP
+    16 + 8 ROT E-ROW ;
+: DREAD ( -- )
+    S" ........OOO.......OOOO.." 0 B-ROW
+    S" ........OOO.......OOOO.." 1 B-ROW
+    S" ........DDD.......DDDD.." 2 B-ROW
+    S" ........DDD.......DDDD.." 3 B-ROW
+    S" .......SDDDSSDSSSSDDDDSS" 4 B-ROW
+    S" ......SDSSSSSDSSSSSDSSSS" 5 B-ROW
+    S" ......SDDDDDDDDDDDDDDDDD" 6 B-ROW
+    S" .....SSDSSSSSDSSSSSDSSSS" 7 B-ROW
+    S" .....SSDSSSSSDSSSSSDSRRR" 8 B-ROW
+    S" ....SYSYSYSYSDSSSSSRRYYY" 9 B-ROW
+    S" ....SSSDSSSSSDSSSSRRYYWW" 10 B-ROW
+    S" ...SSSSDSSSSSDSSSRRYYWWW" 11 B-ROW
+    S" ....SSSDSSSSSDSSSRRYYWWW" 12 B-ROW
+    S" ....SYSYSYSYSDSSSSRRYYWW" 13 B-ROW
+    S" .....SSSDSSSSDSSSSSRRYYY" 14 B-ROW
+    S" .....SSSDSSSSDSSSSSDSRRR" 15 B-ROW
+    S" ......SSDSSSSDSSSSSDSSSS" 16 B-ROW
+    S" ......SSDDDDDDDDDDDDDDDD" 17 B-ROW
+    S" ......SSDSSSSDSSSSSSSSSS" 18 B-ROW
+    S" ......SSDSSSSDSSDDDDDDDD" 19 B-ROW
+    S" ......SSD.....DDDSSSSSSS" 20 B-ROW
+    S" ......SSD.....DDD.DDDDDD" 21 B-ROW
+    S" ......SSD.....DDD..SSSSS" 22 B-ROW
+    S" ......SSD.....DDD...DDDD" 23 B-ROW
+    S" .......SD.....DDD......." 24 B-ROW
+    S" .......SD.....DDD......." 25 B-ROW
+    S" .......SD.....RRR......." 26 B-ROW
+    S" .......SD.....RRR......." 27 B-ROW
+    S" .......RR..............." 28 B-ROW
+    S" .......RR..............." 29 B-ROW
+    S" .......RR..............." 30 B-ROW
+    S" ........................" 31 B-ROW ;
+: EYE-SHUT ( -- )
+    S" SSSDSSSD" 8 E-ROW  S" SSSSDSSD" 9 E-ROW
+    S" SSSSDSSD" 10 E-ROW  S" SDSSDSSD" 11 E-ROW
+    S" SDSSDSSD" 12 E-ROW  S" SSSSDSSD" 13 E-ROW
+    S" SSSSDSSD" 14 E-ROW  S" SSSDSSSD" 15 E-ROW ;
+@shadow
+The Dreadnought is 6 sprites, 3 across and 2 down, twice as big:
+  26 27  its left side, top and bottom (the right side: S-HFLIP)
+  28 29  its middle, top and bottom, the eye open
+  30     the middle's top with the eye shut
+
+B-DOT    ( ch x y p -- ) a pixel (. transparent) of pattern p, or of
+         p + 1 for the lines 16 .. 31
+MID E-ROW  ( a n y -- ) 8 characters and their mirror image: line y of
+         the middle
+B-ROW    ( a n y -- ) line y: the left side and the middle
+DREAD   the whole picture;  EYE-SHUT the lines 8 .. 15 of the middle
+         again, for pattern 30 (PATTERNS draws the rest of it first)
+
+@block title="Rim Patrol: space" type=part
+// the patterns, the moons, the planet, the stars
+: PATTERNS ( -- )
+    NEW SHIP 0 TO-P
+    NEW SCOUT-A 1 TO-P   NEW SCOUT-B 2 TO-P
+    NEW DART-A 3 TO-P    NEW DART-B 4 TO-P
+    NEW MINE 5 TO-P
+    NEW RAIDER-A 6 TO-P     NEW RAIDER-B 7 TO-P
+    NEW SENTINEL 8 TO-P     NEW ROCK 9 TO-P
+    NEW BOLT 10 TO-P     NEW SPIT 11 TO-P   NEW MOTE 12 TO-P
+    NEW WAGON 13 TO-P   NEW ENGINE 14 TO-P
+    NEW GHOST 15 TO-P     NEW GHOST-LIT 20 TO-P
+    NEW LANCER-A 21 TO-P    NEW LANCER-B 22 TO-P
+    30 MID ! DREAD  EYE-SHUT  28 MID ! DREAD
+    4 0 DO I RING LOOP ;
+
+: DISC ( x y r colour -- )   // a filled circle
+    RP !  RR !
+    RR @ 1+ RR @ NEGATE DO                               ( x y )
+      0 BEGIN DUP DUP * I DUP * + RR @ DUP * <= WHILE 1+ REPEAT 1-
+      DUP 0< IF DROP ELSE                                ( x y w )
+        2 PICK OVER -  3 PICK ROT +  2 PICK I +  RP @ P-HLINE
+      THEN
+    LOOP 2DROP ;
+: MOON ( x y r -- )   // lit from the left
+    2 PICK 2 PICK 2 PICK $42 DISC
+    2 PICK 3 - 2 PICK 2 - 2 PICK 4 - $62 DISC
+    2 PICK 8 - 2 PICK 5 - 2 PICK 12 - $82 DISC  2DROP DROP ;
+: PLANET ( -- )   // the limb of the blue planet below
+    448 0 DO
+      I 224 - DUP * 2600 / 456 +                         ( y )
+      I OVER 479 $4C P-VLINE  I OVER DUP 4 + $7C P-VLINE
+      I SWAP $D9 P!
+    LOOP ;
+CREATE SN-X 40 CELLS ALLOT  CREATE SN-Y 40 CELLS ALLOT
+CREATE SN-U 40 CELLS ALLOT   // what is under each star
+CREATE STAR-CS  $60 , $B0 , $F0 ,
+: STARS-ON ( -- )
+    40 0 DO
+      SN-X I ]P @ SN-Y I ]P @  2DUP P@ SN-U I ]P !
+      STAR-CS I 3 MOD ]P @ P!
+    LOOP ;
+: SPACE-DRAWN ( -- )   // the field drawn
+    0 0 448 480 0 G-RECT
+    110 0 DO 448 RND 450 RND $40 P! LOOP                 // far stars
+    90 110 46 MOON  365 250 17 MOON  PLANET
+    40 0 DO 448 RND SN-X I ]P !  450 RND SN-Y I ]P ! LOOP
+    STARS-ON ;
+: STARS ( -- )   // the near stars fall: all off, last first; all on
+    0 39 DO
+      SN-X I ]P @ SN-Y I ]P @ SN-U I ]P @ P!
+      I 3 MOD 1+ SN-Y I ]P +!
+      SN-Y I ]P @ 450 > IF 0 SN-Y I ]P !  448 RND SN-X I ]P ! THEN
+    -1 +LOOP STARS-ON ;
+@shadow
+PATTERNS ( -- ) all of them, at each start:
+  0      the ship             1 2   the scout
+  3 4    the interceptor      5     the mine
+  6 7    the raider           8     the sentinel
+  9      the rock             10    our bolt
+  11     spit                 12    a mote
+  13 14  the convoy's wagon, engine  15 20 the ghost, cloaked
+  16 .. 19  the ring of fire   21 22 the lancer
+  26 .. 31  the Dreadnought (31 is only the spare half of 30)
+
+DISC     ( x y r colour -- ) a filled circle, line by line
+MOON     ( x y r -- ) three discs, one in the other
+PLANET   the edge of the blue planet, its air a bright line
+SN-X SN-Y the 40 near stars;  SN-U the pixel each one covers: so they
+         pass over the moons;  STAR-CS their colours
+STARS-ON all of them drawn, what is under them kept
+SPACE-DRAWN  the field: far stars, two moons, the planet, near stars
+STARS    each frame: every near star off in the opposite order (two on
+         one pixel come out right), 1 .. 3 pixels down, then all on
+
+@block title="Rim Patrol: panel" type=part
+// the columns 56 .. 79: the title, the numbers, the gauges, the keys
+VARIABLE BOSS   VARIABLE BOSS-HP   VARIABLE BOSS-MAX
+: INK ( ink -- )  PANEL-P 0 PEN! ;
+: ROW-TXT ( a n row ink -- )  INK PANEL-X 1+ SWAP AT TXT ;
+: SHOW-N ( n row -- )  PANEL-X 1+ SWAP AT  $F0 INK  NUM 21 RJ ;
+: SHOW-SCORE ( -- )   SCORE @ 10 SHOW-N ;
+: SHOW-BEST ( -- )    BEST @ 13 SHOW-N ;
+: SHOW-SECTOR ( -- )   SECTOR-N @ 16 SHOW-N ;
+: SHOW-SHIPS ( -- )    SHIPS @ 19 SHOW-N ;
+: SHOW-STREAK ( -- )  STREAK @ 22 SHOW-N ;
+: SHOW-DRAG ( -- )
+    DRAG-T @ IF S" drag field on " $D9 ELSE
+      DRAG @ IF S" DRAG ready     " $A7
+      ELSE S" drag used      " $70 THEN
+    THEN 33 SWAP ROW-TXT ;
+: GAUGE ( n row ink -- )   // n of 21 cells filled
+    -ROT  PANEL-X 1+ SWAP AT                             ( ink n )
+    21 0 DO
+      DUP I > IF OVER ELSE $3C THEN  $F0 SWAP 0 PEN!  BL CH
+    LOOP 2DROP ;
+: SHOW-FUEL ( -- )
+    FUEL @ 21 * FUEL-MAX 1- + FUEL-MAX /  26
+    FUEL @ 250 < IF $A1 ELSE $A9 THEN GAUGE ;
+: SHOW-HEAT ( -- )
+    HEAT @ 21 * HEAT-MAX /  30
+    BLOCKED @ IF $A1 ELSE $A3 THEN GAUGE ;
+: SHOW-BOSS ( -- )
+    BOSS @ IF
+      S" DREADNOUGHT" 35 $A1 ROW-TXT
+      BOSS-HP @ 21 * BOSS-MAX @ 1- + BOSS-MAX @ /  36 $AE GAUGE
+    ELSE 37 35 DO PANEL-X 1+ I AT $F0 INK 21 BLANKS LOOP THEN ;
+: ADD-SCORE ( n -- )
+    SCORE +!  SHOW-SCORE
+    SCORE @ BEST @ > IF SCORE @ BEST ! SHOW-BEST THEN
+    SCORE @ EXTRA @ < 0= IF
+      1 SHIPS +!  10000 EXTRA +!  SHOW-SHIPS  1500 300 SND
+    THEN ;
+@shadow
+INK ROW-TXT  the panel's colours; ( a n row ink -- ) a line of it, from
+         column 57: 22 characters at most
+SHOW-N   ( n row -- ) a number, right-justified up to column 77
+SHOW-SCORE .. SHOW-STREAK  the numbers
+SHOW-DRAG the drag field: ready, running, used
+GAUGE    ( n row ink -- ) a bar of 21 cells, n of them in ink (blanks:
+         their paper shows)
+SHOW-FUEL SHOW-HEAT  the two gauges; the fuel red under a quarter
+         (rounded up: a cell stays until it is all gone), the heat
+         red while the gun is blocked
+BOSS     0 no Dreadnought, 1 it is there, 2 it bursts;  BOSS-HP BOSS-MAX
+         its strength now and at first;  SHOW-BOSS its gauge, or blank
+ADD-SCORE ( n -- ) points, the best, a new ship at EXTRA
+
+@block title="Rim Patrol: panel 2" type=part
+// the panel drawn
+: PANEL ( -- )
+    60 0 DO PANEL-X I AT  $F0 INK  24 BLANKS LOOP
+    $D9 PANEL-P SF PEN!  65 1 AT S" RIM" BIG-TXT
+    62 4 AT S" PATROL" BIG-TXT
+    S" SCORE" 9 $A9 ROW-TXT       S" BEST" 12 $A9 ROW-TXT
+    S" SECTOR" 15 $A9 ROW-TXT      S" SHIPS LEFT" 18 $A9 ROW-TXT
+    S" STREAK x" 21 $A9 ROW-TXT   S" FUEL" 25 $A9 ROW-TXT
+    S" GUN HEAT" 29 $A9 ROW-TXT
+    S" scout  20   intcp 30" 38 $E7 ROW-TXT
+    S" mine   40   raider50" 39 $E7 ROW-TXT
+    S" sentry 70   convoy35" 40 $E7 ROW-TXT
+    S" lancer 60   ghost 80" 41 $E7 ROW-TXT
+    S" rock   10" 42 $E7 ROW-TXT
+    S" Refuel in the beam" 44 $D9 ROW-TXT
+    S" KEYS" 46 $F4 ROW-TXT
+    S" LEFT RIGHT A D  move" 48 $F0 ROW-TXT
+    S" SPACE UP W      fire" 49 $F0 ROW-TXT
+    S" E DOWN    drag field" 50 $F0 ROW-TXT
+    S" MOUSE move,fire,drag" 51 $F0 ROW-TXT
+    S" P pause      M sound" 52 $F0 ROW-TXT
+    S" ESC quit" 53 $F0 ROW-TXT
+    SHOW-SCORE SHOW-BEST SHOW-SECTOR SHOW-SHIPS SHOW-STREAK
+    SHOW-DRAG SHOW-FUEL SHOW-HEAT SHOW-BOSS ;
+@shadow
+PANEL    all of it: the paper, RIM PATROL, the labels, the points, the
+         keys, the numbers
+
+@block title="Rim Patrol: enemies" type=part
+// 12 enemies: tables, and how each kind moves
+CREATE C-ST 12 CELLS ALLOT  CREATE C-T 12 CELLS ALLOT   // state, time
+CREATE C-K 12 CELLS ALLOT   CREATE C-HP 12 CELLS ALLOT  // kind, hits
+CREATE C-HX 12 CELLS ALLOT  CREATE C-Y 12 CELLS ALLOT   // home x; y
+CREATE C-V 12 CELLS ALLOT   CREATE C-P 12 CELLS ALLOT   // speed, phase
+CREATE C-PX 12 CELLS ALLOT  CREATE C-PY 12 CELLS ALLOT  // its middle
+VARIABLE CI   : ]C ( a -- a' )  CI @ CELLS + ;
+: CY@ ( -- y )  C-Y ]C @ 8 ARSHIFT ;
+: TOP ( -- )  -20 256 * C-Y ]C ! ;
+: FALL ( v -- )   // v/256 pixel down, faster with the sector
+    SECTOR-N @ 8 MIN 16 * +  C-Y ]C +! ;
+: PLACE ( x y -- )  C-PY ]C !  16 MAX 431 MIN C-PX ]C ! ;
+: SWING ( amp rate -- d )   // amp * sin (time * rate + phase)
+    C-T ]C @ * C-P ]C @ + SIN * 8 ARSHIFT ;
+: ACROSS ( -- f )   // C-V pixels sideways; true: turned at an edge
+    C-V ]C @ C-HX ]C +!
+    C-HX ]C @ 16 < IF 16 C-HX ]C !  C-V ]C @ ABS C-V ]C ! TRUE EXIT THEN
+    C-HX ]C @ 431 > IF
+      431 C-HX ]C !  C-V ]C @ ABS NEGATE C-V ]C !  TRUE EXIT
+    THEN FALSE ;
+: SCOUT-GO ( -- )  150 FALL  40 2 SWING C-HX ]C @ +  CY@ PLACE ;
+: DART-GO ( -- )
+    CY@ 40 < IF 1024 FALL ELSE
+      ACROSS IF 28 256 * C-Y ]C +! THEN
+    THEN  C-HX ]C @ CY@ PLACE ;
+: MINE-GO ( -- )  240 FALL  ACROSS DROP  C-HX ]C @ CY@ PLACE ;
+: RAIDER-GO ( -- )  130 FALL  195 1 SWING 224 +  CY@ PLACE ;
+: SENTRY-GO ( -- )
+    110 FALL  44 3 SWING C-HX ]C @ +
+    64 C-P ]C +!  36 3 SWING  -64 C-P ]C +!  CY@ +  PLACE ;
+: ROCK-GO ( -- )  C-P ]C @ 3 * 600 + FALL  C-HX ]C @ CY@ PLACE ;
+: TRAIN-GO ( -- )  200 FALL  190 1 SWING 224 +  CY@ PLACE ;
+: LANCER-GO ( -- )
+    C-T ]C @ 63 AND  DUP 1 = IF
+      SHIP-X @ C-HX ]C @ < IF -5 ELSE 5 THEN C-V ]C !
+    THEN
+    20 < IF ACROSS DROP 700 ELSE 40 THEN FALL
+    C-HX ]C @ CY@ PLACE ;
+: GHOST-GO ( -- )  170 FALL  70 1 SWING C-HX ]C @ +  CY@ PLACE ;
+: MOVE-IT ( -- )
+    C-K ]C @ CASE
+      0 OF SCOUT-GO ENDOF   1 OF DART-GO ENDOF   2 OF MINE-GO ENDOF
+      3 OF RAIDER-GO ENDOF     4 OF SENTRY-GO ENDOF  5 OF ROCK-GO ENDOF
+      6 OF TRAIN-GO ENDOF     7 OF LANCER-GO ENDOF  8 OF GHOST-GO ENDOF
+    ENDCASE ;
+@shadow
+An enemy's state C-ST: 0 gone, 1 there, 2 a ring of fire, 3 waiting
+(C-T frames to go). CI ]C the enemy at hand, its cell of a table.
+C-HX     its home, x in pixels;  C-Y the height in 1/256 pixel
+C-V      pixels a frame sideways;  C-P the phase of its swing, 256
+         a turn
+C-PX C-PY  where its middle is now: what is drawn and what is hit
+FALL     ( v -- ) down v/256 pixel and 16/256 more a sector (to 8)
+PLACE    ( x y -- ) C-PX (kept in the field) and C-PY
+SWING    ( amp rate -- d ) the swing at its time C-T
+ACROSS   ( -- f ) sideways; at the edges 16 and 431 it turns round
+
+SCOUT-GO 40 pixels to each side while it sinks
+DART-GO  in from the top at an edge, then across, 28 pixels down at each
+         turn
+MINE-GO slantwise, off the edges;  RAIDER-GO 195 pixels to each side
+SENTRY-GO  a ring round its home: the height a quarter turn ahead
+ROCK-GO   straight down, each at its own speed
+MOVE-IT   a frame, by its kind C-K
+
+TRAIN-GO   the segments follow each other on one winding line
+LANCER-GO 64 frames: 20 a jet to the ship's side and down, then rest
+GHOST-GO 70 pixels to each side
+
+@block title="Rim Patrol: formations" type=part
+// where the enemies of a new wave start
+: SET-SCOUT ( i -- )
+    DUP 6 MOD 66 * 58 + C-HX ]C !  DUP 40 * C-P ]C !
+    DUP 6 / 110 * SWAP 6 MOD 12 * + C-T ]C ! ;
+: SET-DART ( i -- )
+    DUP 1 AND IF 431 -3 ELSE 16 3 THEN
+    SECTOR-N @ 4 MIN 2/ OVER 0< IF NEGATE THEN +  C-V ]C !  C-HX ]C !
+    16 * C-T ]C ! ;
+: SET-MINE ( i -- )
+    390 RND 30 + C-HX ]C !  DUP 1 AND 2* 1- 2 RND 1+ * C-V ]C !
+    26 * C-T ]C ! ;
+: SET-RAIDER ( i -- )  DUP 85 * C-P ]C !  30 * C-T ]C ! ;
+: SET-SENTRY ( i -- )
+    DUP 4 / 134 * 90 + C-HX ]C !  DUP 3 AND 64 * C-P ]C !
+    4 / 110 * C-T ]C !  2 C-HP ]C ! ;
+: SET-ROCK ( i -- )
+    8 * 40 RND + C-T ]C !  400 RND 24 + C-HX ]C !  100 RND C-P ]C ! ;
+: SET-TRAIN ( i -- )  6 * C-T ]C ! ;
+: SET-LANCER ( i -- )
+    DUP 5 * 12 MOD 33 * 42 + C-HX ]C !  35 * C-T ]C ! ;
+: SET-GHOST ( i -- )
+    240 RND 104 + C-HX ]C !  DUP 70 * C-P ]C !  30 * C-T ]C ! ;
+@shadow
+SET-SCOUT .. SET-GHOST  ( i -- ) enemy i of a new wave: home, speed,
+      phase, the frames it waits: two rows of 6 scouts, darts from
+         both sides in turn, sentinels in three rings of 4 (2 hits)
+
+@block title="Rim Patrol: waves" type=part
+// a wave, the rockfall, a frame of all enemies, their spit
+: C-NEW ( i kind -- )   // enemy i = CI waits at the top
+    C-K ]C !  1 C-HP ]C !  0 C-V ]C !  0 C-P ]C !  TOP  3 C-ST ]C !
+    C-K ]C @ CASE
+      0 OF SET-SCOUT ENDOF  1 OF SET-DART ENDOF   2 OF SET-MINE ENDOF
+      3 OF SET-RAIDER ENDOF 4 OF SET-SENTRY ENDOF  5 OF SET-ROCK ENDOF
+      6 OF SET-TRAIN ENDOF  7 OF SET-LANCER ENDOF 8 OF SET-GHOST ENDOF
+    ENDCASE ;
+CREATE MENU  0 , 1 , 7 , 6 , 4 , 3 , 2 , 8 ,
+: MENU@ ( n -- kind )   // the kind n waves after the present one
+    SECTOR-N @ 1- 5 * + WAVE @ + 7 AND MENU SWAP ]P @ ;
+: SPAWN ( -- )   // the 12 of wave WAVE
+    WAVE @ 6 = IF EXIT THEN
+    WAVE @ 5 = IF 20 SECTOR-N @ 4 * + 60 MIN ROCKS ! THEN
+    12 0 DO I CI !  I
+      WAVE @ 5 = IF 5 ELSE SECTOR-N @ 2 > I 1 AND AND MENU@ THEN
+    C-NEW LOOP ;
+: GONE ( -- )   // CI is no more; a rock: the next one
+    0 C-ST ]C !
+    C-K ]C @ 5 =  ROCKS @ 0> AND IF -1 ROCKS +!  0 5 C-NEW THEN ;
+: PAST ( -- )   // below the field: a rock is gone, the rest come back
+    C-K ]C @ 5 = IF GONE ELSE TOP THEN ;
+: C-STEP ( -- )
+    C-ST ]C @ CASE
+      1 OF 1 C-T ]C +!  MOVE-IT  CY@ 490 > IF PAST THEN ENDOF
+      2 OF 1 C-T ]C +!  C-T ]C @ 19 > IF GONE THEN ENDOF
+      3 OF -1 C-T ]C +!  C-T ]C @ 1 < IF
+             0 C-T ]C !  1 C-ST ]C !  MOVE-IT THEN ENDOF
+    ENDCASE ;
+: ENEMIES ( -- )  12 0 DO I CI ! C-STEP LOOP ;
+: LEFT ( -- n )  0 12 0 DO C-ST I ]P @ 0<> IF 1+ THEN LOOP ;
+@shadow
+C-NEW    ( i kind -- ) enemy CI made anew: it waits above the field
+MENU MENU@ the order the kinds come in, 5 a sector, 8 in all
+SPAWN    a wave: 12 of its kind (from sector 3 every other one of the
+         next kind); wave 5 the rocks, ROCKS how many fall after the
+         first 12 (24, 4 more each sector); wave 6 the Dreadnought: none
+GONE     no more; a rock is followed by the next while ROCKS are left
+PAST     below the field: rocks are gone, the others start at the top
+C-STEP   a frame of enemy CI: there, fire (20 frames), waiting
+ENEMIES LEFT  a frame of all;  ( -- n ) how many are not gone
+
+@block title="Rim Patrol: their fire" type=part
+// 8 spits
+CREATE S-X 8 CELLS ALLOT   CREATE S-Y 8 CELLS ALLOT     // 1/256 pixel
+CREATE S-VX 8 CELLS ALLOT  CREATE S-VY 8 CELLS ALLOT    // vy 0: none
+VARIABLE SPIT-T
+: SPITS-NONE ( -- )  8 0 DO 0 S-VY I ]P ! LOOP ;
+: FREE-SPIT ( -- i | -1 )
+    8 0 DO S-VY I ]P @ 0= IF I UNLOOP EXIT THEN LOOP -1 ;
+: SPIT-FROM ( vx vy x y -- )
+    FREE-SPIT DUP 0< IF DROP 2DROP 2DROP EXIT THEN  >R
+    8 LSHIFT S-Y R@ ]P !  8 LSHIFT S-X R@ ]P !
+    S-VY R@ ]P !  S-VX R> ]P ! ;
+: SPIT-AT ( vx vy -- )  C-PX ]C @ C-PY ]C @ SPIT-FROM ;   // from CI
+: SPITS ( -- )   // they fly; out of the field: gone
+    8 0 DO S-VY I ]P @ IF
+      S-VX I ]P @ S-X I ]P +!  S-VY I ]P @ S-Y I ]P +!
+      S-Y I ]P @ 8 ARSHIFT 455 >  S-X I ]P @ 8 ARSHIFT 16 431 WITHIN 0=
+      OR IF 0 S-VY I ]P ! THEN
+    THEN LOOP ;
+: SPITTER ( -- )   // now and then one of them spits at the ship
+    WAVE @ 4 > IF EXIT THEN
+    -1 SPIT-T +!  SPIT-T @ 0> IF EXIT THEN
+    12 RND CI !
+    C-ST ]C @ 1 =  C-PY ]C @ 10 300 WITHIN AND IF
+      70 SECTOR-N @ 6 * - 20 MAX  30 RND + SPIT-T !
+      SHIP-X @ C-PX ]C @ - 2* -300 MAX 300 MIN
+      SECTOR-N @ 8 MIN 32 * 600 +  SPIT-AT
+    THEN ;
+@shadow
+S-X S-Y S-VX S-VY  the 8 spits, 1/256 pixel; S-VY 0: not used
+FREE-SPIT ( -- i | -1 );  SPIT-FROM ( vx vy x y -- ) one from x y
+SPIT-AT  ( vx vy -- ) one from enemy CI
+SPITS    a frame of them
+SPITTER  every 70 - 6 x the sector frames (20 at least) and 0 .. 29 more
+         an enemy between the lines 10 and 299 spits, slanted towards
+         the ship; tried each frame until the one picked can
+
+@block title="Rim Patrol: the ship" type=part
+// the ship's gun and fuel, the beam, the drag field, the hits
+CREATE B-X 3 CELLS ALLOT  CREATE B-Y 3 CELLS ALLOT   // y -1: none
+VARIABLE BEAM-X   VARIABLE BEAM-T   VARIABLE MX-WAS
+: BOLTS-NONE ( -- )  3 0 DO -1 B-Y I ]P ! LOOP ;
+: FREE-BOLT ( -- i | -1 )
+    3 0 DO B-Y I ]P @ 0< IF I UNLOOP EXIT THEN LOOP -1 ;
+: FIRE ( -- )
+    BLOCKED @ GUN-T @ 0> OR IF EXIT THEN
+    FREE-BOLT DUP 0< IF DROP EXIT THEN
+    SHIP-X @ B-X 2 PICK ]P !  SHIP-Y 18 - B-Y ROT ]P !
+    9 GUN-T !  9 HEAT +!  1400 20 SND
+    HEAT @ HEAT-MAX < 0= IF
+      HEAT-MAX HEAT !  TRUE BLOCKED !  160 400 SND
+    THEN ;
+: GUN ( -- )   // it cools down
+    GUN-T @ 0> IF -1 GUN-T +! THEN
+    TICK @ 1 AND IF HEAT @ 1- 0 MAX HEAT ! THEN
+    BLOCKED @ HEAT @ 26 < AND IF FALSE BLOCKED ! THEN ;
+: DRAG-NOW ( -- )
+    DRAG @ 0= DRAG-T @ OR IF EXIT THEN
+    FALSE DRAG !  240 DRAG-T !  SHOW-DRAG  330 500 SND ;
+: KEYS ( -- )
+    $50 HELD? $04 HELD? OR IF -4 SHIP-X +! THEN
+    $4F HELD? $07 HELD? OR IF 4 SHIP-X +! THEN
+    MOUSE-X @ DUP MX-WAS @ <> IF DUP SHIP-X ! THEN DROP   // it moved
+    SHIP-X @ 16 MAX 431 MIN  DUP SHIP-X !  DUP MOUSE-X !  MX-WAS !
+    $2C HELD? $52 HELD? OR $1A HELD? OR
+    0 MOUSE-BUTTON? OR  0 MOUSE-CLICK? OR IF FIRE THEN
+    $08 HELD? $51 HELD? OR E-WAS EDGE?  1 MOUSE-CLICK? OR
+    IF DRAG-NOW THEN ;
+: BEAM ( -- )   // > 0: it motes; < 0: a pause
+    BEAM-T @ 0> IF
+      -1 BEAM-T +!  BEAM-T @ 0= IF 200 RND 260 + NEGATE BEAM-T ! THEN
+      ALIVE @ SHIP-X @ BEAM-X @ 24 NEAR? AND IF
+        FUEL @ 5 + FUEL-MAX MIN FUEL !
+        TICK @ 7 AND 0= IF 500 FUEL @ + 20 SND THEN
+      THEN
+    ELSE
+      1 BEAM-T +!
+      BEAM-T @ 0= IF 380 RND 34 + BEAM-X !  180 BEAM-T ! THEN
+    THEN ;
+CREATE PTS  20 , 30 , 40 , 50 , 70 , 10 , 35 , 60 , 80 ,
+: BURST ( -- )   // enemy CI hit
+    C-HP ]C @ 1 > IF -1 C-HP ]C +!  700 40 SND EXIT THEN
+    C-K ]C @ 2 = IF 3 0 DO I 1- 300 * 700 SPIT-AT LOOP THEN
+    PTS C-K ]C @ ]P @ STREAK @ * ADD-SCORE
+    2 C-ST ]C !  0 C-T ]C !  260 60 SND ;
+: TARGET ( x y -- i | -1 )   // the enemy at x y
+    12 0 DO
+      C-ST I ]P @ 1 = IF
+        OVER C-PX I ]P @ 15 NEAR?  OVER C-PY I ]P @ 15 NEAR? AND IF
+          2DROP I UNLOOP EXIT
+        THEN
+      THEN
+    LOOP 2DROP -1 ;
+@shadow
+B-X B-Y  our three bolts (B-Y -1: none)
+FIRE     a bolt, if the gun is not blocked, 9 frames after the last one,
+         and one is free; + 9 heat, at HEAT-MAX the gun is blocked
+GUN      each frame: the heat falls by one every other frame; under
+         26 a gun that was blocked fires again
+DRAG-NOW  the drag field, once a sector: 240 frames
+KEYS     the ship 4 pixels a frame, or to the mouse's x when that
+         moved (MX-WAS: MOUSE-X as left here); fire while held;
+         the drag field
+BEAM     BEAM-T > 0: the beam at BEAM-X motes, 180 frames; within 24
+         pixels of it 5 fuel a frame. < 0: a pause of 260 .. 459 frames,
+         then a beam somewhere else
+PTS      the points of each kind
+BURST    enemy CI hit: a hit less, or the points times the streak and
+         a ring of fire; an mine throws three splinters
+TARGET   ( x y -- i | -1 ) the first enemy within 15 pixels each way
+
+@block title="Rim Patrol: the Dreadnought 2" type=part
+// how the Dreadnought moves, spits and is hit
+VARIABLE BOSS-X   VARIABLE BOSS-Y   VARIABLE BOSS-T
+: BOSS-NEW ( -- )
+    1 BOSS !  0 BOSS-T !  224 BOSS-X !  -60 BOSS-Y !
+    SECTOR-N @ 5 * 20 + 50 MIN DUP BOSS-HP ! BOSS-MAX !  SHOW-BOSS ;
+: OPEN? ( -- f )  BOSS-T @ 240 MOD 89 > ;   // its eye
+: ANGRY? ( -- f )  BOSS-HP @ 2* BOSS-MAX @ < ;
+: BOSS-GO ( -- )
+    BOSS-T @ 3 * 4 / SIN 140 * 8 ARSHIFT 224 + BOSS-X !
+    BOSS-T @ 511 AND  DUP 384 < IF
+      DROP  BOSS-Y @ 2 + 90 MIN
+    ELSE 384 - SIN 295 * 8 ARSHIFT 90 + THEN BOSS-Y ! ;
+: FAN ( n -- )   // 2 n + 1 spits towards the ship
+    DUP 1+ SWAP NEGATE DO
+      SHIP-X @ BOSS-X @ - 2* -300 MAX 300 MIN  I 190 * +
+      SECTOR-N @ 8 MIN 32 * 600 +  BOSS-X @ BOSS-Y @ 26 + SPIT-FROM
+    LOOP ;
+: YOUNG ( -- )   // a scout comes in, if there are less than 4
+    4 0 DO C-ST I ]P @ 0= IF
+      I CI !  I 0 C-NEW  1 C-T ]C !  UNLOOP EXIT
+    THEN LOOP ;
+: BOSS-STEP ( -- )
+    BOSS @ 0= IF EXIT THEN  1 BOSS-T +!
+    BOSS @ 2 = IF
+      BOSS-T @ 15 AND 0= IF 80 BOSS-T @ 2* + 200 SND THEN
+      BOSS-T @ 95 > IF 0 BOSS ! SHOW-BOSS THEN EXIT
+    THEN
+    BOSS-GO
+    BOSS-T @ 240 MOD  DUP 105 = OVER 155 = OR SWAP 205 = OR
+    BOSS-Y @ 300 < AND IF ANGRY? IF 2 ELSE 1 THEN FAN  200 60 SND THEN
+    BOSS-T @ 150 MOD 0= IF YOUNG THEN ;
+: BOSS-DIES ( -- )
+    2 BOSS !  0 BOSS-T !  SPITS-NONE  SECTOR-N @ 500 * ADD-SCORE
+    12 0 DO C-ST I ]P @ IF 2 C-ST I ]P !  0 C-T I ]P ! THEN LOOP ;
+: BOSS-AT? ( x y dx dy -- f )   // x y so near its middle
+    BOSS @ 1 <> IF 2DROP 2DROP FALSE EXIT THEN
+    ROT BOSS-Y @ ROT NEAR? >R  BOSS-X @ SWAP NEAR? R> AND ;
+: BOSS-HIT ( -- )   // a bolt on it
+    OPEN? IF
+      -1 BOSS-HP +!  5 STREAK @ * ADD-SCORE  600 30 SND
+      BOSS-HP @ 1 < IF BOSS-DIES THEN
+    ELSE 2400 15 SND THEN ;
+@shadow
+BOSS-X BOSS-Y its middle, BOSS-T its frames
+BOSS-NEW it comes in from the top; its strength 25 hits, 5 more each
+         sector, 50 at most
+OPEN?    ( -- f ) of 240 frames the eye is shut for the first 90
+ANGRY?   ( -- f ) less than half its strength left
+BOSS-GO  140 pixels to each side, and of 512 frames the last 128 a lunge
+         down to the ship's height and back
+FAN      ( n -- ) 3 or 5 spits side by side, aimed
+YOUNG    the first of the slots 0 .. 3 that is free gets a scout
+BOSS-STEP  a frame: the way, a fan three times while the eye is open
+         (not from low down), a scout every 150 frames; bursting (2) for
+         95 frames
+BOSS-DIES  500 points for each sector; its scouts burst too
+BOSS-AT? ( x y dx dy -- f ) x y within dx across, dy up or down
+BOSS-HIT 5 points times the streak if the eye is open; else the bolt
+         rings on its sentinel, and the streak stays as it is
+
+@block title="Rim Patrol: hits, sprites" type=part
+// bolts, the ship lost, the sprites of a frame
+: STREAK! ( n -- )  8 MIN DUP STREAK @ <> IF
+      STREAK ! SHOW-STREAK ELSE DROP THEN ;
+: BOLT-STEP ( i -- )
+    >R  -11 B-Y R@ ]P +!
+    B-Y R@ ]P @ 0< IF -1 B-Y R> ]P !  1 STREAK! EXIT THEN
+    B-X R@ ]P @ B-Y R@ ]P @ 42 26 BOSS-AT? IF
+      -1 B-Y R> ]P !  BOSS-HIT EXIT THEN
+    B-X R@ ]P @ B-Y R@ ]P @ TARGET  DUP 0< IF DROP R> DROP EXIT THEN
+    CI !  -1 B-Y R> ]P !  BURST  STREAK @ 1+ STREAK! ;
+: BOLTS ( -- )  3 0 DO B-Y I ]P @ 0< 0= IF I BOLT-STEP THEN LOOP ;
+: LOSE ( a n -- )   // the ship is lost: why
+    FALSE ALIVE !  2 STAGE !  0 WAIT-T !  SPITS-NONE  1 STREAK!
+    24 $F4 SAY  90 700 SND ;
+: SPAT? ( -- f )   // a spit on the ship
+    8 0 DO S-VY I ]P @ IF
+      S-X I ]P @ 8 ARSHIFT SHIP-X @ 12 NEAR?
+      S-Y I ]P @ 8 ARSHIFT SHIP-Y 13 NEAR? AND IF
+        TRUE UNLOOP EXIT THEN
+    THEN LOOP FALSE ;
+: DANGER ( -- )
+    SPAT? IF S" SHIP DESTROYED" LOSE EXIT THEN
+    SHIP-X @ SHIP-Y TARGET DUP 0< 0= IF
+      CI !  1 C-HP ]C !  BURST  S" RAMMED" LOSE EXIT
+    THEN DROP
+    SHIP-X @ SHIP-Y 52 42 BOSS-AT? IF S" CRUSHED" LOSE EXIT THEN
+    FUEL @ 1 < IF S" OUT OF FUEL" LOSE THEN ;
+: BURN ( -- )   // the fuel runs out
+    TICK @ 1 AND IF -1 FUEL +! THEN
+    FUEL @ 250 < TICK @ 31 AND 0= AND IF 880 40 SND THEN ;
+@shadow
+STREAK!  ( n -- ) the streak, 8 at most, shown when it changes
+BOLT-STEP ( i -- ) 11 pixels up; off the top: a miss, the streak is 1;
+         on an enemy: a hit, the streak one more
+LOSE     ( a n -- ) the ship is lost, the message says why; stage 2
+SPAT?    ( -- f ) a spit within 12 pixels across and 13 up or down
+DANGER   what ends a ship: a spit, an enemy on it, no fuel
+BURN  an fuel every other frame; under a quarter it beeps
+
+@block title="Rim Patrol: sprites" type=part
+// the sprites of a frame
+: LOOK ( p x y n -- )   // sprite n: pattern p, its middle at x y
+    >R 16 - SWAP 16 - SWAP R@ SPRITE-XY
+    S-ON OR S-X2 OR S-Y2 OR R> SPRITE-LOOK! ;
+CREATE KPAT  1 , 3 , 5 , 6 , 8 , 9 , 13 , 21 , 15 ,
+CREATE KTWO  1 , 1 , 0 , 1 , 0 , 0 , 0 , 0 , 0 ,
+: C-PATTERN ( -- p )
+    C-ST ]C @ 2 = IF C-T ]C @ 5 / 16 + EXIT THEN
+    C-K ]C @ 6 = CI @ 0= AND IF 14 EXIT THEN
+    C-K ]C @ 7 = IF C-T ]C @ 63 AND 20 < IF 22 ELSE 21 THEN EXIT THEN
+    C-K ]C @ 8 = C-T ]C @ 160 MOD 80 > AND IF 20 EXIT THEN
+    C-K ]C @ DUP KPAT SWAP ]P @  SWAP KTWO SWAP ]P @
+    C-T ]C @ 3 RSHIFT 1 AND * +
+    C-V ]C @ 0< IF S-HFLIP OR THEN
+    C-K ]C @ 5 = C-T ]C @ 16 AND AND IF S-VFLIP OR THEN ;
+: C-LOOK ( -- )   // sprite 13 + CI
+    C-ST ]C @ 1- 2 U< IF C-PATTERN C-PX ]C @ C-PY ]C @ CI @ 13 + LOOK
+    ELSE CI @ 13 + SPRITE-OFF THEN ;
+: MOTE-LOOK ( i -- )   // sprite 25 + i, over the beam
+    BEAM-T @ 1 < IF 25 + SPRITE-OFF EXIT THEN
+    >R  12
+    R@ 25 * 180 BEAM-T @ - 3 * + 150 MOD                    ( p up )
+    DUP 2* SIN 6 * 8 ARSHIFT BEAM-X @ +  450 ROT -  R> 25 + LOOK ;
+: BOSS-PART ( p dx dy n -- )
+    >R BOSS-Y @ + SWAP BOSS-X @ + SWAP
+    BOSS @ 2 = IF ROT DROP  BOSS-T @ R@ 5 * + 5 / 3 AND 16 + -ROT THEN
+    R> LOOK ;
+: BOSS-LOOK ( -- )   // sprites 19 .. 24
+    26 -32 -16 19 BOSS-PART   26 S-HFLIP OR 32 -16 20 BOSS-PART
+    27 -32 16 21 BOSS-PART    27 S-HFLIP OR 32 16 22 BOSS-PART
+    OPEN? IF 28 ELSE 30 THEN 0 -16 23 BOSS-PART
+    29 0 16 24 BOSS-PART ;
+: SPRITES ( -- )
+    ALIVE @ IF 0 SHIP-X @ SHIP-Y 1 LOOK ELSE
+      STAGE @ 2 = WAIT-T @ 40 < AND IF
+        WAIT-T @ 10 / 16 + SHIP-X @ SHIP-Y 1 LOOK
+      ELSE 1 SPRITE-OFF THEN THEN
+    3 0 DO B-Y I ]P @ 0< IF I 2 + SPRITE-OFF ELSE
+      10 B-X I ]P @ B-Y I ]P @ I 2 + LOOK THEN LOOP
+    8 0 DO S-VY I ]P @ 0= IF I 5 + SPRITE-OFF ELSE
+      11 S-X I ]P @ 8 ARSHIFT S-Y I ]P @ 8 ARSHIFT I 5 + LOOK THEN LOOP
+    12 0 DO I CI ! C-LOOK LOOP   BOSS @ IF BOSS-LOOK THEN
+    6 0 DO I MOTE-LOOK LOOP ;
+@shadow
+The convoy's engine, a lancer's charge and a cloaked ghost have
+patterns of their own.
+LOOK     ( p x y n -- ) sprite n twice as big, its middle at x y
+KPAT KTWO  each kind's pattern; 1: it has two, changing every 8 frames
+C-PATTERN  the pattern of CI: the fire, or by its kind; flipped when it
+         goes left; a rock tumbles
+C-LOOK   its sprite, 13 + CI (off when gone or waiting)
+MOTE-LOOK ( i -- ) one of the beam's 6 motes: 25 lines apart, 3
+         lines a frame up, over 150 lines
+SPRITES  1 the ship (lost: fire), 2 .. 4 the bolts, 5 .. 12 the spits,
+         13 .. 24 the enemies (the Dreadnought and its at most 4 scouts:
+         BOSS-PART BOSS-LOOK take 19 .. 24), 25 .. 30 the motes
+
+@block title="Rim Patrol: the game" type=part
+// the stages of the game, a game, the start: RIM-PATROL
+: GO-STAGE ( n -- )  STAGE !  0 WAIT-T ! ;
+: NEW-WAVE ( -- )
+    SPITS-NONE  90 SPIT-T !  SPAWN  UNSAY
+    M0 S" SECTOR " M+ SECTOR-N @ M#
+    WAVE @ 5 = IF S"  - ASTEROIDS" M+ THEN
+    WAVE @ 6 = IF S"  - DREADNOUGHT" M+  BOSS-NEW THEN
+    WAVE @ 5 < IF S"  - WAVE " M+ WAVE @ 1+ M# THEN
+    M$ 24 $F0 SAY  0 GO-STAGE ;
+: NEW-SECTOR ( -- )
+    1 SECTOR-N +!  SHOW-SECTOR  0 WAVE !  TRUE DRAG !
+    0 DRAG-T !  SHOW-DRAG
+    NEW-WAVE  UNSAY S" SECTOR" 20 $D9 BIG-MSG
+    M0 SECTOR-N @ M# M$ 24 $F0 SAY ;
+: WAVE-DONE ( -- )
+    1 WAVE +!  WAVE @ 7 < IF NEW-WAVE EXIT THEN
+    FUEL @ ADD-SCORE  FUEL-MAX FUEL !
+    S" FUEL LEFT: BONUS" 24 $A7 SAY  1000 400 SND  4 GO-STAGE ;
+: REFIT ( -- )   // a new ship; who is low goes back to the top
+    224 SHIP-X !  TRUE ALIVE !  FUEL-MAX FUEL !  0 HEAT !
+    FALSE BLOCKED !  BOLTS-NONE  90 SPIT-T !
+    12 0 DO I CI !
+      C-ST ]C @ 1 = C-PY ]C @ 250 > AND IF TOP MOVE-IT THEN LOOP ;
+: THEIR-MOVE ( -- )   // slowed to a quarter by the drag field
+    DRAG-T @ IF
+      -1 DRAG-T +!  DRAG-T @ 0= IF SHOW-DRAG THEN
+      TICK @ 3 AND IF EXIT THEN
+    THEN ENEMIES BOSS-STEP SPITS SPITTER ;
+: PLAY ( -- )
+    KEYS GUN BEAM BURN BOLTS THEIR-MOVE DANGER
+    STAGE @ 1 =  LEFT BOSS @ OR 0= AND IF WAVE-DONE THEN ;
+: STEP ( -- )
+    1 TICK +!  1 WAIT-T +!  STARS
+    STAGE @ CASE
+      0 OF KEYS GUN BEAM BOLTS  WAIT-T @ 80 > IF UNSAY 1 GO-STAGE THEN
+        ENDOF
+      1 OF PLAY ENDOF
+      2 OF ENEMIES BOLTS  WAIT-T @ 110 > IF  UNSAY
+             -1 SHIPS +!  SHOW-SHIPS  SHIPS @ 1 < IF
+               S" GAME OVER" 24 $A1 BIG-MSG  3 GO-STAGE
+             ELSE REFIT 1 GO-STAGE THEN THEN ENDOF
+      3 OF ENEMIES  WAIT-T @ 240 > IF TRUE GAME-OVER ! THEN ENDOF
+      4 OF KEYS GUN BOLTS  WAIT-T @ 110 > IF NEW-SECTOR THEN ENDOF
+    ENDCASE
+    TICK @ 3 AND 0= IF
+      SHOW-FUEL SHOW-HEAT  BOSS @ IF SHOW-BOSS THEN THEN ;
+: CONTROLS ( -- )   // ESC, P and M; the typed characters dropped
+    DRAIN  $29 HELD? IF TRUE QUIT? ! THEN
+    $13 P-WAS PRESSED? IF  PAUSED @ 0= DUP PAUSED !
+      IF S" PAUSED" 34 $F4 SAY ELSE 56 0 DO I 34 G-XY LOOP THEN THEN
+    $10 M-WAS PRESSED? IF MUTE @ 0= MUTE ! THEN ;
+: FRAME ( -- )   // the sprites first, in the vertical blank
+    FRAME-WAIT  PAUSED @ 0= IF SPRITES THEN
+    CONTROLS  PAUSED @ 0= IF STEP THEN ;
+@shadow
+GO-STAGE ( n -- ) the next stage, its time 0
+NEW-WAVE the enemies of WAVE wait above the field, its message
+NEW-SECTOR one deeper: wave 0, the drag field ready again
+WAVE-DONE the next wave; after the Dreadnought the fuel left is points,
+         the tank is full, then the next sector
+REFIT    a new ship in the middle; the enemies in the lower half
+         start again at the top
+THEIR-MOVE the enemies and their spit; in the drag field only every
+         4th frame
+PLAY     a frame of stage 1
+
+STEP     a frame, by STAGE:
+  0 a wave begins   its message, 80 frames; the ship moves and fires
+  1 playing
+  2 the ship lost 110 frames, then the next one, or
+  3 game over       4 seconds
+  4 a sector done    110 frames, then NEW-SECTOR
+CONTROLS ESC, P, M;  FRAME the sprites as the last step left them (the
+         table is copied 1.3 ms after the frame interrupt), then a step
+
+@block title="Rim Patrol: the start" type=part
+// a game, round and round
+: NEW-GAME ( -- )
+    FRAMES @ SEED !  0 SCORE !  3 SHIPS !  0 SECTOR-N !  10000 EXTRA !
+    1 STREAK !  FALSE GAME-OVER !  FALSE PAUSED !
+    SHOW-SCORE SHOW-SHIPS SHOW-STREAK SHOW-BOSS  REFIT  0 GUN-T !
+    -200 BEAM-T !  TRUE E-WAS !  NEW-SECTOR
+    MOUSE-X @ MX-WAS !  0 MOUSE-CLICK? DROP  1 MOUSE-CLICK? DROP ;
+: GAME ( -- )
+    NEW-GAME  BEGIN FRAME  GAME-OVER @ QUIT? @ OR UNTIL  SOUND-OFF ;
+: GO-KEY? ( -- f )  $2C HELD? $28 HELD? OR ;   // Space, Enter
+: ATTRACT ( -- f )   // true: a game; false: ESC
+    QUIT? @ IF FALSE EXIT THEN
+    S" PRESS SPACE OR CLICK" 32 $F4 SAY  TRUE GO-WAS !
+    0 MOUSE-CLICK? DROP
+    BEGIN FRAME-WAIT DRAIN  1 TICK +!  STARS
+      $29 HELD? IF FALSE EXIT THEN
+      GO-KEY? GO-WAS EDGE?  0 MOUSE-CLICK? OR IF TRUE EXIT THEN
+    AGAIN ;
+: NOBODY ( -- )
+    12 0 DO 0 C-ST I ]P ! LOOP  BOLTS-NONE SPITS-NONE
+    0 BEAM-T !  0 BOSS ! ;
+: SETUP ( -- )
+    SPRITES-OFF  MOUSE-ON MOUSE-HIDE  0 60 TEXT-WINDOW CLS GRAPHIC
+    FRAMES @ SEED !  GLYPHS PATTERNS  FALSE QUIT? !  FALSE PAUSED !
+    0 SCORE !  3 SHIPS !  1 SECTOR-N !  1 STREAK !  TRUE DRAG !
+    0 DRAG-T !
+    FUEL-MAX FUEL !  0 HEAT !  FALSE BLOCKED !  FALSE ALIVE !  0 TICK !
+    NOBODY  SPACE-DRAWN PANEL
+    S" RIM" 18 $D9 BIG-MSG  S" PATROL" 21 $D9 BIG-MSG ;
+: (RIM) ( -- )
+    SETUP  BEGIN ATTRACT WHILE UNSAY GAME NOBODY SPRITES REPEAT ;
+: END-GAME ( -- )
+    SPRITES-OFF MOUSE-OFF SOUND-OFF DRAIN
+    TEXT 0 60 TEXT-WINDOW CLS ;
+
+FORTH-WORDLIST SET-CURRENT      // RIM-PATROL into FORTH
+: RIM-PATROL ( -- )   // the game; ESC ends it, the screen text again
+    ['] (RIM) CATCH  END-GAME  THROW ;
+ONLY FORTH DEFINITIONS
+RIM-PATROL
+@shadow
+NEW-GAME  the score 0, 3 ships, sector 1, a new ship at 10000 points
+GAME      frames until the game is over (or ESC)
+ATTRACT   ( -- f ) the title over space, the stars falling; Space,
+          Enter or the left button start a game, ESC ends
+NOBODY    no enemies, bolts, spits, no beam
+SETUP     the screen: space, the panel, font 5, the patterns (other
+          programs use them too), the title; the mouse followed, its
+          pointer hidden
+END-GAME  no sprites, the mouse not followed, no sound, the screen text
+RIM-PATROL  in FORTH; whatever happens (an error too) the screen is
+          text after it. The block's last line starts it.

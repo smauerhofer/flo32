@@ -1387,8 +1387,7 @@ MENU M-MAIN
 END-MENU
 MENU M-AUX
 ' DO-TIME ITEM" TIME"  ' DO-CLEAR ITEM" CLEAR"  ' DO-SCAN ITEM" SCAN"
-END-MENU
-M-MAIN M-AUX ' MENU-KEYS ' WELCOME SCREEN S-MAIN
+END-MENU  M-MAIN M-AUX ' MENU-KEYS ' WELCOME SCREEN S-MAIN
     TEXT" FLO32 LCARS"  TEXT" READY"
 
 // starting and ending: the palette and the mouse as before; at the
@@ -1402,17 +1401,19 @@ VARIABLE G-MOUSE
     G-MOUSE @ ?DUP IF 3 = IF MOUSE-SHOW ELSE MOUSE-HIDE THEN
     ELSE MOUSE-OFF THEN
     PAL-RESTORE  TEXT  0 60 TEXT-WINDOW ;   // PAGE: blank, cursor top
-VARIABLE G-TOP
+VARIABLE G-TOP   VARIABLE G-AGAIN
 : MAIN ( -- )  G-TOP @ SCREEN-RUN ;
-: GUI-RUN ( scr -- )   // the GUI with screen scr at the top; then
-    GUI-CODE @ IF DROP EXIT THEN       // the app chosen; not while a
-    G-TOP !  LCARS-CODE GUI-CODE !     // GUI runs (this one or another)
-    FALSE G-QUIT !  0 G-RUN !  BASE @ >R DECIMAL
-    GUI-START  ['] MAIN CATCH  GUI-END
+: GUI-ONCE ( -- )   // the GUI, then the app chosen
+    LCARS-CODE GUI-CODE !  FALSE G-AGAIN !  FALSE G-QUIT !  0 G-RUN !
+    BASE @ >R DECIMAL  GUI-START  ['] MAIN CATCH  GUI-END
     0 GUI-CODE !  R> BASE !  THROW  G-RUN @ ?DUP IF LOAD THEN ;
+: GUI-RUN ( scr -- )   // with screen scr at the top; not while a GUI
+    GUI-CODE @ IF DROP EXIT THEN  G-TOP !         // runs (any)
+    BEGIN GUI-ONCE G-AGAIN @ 0= UNTIL ;
 
 FORTH-WORDLIST SET-CURRENT       // LCARS in FORTH: found anywhere
 : LCARS ( -- )  S-MAIN GUI-RUN ;
+: GUI-AGAIN ( -- )  TRUE G-AGAIN ! ;   // for an app
 ' LCARS GUI-XT !                 // the GUI loaded last: LCARS
 GUI DEFINITIONS
 : (START) ( -- )   // the GUI, at the end of the LOAD: this block's
@@ -1440,6 +1441,8 @@ GUI-RUN  ( scr -- ) the GUI with screen scr at the top, until it is
          program of its own: S-MINE GUI-RUN). An app chosen in BROWSE
          is LOADed after it (G-RUN). It does not start while a GUI runs
          (GUI-CODE not 0); while it runs GUI-CODE is LCARS-CODE (1)
+GUI-AGAIN ( -- ) in FORTH, for an app: said while it is LOADed, the GUI
+         comes back when the LOAD has ended (GUI-ONCE again)
 LCARS    ( -- ) in FORTH: starts the GUI (not while a GUI runs). The
          LOAD puts its xt into GUI-XT: GUI-XT @ EXECUTE starts LCARS
 (START)  ( -- ) the last word of the LOAD: the rest of this block

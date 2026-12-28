@@ -53,7 +53,9 @@ the root), the directories, then the files, each with its kind and length.
 Directories are PEACH, apps MINT, the other files LAVENDER. Up, Down, Page Up, Page
 Down, Home, End and a letter select; Enter or a click opens: `..` goes up (Backspace
 too), a directory goes in, an **app** (kind 2) is loaded: the GUI ends and the app's
-first block is `LOAD`ed. Another file gives a status message. Its menu: OPEN, UP,
+first block is `LOAD`ed. An app that says `GUI-AGAIN` while it is loaded gets LCARS
+back when it ends (Rim Patrol does: `[DEFINED] GUI-AGAIN [IF] GUI-AGAIN [THEN]` is its
+first line); after the others FORTH's prompt comes. Another file gives a status message. Its menu: OPEN, UP,
 ROOT, BACK. The current directory changes with it (`DIR`, `CD` see it). In the
 layouts with two panes the second one shows the selected entry: kind, format, first
 block, blocks, bytes; the status the number of entries.
