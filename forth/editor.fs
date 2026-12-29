@@ -1011,6 +1011,8 @@ $770C20 CONSTANT MOUSE-HOT
 $770C60 CONSTANT MOUSE-CLICKS
 // MOUSE-SEEN ( -- a ) three cells: MOUSE-CLICKS as MOUSE-CLICK? saw them last
 CREATE MOUSE-SEEN  0 , 0 , 0 ,
+// WHEEL-SEEN ( -- a ) Variable: MOUSE-WHEEL as far as MOUSE-WHEEL? has given it
+VARIABLE WHEEL-SEEN
 
 // (PROW) ( a n row p -- ) a row of pattern p from the string a n: # white ($F0), + black
 // ($0F), anything else left as it is
@@ -1053,7 +1055,8 @@ CREATE (ARROW)
 : MOUSE-ON ( -- )
     0 MOUSE-FLAGS !
     639 $770C28 !  479 $770C2C !            // how far MOUSE-X and MOUSE-Y go
-    320 MOUSE-X !  240 MOUSE-Y !  0 MOUSE-BUTTONS !  0 MOUSE-WHEEL !
+    320 MOUSE-X !  240 MOUSE-Y !  0 MOUSE-BUTTONS !
+    0 MOUSE-WHEEL !  0 WHEEL-SEEN !
     KBD-IO 12 + @ DROP  KBD-IO 16 + @ DROP  // what it did before: gone
     MOUSE-CLICKS MOUSE-SEEN 3 CELLS MOVE
     31 MOUSE-ARROW  31 0 0 MOUSE-POINTER ;
@@ -1078,6 +1081,12 @@ CREATE (ARROW)
 : MOUSE-CLICK? ( n -- f )
     0 MAX 2 MIN CELLS  DUP MOUSE-CLICKS + @  SWAP MOUSE-SEEN +   ( c a )
     2DUP @ <> >R ! R> ;
+// MOUSE-WHEEL? ( -- n ) the wheel, one of its clicks after the other: 1 up (away from
+// you), -1 down, 0 no more. The frame interrupt counts them, so none is lost
+: MOUSE-WHEEL? ( -- n )
+    MOUSE-WHEEL @ WHEEL-SEEN @ -  -1 MAX 1 MIN  DUP WHEEL-SEEN +! ;
+// WHEEL-SKIP ( -- ) the clicks of the wheel up to now forgotten
+: WHEEL-SKIP ( -- )  MOUSE-WHEEL @ WHEEL-SEEN ! ;
 
 SPRITES-OFF  0 SPRITE-IO !              // COLD: no sprites, no HOLD, no interrupt
 COLLISIONS 2DROP  SPRITES-OVER? DROP    // and no old findings
@@ -1429,6 +1438,14 @@ $108 CONSTANT K-PRIOR
 $109 CONSTANT K-NEXT
 // K-F1 ( -- x ) the key F1; F2 .. F12 follow it: K-F1 n + 1- is Fn
 $111 CONSTANT K-F1
+// K-WHEEL-UP ( -- x ) what programs that wait for a key or the mouse give for a click of
+// the wheel upwards (ED-WAIT, LCARS's EVENT; no key's code)
+$1FD CONSTANT K-WHEEL-UP
+// K-WHEEL-DOWN ( -- x ) the same, downwards
+$1FE CONSTANT K-WHEEL-DOWN
+// WHEEL-KEY ( -- x ) a click of the wheel as K-WHEEL-UP or K-WHEEL-DOWN (0: none)
+: WHEEL-KEY ( -- x )
+    MOUSE-WHEEL? DUP IF 0< IF K-WHEEL-DOWN ELSE K-WHEEL-UP THEN THEN ;
 
 // ESC-TABLE ( -- a ) EKEY's table: the keys of ESC [ n ~, n 0 .. 24 (0: none)
 CREATE ESC-TABLE
@@ -1782,12 +1799,13 @@ VARIABLE ED-MOUSE-WAS
 : ED-FLASH ( f -- )
     ED-CURSOR-XY ED-CELL DUP @ $4000 INVERT AND  ROT IF $4000 OR THEN  SWAP ! ;
 // ED-WAIT ( -- x ) the next key (EKEY), or ED-K-CLICK for a click of the left button;
-// the cursor flashes meanwhile
+// or a click of the wheel (WHEEL-KEY); the cursor flashes meanwhile
 : ED-WAIT ( -- x )
     TRUE ED-FLASH
     BEGIN
         KEY? IF FALSE ED-FLASH EKEY EXIT THEN
         0 MOUSE-CLICK? IF FALSE ED-FLASH ED-K-CLICK EXIT THEN
+        WHEEL-KEY ?DUP IF FALSE ED-FLASH EXIT THEN
         PAUSE
     AGAIN ;
 // ED-CLICK ( -- x ) a click where the pointer is: on the title (row 0) or a line of
@@ -1808,7 +1826,7 @@ VARIABLE ED-MOUSE-WAS
 // was, when it was already followed), no click from before
 : ED-MOUSE-ON ( -- )
     MOUSE-FLAGS @ DUP ED-MOUSE-WAS !
-    IF MOUSE-SHOW ELSE MOUSE-ON THEN  0 MOUSE-CLICK? DROP ;
+    IF MOUSE-SHOW ELSE MOUSE-ON THEN  0 MOUSE-CLICK? DROP  WHEEL-SKIP ;
 // ED-MOUSE-OFF ( -- ) EDIT ends: the mouse as EDIT found it
 : ED-MOUSE-OFF ( -- )
     ED-MOUSE-WAS @ DUP 0= IF DROP MOUSE-OFF EXIT THEN
@@ -1871,7 +1889,7 @@ VARIABLE ED-FRESH?
 // ED-SET ( a n u0 offset -- ) F4, F11: ask for a block number (u0 to start with), into
 // the header at offset (a change only when it differs)
 : ED-SET ( a n u0 offset -- )
-    >R ED-ASK  0 MOUSE-CLICK? DROP      // a click while asking: dropped
+    >R ED-ASK  0 MOUSE-CLICK? DROP  WHEEL-SKIP  // a click while asking: dropped
     IF
         ED-BUF R@ + 2DUP @ <> IF ! ED-CHANGE ELSE 2DROP THEN
     THEN R> DROP ;
@@ -1896,6 +1914,8 @@ VARIABLE ED-FRESH?
 : ED-TEXT-KEY ( x -- )
     DUP K-UP = IF DROP ED-ROW @ IF -1 ED-ROW +! ELSE TRUE ED-TITLE? ! THEN EXIT THEN
     DUP K-DOWN = IF DROP ED-ROW @ 1+ 55 MIN ED-ROW ! EXIT THEN
+    DUP K-WHEEL-UP = IF DROP ED-ROW @ 3 - 0 MAX ED-ROW ! EXIT THEN
+    DUP K-WHEEL-DOWN = IF DROP ED-ROW @ 3 + 55 MIN ED-ROW ! EXIT THEN
     DUP K-LEFT = IF DROP ED-COL @ 1- 0 MAX ED-COL ! EXIT THEN
     DUP K-RIGHT = IF DROP ED-COL @ 1+ 71 MIN ED-COL ! EXIT THEN
     DUP K-HOME = IF DROP 0 ED-COL ! EXIT THEN
@@ -1956,7 +1976,8 @@ FORTH-WORDLIST SET-CURRENT            // EDIT into FORTH, EDITOR still searched
 // (from a shadow block: back to its source block), F11 set the shadow block, F12
 // exit. A click of the mouse's left button puts the cursor on
 // the character under the pointer (the text or the title); a click on a function key
-// in the bottom row (or PgUp, Dn) is that key. The screen and the mouse
+// in the bottom row (or PgUp, Dn) is that key; the wheel moves the cursor 3 lines up or
+// down. The screen and the mouse
 // come back as they were. A directory block
 // (FILE): -265, it is not changed.
 : EDIT ( u -- )

@@ -1,6 +1,6 @@
 # flo32 FORTH word reference
 
-Every word, 1326 in all, by vocabulary: FORTH (403), ASSEMBLER (316), COMPUTER (272), EDITOR (102), FILE (192), ROOT (11), SYSTEM (30).
+Every word, 1332 in all, by vocabulary: FORTH (406), ASSEMBLER (316), COMPUTER (275), EDITOR (102), FILE (192), ROOT (11), SYSTEM (30).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `wordlists.fs`, `asm.fs`, `editor.fs` and `source/file.fb`
@@ -19,7 +19,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## FORTH
 
-403 words.
+406 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -203,7 +203,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `DU<` | `( ud1 ud2 -- f )` |  | True if ud1 < ud2 (unsigned). |
 | `DUMP` | `( a n -- )` |  | Print n bytes from a in hex. |
 | `DUP` | `( x -- x x )` |  | Copy the top of the stack. |
-| `EDIT` | `( u -- )` | F | edit source block u on the whole screen. F1 title / text, F2 write the block, F3 restore it from the card, F4 the next block (LOAD goes on with it), F5 F6 insert / delete a line, F7 the block's type, F9 its language, Page Up / Page Down the block 2 before / after, Insert insert / overwrite, F10 go to the shadow block (from a shadow block: back to its source block), F11 set the shadow block, F12 exit. A click of the mouse's left button puts the cursor on the character under the pointer (the text or the title); a click on a function key in the bottom row (or PgUp, Dn) is that key. The screen and the mouse come back as they were. A directory block (FILE): -265, it is not changed. |
+| `EDIT` | `( u -- )` | F | edit source block u on the whole screen. F1 title / text, F2 write the block, F3 restore it from the card, F4 the next block (LOAD goes on with it), F5 F6 insert / delete a line, F7 the block's type, F9 its language, Page Up / Page Down the block 2 before / after, Insert insert / overwrite, F10 go to the shadow block (from a shadow block: back to its source block), F11 set the shadow block, F12 exit. A click of the mouse's left button puts the cursor on the character under the pointer (the text or the title); a click on a function key in the bottom row (or PgUp, Dn) is that key; the wheel moves the cursor 3 lines up or down. The screen and the mouse come back as they were. A directory block (FILE): -265, it is not changed. |
 | `EDITOR` | `( -- )` | F | the vocabulary of the editor's words (ED-...) |
 | `EKEY` | `( -- x )` | F | the next key: a character (0 .. 255), or a key without one: K-UP, K-F1, ... (0: a sequence it does not know). ESC alone (nothing after it within 50 ms) is 27. |
 | `ELSE` | `( -- )` | I C | The other branch of an IF. |
@@ -263,6 +263,8 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `K-PRIOR` | `( -- x )` | F | the key Page Up |
 | `K-RIGHT` | `( -- x )` | F | the key Right |
 | `K-UP` | `( -- x )` | F | the key Up, as EKEY gives it |
+| `K-WHEEL-DOWN` | `( -- x )` | F | the same, downwards |
+| `K-WHEEL-UP` | `( -- x )` | F | what programs that wait for a key or the mouse give for a click of the wheel upwards (ED-WAIT, LCARS's EVENT; no key's code) |
 | `KEY` | `( -- c )` |  | Wait for a character through the task's 'KEY vector (default (KEY)). |
 | `KEY?` | `( -- f )` |  | True if a character is waiting in the input queue. |
 | `KEYS` | `( -- a )` | F | Facility: the input (the keyboard, the serial port) |
@@ -407,6 +409,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `W/O` | `( -- fam )` | F | OPEN-FILE: only to write |
 | `WAKE` | `( task -- )` |  | Wake a task (it runs at its next turn). |
 | `WARM` | `( -- )` | F | everything back in order, as COLD leaves it, but nothing defined is lost: the words, the variables, the FORTH heap, a loaded Scheme, the changed blocks in their buffers all stay. The other tasks HALTed (ACTIVATE starts them again), the facilities and the GUI's mark free, the sound, the sprites, the mouse and timer 1 off, the text on the whole screen, cleared, green on black, 'KEY and 'EMIT, the keys' repeat and the break key as at COLD, DECIMAL, ONLY FORTH DEFINITIONS; the stacks empty, QUIT. The palette, the fonts and the pixels stay as they are. Only for OPERATOR |
+| `WHEEL-KEY` | `( -- x )` | F | a click of the wheel as K-WHEEL-UP or K-WHEEL-DOWN (0: none) |
 | `WHILE` | `( f -- )` | I C | In BEGIN ... WHILE ... REPEAT: leave the loop when f is false. |
 | `WITHIN` | `( x lo hi -- f )` |  | True if lo <= x < hi (computed as x-lo U< hi-lo, so it also works for unsigned ranges and ranges that wrap). |
 | `WORD` | `( c "ccc<c>" -- c-addr )` |  | Parse up to c, skipping leading c's; a counted string in the WORD buffer. |
@@ -752,7 +755,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## COMPUTER
 
-272 words.
+275 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -895,6 +898,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `MOUSE-SEEN` | `( -- a )` | F | three cells: MOUSE-CLICKS as MOUSE-CLICK? saw them last |
 | `MOUSE-SHOW` | `( -- )` | F | show the pointer again (after MOUSE-HIDE) |
 | `MOUSE-WHEEL` | `( -- a )` | F | Variable: the wheel's clicks, summed (one way +, the other -) |
+| `MOUSE-WHEEL?` | `( -- n )` | F | the wheel, one of its clicks after the other: 1 up (away from you), -1 down, 0 no more. The frame interrupt counts them, so none is lost |
 | `MOUSE-X` | `( -- a )` | F | Variable: the pointer's x, 0 .. 639 (the frame interrupt moves it; a store puts the pointer there) |
 | `MOUSE-XY!` | `( x y -- )` | F | put the pointer at x y (kept on the screen by the next move) |
 | `MOUSE-Y` | `( column, row )` | F |  |
@@ -1028,6 +1032,8 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `UART1-TYPE` | `( a u -- )` | F | send the u bytes at a |
 | `VIDEO-IO` | `( -- a )` | F | the video registers: +$20 text_base, +$24 pixel_base, +$28 IRQ_LINE, +$2C IRQ_CTRL, +$30 IRQ_STATUS, +$34 LINE, +$38 SCROLL |
 | `VSYNC-RATE` | `( -- a )` |  | Variable: the vertical sync rate, the jiffies a second (60): the clock counts a second each VSYNC-RATE jiffies. |
+| `WHEEL-SEEN` | `( -- a )` | F | Variable: MOUSE-WHEEL as far as MOUSE-WHEEL? has given it |
+| `WHEEL-SKIP` | `( -- )` | F | the clicks of the wheel up to now forgotten |
 
 ## EDITOR
 
@@ -1134,7 +1140,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `ED-TITLE?` | `( -- a )` | F | true: the keys go to the title, false: to the text |
 | `ED-TYPE` | `( a n -- )` | F | a string with ED-EMIT |
 | `ED-TYPE-NAME` | `( n -- a n )` | F | the name of a block type, 5 characters |
-| `ED-WAIT` | `( -- x )` | F | the next key (EKEY), or ED-K-CLICK for a click of the left button; the cursor flashes meanwhile |
+| `ED-WAIT` | `( -- x )` | F | the next key (EKEY), or ED-K-CLICK for a click of the left button; or a click of the wheel (WHEEL-KEY); the cursor flashes meanwhile |
 | `ED-X` | `( -- a )` | F | where the editor writes next: the column |
 | `ED-Y` | `( -- a )` | F | where the editor writes next: the row |
 

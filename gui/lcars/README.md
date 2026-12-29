@@ -36,10 +36,10 @@ the serial line. The pop-ups are drawn on the PC, by the same code.)
 
 | | keyboard | mouse |
 |---|---|---|
-| a menu item | F1 .. F12 (the items in order), Up / Down and Enter, or its first letter (two items with it: the letter selects the next of them, Enter runs it) | a click on it |
+| a menu item | F1 .. F12 (the items in order), Up / Down and Enter, or its first letter (two items with it: the letter selects the next of them, Enter runs it) | a click on it; the wheel selects (not in BROWSE) |
 | back, and out at the top | ESC | a click on an elbow |
 | a confirmation | Left, Right, Tab and Enter; Y, N; ESC cancels | a click on a button |
-| a pop-up menu | Up, Down, Enter, a letter; ESC: none | a click on a label; elsewhere: none |
+| a pop-up menu | Up, Down, Enter, a letter; ESC: none | a click on a label; elsewhere: none; the wheel selects |
 
 **A program chooses its layout**: the layout is a part of the program, there is no layout
 set for all of LCARS. **A helper** changes no layout: it takes one area of the program
@@ -76,7 +76,8 @@ too), a directory goes in, an **app** (kind 2) is loaded: the GUI ends and the a
 first block is `LOAD`ed. An app that says `GUI-AGAIN` while it is loaded gets LCARS
 back when it ends (Rim Patrol does: `[DEFINED] GUI-AGAIN [IF] GUI-AGAIN [THEN]` is its
 first line); after the others FORTH's prompt comes. A **text** (TXT, UTF8, MD, DOC) shows its first lines in
-pane 1; another file gives a status message. Its menu: OPEN, UP, ROOT, BACK. The second
+pane 1, and the wheel scrolls it there, 3 lines a click; over the list the wheel selects
+(3 entries a click when the list is longer than the pane); another file gives a status message. Its menu: OPEN, UP, ROOT, BACK. The second
 menu, F5 .. F9, changes things: NEW DIR (the key Insert too), RENAME, COPY, DELETE (the key
 Delete too; it asks first) and UNDELETE, which offers the name deleted last. A name is
 typed into a pop-up (`ASK$`): Enter takes it, ESC does not. The current directory changes with it (`DIR`, `CD` see it). Pane
@@ -308,6 +309,7 @@ A click on the text or the title puts the cursor there.
 | F12, ESC, an elbow | exit; with changes not written a confirmation first |
 | Page Up / Page Down | the block 2 before / after (not with changes) |
 | Insert | insert / overwrite |
+| the wheel | the cursor 3 lines up or down (a block is always shown whole) |
 
 Started from the FORTH prompt, LEDIT is the GUI's only screen (and the screen is blank
 text after it, as after LCARS); typed into LCARS's console, it opens over LCARS and ESC
@@ -318,6 +320,6 @@ goes back to the console. Its words are in the vocabulary `LEDITOR`, `LEDIT` in 
 - SYSTEM, FILES and FORTH's output with whole words in the narrow panes (only `P-WORDS`
   wraps at the words' ends)
 - a program of its own in each pane, and a way to choose the pane the keys go to
-- the mouse's wheel, dragging, a scroll bar
+- dragging, a scroll bar
 - the status in the layouts single, mirrored and side (they have no place for it)
 - fonts of other sizes in the bars

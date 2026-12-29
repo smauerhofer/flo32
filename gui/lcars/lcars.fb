@@ -1006,6 +1006,7 @@ $1000 CONSTANT CLICK
             MOUSE-X @ MOUSE-Y @ HOT?
             DUP 0< 0= IF CLICK + MSG-OFF EXIT THEN  DROP
         THEN
+        WHEEL-KEY ?DUP IF MSG-OFF EXIT THEN
         H-TICKS  G-TICK @ ?DUP IF EXECUTE THEN
         PAUSE
     AGAIN ;
@@ -1040,8 +1041,8 @@ VARIABLE LT-K  VARIABLE LT-XT
 @shadow
 The status message is a pop-up: a MINT bar with round ends, black
 text, at the bottom of pane 0 in its middle. It stays 3 seconds, or
-until the next key or click (EVENT takes it away); a new one takes
-the place of the old.
+until the next key, click or turn of the wheel (EVENT takes it away);
+a new one takes the place of the old.
 MESSAGE  ( a n -- ) show it
 MSG-OFF  ( -- ) take it away (what was under it back)
 
@@ -1049,7 +1050,8 @@ EVENT    ( -- x ) wait for a key or a click (other tasks run: PAUSE;
          the live helpers and G-TICK run too, each time round):
          a key as EKEY gives it (a character, K-UP, K-F1, ...), a
          click on a hot area as CLICK + its code; a click elsewhere
-         is no event
+         is no event; the wheel, a click of it: K-WHEEL-UP or
+         K-WHEEL-DOWN
 UPC      ( c -- C ) a small letter as a capital
 ENTER?   ( x -- f ) Enter (13 or 10)
 LETTER   ( c n sel xt -- i k ) a letter typed in a menu: k labels
@@ -1164,8 +1166,8 @@ VARIABLE PM-W
     THEN
     DUP 27 = IF DROP -1 EXIT THEN
     DUP ENTER? IF DROP PM-SEL @ EXIT THEN
-    DUP K-UP = IF DROP -1 PM-MOVE -2 EXIT THEN
-    DUP K-DOWN = IF DROP 1 PM-MOVE -2 EXIT THEN
+    DUP K-UP = OVER K-WHEEL-UP = OR IF DROP -1 PM-MOVE -2 EXIT THEN
+    DUP K-DOWN = OVER K-WHEEL-DOWN = OR IF DROP 1 PM-MOVE -2 EXIT THEN
     DUP BL 1+ 127 WITHIN IF
         PM @ @ PM-SEL @ ['] PM-LABEL LETTER
         DUP 0= IF 2DROP -2 EXIT THEN  1 = IF EXIT THEN
@@ -1236,12 +1238,14 @@ VARIABLE G-BACK   // what ESC and the elbows do: BACK, or the screen's
     FALSE G-LEAVE !  R> G-BACK !  R> SEL !
     R> DUP CUR !  G-QUIT @ 0= AND IF REDRAW THEN ;
 
-// the keys of a menu: Up, Down, Enter, a letter
+// the keys of a menu: Up, Down (the wheel), Enter, a letter
 : MENU-LABEL ( gi -- a n )  ITEM-AT I-LABEL ;
 : MENU-KEYS ( x -- )
     NITEMS 0= IF DROP EXIT THEN
-    DUP K-UP = IF DROP SEL @ 1- NITEMS + NITEMS MOD SEL! EXIT THEN
-    DUP K-DOWN = IF DROP SEL @ 1+ NITEMS MOD SEL! EXIT THEN
+    DUP K-UP = OVER K-WHEEL-UP = OR IF
+        DROP SEL @ 1- NITEMS + NITEMS MOD SEL! EXIT THEN
+    DUP K-DOWN = OVER K-WHEEL-DOWN = OR IF
+        DROP SEL @ 1+ NITEMS MOD SEL! EXIT THEN
     DUP ENTER? IF DROP SEL @ RUN-ITEM EXIT THEN
     DUP BL 1+ 127 WITHIN IF
         NITEMS SEL @ ['] MENU-LABEL LETTER
@@ -1633,7 +1637,9 @@ BR-LINE  ( k -- ) entry k's row (nothing when it is not shown)
 BR-SHOW  ( -- ) the pane anew; the status: how many entries
 
 @block title="LCARS: browse 2" type=part
+VARIABLE BV-ON                   // pane 1 shows a text (BR-VIEW)
 : BR-INFO ( -- )   // pane 1 (when there is one): the selected entry
+    FALSE BV-ON !
     #PANES @ 2 < IF EXIT THEN  1 PANE P-PAGE
     BR# @ IF BR-SEL @ BR-E ?DUP IF
         PEACH P-INK! DUP E-NAME P-TYPE P-CR P-CR MINT P-INK!
@@ -1661,12 +1667,18 @@ BR-SHOW  ( -- ) the pane anew; the status: how many entries
     HERE-DIR DUP DIR-UP CWD !  BR-SCAN BR-FIND BR-SHOW BR-SEL! ;
 : BR-ROOT ( -- )  ROOT-DIR CWD !  BR-NEW ;
 CREATE BV$  84 ALLOT
-: BR-VIEW ( e -- )   // a text file's first lines in pane 1
+VARIABLE BV-TOP   VARIABLE BV-MORE   // its first line; more below
+: BV-LINE ( h -- n f )   // the next row of the text, into BV$
+    BV$ P-COLS @ 1- 80 MIN ROT READ-LINE DROP ;
+: BR-VIEW ( e -- )   // a text file in pane 1, from line BV-TOP on
     #PANES @ 2 < IF DROP EXIT THEN
     E-NAME R/O OPEN-FILE ?DUP IF NIP ERR$ MESSAGE EXIT THEN
-    1 PANE P-PAGE  P-ROWS @ 1- 0 ?DO                     ( h )
-        BV$ P-COLS @ 1- 80 MIN 2 PICK READ-LINE DROP
-        0= IF DROP LEAVE THEN  BV$ SWAP P-TYPE P-CR
+    1 PANE P-PAGE  TRUE BV-ON !  FALSE BV-MORE !          ( h )
+    BV-TOP @ 0 ?DO DUP BV-LINE NIP 0= IF LEAVE THEN LOOP
+    P-ROWS @ 1- 0 ?DO
+        DUP BV-LINE 0= IF DROP LEAVE THEN
+        BV$ SWAP P-TYPE P-CR
+        I P-ROWS @ 2 - = IF TRUE BV-MORE ! THEN
     LOOP CLOSE-FILE DROP  0 PANE ;
 @shadow
 BR-INFO  ( -- ) the selected entry in pane 1 (in the layouts with two
@@ -1678,8 +1690,9 @@ BR-FIND  ( row -- k ) where in the list it is (0: nowhere)
 BR-PARENT ( -- ) to the directory above (not from the root), the one
          just left selected
 BR-ROOT  ( -- ) to the root
-BR-VIEW  ( e -- ) a text file's first lines in pane 1 (until another
-         entry is selected)
+BR-VIEW  ( e -- ) a text file in pane 1 (until another entry is
+         selected; BV-ON), from its row BV-TOP on; BV-MORE: the
+         pane is full, there may be more
 
 @block title="LCARS: browse 3" type=part
 : BR-OPEN ( -- )   // the selected entry: .. up, a directory in, an
@@ -1687,7 +1700,8 @@ BR-VIEW  ( e -- ) a text file's first lines in pane 1 (until another
     BR-SEL @ BR-E ?DUP 0= IF BR-PARENT EXIT THEN    // the GUI)
     DUP E-DIR? IF DROP BR-SEL @ BR-U @ CWD ! BR-NEW EXIT THEN
     DUP E-KIND C@ 2 = IF E-FIRST @ G-RUN ! TRUE G-QUIT ! EXIT THEN
-    DUP E-KIND C@ 16 = OVER E-FORMAT C@ 5 < AND IF BR-VIEW EXIT THEN
+    DUP E-KIND C@ 16 = OVER E-FORMAT C@ 5 < AND IF
+        0 BV-TOP ! BR-VIEW EXIT THEN
     DROP S" NOT AN APP, NOT A TEXT" MESSAGE ;
 // the files changed: new directory, name, copy, away, back
 CREATE BQ$  80 ALLOT   CREATE BD$ 64 ALLOT  0 BD$ C!
@@ -1743,7 +1757,17 @@ BR-MKDIR BR-RENAME BR-COPY BR-DELETE BR-UNDEL ( -- ) the items of the
 : BR-CLICK ( -- )   // a click on the list: that row opened
     MOUSE-Y @ P-PX0 NIP 16 + - 8 / BR-TOP @ +
     DUP BR# @ < IF BR-SEL! BR-OPEN ELSE DROP THEN ;
+: BR-WHEEL ( d -- )   // the wheel, d rows: over pane 1 its text, else
+    BV-ON @ IF                                 // the list
+        1 PANE P-PX0 NIP 0 PANE MOUSE-Y @ > 0= IF
+            DUP 0> BV-MORE @ 0= AND IF DROP EXIT THEN
+            BV-TOP @ TUCK + 0 MAX TUCK = IF DROP EXIT THEN
+            BV-TOP !  BR-SEL @ BR-E BR-VIEW EXIT THEN
+    THEN
+    BR# @ BR-ROWS > 0= IF 3 / THEN  BR-SEL @ + BR-SEL! ;
 : BR-KEYS ( x -- )   // the browser's handler
+    DUP K-WHEEL-UP = IF DROP -3 BR-WHEEL EXIT THEN
+    DUP K-WHEEL-DOWN = IF DROP 3 BR-WHEEL EXIT THEN
     DUP CLICK 250 + = IF DROP BR-CLICK EXIT THEN
     DUP K-UP = IF DROP BR-SEL @ 1- BR-SEL! EXIT THEN
     DUP K-DOWN = IF DROP BR-SEL @ 1+ BR-SEL! EXIT THEN
@@ -1782,6 +1806,9 @@ BR-KEYS  ( x -- ) Up Down Page Up Page Down Home End select, Enter
          opens, Backspace goes up, Insert a new directory, Delete
          the entry away, a letter selects the next entry
          with it; a click on a row opens it
+BR-WHEEL ( d -- ) the wheel: with the pointer over a text in pane 1 the
+         text 3 rows up or down, else the next entry (3 on in a
+         list longer than the pane)
 BR-INIT  ( -- ) the list in pane 0, hot (code 250)
 M-BROWSE the browser's menu: OPEN, UP, ROOT, BACK; M-CHANGE the second:
          NEW DIR, RENAME, COPY, DELETE, UNDELETE
@@ -1898,7 +1925,8 @@ VARIABLE G-MOUSE
 : GUI-START ( -- )
     G-PALETTE FONT-COPY  0 60 TEXT-WINDOW  0 0 AT-XY
     MOUSE-FLAGS @ DUP G-MOUSE !  IF MOUSE-SHOW ELSE MOUSE-ON THEN
-    0 MOUSE-CLICK? DROP  0 CUR !  0 SEL !  0 HOTS# !  FALSE MSG-ON ! ;
+    0 MOUSE-CLICK? DROP  WHEEL-SKIP
+    0 CUR !  0 SEL !  0 HOTS# !  FALSE MSG-ON ! ;
 : GUI-END ( -- )
     G-MOUSE @ ?DUP IF 3 = IF MOUSE-SHOW ELSE MOUSE-HIDE THEN
     ELSE MOUSE-OFF THEN

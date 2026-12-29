@@ -230,7 +230,7 @@ killed. A hardware reset always starts from scratch: the loader reads the kernel
 | text and graphics (COMPUTER) | `TEXT-WINDOW TEXT-WINDOW@ CLS CLG T-ROW G-ROW T-COL G-COL T-XY G-XY TEXT GRAPHIC T-WINDOW T! COLOURS LAYER LAYER-XY LAYER-ALL BLINK -BLINK BLINK-RATE PAL! ALPHA! PAL-START START-COLOUR P! P@ P-HLINE P-VLINE P-LINE P-RECT G-RECT SCREEN-SAVE SCREEN-RESTORE` |
 | the blitter (COMPUTER) | `BLIT? BLIT-WAIT BFILL BLIT BLIT-KEY SPARE-RAM BLIT-ROW BLIT-IO` (and `(BLIT) (BLIT-ROW) (BLIT-UP)`) |
 | sprites (COMPUTER) | `SPRITE SPRITE-XY SPRITE-XY@ SPRITE-PATTERN SPRITE-ON SPRITE-OFF SPRITE-SET SPRITE-CLEAR SPRITE-LOOK! SPRITE-LOOK@ SPRITES-OFF SPRITES-HOLD SPRITES-SHOW S-ON S-HFLIP S-VFLIP S-X2 S-Y2 PATTERN PATTERN! PATTERN-FILL PATTERN-PIXEL! GRAB COLLISIONS SPRITES-OVER? FRAME-WAIT SPRITE-RAM SPRITE-IO PATTERN-RAM` |
-| the mouse (COMPUTER) | `MOUSE-ON MOUSE-OFF MOUSE-SHOW MOUSE-HIDE MOUSE@ MOUSE-X MOUSE-Y MOUSE-XY! MOUSE-CELL MOUSE-BUTTONS MOUSE-BUTTON? MOUSE-CLICK? MOUSE-WHEEL MOUSE-POINTER MOUSE-ARROW MOUSE-HOT` |
+| the mouse (COMPUTER) | `MOUSE-ON MOUSE-OFF MOUSE-SHOW MOUSE-HIDE MOUSE@ MOUSE-X MOUSE-Y MOUSE-XY! MOUSE-CELL MOUSE-BUTTONS MOUSE-BUTTON? MOUSE-CLICK? MOUSE-WHEEL MOUSE-WHEEL? WHEEL-KEY WHEEL-SKIP K-WHEEL-UP K-WHEEL-DOWN MOUSE-POINTER MOUSE-ARROW MOUSE-HOT` |
 | numbers out | `HOLD <# # #S #> SIGN . U. .R U.R ? .S DUMP` |
 | numbers in, parsing | `NUMBER? PARSE-NAME PARSE WORD CHAR ( // /* .(` |
 | finding | `(FIND) FIND ' WORDS` |
@@ -819,7 +819,14 @@ counts each button's presses, and moves sprite 0, an arrow, to the pointer. Then
 ```
 MOUSE@ . . .                     // x y buttons
 : CLICKS  BEGIN 0 MOUSE-CLICK? IF MOUSE-CELL SWAP . . CR THEN  KEY? UNTIL ;
+: WHEEL   BEGIN MOUSE-WHEEL? ?DUP IF . THEN  KEY? UNTIL ;
 ```
+
+`MOUSE-WHEEL? ( -- n )` gives the wheel's clicks one by one: 1 up (away from you), -1
+down, 0 no more. `WHEEL-KEY ( -- x )` gives them as codes like a key's, `K-WHEEL-UP` and
+`K-WHEEL-DOWN` (0: none), for a program that waits for a key or the mouse, and
+`WHEEL-SKIP` forgets what was turned before. In `EDIT` the wheel moves the cursor 3
+lines.
 
 `MOUSE-POINTER ( p hx hy -- )` makes pattern p the pointer, its pixel hx hy the hot
 spot; `MOUSE-HIDE`, `MOUSE-SHOW`, `MOUSE-OFF`.
