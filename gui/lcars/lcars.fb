@@ -36,7 +36,6 @@ VARIABLE V-W            // the vertical bars' width: 8 x + 4, >= 20
 
 // the state of the GUI
 1 CONSTANT LCARS-CODE   // GUI-CODE while it runs (no GUI starts twice)
-VARIABLE G-LAYOUT       // the layout: 0 .. 19
 VARIABLE CUR            // the screen shown (its record)
 VARIABLE SEL            // the menu item selected (of all shown)
 VARIABLE G-LEAVE        // the screen is left
@@ -78,11 +77,6 @@ G-RUN    the first block of an app LOADed when the GUI has ended
          (BROWSE), 0 none
 The vocabulary FILE (the directories, from the card: COLD loads it)
 must be there: 10000 LOAD finds its words with ALSO FILE.
-G-LAYOUT 0 single, 1 stacked, 2 open, 3 mirrored, 4 paired, 5 side,
-         6 closed (1 or 2 panes); 7 triple, 8 delta, 9 column,
-         10 column right, 11 rows, 12 pillars (3 panes); 13 quad,
-         14 bridge, 15 deck, 16 keel, 17 bands, 18 wings,
-         19 cross (4)
 CUR      the screen shown: a record (SCREEN)
 SEL      the menu item selected: 0 .. of all items shown
 UP8 DN8  ( n -- n' ) to a multiple of 8 up, down
@@ -448,15 +442,18 @@ CAPTURE  ( xt -- code ) runs xt (CATCH) with what it EMITs going into
 
 // a screen: menus 0 and 1 (0: none), the key handler, the init
 // (it fills the panes), the title, the status
-: SCREEN ( ma mb handler init "name" -- )
-    CREATE 2SWAP SWAP , , SWAP , ,  0 , 0 , 0 , ; // layout, 2, 3
-: FIXED ( xt scr -- )  4 CELLS + ! ;   // a layout of its own
+: SCREEN ( ma mb handler init layout "name" -- )
+    >R  CREATE 2SWAP SWAP , , SWAP , ,  R> ,
+    0 , 0 ,  0 , 0 , 0 , 0 , ;     // menus 2 and 3, helpers 0 .. 3
+: LAYOUT! ( layout scr -- )  4 CELLS + ! ;   // another layout for it
 : TEXT" ( "text<quote>" -- )  32 ," ;
 : M-CELL ( n scr -- a )  SWAP DUP 1 > IF 3 + THEN CELLS + ;
 : MENU-AT ( m n scr -- )  M-CELL ! ;   // its menu n (0 .. 3) is m
+: H-CELL ( n scr -- a )  SWAP 7 + CELLS + ;
+: HELPER-AT ( h n scr -- )  H-CELL ! ;   // helper h in its pane n
 : MENU? ( n -- m|0 )  CUR @ M-CELL @ ;     // the screen's menu n
-: TITLE$ ( -- a n )  CUR @ 7 CELLS + COUNT ;
-: STATUS$ ( -- a n )  CUR @ 7 CELLS + 32 + COUNT ;
+: TITLE$ ( -- a n )  CUR @ 11 CELLS + COUNT ;
+: STATUS$ ( -- a n )  CUR @ 11 CELLS + 32 + COUNT ;
 : TLEN ( -- px )  TITLE$ NIP 8 * ;
 : BAR-W ( k -- w )   // a vertical bar's width for some menus (k: bit
     0 SWAP 4 0 DO                                // n for menu n)
@@ -487,17 +484,21 @@ then the items: an xt and a label (a counted string in 16 bytes):
 M-ITEM   ( m i -- item ) item i;  I-XT  I-LABEL  its xt, its label
 M-WIDTH  ( m -- n ) the longest label's length
 
-A screen (SCREEN name) is a record: menu 0, menu 1 (0: none), the
-handler of the keys the GUI does not take itself ( x -- ), the init
-that fills the panes ( -- ), its layout (0: G-LAYOUT's; FIXED ( xt
-scr -- ) gives it one of its own), menus 2 and 3 (0; MENU-AT puts one
-there), then the title and the status, each a counted string in 32
-bytes (TEXT" ..."):
-    M-MAIN M-AUX ' MENU-KEYS ' WELCOME SCREEN S-MAIN
+A screen (SCREEN name) is a program's record: menu 0, menu 1 (0: none),
+the handler of the keys the GUI does not take itself ( x -- ), the
+init that fills the panes ( -- ), its layout (the xt of a word that
+draws the frame: ' L-QUAD; each program has the one that suits it),
+menus 2 and 3 (0; MENU-AT puts one there), the helpers in its panes
+(0; HELPER-AT), then the title and the status, each a counted string
+in 32 bytes (TEXT" ..."):
+    M-MAIN M-AUX ' MENU-KEYS ' WELCOME ' L-BRIDGE SCREEN S-MAIN
     TEXT" FLO32 LCARS"  TEXT" READY"   M-MORE 2 S-MAIN MENU-AT
+LAYOUT!  ( layout scr -- ) a program can change its layout: then REDRAW
 CUR is the screen shown; TITLE$ STATUS$ ( -- a n ) its texts.
 MENU-AT  ( m n scr -- ) menu n of scr is m from now on (REDRAW shows it)
 MENU?    ( n -- m|0 ) menu n of CUR
+HELPER-AT ( h n scr -- ) pane n of scr belongs to helper h (0: to the
+         program)
 BAR-W    ( k -- w ) a vertical bar for the labels of the menus in the
          bit mask k (1, 2, 4, 8 for menu 0 .. 3): 8 x + 4, >= 20
 
@@ -561,7 +562,7 @@ VARIABLE ST-X  VARIABLE ST-Y  VARIABLE ST-ON  VARIABLE ST-COL
     STATUS$ 16 MIN  ST-X @ SLOT-W 2 PICK 8 * - 2/ +  ST-Y @ 2 +
     ST-COL @ BAR-TEXT ;
 : STATUS! ( a n -- )   // a new status, shown
-    31 MIN  CUR @ 7 CELLS + 32 +  2DUP C!  1+ SWAP MOVE  STATUS-DRAW ;
+    31 MIN  CUR @ 11 CELLS + 32 +  2DUP C!  1+ SWAP MOVE  STATUS-DRAW ;
 
 // an elbow that leaves the screen when clicked (code 255)
 : ELBOW+ ( x y dir c -- )
@@ -910,13 +911,6 @@ L-PILLARS  panes 0, 1, 2 from left to right, 20 columns each
     COL2+ ABOVE PINK 1 TILE  X2 632 228 PINK TITLE-IN
     COL1 248 472 1 ORANGE 2 TILE
     COL2+ LOWER PEACH 3 TILE  PEACH S-LOWER  4 #PANES ! ;
-
-CREATE LAYOUTS  ' L-SINGLE , ' L-STACKED , ' L-OPEN , ' L-MIRRORED ,
-    ' L-PAIRED , ' L-SIDE , ' L-CLOSED ,             // 1 or 2 panes
-    ' L-TRIPLE , ' L-DELTA , ' L-COLUMN , ' L-COLUMN-R ,        // 3
-    ' L-ROWS , ' L-PILLARS ,
-    ' L-QUAD , ' L-BRIDGE , ' L-DECK , ' L-KEEL ,               // 4
-    ' L-BANDS , ' L-WINGS , ' L-CROSS ,
 @shadow
 L-QUAD     panes 0, 1 above, 2, 3 below
 L-BRIDGE   pane 0 on the left, 1, 2, 3 on the right from top to bottom
@@ -929,9 +923,65 @@ L-WINGS    pane 0 tall on the left, 1 over 2 in the middle, 3 tall on
          the right, its bar at the right edge
 L-CROSS    QUAD with its four elbows back to back in the middle of the
          screen: the bars form a cross, the menus are beside it
-LAYOUTS  the 20 layouts' xts, by G-LAYOUT; M-LAYOUTS has their names
-         in the same order. One more: its word, its xt here, its name
-         there
+
+@block title="LCARS: helpers" type=part
+// a helper: it takes one pane of the program shown, not its layout
+: HELPER ( xt live "name" -- )  CREATE SWAP , , ;   // xt ( -- ): it
+VARIABLE H-SEC                       // writes the pane; live: each
+: H-RUN ( h n -- )   // helper h writes pane n               // second
+    PANE# @ >R  P-INK @ >R  PANE  MINT P-INK!
+    0 P-X !  0 P-Y !  @ CATCH ?DUP IF
+        S" ERROR " P-TYPE P-.  0 PANE# @ CUR @ HELPER-AT THEN
+    R> P-INK !  R> PANE ;
+: HELPER? ( n -- h|0 )  CUR @ H-CELL @ ;
+: HELPERS ( -- )   // all of them, after the program's init
+    CLOCK @ H-SEC !
+    #PANES @ 0 ?DO I HELPER? ?DUP IF I H-RUN THEN LOOP ;
+: H-TICKS ( -- )   // the live ones, when a new second has begun
+    CUR @ 0= IF EXIT THEN  CLOCK @ H-SEC @ = IF EXIT THEN
+    CLOCK @ H-SEC !
+    #PANES @ 0 ?DO I HELPER? ?DUP IF
+        DUP CELL+ @ IF I H-RUN ELSE DROP THEN THEN LOOP ;
+: VACATE ( n -- )   // pane n: no helper, blank
+    0 OVER CUR @ HELPER-AT
+    PANE# @ SWAP PANE P-TEXT PANE ;
+: PLACE ( h n -- )   // helper h (0: none) into pane n; it leaves the
+    OVER IF                                     // one it was in
+        4 0 DO I HELPER? 2 PICK = IF I #PANES @ < IF I VACATE
+            ELSE 0 I CUR @ HELPER-AT THEN THEN LOOP
+    THEN
+    DUP VACATE  2DUP CUR @ HELPER-AT
+    OVER IF H-RUN ELSE 2DROP THEN ;
+
+// writing over what is there (no blank pane in between: it would
+// flicker, and a pop-up over it would be hurt)
+: H-FILL ( -- )  P-COLS @ P-X @ - 0 MAX 0 ?DO BL P-EMIT LOOP ;
+: H-CR ( -- )   // the rest of the row blank, the next (no scrolling)
+    H-FILL  P-Y @ 1+ P-ROWS @ < IF P-CR ELSE 0 P-X ! THEN ;
+: H-HEAD ( a n -- )  PEACH P-INK! P-TYPE MINT P-INK! H-CR H-CR ;
+: H-END ( -- )   // the rest of the pane blank
+    BEGIN P-Y @ 1+ P-ROWS @ < WHILE H-CR REPEAT  H-FILL ;
+@shadow
+A program chooses the layout; a helper takes one pane of it and
+changes nothing else: it has no menu and gets no keys. A program says
+which helpers it has (HELPER-AT, as MENU-AT); PLACE puts one there
+while it runs. A helper is in one pane only: placed again, it moves.
+
+HELPER   ( xt live "name" -- ) a helper: xt ( -- ) writes the pane
+         chosen (its size: P-COLS P-ROWS) from its top left corner; live
+         TRUE: again each second (text only, written over the old:
+         H-HEAD H-CR H-END), FALSE: once
+H-RUN    ( h n -- ) it writes pane n; the pane chosen and the colour as
+         before; an error: its code there, and the pane is free
+HELPER?  ( n -- h|0 ) the helper in pane n of the program shown
+HELPERS  ( -- ) REDRAW: all of them, after the program's init
+H-TICKS  ( -- ) EVENT: the live ones, in every new second
+VACATE   ( n -- ) pane n free and blank
+PLACE    ( h n -- ) helper h (0: none) into pane n
+H-FILL   ( -- ) spaces to the end of the row
+H-CR     ( -- ) and to the next row; on the last one no scrolling
+H-HEAD   ( a n -- ) a heading and an empty row
+H-END    ( -- ) blank to the end of the pane
 
 @block title="LCARS: events, status message" type=part
 // the status message: a pop-up at the bottom of pane 0
@@ -956,7 +1006,7 @@ $1000 CONSTANT CLICK
             MOUSE-X @ MOUSE-Y @ HOT?
             DUP 0< 0= IF CLICK + MSG-OFF EXIT THEN  DROP
         THEN
-        G-TICK @ ?DUP IF EXECUTE THEN
+        H-TICKS  G-TICK @ ?DUP IF EXECUTE THEN
         PAUSE
     AGAIN ;
 : UPC ( c -- C )  DUP [CHAR] a [CHAR] z 1+ WITHIN IF 32 - THEN ;
@@ -991,7 +1041,7 @@ MESSAGE  ( a n -- ) show it
 MSG-OFF  ( -- ) take it away (what was under it back)
 
 EVENT    ( -- x ) wait for a key or a click (other tasks run: PAUSE;
-         G-TICK runs too, each time round):
+         the live helpers and G-TICK run too, each time round):
          a key as EKEY gives it (a character, K-UP, K-F1, ...), a
          click on a hot area as CLICK + its code; a click elsewhere
          is no event
@@ -1122,13 +1172,12 @@ PM-KEY   ( x -- r ) what an event does: the item, -1 none, -2 not
     MSG-OFF  0 HOTS# !  FALSE ST-ON !
     4 0 DO FALSE I AREA 4 CELLS + ! LOOP
     GRAPHIC  0 0 640 480 0 G-RECT
-    15 BAR-W V-W !                 // (a FIXED layout: for all)
-    CUR @ 4 CELLS + @ ?DUP 0= IF G-LAYOUT @ CELLS LAYOUTS + @ THEN
-    EXECUTE
+    15 BAR-W V-W !           // (a layout of its own: for all)
+    CUR @ 4 CELLS + @ EXECUTE           // its layout
     SEL @ NITEMS 1- MIN 0 MAX SEL !
     4 0 DO I DRAW-MENU LOOP  STATUS-DRAW
     #PANES @ 0 ?DO I PANE P-TEXT LOOP  0 PANE
-    CUR @ 3 CELLS + @ EXECUTE ;
+    CUR @ 3 CELLS + @ EXECUTE  HELPERS ;
 : BACK ( -- )  TRUE G-LEAVE ! ;      // leave the screen
 VARIABLE G-BACK   // what ESC and the elbows do: BACK, or the screen's
 : RUN-ITEM ( gi -- )   // select it, run it (an error: a message)
@@ -1165,8 +1214,9 @@ VARIABLE G-BACK   // what ESC and the elbows do: BACK, or the screen's
     THEN DROP ;
 @shadow
 REDRAW   ( -- ) the screen CUR anew: all graphics and black, the
-         layout G-LAYOUT with its menus, status and panes (text,
-         blank), then the screen's init fills them
+         its layout with its menus, status and panes (text,
+         blank), then the screen's init fills them and
+         the helpers their panes
 BACK     ( -- ) leave the screen (a menu item can do it)
 G-BACK   what ESC and a click on an elbow do: BACK; a screen's init
          can put another xt there (the editor asks first when its
@@ -1197,30 +1247,29 @@ CREATE T-BUF 64 ALLOT  VARIABLE T#     // CAPTURE$'s text
 : HEAD ( a n -- )  P-PAGE PEACH P-INK! P-TYPE P-CR P-CR MINT P-INK! ;
 : .NOW ( -- )  .DATE SPACE .TIME ;
 : P-KB ( u -- )  1024 / P-. S"  KB" P-TYPE ;
-: P-TAB ( -- )  P-CR S"            " P-TYPE ;    // under the values
+: P-TAB ( -- )  H-CR S"            " P-TYPE ;    // under the values
 : P-HEAPS ( -- )   // the dictionary, the FORTH heap, the Lisp heap
-    P-CR S" DICTIONARY " P-TYPE UNUSED P-KB S"  FREE" P-TYPE
-    P-CR S" FORTH HEAP " P-TYPE $770108 @ $77002C @ - P-KB
+    H-CR S" DICTIONARY " P-TYPE UNUSED P-KB S"  FREE" P-TYPE
+    H-CR S" FORTH HEAP " P-TYPE $770108 @ $77002C @ - P-KB
     HEAP-STATS >R >R  P-TAB SWAP P-. S"  BLOCKS, " P-TYPE P-KB
     S"  USED" P-TYPE  P-TAB R> P-KB S"  FREE, LARGEST " P-TYPE R> P-KB
-    P-CR S" LISP HEAP  " P-TYPE $770000 $770108 @ - P-KB
+    H-CR S" LISP HEAP  " P-TYPE $770000 $770108 @ - P-KB
     LISP-USED 2 = IF P-TAB S" SCHEME, 2 SPACES" P-TYPE THEN
     P-TAB SWAP P-KB S"  USED OF " P-TYPE P-KB ;
 : P-FREE ( -- )   // what is free, in 16 columns
-    S" FREE MEMORY, KB" HEAD
+    S" FREE MEMORY, KB" H-HEAD
     S" DICTIONARY " P-TYPE UNUSED 1024 / P-.
-    P-CR S" FORTH HEAP " P-TYPE HEAP-STATS DROP NIP NIP 1024 / P-.
-    P-CR S" LISP HEAP  " P-TYPE LISP-USED DROP SWAP -
+    H-CR S" FORTH HEAP " P-TYPE HEAP-STATS DROP NIP NIP 1024 / P-.
+    H-CR S" LISP HEAP  " P-TYPE LISP-USED DROP SWAP -
     1024 / P-. ;
 : P-TASK ( task -- )   // a line: * the running one, its name, its state
-    P-CR  DUP UP@ = IF S"  * " ELSE S"    " THEN P-TYPE
+    H-CR  DUP UP@ = IF S"  * " ELSE S"    " THEN P-TYPE
     DUP TASK-NAME P-COLS @ 10 - 0 MAX 12 MIN MIN DUP >R P-TYPE
     P-COLS @ 9 - 13 MIN R> - 0 MAX 0 ?DO BL P-EMIT LOOP
     DUP STATUS HIS @ IF S" AWAKE" ELSE S" ASLEEP" THEN P-TYPE
     L0 HIS @ IF S"  LISP" P-TYPE THEN ;
 : P-RING ( -- )
     OPERATOR BEGIN DUP P-TASK  LINK HIS @  DUP OPERATOR = UNTIL DROP ;
-: P-TASKS ( -- )  P-CR P-CR S" TASKS" P-TYPE P-RING ;
 // a scan: graphics in a pane
 VARIABLE S-X  VARIABLE S-Y  VARIABLE S-R  VARIABLE S-D  VARIABLE S-C
 : PLOT ( dx dy -- )  S-Y @ + SWAP S-X @ + SWAP S-C @ P! ;
@@ -1245,7 +1294,7 @@ P-HEAPS  the dictionary (free), the FORTH heap (HEAP-STATS: its size,
 P-FREE   ( -- ) the free memory alone: a line for each of the three
 P-TASK   ( task -- ) its line: * the running one, its name (TASK-NAME),
          AWAKE or ASLEEP, LISP when it has a Lisp stack (L0)
-P-RING   every task of the ring, from OPERATOR; P-TASKS with a title
+P-RING   every task of the ring, from OPERATOR
 The scan draws into a graphics pane: circles (the midpoint
 algorithm, as the demo's), lines, dots.
 PLOT     ( dx dy -- ) a pixel of S-C at S-X + dx, S-Y + dy
@@ -1278,16 +1327,16 @@ VARIABLE SYS-SEC   // the second shown (CLOCK)
     PANE# @ >R  0 PANE  P-X @ >R P-Y @ >R  P-INK @ >R  MINT P-INK!
     SYS-AT DUP 0< IF DROP 0 G-TICK ! ELSE SYS-VALUES THEN
     R> P-INK !  R> P-Y !  R> P-X !  R> PANE ;
-: DO-SYSTEM ( -- )
+: SYS-INIT ( -- )   // the panes of SYSTEM
     0 PANE P-TEXT  S" SYSTEM" HEAD
     S" PROCESSOR  FLO32, " P-TYPE CPU-HZ 1000000 / P-. S"  MHZ" P-TYPE
-    P-CR S" MEMORY     8 MB" P-TYPE  P-HEAPS
-    P-CR S" SCREEN     640 X 480, 256 COLOURS" P-TYPE
+    P-CR S" MEMORY     8 MB" P-TYPE
+    P-CR S" SCREEN     640 X 480" P-TYPE
+    P-CR S" COLOURS    256" P-TYPE
     P-CR S" NOW" P-TYPE  P-Y @ SYS-ROW !  P-SCROLLS @ SYS-SCR !
     P-CR S" UP" P-TYPE  P-CR S" TEMP" P-TYPE  SYS-AT SYS-VALUES
     P-CR S" CARD       " P-TYPE ['] SD-BLOCKS CATCH IF S" NONE" ELSE
         ?DUP IF 2048 / P-. S"  MB" ELSE S" NONE" THEN THEN P-TYPE
-    P-TASKS  S" SYSTEM READY" MESSAGE
     CLOCK @ SYS-SEC !  ['] SYS-TICK G-TICK ! ;
 : WORD-LEN ( a n -- k )   // the length up to a space
     DUP 0 ?DO OVER I + C@ BL = IF 2DROP I UNLOOP EXIT THEN LOOP NIP ;
@@ -1297,7 +1346,7 @@ VARIABLE SYS-SEC   // the second shown (CLOCK)
         P-X @ IF P-X @ R@ + P-COLS @ < IF BL P-EMIT ELSE P-CR THEN THEN
         OVER R@ P-TYPE  R> 1+ OVER MIN /STRING
     REPEAT 2DROP ;
-: DO-FILES ( -- )
+: FILES-INIT ( -- )
     0 PANE P-TEXT  S" FILES" HEAD
     ['] DIR CAPTURE ?DUP IF ERR$ MESSAGE THEN ;
 @shadow
@@ -1320,13 +1369,13 @@ SYS-VALUES ( row -- ) NOW, UP and TEMP from row: their values (in a
 SYS-AT   ( -- row ) NOW's row now (SYS-ROW less the scrolls since)
 SYS-TICK ( -- ) when CLOCK has a new second: the values again, in pane
          0, its cursor, its colour and the pane chosen as before
-DO-SYSTEM  the processor, the memory and the heaps, the screen, the
-         date and time, how long it runs, the temperature, the card,
-         the tasks: pane 0; then SYS-TICK keeps NOW, UP and TEMP new
+SYS-INIT  pane 0: the processor, the memory, the screen, the date and
+         time, how long it runs, the temperature, the card; then
+         SYS-TICK keeps NOW, UP and TEMP new
 P-WORDS  ( a n -- ) the words of a string, after a space; one that does
          not fit the row goes to the next. The words of the next
          P-WORDS go on in the same row
-DO-FILES   DIR: the current directory, as FILE shows it
+FILES-INIT DIR: the current directory, as FILE shows it
 
 @block title="LCARS: scan, main menu" type=part
 : SCAN ( -- )   // the current pane: graphics, a sensor scan
@@ -1347,29 +1396,9 @@ DO-FILES   DIR: the current directory, as FILE shows it
     S" SCAN" P-PX0 SWAP 8 + SWAP 8 + PEACH GAP-TEXT
     P-PX0 P-PH + 16 - SWAP 8 + SWAP S" SECTOR 001" 2SWAP
     LAVENDER GAP-TEXT ;
-: DO-SCAN ( -- )
-    #PANES @ 1- 1 MIN PANE SCAN 0 PANE  S" SCAN COMPLETE" MESSAGE ;
 : DO-TIME ( -- )  ['] .NOW CAPTURE$ MESSAGE ;
-: DO-CLEAR ( -- )  #PANES @ 0 ?DO I PANE P-TEXT LOOP  0 PANE ;
 : DO-EXIT ( -- )  S" LEAVE LCARS?" CONFIRM? IF BACK THEN ;
 
-MENU M-LAYOUTS
-' NOTHING ITEM" SINGLE"    ' NOTHING ITEM" STACKED"
-' NOTHING ITEM" OPEN"      ' NOTHING ITEM" MIRRORED"
-' NOTHING ITEM" PAIRED"    ' NOTHING ITEM" SIDE"
-' NOTHING ITEM" CLOSED"    ' NOTHING ITEM" TRIPLE"
-' NOTHING ITEM" DELTA"     ' NOTHING ITEM" COLUMN"
-' NOTHING ITEM" COLUMN RIGHT"  ' NOTHING ITEM" ROWS"
-' NOTHING ITEM" PILLARS"   ' NOTHING ITEM" QUAD"
-' NOTHING ITEM" BRIDGE"    ' NOTHING ITEM" DECK"
-' NOTHING ITEM" KEEL"      ' NOTHING ITEM" BANDS"
-' NOTHING ITEM" WINGS"     ' NOTHING ITEM" CROSS"
-END-MENU
-: DO-LAYOUT ( -- )   // a layout from a pop-up menu
-    SEL @ WHERE B-L ! B-A !
-    M-LAYOUTS  B-X B-W + 8 +  B-Y  G-LAYOUT @ POPUP-AT
-    DUP 0< IF DROP EXIT THEN
-    DUP G-LAYOUT !  REDRAW  M-LAYOUTS SWAP M-ITEM I-LABEL MESSAGE ;
 : WELCOME ( -- )   // the main screen's panes
     0 PANE  S" LCARS  FLO32 FORTH" HEAD
     S" THE MENU: F1 .. F12, A CLICK, UP, DOWN AND ENTER," P-WORDS
@@ -1377,22 +1406,56 @@ END-MENU
     S" THE NEXT WITH IT)" P-WORDS P-CR P-CR
     S" ESC OR A CLICK ON AN ELBOW: BACK, AND OUT OF LCARS" P-WORDS
     P-CR P-CR  S" LCARS STARTS IT AGAIN" P-WORDS
-    #PANES @ 1 > IF 1 PANE SCAN THEN
-    #PANES @ 2 > IF 2 PANE S" TASKS" HEAD P-RING THEN
-    #PANES @ 3 > IF 3 PANE P-FREE THEN  0 PANE ;
+    P-CR P-CR  S" HELPER: PUT A HELPER INTO AN AREA" P-WORDS ;
 @shadow
 SCAN     ( -- ) the current pane becomes graphics: a scan (circles, a
          cross, a sweep, three contacts) and its labels
-DO-SCAN  the scan in pane 1 (in pane 0 when there is only one)
 DO-TIME  the date and the time as a status message
-DO-CLEAR the panes text again, blank
 DO-EXIT  CONFIRM?: then out of the GUI
-M-LAYOUTS  the layouts' names, for POPUP
-DO-LAYOUT  a pop-up menu beside the selected button, the layout shown
-         chosen first: the layout
-         chosen becomes G-LAYOUT, the screen is drawn anew
-WELCOME  the main screen's init: help in pane 0, the scan in pane 1,
-         the tasks in pane 2, the free memory in pane 3 (what there is)
+WELCOME  the main screen's init: help in pane 0
+
+@block title="LCARS: the helpers" type=part
+: W-CLOCK ( -- )
+    S" CLOCK" H-HEAD
+    ['] .DATE CAPTURE DROP H-CR  ['] .TIME CAPTURE DROP H-CR H-CR
+    S" UP   " P-TYPE MILLIS @ 1000 / P-. S"  S" P-TYPE H-CR
+    S" TEMP " P-TYPE .TEMP  H-END ;
+: W-TASKS ( -- )  S" TASKS" H-HEAD P-RING H-END ;
+: W-MEMORY ( -- )
+    P-COLS @ 50 < IF P-FREE ELSE S" MEMORY" H-HEAD P-HEAPS THEN H-END ;
+' W-CLOCK TRUE HELPER H-CLOCK      ' W-TASKS TRUE HELPER H-TASKS
+' W-MEMORY TRUE HELPER H-MEMORY    ' SCAN FALSE HELPER H-SCAN
+: H-NONE ( -- 0 )  0 ;
+
+// one chosen from pop-up menus: which, then where
+MENU M-HELPERS
+' H-CLOCK ITEM" CLOCK"  ' H-TASKS ITEM" TASKS"
+' H-MEMORY ITEM" MEMORY"  ' H-SCAN ITEM" SCAN"  ' H-NONE ITEM" NONE"
+END-MENU
+MENU M-AREAS  ' NOTHING ITEM" AREA 1"
+' NOTHING ITEM" AREA 2"  ' NOTHING ITEM" AREA 3"
+END-MENU
+: BESIDE ( -- x y )   // where a pop-up of the selected button goes
+    SEL @ WHERE B-L ! B-A !  B-X B-W + 8 +  B-Y ;
+: DO-HELPER ( -- )
+    #PANES @ 1- DUP 0= IF DROP S" ONLY ONE AREA" MESSAGE EXIT THEN
+    M-AREAS !                                  // so many items
+    M-HELPERS BESIDE POPUP DUP 0< IF DROP EXIT THEN
+    M-HELPERS SWAP M-ITEM I-XT EXECUTE               ( h )
+    M-AREAS BESIDE POPUP DUP 0< IF 2DROP EXIT THEN
+    1+ PLACE ;
+@shadow
+W-CLOCK  the date, the time, how long it runs, the temperature
+W-TASKS  the tasks (P-RING)
+W-MEMORY what is free, in a pane of 50 columns or more all of P-HEAPS
+H-CLOCK H-TASKS H-MEMORY (live), H-SCAN: the helpers
+M-HELPERS their names; the xts give the helper (H-NONE 0). A new helper
+         gets a line here
+M-AREAS  the panes but pane 0, the program's; DO-HELPER sets how many
+BESIDE   ( -- x y ) beside the selected button
+DO-HELPER ( -- ) a menu item for any program: the user puts a helper
+         into an area. It stays with the program (its screen) until
+         LCARS is loaded again
 
 @block title="LCARS: FORTH console" type=part
 // a FORTH console in pane 0: a line typed, Enter runs it
@@ -1440,10 +1503,8 @@ CREATE CON-OLD 80 ALLOT  VARIABLE CON-OLD#
     0 PANE  S" FLO32 FORTH" HEAD
     S" ENTER RUNS THE LINE, UP" P-TYPE P-CR
     S" GIVES THE LAST ONE AGAIN" P-TYPE P-CR
-    S" ESC OR AN ELBOW: BACK" P-TYPE P-CR P-CR
-    0 CON# !  CON-SHOW  CON-STATUS
-    #PANES @ 1 > IF 1 PANE S" THE STACK STAYS WHEN YOU LEAVE" HEAD
-        0 PANE THEN ;
+    S" ESC OR AN ELBOW: BACK, THE STACK STAYS" P-TYPE P-CR P-CR
+    0 CON# !  CON-SHOW  CON-STATUS ;
 @shadow
 The console reads a line in pane 0 (the prompt > , the line, a cursor)
 and runs it with EVALUATE: what FORTH prints goes into the pane
@@ -1613,7 +1674,7 @@ MENU M-BROWSE
 ' BR-OPEN ITEM" OPEN"  ' BR-PARENT ITEM" UP"  ' BR-ROOT ITEM" ROOT"
 ' BACK ITEM" BACK"
 END-MENU
-M-BROWSE 0 ' BR-KEYS ' BR-INIT SCREEN S-BROWSE
+M-BROWSE 0 ' BR-KEYS ' BR-INIT ' L-STACKED SCREEN S-BROWSE
     TEXT" BROWSE"  TEXT" "
 : DO-BROWSE ( -- )   // the browser, when the card has a volume
     ['] HERE-DIR CATCH ?DUP IF ERR$ MESSAGE EXIT THEN DROP
@@ -1629,6 +1690,86 @@ M-BROWSE the browser's menu: OPEN, UP, ROOT, BACK
 S-BROWSE the browser's screen; DO-BROWSE runs it when FILE finds the
          card's volume (else a status message)
 
+@block title="LCARS: the programs" type=part
+// a program: a screen with the layout that suits it, a word to run it
+MENU M-RENEW  ' REDRAW ITEM" RENEW"  ' BACK ITEM" BACK"  END-MENU
+
+M-RENEW 0 ' MENU-KEYS ' SYS-INIT ' L-DELTA SCREEN S-SYSTEM
+    TEXT" SYSTEM"  TEXT" READY"
+H-TASKS 1 S-SYSTEM HELPER-AT  H-MEMORY 2 S-SYSTEM HELPER-AT
+: DO-SYSTEM ( -- )  S-SYSTEM SCREEN-RUN ;
+
+M-RENEW 0 ' MENU-KEYS ' FILES-INIT ' L-SINGLE SCREEN S-FILES
+    TEXT" FILES"  TEXT" "
+: DO-FILES ( -- )  S-FILES SCREEN-RUN ;
+
+: SCAN-INIT ( -- )  0 PANE SCAN ;
+M-RENEW 0 ' MENU-KEYS ' SCAN-INIT ' L-CLOSED SCREEN S-SCAN
+    TEXT" SCAN"  TEXT" SCAN COMPLETE"
+: DO-SCANNER ( -- )  S-SCAN SCREEN-RUN ;
+@shadow
+Every program chooses its layout: it is a part of its screen (SCREEN).
+M-RENEW  their menu: RENEW (the screen again, with new values), BACK
+S-SYSTEM DELTA: the computer, the helpers TASKS beside it and MEMORY
+         below
+S-FILES  SINGLE: DIR's lines are long
+S-SCAN   CLOSED: one picture, with a status
+DO-SYSTEM DO-FILES DO-SCANNER ( -- ) run them (the main menu)
+
+@block title="LCARS: the layouts to look at" type=part
+// LAYOUTS: a program that shows every layout, to choose one for a
+// program (a layout's word is L- and its name here)
+MENU M-LAYOUTS
+' L-SINGLE ITEM" SINGLE"    ' L-STACKED ITEM" STACKED"
+' L-OPEN ITEM" OPEN"        ' L-MIRRORED ITEM" MIRRORED"
+' L-PAIRED ITEM" PAIRED"    ' L-SIDE ITEM" SIDE"
+' L-CLOSED ITEM" CLOSED"    ' L-TRIPLE ITEM" TRIPLE"
+' L-DELTA ITEM" DELTA"      ' L-COLUMN ITEM" COLUMN"
+' L-COLUMN-R ITEM" COLUMN-R"  ' L-ROWS ITEM" ROWS"
+' L-PILLARS ITEM" PILLARS"  ' L-QUAD ITEM" QUAD"
+' L-BRIDGE ITEM" BRIDGE"    ' L-DECK ITEM" DECK"
+' L-KEEL ITEM" KEEL"        ' L-BANDS ITEM" BANDS"
+' L-WINGS ITEM" WINGS"      ' L-CROSS ITEM" CROSS"
+END-MENU
+MENU M-SAMPLE  ' NOTHING ITEM" ONE"  ' NOTHING ITEM" TWO"  END-MENU
+VARIABLE LY                          // the layout shown, 0 ..
+: LY-ITEM ( -- item )  M-LAYOUTS LY @ M-ITEM ;
+: LY-PANE ( n -- )   // in pane n: its number and its size
+    DUP PANE  S" PANE " P-TYPE P-.  S" , " P-TYPE P-COLS @ P-.
+    S"  X " P-TYPE P-ROWS @ P-. ;
+: LY-INIT ( -- )
+    0 PANE  LY-ITEM I-LABEL HEAD
+    #PANES @ 0 DO I LY-PANE LOOP
+    0 PANE  P-CR P-CR S" THE LAYOUT L-" P-WORDS
+    LY-ITEM I-LABEL P-TYPE ;
+: LY! ( i -- )   // show layout i
+    LY !  LY-ITEM I-XT CUR @ LAYOUT!  REDRAW ;
+: LY-MOVE ( d -- )  LY @ + M-LAYOUTS @ + M-LAYOUTS @ MOD LY! ;
+: LY-NEXT ( -- )  1 LY-MOVE ;
+: LY-PREV ( -- )  -1 LY-MOVE ;
+: LY-LIST ( -- )   // one from a pop-up menu
+    M-LAYOUTS BESIDE LY @ POPUP-AT
+    DUP 0< IF DROP ELSE LY! THEN ;
+: LY-MENUS ( -- )   // a menu at the other elbows too, or none
+    1 MENU? IF 0 ELSE M-SAMPLE THEN
+    4 1 DO DUP I CUR @ MENU-AT LOOP DROP  REDRAW ;
+MENU M-LY  ' LY-NEXT ITEM" NEXT"  ' LY-PREV ITEM" PREV"
+' LY-LIST ITEM" LIST"  ' LY-MENUS ITEM" MENUS"  ' BACK ITEM" BACK"
+END-MENU
+M-LY 0 ' MENU-KEYS ' LY-INIT ' L-SINGLE SCREEN S-LAYOUTS
+    TEXT" LAYOUTS"  TEXT" STATUS"
+: DO-LAYOUTS ( -- )  S-LAYOUTS SCREEN-RUN ;
+@shadow
+LAYOUTS changes nothing but its own screen: it shows a layout, with the
+number and the size of each pane, for who writes a program. NEXT, PREV
+and LIST choose the layout, MENUS puts a small menu at the other
+elbows and takes it away (a bar with a menu is wider, the panes are
+narrower).
+M-LAYOUTS the layouts' names and xts: a new layout gets a line here
+LY-INIT  ( -- ) the init: the names and sizes in the panes
+LY!      ( i -- ) layout i for this screen (LAYOUT!), drawn
+LY-MOVE  ( d -- ) the next one, the one before, round
+
 @block title="LCARS: the screens, LCARS" type=part
 : DO-WORDS ( -- )  ['] WORDS CON-DO ;
 : DO-ORDER ( -- )  ['] ORDER CON-DO ;
@@ -1639,23 +1780,23 @@ MENU M-FORTH
 ' DO-ORDER ITEM" ORDER"      ' DO-STACK ITEM" STACK"
 ' BACK ITEM" BACK"
 END-MENU
-M-FORTH 0 ' CON-KEY ' CON-INIT SCREEN S-FORTH
+M-FORTH 0 ' CON-KEY ' CON-INIT ' L-OPEN SCREEN S-FORTH
     TEXT" FORTH"  TEXT" STACK 0"
 : DO-FORTH ( -- )  S-FORTH SCREEN-RUN ;
 
 MENU M-MAIN
 ' DO-SYSTEM ITEM" SYSTEM"  ' DO-BROWSE ITEM" BROWSE"
 ' DO-FILES ITEM" FILES"    ' DO-FORTH ITEM" FORTH"
-' DO-LAYOUT ITEM" LAYOUT"  ' DO-SCAN ITEM" SCAN"
+' DO-LAYOUTS ITEM" LAYOUTS"  ' DO-SCANNER ITEM" SCAN"
 ' DO-EXIT ITEM" EXIT"
 END-MENU
 MENU M-AUX
-' DO-TIME ITEM" TIME"  ' DO-CLEAR ITEM" CLEAR"  ' DO-SCAN ITEM" SCAN"
-END-MENU  M-MAIN M-AUX ' MENU-KEYS ' WELCOME SCREEN S-MAIN
+' DO-TIME ITEM" TIME"  ' DO-HELPER ITEM" HELPER"
+END-MENU  M-MAIN M-AUX ' MENU-KEYS ' WELCOME ' L-BRIDGE SCREEN S-MAIN
     TEXT" FLO32 LCARS"  TEXT" READY"
-
-// starting and ending: the palette and the mouse as before; at the
-// end the screen all text, blank
+H-CLOCK 1 S-MAIN HELPER-AT  H-TASKS 2 S-MAIN HELPER-AT
+H-MEMORY 3 S-MAIN HELPER-AT
+// starting and ending: the palette, the mouse as before; all text
 VARIABLE G-MOUSE
 : GUI-START ( -- )
     G-PALETTE FONT-COPY  0 60 TEXT-WINDOW  0 0 AT-XY
@@ -1690,10 +1831,10 @@ GUI DEFINITIONS
 M-FORTH  the console's menu: CLEAR, WORDS, ORDER, STACK (.S), BACK
 S-FORTH  the console's screen (DO-FORTH runs it)
 M-MAIN   the main menu: SYSTEM, BROWSE, FILES, FORTH (the console),
-         LAYOUT (a pop-up menu), SCAN, EXIT (a confirmation)
-M-AUX    menu 1, at the second elbow (SINGLE and MIRRORED have none):
-         TIME, CLEAR, SCAN
-S-MAIN   the main screen
+         LAYOUTS (all of them to look at), SCAN, EXIT (a confirmation)
+M-AUX    menu 1: TIME, HELPER
+S-MAIN   the main screen, in the layout BRIDGE, with the helpers
+         CLOCK, TASKS and MEMORY
 
 GUI-START ( -- ) the GUI's palette, the font, the text window all 60
          rows, the mouse followed and its pointer shown (the screen

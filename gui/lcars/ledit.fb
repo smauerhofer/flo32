@@ -62,7 +62,7 @@ VARIABLE LE-BLK   VARIABLE LE-OLD
     S" BLOCKPART APP  ?    DOC  " DROP + 5 ;
 : LE-LANG ( -- a n )   // its language (the format, byte 57), 6
     ED-BUF 57 + C@ 2 MIN 6 *  S" FORTH SCHEME?     " DROP + 6 ;
-: L-EDIT ( -- )   // LEDIT's layout (FIXED)
+: L-EDIT ( -- )   // LEDIT's layout
     LE-W V-W !
     8 2 0 ORANGE ELBOW+   8 454 2 ORANGE ELBOW+   8 26 428 ORANGE VBAR
     8 2 72 56 0 PANE!  1 #PANES ! ;
@@ -347,8 +347,7 @@ LE-TITLE-CLICK ( -- ) the title's cursor where the pointer is
     ['] LE-EXIT G-BACK !
     0 PANE  64 16 576 448 240 HOT+  LE-TX 2 256 H-H 241 HOT+
     LE-KEYS  LE-BOTTOM-ALL  -1 LT-BLK !  TRUE ED-ALL? !  LE-DRAW ;
-0 0 ' LE-KEY ' LE-INIT SCREEN S-EDIT  TEXT" EDIT"  TEXT" "
-' L-EDIT S-EDIT FIXED
+0 0 ' LE-KEY ' LE-INIT ' L-EDIT SCREEN S-EDIT  TEXT" EDIT"  TEXT" "
 : (LEDIT) ( -- )   // as the top screen, or over LCARS when it runs
     GUI-CODE @ 0= IF S-EDIT GUI-RUN EXIT THEN
     GUI-CODE @ LCARS-CODE = IF S-EDIT SCREEN-RUN EXIT THEN
@@ -375,7 +374,7 @@ LE-INIT  ( -- ) S-EDIT's init: the block into ED-BUF (ED-LOAD), insert
          mode, ESC and the elbows LE-EXIT (G-BACK), the text and the
          title hot (codes 240, 241), the keys' menu, the bars (the
          top one drawn: LT-BLK -1), the text
-S-EDIT   the screen: no menu, its own layout L-EDIT (FIXED)
+S-EDIT   the screen: no menu, its own layout L-EDIT
 (LEDIT)  ( -- ) S-EDIT as the GUI's top screen (GUI-RUN), or over the
          screen LCARS shows when LCARS runs (from its console:
          SCREEN-RUN); another GUI: an error

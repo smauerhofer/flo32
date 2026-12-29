@@ -10,13 +10,13 @@ directories, `../../forth/source/file.fb`), which COLD loads from the card.
 (make card in ../../forth puts LCARS and LEDIT onto the card with everything else)
 
 make send PORT=COM4        build/lcars.blk then the terminal
-> 10000 RECEIVE            on the board: the blocks 10000 .. 10053
+> 10000 RECEIVE            on the board: the blocks 10000 .. 10061
 > 10000 LOAD               loads it and starts it (once loaded: only starts it)
 > LCARS                    starts it again
 ```
 
 The blocks 10000 .. 19999 are reserved for LCARS and the programs that belong to it:
-LCARS itself 10000 .. 10053, LEDIT 11000 .. 11011.
+LCARS itself 10000 .. 10061, LEDIT 11000 .. 11011.
 
 It uses the kernel's two GUI globals (`../../forth/memory.md`, the globals):
 `GUI-CODE` is 1 (`LCARS-CODE`) while LCARS runs and 0 again when it ends, and LCARS
@@ -41,15 +41,31 @@ the serial line. The pop-ups are drawn on the PC, by the same code.)
 | a confirmation | Left, Right, Tab and Enter; Y, N; ESC cancels | a click on a button |
 | a pop-up menu | Up, Down, Enter, a letter; ESC: none | a click on a label; elsewhere: none |
 
-The main menu: **SYSTEM** (the processor, the memory: the dictionary, the FORTH heap
-and the Lisp heap, the date and time, how long it runs, the temperature of the RTC
-board's DS3231 in degrees Celsius, the card, the tasks; the time, the seconds up and
-the temperature are new each second while SYSTEM is shown),
-**BROWSE** (the directories), **FILES** (`DIR`), **FORTH** (the console), **LAYOUT**
-(a pop-up menu of the 20, the one shown chosen first), **SCAN** (graphics in a pane), **EXIT** (a
-confirmation). The main screen has a second menu, at the second elbow of the
-layouts that have one: TIME (a status message), CLEAR, SCAN. The main screen shows what the layout has room for: help in
-pane 0, a scan in pane 1, the tasks in pane 2, the free memory in pane 3.
+**A program chooses its layout**: the layout is a part of the program, there is no layout
+set for all of LCARS. **A helper** changes no layout: it takes one area of the program
+shown, one only. The main screen has the layout BRIDGE, with the helpers CLOCK, TASKS and
+MEMORY beside its text.
+
+![programs, and helpers in their areas](preview-programs.png)
+
+(The main screen, SYSTEM, SCAN, BROWSE; the helper SCAN in area 2; the choice of a helper.)
+
+The main menu starts the programs:
+
+| program | layout | what |
+|---|---|---|
+| **SYSTEM** | delta | the processor, the memory, the date and time, how long it runs, the temperature of the RTC board's DS3231 in degrees Celsius, the card (time, seconds up and temperature new each second); the helpers TASKS and MEMORY |
+| **BROWSE** | stacked | the directories, the entry selected below |
+| **FILES** | single | `DIR` |
+| **FORTH** | open | the console |
+| **LAYOUTS** | each | shows the 20 layouts with their panes' sizes, for who writes a program: NEXT, PREV, LIST (a pop-up menu), MENUS (a menu at the other elbows too, or none). It changes no other program |
+| **SCAN** | closed | graphics |
+| **EXIT** | | a confirmation, then out |
+
+SYSTEM, FILES and SCAN have the menu RENEW (all anew), BACK. The main screen's second menu:
+TIME (a status message) and **HELPER**: which helper (CLOCK, TASKS, MEMORY, SCAN, or NONE:
+the area is free), then which area, 1 to 3 (area 0 is the program's). A helper that is in
+another area already moves. The choice stays until LCARS is loaded again.
 
 BROWSE shows the current directory: its path, then `..` (the directory above; not in
 the root), the directories, then the files, each with its kind and length.
@@ -59,8 +75,8 @@ too), a directory goes in, an **app** (kind 2) is loaded: the GUI ends and the a
 first block is `LOAD`ed. An app that says `GUI-AGAIN` while it is loaded gets LCARS
 back when it ends (Rim Patrol does: `[DEFINED] GUI-AGAIN [IF] GUI-AGAIN [THEN]` is its
 first line); after the others FORTH's prompt comes. Another file gives a status message. Its menu: OPEN, UP,
-ROOT, BACK. The current directory changes with it (`DIR`, `CD` see it). In the
-layouts with two or more panes pane 1 shows the selected entry: kind, format, first
+ROOT, BACK. The current directory changes with it (`DIR`, `CD` see it). Pane
+1 shows the selected entry: kind, format, first
 block, blocks, bytes; the status the number of entries. In a pane of 32 columns or
 less a row is only the name.
 
@@ -124,34 +140,33 @@ before is not kept.
 The screen is divided into tiles that never overlap. **Every elbow has room for a menu**
 in its vertical bar, and a menu is optional everywhere: a screen has up to four, 0 .. 3.
 A bar is as wide as its menus' labels need (8 x + 4), or narrow (20) without a menu, and
-the panes get the rest. The sizes below, columns x rows, are the main screen's: menu 0
-with labels of 7 letters, menu 1 of 5.
+the panes get the rest. The sizes below, columns x rows, are those in
+LAYOUTS: only menu 0, with labels of 5 letters.
 
-| `G-LAYOUT` | name | panes, from pane 0 | menus, from menu 0 | title | status |
+| | layout: `L-` and its name | panes, from pane 0 | menus, from menu 0 | title | status |
 |---|---|---|---|---|---|
-| 0 | single | 1: 70x55 | left | top bar, right | - |
-| 1 | stacked | 2: above 70x27, below 70x25 | left of each | upper bar, right | lower bar, right |
-| 2 | open | 1: 70x52 | left: upper, lower half | top bar, right | bottom bar, right |
-| 3 | mirrored | 1: 69x55 | right | top bar, left | - |
-| 4 | paired | 1: 62x52 | upper left, upper right, lower left, lower right | top bar, middle | bottom bar, middle |
-| 5 | side | 2: left 29x55, right 30x55 | beside each | right top bar, right | - |
-| 6 | closed | 1: 62x52 | as paired | top bar, left | bottom bar, left half |
-| 7 | triple | 3: above 70x27; below 32x25, 33x25 | beside each pane | upper bar | lower right bar |
-| 8 | delta | 3: above 31x27 twice; below 70x25 | beside each pane | upper right bar | lower bar |
-| 9 | column | 3: left 31x55; right 31x26 over 31x25 | beside each pane | left bar | lower right bar |
-| 10 | column right | the same mirrored: pane 0 on the right | beside each pane | right bar | lower left bar |
-| 11 | rows | 3: 70x16, 70x15, 70x15 | left: upper, lower half | top bar | bottom bar |
-| 12 | pillars | 3: 19x55 each | beside each pane | left bar | right bar |
-| 13 | quad | 4: above 31x27 twice; below 31x25 twice | beside each pane | upper right bar | lower right bar |
-| 14 | bridge | 4: left 38x55; right 24x16, 24x15, 24x16 | beside each pane | left bar | lowest right bar |
-| 15 | deck | 4: above 70x27; below 20x25 three times | beside each pane | upper bar | lower right bar |
-| 16 | keel | 4: below 70x25; above 20x27 three times | beside each pane | upper right bar | lower bar |
-| 17 | bands | 4: 70x10; 33x26 twice; 70x10 | left: upper, lower half | top bar | bottom bar |
-| 18 | wings | 4: left 19x55; middle 19x26 over 19x25; right 19x55 | beside each pane | left bar | right bar |
-| 19 | cross | 4: above 31x27 twice; below 31x25 twice; the four elbows in the middle | beside each pane | upper right bar | lower right bar |
+| 0 | single | 1: 71x55 | left | top bar, right | - |
+| 1 | stacked | 2: above 71x27, below 71x25 | left of each | upper bar, right | lower bar, right |
+| 2 | open | 1: 71x52 | left: upper, lower half | top bar, right | bottom bar, right |
+| 3 | mirrored | 1: 70x55 | right | top bar, left | - |
+| 4 | paired | 1: 66x52 | upper left, upper right, lower left, lower right | top bar, middle | bottom bar, middle |
+| 5 | side | 2: left 30x55, right 33x55 | beside each | right top bar, right | - |
+| 6 | closed | 1: 66x52 | as paired | top bar, left | bottom bar, left half |
+| 7 | triple | 3: above 71x27; below 33x25 twice | beside each pane | upper bar | lower right bar |
+| 8 | delta | 3: above 33x27 twice; below 71x25 | beside each pane | upper right bar | lower bar |
+| 9 | column | 3: left 33x55; right 33x26 over 33x25 | beside each pane | left bar | lower right bar |
+| 10 | column-r | the same mirrored: pane 0 on the right | beside each pane | right bar | lower left bar |
+| 11 | rows | 3: 71x16, 71x15, 71x15 | left: upper, lower half | top bar | bottom bar |
+| 12 | pillars | 3: 21x55, 20x55, 20x55 | beside each pane | left bar | right bar |
+| 13 | quad | 4: above 33x27 twice; below 33x25 twice | beside each pane | upper right bar | lower right bar |
+| 14 | bridge | 4: left 41x55; right 25x16, 25x15, 25x16 | beside each pane | left bar | lowest right bar |
+| 15 | deck | 4: above 71x27; below 21x25, 20x25, 20x25 | beside each pane | upper bar | lower right bar |
+| 16 | keel | 4: below 71x25; above 21x27, 20x27, 20x27 | beside each pane | upper right bar | lower bar |
+| 17 | bands | 4: 71x10; 33x26, 34x26; 71x10 | left: upper, lower half | top bar | bottom bar |
+| 18 | wings | 4: left 21x55; middle 20x26 over 20x25; right 20x55 | beside each pane | left bar | right bar |
+| 19 | cross | 4: above 33x27 twice; below 33x25 twice; the four elbows in the middle | beside each pane | upper right bar | lower right bar |
 
-Pane 0 is the one the main screen, SYSTEM, BROWSE and the console write in: the large one
-where there is one. In the narrow bars of 12, 16 and 18 a long title is cut.
+Pane 0 is the program's own, the large one where there is one; helpers go into the others. In the narrow bars of 12, 16 and 18 a long title is cut.
 
 ![up to four menus, one at each elbow](preview-menus.png)
 
@@ -180,13 +195,13 @@ COL3 WIDE` give x and xe, `ABOVE UPPER LOWER TALL` the y, ye and dir:
     COL2+ LOWER PEACH 3 TILE  PEACH S-LOWER  4 #PANES ! ;
 ```
 
-A screen gets it with `FIXED`; for the LAYOUT menu its xt goes into `LAYOUTS` and its name
-into `M-LAYOUTS`.
+A program uses it as any other: `' L-MINE` in its `SCREEN`. For LAYOUTS it gets a line in
+`M-LAYOUTS`.
 
 ## A program of its own
 
 A screen is a record: menu 0, menu 1 (0: none), the handler of the other keys, the
-init that fills the panes, the title, the status. `GUI-RUN` shows it at the top;
+init that fills the panes, the layout, the title, the status. `GUI-RUN` shows it at the top;
 inside the GUI a menu item can show another with `SCREEN-RUN` (ESC comes back).
 
 ```
@@ -195,17 +210,35 @@ ALSO GUI
 : SAY  S" HI THERE" MESSAGE ;
 : SURE  S" REALLY?" CONFIRM? IF BACK THEN ;
 MENU M-MINE  ' SAY ITEM" SAY"  ' SURE ITEM" QUIT"  END-MENU
-M-MINE 0 ' MENU-KEYS ' HELLO SCREEN S-MINE  TEXT" MINE"  TEXT" READY"
+M-MINE 0 ' MENU-KEYS ' HELLO ' L-STACKED SCREEN S-MINE  TEXT" MINE"  TEXT" READY"
+H-CLOCK 1 S-MINE HELPER-AT          // a helper in pane 1
 PREVIOUS
 ALSO GUI S-MINE GUI-RUN PREVIOUS
+```
+
+**A helper** is a word that writes the pane chosen, from its top left corner, in the size it
+finds (`P-COLS P-ROWS`). It has no menu and gets no keys. With TRUE it runs again each
+second, writing over the old text (`H-HEAD H-CR H-END` do not blank the pane first); with
+FALSE once. An error in it shows its code, and the pane is free. A line in `M-HELPERS` puts
+it into the HELPER menu.
+
+```
+: W-DEPTH ( -- )  S" STACK" H-HEAD  S" DEPTH " P-TYPE DEPTH P-.  H-END ;
+' W-DEPTH TRUE HELPER H-DEPTH
+H-DEPTH 1 S-MINE HELPER-AT
 ```
 
 | word | stack | what |
 |---|---|---|
 | `MENU` `ITEM"` `END-MENU` | | a menu: `MENU name  xt ITEM" LABEL" ...  END-MENU` (15 characters a label) |
-| `SCREEN` `TEXT"` | ( ma mb handler init "name" -- ) | a screen, then its title and its status |
+| `SCREEN` `TEXT"` | ( ma mb handler init layout "name" -- ) | a program's screen with its layout (an xt: `' L-QUAD`), then its title and its status |
 | `MENU-AT` | ( m n scr -- ) | menu n (0 .. 3) of the screen is m, 0 none; for menus 2 and 3, or to change one (then `REDRAW`) |
-| `FIXED` | ( xt scr -- ) | the screen gets a layout of its own (xt draws it), not `G-LAYOUT`'s |
+| `LAYOUT!` | ( layout scr -- ) | another layout for the screen (then `REDRAW`) |
+| `HELPER` | ( xt live "name" -- ) | a helper; `name` ( -- h ) |
+| `HELPER-AT` | ( h n scr -- ) | helper h in pane n of the screen, 0 none |
+| `PLACE` | ( h n -- ) | the same while the screen is shown: at once; a helper moves |
+| `DO-HELPER` | ( -- ) | for a menu: the user chooses the helper and the area |
+| `H-HEAD` `H-CR` `H-END` | ( a n -- ), ( -- ), ( -- ) | in a helper: a heading; the rest of the row blank and the next; the rest of the pane blank |
 | `G-BACK` | ( -- a ) | what ESC and a click on an elbow do: `BACK`; a screen's init can put its own xt there |
 | `GUI-RUN` | ( scr -- ) | the GUI with scr at the top (`LCARS` is `S-MAIN GUI-RUN`) |
 | `SCREEN-RUN` | ( scr -- ) | another screen, from inside the GUI; the one before it again after |
@@ -213,7 +246,7 @@ ALSO GUI S-MINE GUI-RUN PREVIOUS
 | `G-TICK` | ( -- a ) | an xt `EVENT` runs while it waits (SYSTEM's clock); 0 none; a new page of pane 0 ends it |
 | `G-QUIT` `G-RUN` | ( -- a ) | TRUE: leave all screens at once; a block to `LOAD` after the GUI (0: none) |
 | `MENU-KEYS` | ( x -- ) | the handler of a menu (Up, Down, Enter, letters) |
-| `G-LAYOUT` | ( -- a ) | the layout, 0 .. 19; `REDRAW` draws the screen anew |
+| `REDRAW` | ( -- ) | the screen anew: layout, init, helpers |
 | `PANE` `#PANES` | ( n -- ), ( -- a ) | the pane to write in, how many the layout has |
 | `P-EMIT` `P-TYPE` `P-CR` `P-.` `P-PAGE` | | as `EMIT TYPE CR . PAGE`, into the pane |
 | `P-WORDS` | ( a n -- ) | text whose words stay whole: one that does not fit goes to the next row |
