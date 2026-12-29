@@ -22,7 +22,7 @@ flo32 FORTH, 2080656 bytes free
 >
 ```
 
-LISP has its own support in the processor: tagged values, CAR / CDR / CONS as opcodes, a heap limit that traps to the garbage collector, and a Lisp stack (LSP, LPUSH, LPOP) for the values the collector must find. A Scheme runs on it, written in FORTH: `5000 LOAD` on the board (`forth/lisp.md`).
+LISP has its own support in the processor: tagged values, CAR / CDR / CONS as opcodes, a heap limit that traps to the garbage collector, and a Lisp stack (LSP, LPUSH, LPOP) for the values the collector must find. A Scheme runs on it, written in FORTH, with a compiler to flo32 code: `5000 LOAD` on the board (`forth/lisp.md`).
 
 ```
 scheme> '(1 "two" #\3 #(4 5))

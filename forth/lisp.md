@@ -4,19 +4,21 @@ The flo32 is made for FORTH, C and LISP. For LISP the processor has tagged value
 list opcodes, an allocation pointer with a heap limit that traps to the garbage
 collector, and a stack of its own for the values the collector must find. On top of
 that runs a **Scheme**, written in FORTH as an app on the SD card (`source/scheme.fb`,
-blocks 5000 .. 5043).
+blocks 5000 .. 5115).
 
 This file is the whole picture: what the hardware gives (in short; the details are in
 `../cpu/isa.md`, LISP), how to use the Scheme, and how it is built.
 
 - [Getting started](#getting-started)
 - [The Scheme so far](#the-scheme-so-far)
+- [Macros](#macros)
 - [The hardware](#the-hardware)
 - [Values](#values)
 - [The heap and the garbage collector](#the-heap-and-the-garbage-collector)
 - [The Lisp stack](#the-lisp-stack)
 - [The reader and the printer](#the-reader-and-the-printer)
 - [Eval](#eval)
+- [The compiler](#the-compiler)
 - [Scheme source blocks](#scheme-source-blocks)
 - [The words (SCHEMEV)](#the-words-schemev)
 - [Errors](#errors)
@@ -34,7 +36,7 @@ The Scheme needs the bitstream with the Lisp stack (LSP, LPUSH, LPOP: `../comput
     on the board:   5000 RECEIVE      (once: the blocks stay on the card)
                     5000 LOAD
 
-`5000 LOAD` loads the words once (blocks 5002 .. 5042; a second LOAD only starts it),
+`5000 LOAD` loads the words once (blocks 5002 .. 5114; a second LOAD only starts it),
 sets up the heap and starts the REPL, `SCHEME` (a word in FORTH: later just `SCHEME`):
 
     flo32 Scheme, (exit) to leave
@@ -64,8 +66,10 @@ Steps 1 .. 4 of [the plan](#the-plan) are done: the values, the heap with its
 collector, the symbol table, the reader, the printer, and the evaluator: the REPL
 reads a datum, evaluates it in the global environment and writes its value (nothing
 for an unspecified one, as after `(display "hi")`).
-Of step 6 the primitives are done: numbers, bits, lists, `map`, vectors, characters
-and strings ([one by one](#the-primitives-one-by-one)).
+Of step 6 the primitives are done: numbers, bits, lists, `map`, vectors, characters,
+strings, the [hardware and the input](#the-hardware-from-scheme), and any [FORTH
+word](#forth-words-from-scheme) can be called ([one by one](#the-primitives-one-by-one)).
+Step 7, [the compiler](#the-compiler), turns every procedure into flo32 code.
 
 The dialect is Scheme: one namespace, `#t` / `#f` (only `#f` is false, `()` is
 true), lexical closures and **proper tail calls**: a loop written as a recursion in a
@@ -82,10 +86,21 @@ case (`Define` is `define`), as in R5RS, so the keyboard's capitals do no harm.
 | `(set! x e)` | a defined variable (a global must be defined first) |
 | `(lambda (a b) body ...)`, `(lambda args ...)`, `(lambda (a . rest) ...)` | a closure |
 | `(begin e ...)` | the last one's value |
-| `(let ((v e) ...) body ...)` | a new frame (named `let`: later) |
-| `(cond (test e ...) ... (else e ...))` | a clause `(test)` gives the test's value |
+| `(let ((v e) ...) body ...)` | a new frame |
+| `(let f ((v e) ...) body ...)` | named `let`: f is the procedure `(lambda (v ...) body ...)`, called with the e; a loop when the body calls f in its tail |
+| `(let* ((v e) ...) body ...)` | each e sees the v before it |
+| `(letrec ((v e) ...) body ...)`, `letrec*` | the e (lambdas) see all the v; both work in order |
+| `(do ((v init step) ...) (test e ...) command ...)` | a loop until test is true, then the e; a v without a step stays |
+| `(cond (test e ...) ... (else e ...))` | a clause `(test)` gives the test's value; `(test => f)` calls f with it |
+| `(case key ((d ...) e ...) ... (else e ...))` | the clause with a d that is `eqv?` to the key (so not strings); no `=>` here |
+| `(when c e ...)`, `(unless c e ...)` | the e if c is true / false, else no value |
+| `(guard (e clause ...) body ...)` | the body; an error in it: e is its value, and the clauses go on as `cond`'s: [catching errors](#catching-errors) |
+| `define-syntax`, `let-syntax`, `letrec-syntax`, `syntax-rules`, `define-macro` | [macros](#macros): forms of your own |
 | `(and e ...)`, `(or e ...)` | the last one in the tail |
 | `` `(a ,b ,@c) ``, `(quasiquote ...)` | a copy of the template: `,x` the value of x, `,@x` the elements of the list x spliced in; nested `` ` `` keep their own `,` (a level each); vectors are not walked |
+
+These names are taken as an operator, `(when ...)`: a variable or a procedure of
+the same name is not called.
 
 **Primitives** (the global values of their names: a `define` can replace one):
 
@@ -93,14 +108,19 @@ case (`Define` is `define`), as in R5RS, so the keyboard's capitals do no harm.
 |---|---|
 | numbers | `+ - * quotient remainder modulo = < > <= >=`, `abs min max zero? positive? negative? odd? even? square gcd lcm expt` (fixnums; "integer overflow" beyond -2^29 .. 2^29 - 1) |
 | bits (SRFI 151) | `bitwise-and bitwise-ior bitwise-xor bitwise-not arithmetic-shift bit-count integer-length first-set-bit bit-set?` (`bit-count`: PCNT, `integer-length`, `first-set-bit`: CLZ) |
-| pairs, lists | `car cdr cons set-car! set-cdr! list length append reverse list-tail list-ref memq memv member assq assv assoc` |
-| higher order | `map for-each` (one list: `(map f l)`), `apply` |
+| pairs, lists | `car cdr caar cadr cdar cddr`, all of `caaar` .. `cdddr`, `cadddr cddddr`, `cons set-car! set-cdr! list length append reverse list-tail list-ref list-set! list-copy last make-list iota delete memq memv member assq assv assoc sort` |
+| higher order | `map for-each` (of several lists), `apply`, `filter remove find any every`, `fold fold-left fold-right reduce` |
 | predicates | `null? pair? list? not number? symbol? string? char? vector? boolean? procedure? eq? eqv? equal?` |
-| vectors | `vector make-vector vector-length vector-ref vector-set! vector->list list->vector` |
-| characters, strings | `char->integer integer->char string-length string-ref string=? substring string-copy string-append symbol->string string->symbol number->string string->number` |
+| vectors | `vector make-vector vector-length vector-ref vector-set! vector->list list->vector vector-copy vector-fill! vector-append vector-map vector-for-each` |
+| characters | `char->integer integer->char`, `char=? char<? char>? char<=? char>=?`, `char-upcase char-downcase char-alphabetic? char-numeric? char-whitespace? char-upper-case? char-lower-case?` |
+| strings | `string make-string string-length string-ref string-set! string-fill! substring string-copy string-append string->list list->string string-upcase string-downcase string-index string-contains`, `string=? string<? string>? string<=? string>=?`, `symbol->string string->symbol number->string string->number` |
 | output | `display write newline` |
+| input | `read read-line read-char read-key char-ready? flush-keys key-down?` |
+| the hardware | graphics, sprites, sound, mouse, time, `random`: [below](#the-hardware-from-scheme) |
+| FORTH | `forth` (`(forth "WORD" x ...)`: [below](#forth-words-from-scheme)) |
 | loading | `load` (`(load u)`: the Scheme text of block u and its chain), `defined?` (`(defined? 'x)`: x has a global value) |
-| the rest | `(apply f list)`, `exit`, `gc` (collects; the bytes free) |
+| errors | `error raise error-object? error-object-message error-object-irritants dynamic-wind`: [catching errors](#catching-errors) |
+| the rest | `eval`, `interaction-environment`, `gensym`, `macroexpand`, `exit`, `gc` (collects; the bytes free), `compile-code compiled?`: [the compiler](#the-compiler) |
 
 ### The primitives one by one
 
@@ -128,6 +148,7 @@ that defines it (`DEFPRIM`).
 | `first-set-bit` | n | the number of the lowest 1 bit, -1 for 0 | 5030 |
 | `bit-set?` | k n | #t when bit k of n is 1 | 5030 |
 | `car` `cdr` | pair | its car, its cdr | 5026 |
+| `caar` `cadr` ... `cdddr`, `cadddr` `cddddr` | pair | car and cdr combined, the last letter first: `(cadr x)` is `(car (cdr x))` | 5044 |
 | `cons` | x x2 | a new pair | 5026 |
 | `set-car!` `set-cdr!` | pair x | changes the pair | 5026 |
 | `list` | x ... | a new list of them | 5026 |
@@ -138,38 +159,208 @@ that defines it (`DEFPRIM`).
 | `list-ref` | l k | element k (0: the first) | 5032 |
 | `memq` `memv` `member` | x l | the first tail of l whose car is x (`eq?`, `eqv?`, `equal?`), else #f | 5032 |
 | `assq` `assv` `assoc` | x l | the first pair of the list l whose car is x, else #f | 5032 |
-| `map` | f l | a new list of `(f x)` for each element (one list) | 5032 |
-| `for-each` | f l | `(f x)` for each element, in order; no value | 5032 |
-| `apply` | f l | f called with the elements of l | 5026 |
+| `map` | f l ... | a new list of `(f x ...)`, an x from each list, to the end of the shortest | 5058 |
+| `for-each` | f l ... | `(f x ...)`, in order; no value | 5058 |
+| `filter` `remove` | p l | the elements x for which `(p x)` is true / #f | 5058 |
+| `fold` | p x l | acc, x at first, becomes `(p e acc)` for each element e | 5058 |
+| `fold-left` `fold-right` | p x l | `(p acc e)` from the first on; `(p e acc)` from the last on | 5058 |
+| `reduce` | p x l | `fold` that starts with l's first element; x if l is () | 5058 |
+| `find` | p l | the first element with `(p e)` true, else #f | 5060 |
+| `any` `every` | p l | the first true `(p e)`, else #f; the last `(p e)`, #f at the first #f | 5060 |
+| `delete` | x l | a copy without the elements `equal?` to x | 5060 |
+| `list-copy` `last` | l | a copy; the last element | 5060 |
+| `list-set!` | l k x | sets element k | 5060 |
+| `make-list` | k [x] | k times x (0 without it) | 5060 |
+| `iota` | k [n [n2]] | k numbers from n (0), n2 (1) apart | 5060 |
+| `sort` | l/v p | a new list / vector in order, `(p a b)`: a before b; stable; 4000 numbers in 1.1 s | 5062 |
+| `apply` | f x ... l | f called with the x and the elements of l | 5058 |
 | `null?` `pair?` `list?` `number?` `symbol?` `string?` `char?` `vector?` `boolean?` `procedure?` | x | #t / #f (`list?`: a proper list) | 5026 .. 5034 |
 | `not` | x | #t for #f, else #f | 5026 |
 | `eq?` `eqv?` | x x2 | the same value (fixnums and characters are immediate) | 5026 |
-| `equal?` | x x2 | the same, or lists and strings with equal parts | 5026 |
+| `equal?` | x x2 | the same, or lists, strings and vectors with equal parts | 5026 |
 | `vector` | x ... | a new vector of them | 5034 |
 | `make-vector` | k [x] | a new vector of k elements, each x (0 without it) | 5034 |
 | `vector-length` | v | its number of elements | 5026 |
 | `vector-ref` | v k | element k | 5026 |
 | `vector-set!` | v k x | sets element k | 5034 |
 | `vector->list` `list->vector` | v / l | the elements as a new list / vector | 5034 |
+| `vector-copy` | v [k [k2]] | a new vector of the elements k .. k2 - 1 | 5062 |
+| `vector-fill!` | v x [k [k2]] | x into the elements k .. k2 - 1 | 5062 |
+| `vector-map` `vector-for-each` | f v ... | as `map`, `for-each`; `vector-map` gives a vector | 5062 |
+| `vector-append` | v ... | a new vector of them all | 5062 |
+| `char=?` `char<?` `char>?` `char<=?` `char>=?` | c c2 ... | #t when it holds for each neighbouring pair, by the codes | 5064 |
+| `char-upcase` `char-downcase` | c | the capital, the small letter (Latin-1) | 5064 |
+| `char-alphabetic?` `char-numeric?` `char-whitespace?` `char-upper-case?` `char-lower-case?` | c | #t / #f | 5064 |
 | `char->integer` `integer->char` | c / k | the code 0 .. 255, the character | 5034 |
 | `string-length` | s | its number of characters | 5034 |
 | `string-ref` | s k | character k | 5034 |
-| `string=?` | s s2 | the same characters | 5034 |
+| `string=?` `string<?` `string>?` `string<=?` `string>=?` | s s2 ... | as the characters' | 5064 |
+| `make-string` `string` | k [c] / c ... | a new string: k times c (a blank), or of the c | 5066 |
+| `string-set!` `string-fill!` | s k c / s c | change the string itself | 5066 |
+| `string->list` `list->string` | s [k [k2]] / l | its characters as a list, a string of them | 5066 |
+| `string-upcase` `string-downcase` | s | a new string | 5066 |
+| `string-index` `string-contains` | s c / s s2 | where the first c, the first s2 is in s, else #f | 5066 |
 | `substring` `string-copy` | s k k2 / s [k [k2]] | a new string of characters k .. k2 - 1 (`string-copy`: all of s without k, k2) | 5038 |
 | `string-append` | s ... | a new string of them all | 5038 |
-| `symbol->string` `string->symbol` | sym / s | its name; the symbol of that name (the case kept) | 5038 |
+| `symbol->string` `string->symbol` | sym / s | its name (a copy); the symbol of that name (the case kept) | 5038 |
 | `number->string` | n [radix] | its digits (radix 2 .. 36, 10 without it) | 5038 |
-| `string->number` | s | the fixnum it reads as (decimal), else #f | 5038 |
+| `string->number` | s [radix] | the fixnum it reads as (radix 2 .. 36, 10 without it), else #f | 5070 |
+| `eval` | x [env] | x evaluated in the global environment; `(interaction-environment)` for env; interpreted, but a `define` is compiled | 5112 |
+| `compile-code` | x | `#f`: from now on only interpret, `#t`: compile again | 5112 |
+| `compiled?` | x | is x a compiled procedure? | 5112 |
+| `gensym` | | a new symbol that no name read is the same as | 5080 |
+| `macroexpand` | x | the form x after its macro (and the macro of the result ...) | 5080 |
 | `display` `write` | x | x shown as the printer shows it: strings and characters as they are / as the reader reads them back | 5038 |
 | `newline` | | a new line | 5038 |
 | `load` | k | reads and evaluates the Scheme blocks from block k (its chain) | 5040 |
 | `defined?` | sym | #t when the symbol has a global value | 5040 |
+| `error` | x x2 ... | raises an error object: x the message, the others its irritants | 5056 |
 | `gc` | | collects; the bytes free | 5026 |
 | `exit` | | the REPL ends after this datum: back to FORTH | 5026 |
 
 An argument of the wrong type is an error (`not a number`, `not a pair`, `not a
 vector`, `not a string`, `not a list`, `index out of range`, ...), a result beyond the
 fixnums `integer overflow`. Any of them can be replaced by a `define` of its name.
+
+### The hardware from Scheme
+
+The arguments are fixnums, in the order of the FORTH word (`reference.md`, COMPUTER);
+a wrong number of them, or one that is not a number, is an error. x 0 .. 639, y
+0 .. 479; a colour 0 .. 255 ($VH: V the brightness, H the hue; `PALETTE`). Blocks
+5046 .. 5050.
+
+| primitive | what | FORTH |
+|---|---|---|
+| `(graphics)` `(text)` `(layer-all n)` `(layer-xy n col row)` `(layer n)` | what the blocks show: 0 text .. 3; text written makes its block text again | `GRAPHIC TEXT LAYER-ALL LAYER-XY LAYER` |
+| `(clear-graphics)` | every pixel the paper colour | `CLG` |
+| `(plot x y c)` `(pixel x y)` | set a pixel; its colour | `P! P@` |
+| `(line x0 y0 x1 y1 c)` `(rect x y w h c)` `(fill-rect x y w h c)` | a line, an outline, a filled rectangle; all cut to the screen | `P-LINE P-RECT G-RECT` |
+| `(palette! n r g b)` `(palette-reset)` | colour n (0 .. 255 each); all as at the start | `PAL! PAL-START` |
+| `(cls)` `(page)` `(at-xy col row)` `(text-color ink paper)` | the text | `CLS PAGE AT-XY COLOURS` |
+| `(pattern-fill! c p)` `(pattern-pixel! c col row p)` `(pattern-grab! x y p)` | sprite pattern p (0 .. 31, 16 x 16; colour 0 transparent) | `PATTERN-FILL PATTERN-PIXEL! GRAB` |
+| `(pattern! p c "..##.." ...)` | up to 16 rows as strings: a blank or `.` leaves the pixel, any other character gives it the colour c; a call for each colour | |
+| `(sprite x y p n)` `(sprite-xy! x y n)` `(sprite-x n)` `(sprite-y n)` | sprite n (0 .. 31) shows pattern p at x y; move it; where it is | `SPRITE SPRITE-XY SPRITE-XY@` |
+| `(sprite-pattern! p n)` `(sprite-on n)` `(sprite-off n)` `(sprites-off)` | | `SPRITE-PATTERN SPRITE-ON SPRITE-OFF SPRITES-OFF` |
+| `(sprite-flip! h v n)` `(sprite-double! wide high n)` | h v wide high: #t or #f | `SPRITE-SET SPRITE-CLEAR` |
+| `(sprites-hold)` `(sprites-show)` `(frame-wait)` | changes shown together; the next frame | the same |
+| `(sprite-hits)` | since the last one: a list of the sprites that touched a sprite, and one of those that touched the background: `((0 3) (5))` | `COLLISIONS` |
+| `(tone hz ms)` `(note hz ms)` `(tone?)` `(beep)` `(sound-off)` | `tone` goes on by itself, `note` waits for its end | the same |
+| `(loudness! n)` `(volume! left right)` | 0 .. 32767; 0 .. 65535 (32768 at the start) | `LOUDNESS GAIN` |
+| `(mouse-on)` `(mouse-off)` `(mouse-show)` `(mouse-hide)` `(mouse-xy! x y)` | the pointer is sprite 0, pattern 31 | the same |
+| `(mouse-x)` `(mouse-y)` `(mouse-wheel)` `(mouse-button? n)` `(mouse-click? n)` | button 0 left, 1 right, 2 middle: held now, pressed since the last look | the same |
+| `(sleep ms)` `(millis)` `(frames)` | wait; the ms, the frames since COLD (0 again after 2^29) | `MS MILLIS FRAMES` |
+| `(time)` `(date)` `(now)` | `(hour min sec)`, `(year month day)`, the seconds since 2020-01-01 | `TIME@ DATE@ NOW` |
+| `(random n)` `(random-seed! n)` | 0 .. n - 1; the same numbers again from the same seed | |
+| `(button? n)` | the board's button n (2: S2) pressed since the last look | `BUTTON?` |
+
+The input:
+
+| primitive | what |
+|---|---|
+| `(read-line)` | a line typed, with echo, as a string (255 characters at most) |
+| `(read)` | a datum typed, over more lines if it needs them; the rest of the last line is dropped |
+| `(read-char)` | waits for a character, without echo; Enter is `#\newline` |
+| `(read-key)` | the same, and the other keys as symbols: `up down left right home end ins del pgup pgdn f1 .. f12` |
+| `(char-ready?)` `(flush-keys)` | a key waits; drop those that wait |
+| `(key-down? k)` | the key is held now: a character, `'up 'down 'left 'right`, or a USB code; the board's keyboard only, not the serial terminal |
+
+    (define (move x)                       ; a block follows Left and Right; q ends
+      (sprite-xy! x 200 1) (frame-wait)
+      (cond ((key-down? #\q) (sprites-off))
+            ((key-down? 'left) (move (- x 2)))
+            ((key-down? 'right) (move (+ x 2)))
+            (else (move x))))
+    (pattern-fill! 161 1)  (sprite 300 200 1 1)  (move 300)
+
+### FORTH words from Scheme
+
+`(forth name x ...)` calls any FORTH word: name a string or a symbol, in any case,
+found in the search order (FORTH and COMPUTER, and what is defined there later).
+
+| x | on the FORTH stack | | results | the value |
+|---|---|---|---|---|
+| fixnum | the number | | none | unspecified |
+| character | its code | | one | a fixnum |
+| `#t` `#f` | -1, 0 | | more | a list, in the order of the stack comment |
+| string | a n (a copy, there until the next `forth`) | | | |
+
+    (forth "/MOD" 17 5)                    (2 3)
+    (forth "EVALUATE" ": SQ DUP * ;")      a new FORTH word
+    (forth "SQ" 7)                         49
+    (define (box x y w h c) (forth 'g-rect x y w h c))
+
+A flag comes back as -1 or 0, and both are true in Scheme: `(not (= 0 (forth ...)))`. A
+result that needs more than 30 bits is `integer overflow`. **Nothing is checked**: a
+wrong address or a compiling word (`IF`) can stop the board; a primitive above is the
+safe way. A word's THROW ends the evaluation (`FORTH error n`).
+
+**A hardware word as a primitive of its own**, checked for the number of its arguments
+and faster (no search by name): `' G-RECT 5 HW! fill-rect` in the Scheme's blocks; `HW!`
+for a word without a result, `HW?` for a flag, `HW@` for a number (block 5046).
+
+## Macros
+
+A macro is a form of your own: it gets its arguments as they are written, not their
+values, and gives the form to evaluate in its place.
+
+    (define-syntax swap!
+      (syntax-rules ()
+        ((_ a b) (let ((tmp a)) (set! a b) (set! b tmp)))))
+
+    (define-syntax while
+      (syntax-rules ()
+        ((_ test body ...) (let loop () (when test body ... (loop))))))
+
+    (define-syntax for
+      (syntax-rules (in)
+        ((_ x in l body ...) (for-each (lambda (x) body ...) l))))
+
+    (for x in '(1 2 3) (display x))
+
+| form | |
+|---|---|
+| `(define-syntax name (syntax-rules (literal ...) (pattern template) ...))` | the name becomes a macro; in a body, a local one |
+| `(let-syntax ((name rules) ...) body ...)`, `letrec-syntax` | local macros; both the same: each macro sees all of them |
+| `(define-macro (name arg ...) body ...)` | the body runs with the forms as its arguments and gives the new form, e.g. by quasiquote |
+| `(macroexpand 'form)` | shows what a use becomes: the first thing to try when a macro is wrong |
+
+**Patterns.** The rules are tried in order. A name takes any form, `_` too without
+keeping it; a literal only the same name; `x ...` any number of forms, and more may
+follow it (`(a ... z)`, `(a b . rest)`); lists inside lists, with their own `...`. The
+first item, the macro's name, is not looked at. In the template `x ...` gives them all
+back, `(v e) ...` one list for each; `(... ...)` is a `...` itself (a macro that defines a
+macro), and `(syntax-rules ::: () ...)` uses another name for it. Not there: `x ... ...`
+in a template, and a vector in a pattern takes only an `equal?` one.
+
+**Names do not clash** (`syntax-rules` is hygienic): `tmp` above is a new variable at each
+use, so `(swap! tmp y)` is right, and a `list` in a template is the macro's, also where
+the caller has a variable `list`. A `define` in a template at the top level makes the
+plain global name. The names of the special forms are the exception: they are never
+hidden, neither by a variable nor in a macro.
+
+`define-macro` renames nothing: take a `(gensym)` for a variable of its own.
+
+    (define-macro (my-swap a b)
+      (let ((t (gensym)))
+        `(let ((,t ,a)) (set! ,a ,b) (set! ,b ,t))))
+
+**How.** The macro (an object of type 6) is the value of its name; the name's `SYM-FORM`
+is `F-MACRO`, so EVAL comes to it as to a special form, with no cost for the others. A
+later `define` or a local variable of the same name hides the macro. Each name a
+template brings in becomes an **alias**, a new symbol that knows the old one and the
+macro's environment: bound (by a `let` of the template) it is a variable of its own;
+not bound, it means the old name where the macro was defined (`ORIGIN`). In quoted parts
+the names are plain.
+
+**A use is expanded once.** The expansion is written over the form in the program (`F-MACRO`),
+so a macro in a loop costs only at the first round: 10,000 rounds of the `while` above
+take 1.33 s, of the same loop written out 1.31 s. A macro that is defined again changes only
+the uses that have not run yet: define the functions that use it again, too. `eval`
+works on a copy, so its list stays as it was, and expands each time.
+
+Errors: "no syntax rule fits: (swap! 1)", "bad syntax rule", "no variable for ...",
+"misplaced ...", "not a macro", "a special form's name" (a local macro cannot take one, a
+global one can).
 
 ## The hardware
 
@@ -244,10 +435,13 @@ least 8 in all):
 
 | type | what | payload |
 |---|---|---|
-| 1 | symbol | its name (a string), its global value |
+| 1 | symbol | its name (a string), its global value, the xt of its special form's word (0: none); an alias (from a macro's template) has two more: the symbol it stands for, the macro's environment |
 | 2 | vector | values |
 | 3 | closure | its parameters, its body, its environment |
 | 4 | primitive | the word's xt (16-aligned: it looks like a fixnum to the GC), the least and most arguments (-1: any), its name |
+| 5 | error object | its message, the list of its irritants |
+| 6 | macro | its rules, ellipsis, literals, environment; or a procedure (`define-macro`) and three `()` |
+| 7 | compiled procedure | its code's address in the dictionary (16-aligned), the values it captured |
 | 16 | string | bytes |
 
 Below type 16 the payload is values, which the GC follows; from 16 up it is bytes.
@@ -292,6 +486,7 @@ The GC moves what it keeps, so it must know every place a Lisp value is kept:
   needs, the error's value, ...), 64 at most
 - the **Lisp stack** (`>L`, `L>`; 8192 cells): Scheme's stack for values that must
   live across an allocation
+- the **constants of the compiled code** (`POOL`, block 5086)
 - a trapped CONS's **two operands**
 
 The FORTH stacks are **not** roots: they hold return addresses, loop indices and plain
@@ -363,10 +558,13 @@ the lines of source blocks). It reads:
 | `'x` `` `x `` `,x` `,@x` | `(quote x)`, `(quasiquote x)`, `(unquote x)`, `(unquote-splicing x)` |
 | `123`, `-45`, `+6` | fixnums (decimal; beyond 2^29: "number too big") |
 | `"text"` | strings, with `\" \\ \n \t`; a string may go on over several lines (up to 1024 bytes) |
-| `#\a #\A #\( #\space #\newline #\tab` | characters (the case is kept) |
+| `#xFF` `#b101` `#o17` `#d10` | fixnums in base 16, 2, 8, 10, also with a sign (up to 2^29, so no `#xFFFFFFFF`) |
+| `#\a #\A #\( #\space #\newline #\tab #\return #\escape #\delete #\backspace #\alarm #\null #\x41` | characters (the case is kept) |
 | `#t #true #f #false` | the booleans |
 | `#(a b c)` | vectors |
 | `; ...` | a comment to the end of the line |
+| `#\| ... \|#` | a comment, over lines too; they nest |
+| `#;x` | the datum x left out |
 | anything else | a symbol, in lower case |
 
 The printer has two ways, as Scheme's `write` and `display`: `WRITE` shows strings and
@@ -402,6 +600,120 @@ and its body goes on in the loop.
 **A new primitive:** a word `( args -- v )` in SCHEMEV, then `' word min max DEFPRIM
 name` (max -1: any number of arguments) before `SCHEME-INIT`. If the word allocates,
 it takes what it needs out of args first (CONS's operands are safe).
+
+**A new special form:** a word `( -- v TRUE | FALSE )` with x and env on the Lisp
+stack (`L@`, `L2@`), then `' word DEFFORM name` before `SCHEME-INIT`. `EVAL-SYMBOLS`
+puts each word's xt into its name's symbol (`SYM-FORM`), so EVAL finds it with one
+fetch, however many forms there are.
+
+In this interpreter calls outside a tail position nest about 266 deep. It does what
+the compiler (next) leaves to it.
+
+## The compiler
+
+What is typed at the REPL or read by `(load)` is compiled before it runs: each
+`lambda` (and `define` of a procedure) becomes flo32 code, subroutine threaded as
+FORTH's own words are, made with FORTH's compiler (`:NONAME`, `COMPILE,`, `IF`, ...).
+There is nothing to switch on. Measured on the board, in milliseconds:
+
+| | interpreted | compiled |
+|---|---|---|
+| 10,000 rounds of a `while` macro (named `let`, `set!`) | 1518 | 10 |
+| 10,000 rounds of `do` | 877 | 11 |
+| `(fib 16)`, 3193 calls | 588 | 6 |
+| `(tak 12 8 4)` | 261 | 5 |
+| 20 times the naive reverse of 30 items | 118 | 32 |
+| a vector of 5000 squares filled | 1117 | 34 |
+| 100 times `(map (lambda (x) (* x x)) l)`, 30 items | 196 | 33 |
+| `(fold + 0 l)`, 20,000 items | 205 | 207 |
+
+A million rounds of the `while` take 954 ms (40 ticks a round), `(fib 24)` 309 ms.
+Where the time goes into the library's words (`append`, `fold`), little changes.
+Calls that are not in a tail position nest as deep as the return stack (3840 calls)
+and the Lisp stack (8192 cells) allow: `(define (f n) (if (= n 0) 0 (+ 1 (f (- n
+1)))))` uses 3 cells a call and gets 2700 deep, instead of 266.
+
+**What is compiled.** A form that has a special form or a macro in it; a plain call,
+`(fib 24)`, is interpreted: that is one step, then the procedure's code runs. A
+top-level form that the compiler does not know is interpreted as a whole, and its
+procedures are interpreted closures, slower but otherwise the same:
+
+- forms with `define-syntax`, `let-syntax`, `define-macro` in them (macros in use are
+  no problem: they are expanded first), a `define` at an odd place of a body
+- a form with an error in its syntax, or in a macro's expansion: the interpreter then
+  shows the error when it gets there
+- all, with less than 32 KB left in the dictionary, and after `(compile-code #f)`
+
+`(compiled? f)` tells. `eval` interprets its form, except a `define`. Compiled and
+interpreted procedures call each other freely.
+
+**What is different** from the interpreter:
+
+- `+ - * quotient remainder modulo = < > <= >= zero? positive? negative? odd? even?`,
+  `car cdr cons cadr cddr caar cdar caddr set-car! set-cdr! vector-ref vector-set!`,
+  `eq? null? pair? not number?` are fixed when a procedure is compiled: one of
+  your own with such a name must be defined **before** the procedures that use it. All
+  other global names are looked up when the code runs, so they can be defined later or
+  anew.
+- The operands of one of these are worked out from the left to the right, as before,
+  and all errors are the interpreter's; only the number of arguments is always "wrong
+  number of arguments: #<procedure>".
+- Tail calls among compiled procedures, and a loop, take no stack. A tail call from a
+  compiled procedure to an interpreted one does: a loop that alternates between the
+  two is a recursion.
+
+**Where the code is.** In the FORTH dictionary, at HERE, as nameless words: it never
+moves. The *procedure* is an object in the Lisp heap (type 7) with the code's address
+and the values of the variables it captured: `(define (adder n) (lambda (x) (+ x
+n)))` has one piece of code for the inner lambda, and each `(adder 5)` makes a new
+object of 3 words. The GC frees the objects, not the code: the code of a procedure
+that is defined again stays, some 100 .. 300 bytes each, until COLD. There is room
+for 1.7 MB of it (`(forth "UNUSED")`). The code around the procedures (a loop typed
+at the REPL) is given back after it ran. A definition takes some 3 ms to compile.
+
+Constants in the code (symbols, lists, strings) move at each GC, so the code has the
+address of a cell in the *pool*, chunks of the FORTH heap that the GC scans
+(`SCAN-POOLS`, called through `'SCAN-MORE`).
+
+### How it works
+
+**A call.** The procedure and its arguments are pushed on the Lisp stack, the number
+of arguments is on the FORTH stack: `CALLN ( n -- v )` jumps to a compiled
+procedure's code; for a primitive or a closure it makes the list of the arguments and
+does `APPLY-PROC`. The code checks n, finds its variables at `LSP + 4k`, drops them
+all and returns the value in T. A tail call, `TAILN ( n d -- v )`, moves the new
+arguments over the caller's d cells and jumps.
+
+    (define (add1 n) (+ n 1))       DUP 1 <> IF BAD-ARGC THEN DROP
+                                    LDR3 T, LSP, 0      n
+                                    1 (a literal)       DUP, MOVI
+                                    TADD, a branch on V to the error
+                                    ADDI2 LSP, 8  RET
+
+**Variables** are resolved while compiling: a slot of the Lisp stack, a cell of the
+procedure's object (captured), or a symbol's value cell (global: two fetches; checked
+only when it had no value yet). A variable that is captured **and** assigned is in a
+box, a pair that all share.
+
+**Loops.** A named `let` or a `do` whose name is only called in its own tail position
+is no procedure: its variables are slots, the call stores them and branches back.
+Used in any other way it is compiled as a procedure.
+
+**The GC.** A value stays on the FORTH stack only while nothing can allocate
+(`SAFE?`); else it waits on the Lisp stack. So `(+ (f 1) x)` keeps its values in
+registers and `(+ x (f 1))` pushes x.
+
+**Two steps.** The analysis (blocks 5088 .. 5100) expands the macros, rewrites
+`cond`, `case`, `do`, `let*`, `guard`, `quasiquote` as simpler forms and makes a tree
+of 14 kinds of nodes, with the variables resolved. The code (5102 .. 5110) is made
+from the tree, the inner procedures first; heap room for this step is reserved before
+it, so that no GC moves the tree. Whatever goes wrong is a THROW: `TRY-COMPILE` puts
+HERE and the pool back, and the form is interpreted.
+
+**A primitive with code of its own:** a word `( args -- )` that compiles it, args the
+nodes of the arguments (`GEN2` compiles two of them, `,CK2` checks that both are
+fixnums), then `' P-NAME n flags ' word DEFINL` (block 5104; flags 1: allocates
+nothing, 2: leaves a FORTH flag).
 
 ## Scheme source blocks
 
@@ -464,24 +776,56 @@ refuses an older one (`Scheme needs CODE: newer kernel`).
 | 5002 primitives | `INLINE ( n -- )` (the newest word's INL, `dictionary.md`; `LVAR` uses it); `CAR CDR CONS SET-CAR! SET-CDR!`; `HP@ HP!` (L, the allocation pointer); `HLIM@ HLIM!`; `TAG UNTAG`; the immediates `NIL #F #T UNSPEC EOF-OBJ UNBOUND`; `FIXNUM? PAIR? OBJ? PTR? CHAR? >CHAR CHAR> TRUTH` |
 | 5004 objects, roots | `T-SYMBOL T-VECTOR T-STRING`; `HDR@ TYPE@ LEN@ PAYLOAD OBJ-BYTES TYPE? SYMBOL? STRING? VECTOR?`; `LVAR`; `ERROR ( a n -- ) ERROR-WITH ( x a n -- )`; the Lisp stack: `>L L> L@ LDROP LSP@ LSP! LSPL! LSPH! L-STACK L-EMPTY`, `LSTACK`; `ERR-A ERR-N ERR-OBJ` (USER) |
 | 5006 heap, GC | `SPACE-SIZE`; `GC GC-TRAP ROOM ALLOC ( len type -- obj ) HEAP-INIT HOOK-GC`; `#GC` |
-| 5008 strings, symbols | `MAKE-STRING STR S=`; `LENGTH LIST>VECTOR`; `MAKE-SYMBOL SYM-NAME SYM-VALUE INTERN ( a n -- sym ) FIND-SYMBOL`; `OBARRAY`; `S-QUOTE S-QUASI S-UNQUOTE S-SPLICE` |
+| 5008 strings, symbols | `MAKE-STRING STR S=`; `LENGTH LIST>VECTOR`; `MAKE-SYMBOL SYM-NAME SYM-VALUE SYM-FORM INTERN ( a n -- sym ) FIND-SYMBOL`; `OBARRAY`; `S-QUOTE S-QUASI S-UNQUOTE S-SPLICE` |
 | 5010 reader input | `PEEKC NEXTC UNREAD SKIP FLUSH-LINE 'LREFILL`; `READ-TOKEN >NUMBER? ATOM` |
 | 5012 reader | `READ ( -- x )`, `READ-ITEM READ-LIST READ-QUOTED READ-STRING READ-CHAR READ-HASH` |
-| 5014 environments | `L2@ L3@ L4@ L1! L2! L3! LPICK`; `T-CLOSURE T-PRIM CLOSURE? PRIM? MAKE-CLOSURE CLO-PARAMS CLO-BODY CLO-ENV`; `EVAL ( x env -- v )`; `LOOKUP VAR-VALUE VAR-SET DEFINE-VAR` |
-| 5016 apply | `TAIL-SEQ EVAL-SEQ EVLIS BIND ARGC-OK? APPLY-PRIM APPLY-PROC` |
-| 5018 special forms | `F-QUOTE F-IF F-DEFINE F-SET F-LAMBDA F-BEGIN F-LET F-COND F-AND F-OR`; the names `S-IF ... S-ELSE` |
+| 5014 environments | `L2@ L3@ L4@ L1! L2! L3! LPICK`; `T-CLOSURE T-PRIM CLOSURE? PRIM? MAKE-CLOSURE CLO-PARAMS CLO-BODY CLO-ENV`; `EVAL ( x env -- v )`; `LOOKUP ALIAS? UNALIAS ORIGIN VAR-VALUE VAR-SET DEFINE-VAR` |
+| 5016 apply | `TAIL-SEQ EVAL-SEQ EVLIS BIND ARGC-OK? APPLY-PRIM SPREAD COMPILED? APPLY-PROC` |
+| 5018 special forms | `F-QUOTE F-IF F-DEFINE F-SET F-LAMBDA F-BEGIN F-LET F-COND F-AND F-OR`; `LET-FRAME INIT-OF`; the names `S-ELSE S-ARROW` |
 | 5020 quasiquote | `FORM? LIST2 APPEND2 QQ F-QUASI` |
-| 5022 eval | `SPECIALS SPECIAL APPLICATION (EVAL) EVAL-SYMBOLS` |
+| 5022 eval | `DEFFORM FORM-LINK` and the table of the special forms; `SPECIAL APPLICATION (EVAL) EVAL-SYMBOLS` |
 | 5024 primitives 1 | `ARG1 ARG2 NUM (T+) (T-) P+ P- P* FIX* P-QUOTIENT P-REMAINDER P-MODULO COMPARE P= P< P> P<= P>= EQUAL?` |
-| 5026 primitives 2 | `P-CAR ... P-GC`, `DONE?`; `DEFPRIM PRIM-LINK` and the table of the primitives |
+| 5026 primitives 2 | `P-CAR ... P-GC`, `CHECK-PROPER`, `DONE?`; `DEFPRIM PRIM-LINK` and the table of the primitives |
 | 5028 primitives 3 | numbers: `FOLD FOLD1 ABS-T GCD-T LCM-T`, `P-ABS ... P-EXPT` |
 | 5030 primitives 4 | bits: `P-BIT-AND ... P-BIT-SET? BITS`; `PCNT CLZ ARSHIFT` are the kernel's |
-| 5032 primitives 5 | lists: `CHECK-LIST LIST-REVERSE LIST-APPEND (APPEND) TAIL MEM ASS`, `P-APPEND ... P-FOR-EACH` |
-| 5034 primitives 6 | vectors, characters, strings: `CHECK-VEC CHECK-STR CHECK-INDEX`, `P-VECTOR? ... P-STRING=?` |
+| 5032 primitives 5 | lists: `CHECK-LIST LIST-REVERSE LIST-APPEND (APPEND) TAIL MEM ASS MAP1 EACH1`, `P-APPEND ... P-ASSOC` |
+| 5034 primitives 6 | vectors, characters, strings: `CHECK-VEC CHECK-STR CHECK-INDEX`, `P-VECTOR? ... P-STRING-REF` |
 | 5036 printer | `WRITE ( x -- ) DISPLAY ( x -- ) PRINT` |
-| 5038 primitives 7 | `FRESH >TEXT MAKE-STRING3 SPAN APPEND-P`, `P-SUBSTRING P-STRING-APPEND P-SYMBOL->STRING P-STRING->SYMBOL P-NUMBER->STRING P-STRING->NUMBER P-DISPLAY P-WRITE P-NEWLINE` |
+| 5038 primitives 7 | `FRESH >TEXT MAKE-STRING3 COPY-STR SPAN APPEND-P`, `P-SUBSTRING P-STRING-APPEND P-SYMBOL->STRING P-STRING->SYMBOL P-NUMBER->STRING P-DISPLAY P-WRITE P-NEWLINE` |
 | 5040 load | `FMT-SCHEME ?CR SCHEME-BLOCK BLOCK-REFILL SAVE-SRC RESTORE-SRC LOAD-LOOP .WHERE SCM-BLOCKS P-LOAD P-DEFINED?`; `EOF?` (block 5010) |
-| 5042 REPL | `MAKE-PRIM INIT-PRIMS REPL REPL-ONE .ERROR`; the tests `IOTA LSUM .HEAP GC-TEST`; `SCHEME-INIT`; `SCHEME` and `SCM-LOAD` (in FORTH) |
+| 5042 special forms 2 | `ITEMS NEW-ENV F-NAMED-LET F-LET2 F-LET* F-LETREC F-CASE F-WHEN F-UNLESS` |
+| 5044 do, cadr ... | `STEP-OF F-DO`; `CXR P-CAAR ... P-CDDDDR` |
+| 5046 graphics, sprites | `INTS HW HW! HW? HW@`; `TEXT-COLOR RGB! LAYER-XY? GRAB? LOOK2 P-PATTERN!` and the table |
+| 5048 sound, mouse, keys, time | `MASK>LIST P-HITS LIST3 P-TIME P-DATE RND SEED` and the table |
+| 5050 input | `KEY-SYM HELD? KEY-CODE P-READ-CHAR P-READ-KEY P-KEY-DOWN? P-READ-LINE P-READ` |
+| 5052 FORTH words | `>ARG >ARGS >WORD >FIX P-FORTH`; `FBUF` |
+| 5054 catching errors | `T-ERROR ERROR? MAKE-ERROR RAISE ERR-TEXT ERR>VALUE F-GUARD P-WIND .ERR .RAISED` |
+| 5056 raise, error, printer | `P-RAISE P-ERROR P-ERROR? P-ERR-MSG P-ERR-IRR (PRINT2)` |
+| 5058 library, lists | `NEXT-ARGS FOLDL FILT`, `P-MAP P-FOR-EACH P-APPLY P-FOLD ... P-REMOVE` |
+| 5060 library, lists 2 | `ANY1 OPTN`, `P-ANY ... P-LIST-SET!`; the table for both |
+| 5062 library, sort, vectors | `MERGE MSORT RANGE VEC>LIST LISTS`, `P-SORT P-VECTOR-COPY ...` |
+| 5064 library, chars, strings | `CHECK-CHAR NEIGHBOURS SCMP LOW? UP? UPPER DOWN` |
+| 5066 library, strings | `LIST>STRING STR-MAP`, `P-MAKE-STRING ... P-S-CONTAINS` |
+| 5068 # syntax | `BLOCK-COMMENT SKIP# UBASED BASED #TOKEN` |
+| 5070 character names | `#CHAR P-STRING->NUMBER` |
+| 5072 macros, matching | `T-MACRO`, `ELL? MATCH-ELL MATCH-LEAF MATCH` |
+| 5074 macros, templates | `COPY-CODE UNREV SHARES? ALIAS PLAIN? INST-NAME` |
+| 5076 macros, expansion | `INST-ELL INST EXPAND EXPAND-HERE F-MACRO` |
+| 5078 macros, the forms | `MAKE-MACRO F-RULES DEF-MACRO F-DEFSYN F-LETSYN F-DEFMAC` |
+| 5080 macros, primitives | `P-GENSYM P-EXPAND (PRINT3) MACRO-INIT` |
+| 5082 compiler: run time | `CALLN TAILN CALL-OTHER`, `PAIR-ERR ... VEC-ERR`, `@SYM VSLOT` (assembler) |
+| 5084 compiler: code words | `L-WORD ,LW ,LREF ,LSET ,LDROP`, `,CAR ,CDR ,CK1 ,CK2 ,ADD ,SUB` |
+| 5086 compiler: constants, support | `POOL SCAN-POOLS ,K`, `REST-ARGS BOX MAKE-COMPILED G-CHECK S-QUOT ...` |
+| 5088 compiler: variables | the records, the scope: `C-NO REC NODE AN ADD-VAR SCOPE-FIND CROSS` |
+| 5090 compiler: names, forms | `AN-VAR SET-NODE HEAD SCAN-DEFS BODY` |
+| 5092 compiler: procedures, calls | `AN-LAMBDA AN-GOTO DEFINL AN-PRIM AN-APP` |
+| 5094 - 5100 compiler: the special forms | `C-IF ... C-NAMED C-LET`; `C-COND C-AND C-OR`; `C-DO C-CASE C-GUARD`; `C-QUASI C-FORMS (AN) BODY-SEQ` |
+| 5102 compiler: code 1 | `GEN GEN-T ,RAW SAFE? GEN2 GEN-CMP` |
+| 5104 compiler: primitives | `G-CAR ... G-CADDR`, the table of them |
+| 5106 - 5108 compiler: code 2, 3 | `GEN-TEST G-IF ... G-LAMBDA`; `,BIND G-LET G-LOOP G-GOTO G-CALL T-CALL` |
+| 5110 compiler: compile | `GENS GEN-LAM COMPILE-TOP` |
+| 5112 compiler: top level | `ANY-FORM? TRY-COMPILE EVAL-TOP P-EVAL COMPILER-INIT` |
+| 5114 REPL | `MAKE-PRIM INIT-PRIMS REPL REPL-ONE .ERROR`; the tests `IOTA LSUM .HEAP GC-TEST`; `SCHEME-INIT`; `SCHEME` and `SCM-LOAD` (in FORTH) |
 
 Each source block has a shadow block (the odd one after it) that says what its words
 do: `5003 LIST`, or `5002 EDIT` and its shadow there.
@@ -495,10 +839,47 @@ next line:
 | what the REPL shows | from |
 |---|---|
 | `error: <message>` / `error: <message>: <value>` | a Scheme error: "unbound variable: foo", "not a procedure: 3", "wrong number of arguments", "not a number", "not a pair", "integer overflow", "division by zero", "unexpected )", "out of memory", "not a Scheme block", "unexpected end of the blocks", ... |
+| `error: <message> <value> ...` | `(error message x ...)` in a program, not caught |
+| `error: uncaught: <value>` | `(raise x)`, not caught |
 | `in block u line n` (before the error) | the error came from a `(load)`: where it was reading |
-| `error: value stack full` / `empty` | exception 12 / 13 (`THROW -276` / `-277`): the Lisp stack |
+| `error: value stack full` / `empty` | exception 12 / 13 (`THROW -276` / `-277`): the Lisp stack; also compiled procedures nested too deep, some 2700 calls and more |
 | `error: too deep (the return stack)` | `THROW -5`: calls nested too deep, not in tail positions (or a list nested too deep for the printer) |
 | `FORTH error <n>` | any other THROW |
+
+### Catching errors
+
+    (guard (e ((symbol? e) (list 'symbol e))
+              ((error-object? e) (error-object-message e)))
+      (car 3))                                       "not a pair"
+
+`(guard (e clause ...) body ...)` gives the body's value. When an error ends the
+body, e is bound to what was raised and the clauses are tried as `cond`'s (`=>` and
+`else` too); with none that fits, the error is raised again, for the next guard
+outside or the REPL.
+
+| | |
+|---|---|
+| `(raise x)` | raises any value: e is x |
+| `(error message x ...)` | raises an error object |
+| `(error-object? e)` `(error-object-message e)` `(error-object-irritants e)` | the message, the list of the x |
+| `(dynamic-wind before thunk after)` | the three called without arguments: after runs when thunk ends, also by an error (raised again then): to put sprites, sounds or the screen back |
+
+The Scheme's own errors are error objects too: `(car 3)` "not a pair" and `(3)`,
+`nosuch` "unbound variable" and `(nosuch)`, "too deep (the return stack)", "out of
+memory", "value stack full"; another THROW n of FORTH is "FORTH error" and `(n)`. An
+error object prints as `#<error not a pair 3>`.
+
+**How.** `guard` runs its body under FORTH's `CATCH`: its frame (the handler before,
+PSP, T, S, the return address) is on the return stack, linked to the one before, so
+guards nest as deep as the return stack (3840 cells for OPERATOR) allows, together
+with the calls that are not in a tail position: more than 300 on the board; deeper is
+"too deep", which the guards outside catch. CATCH does not keep the Lisp stack's
+LSP: guard keeps it on the return stack too, and puts it back after a THROW. The
+clauses run outside the CATCH, in the tail position: a loop that goes on from a clause
+runs in constant space.
+
+There is no `with-exception-handler` and no `raise-continuable`: the body is always
+left. A `(load)` inside a guard does not print where its error was.
 
 ## Testing from FORTH
 
@@ -522,9 +903,10 @@ the roots, and the symbol table found again after it.
 | 2 | symbols (the symbol table), the reader, a REPL that writes back what it read | done |
 | 3 | the heap: two spaces, a copying GC (Cheney), its roots; the Lisp stack in the CPU | done |
 | 4 | EVAL / APPLY: special forms (`quote if define set! lambda let begin cond and or`), closures, tail calls, primitives (`+ - * car cdr cons eq? ...`) | done |
-| 5 | errors as Scheme values, named `let`, `let*`, `letrec`, strings and characters as primitives (`quasiquote`, `load` from source blocks: done) | next |
-| 6 | the library: lists, vectors, strings, characters, bits as primitives (done); `map` over several lists, the graphics, sound and mouse words | |
-| 7 | a compiler to flo32 code: subroutine threaded as FORTH, CAR / CDR / TADD inlined, `LDR3 T, LSP, 4n` for the arguments | |
+| 5 | `guard`, `raise`, `dynamic-wind`, errors as Scheme values, named `let`, `let*`, `letrec`, `do`, `case`, `when`, `unless`, `=>`, `error`, `quasiquote`, `load` from source blocks | done |
+| 6 | the library: lists, vectors, strings, characters, bits, the graphics, sound, mouse and input, FORTH words from Scheme, `sort`, `fold` ..., `eval` | done |
+| - | macros: `define-syntax`, `let-syntax`, `syntax-rules`, `define-macro` | done |
+| 7 | a compiler to flo32 code: subroutine threaded as FORTH, CAR / CDR / TADD inlined, `LDR3 T, LSP, 4n` for the arguments | done |
 | - | Scheme in several tasks (below), with FORTH's task words (`TASK`, `ACTIVATE`: `tasks.md`) | the stacks, the GC, the printer: done; the reader per task: next |
 
 ## Scheme in several tasks
@@ -572,7 +954,7 @@ stack:
 | the printer (EMIT when the output waits) | yes: `.PAIR` keeps the rest of the list on the Lisp stack, `.VECTOR` the vector, `.RAW` / `.QUOTED` the string (one character at a time from the heap) |
 | the REPL between EVAL and WRITE (`?CR`) | yes: the value waits on the Lisp stack |
 | a primitive that does I/O (`display`, `load` reading blocks) | as the printer; `load` copies each line into LBUF, so it is safe |
-| a primitive that waits (a future `sleep`, a key) | a safe point by the rule: its arguments consumed first |
+| a primitive that waits (`sleep`, `note`, `read-key`, `forth`) | yes: its arguments are numbers by then, a string for `forth` is copied out of the heap |
 
 A lock that makes a GC wait while another task is in an unsafe place was weighed and
 left out: the waiting task would PAUSE inside a CONS's trap, with the CONS's operands

@@ -5,7 +5,7 @@ forms, closures and tail calls, the first primitives, a REPL.
   make blocks FB=source/scheme.fb FIRST=5000 PORT=COM4
   on the board:  5000 RECEIVE   then  5000 LOAD   (loads it, starts it)
 
-5000 LOAD loads the words once (blocks 5002 .. 5042; again: only
+5000 LOAD loads the words once (blocks 5002 .. 5114; again: only
 started) and starts SCHEME, the REPL: "scheme> " asks for a datum,
 ".. " for the rest of one that goes on over more lines; (exit) goes back
 to FORTH.
@@ -25,18 +25,18 @@ SCHEME is in FORTH.
 These lines, before the first @block, are a comment: they stay on the PC.
 
 @block title="Scheme" type=app next=0
-// Scheme: 5000 LOAD loads it once (5002 .. 5042), then starts the
+// Scheme: 5000 LOAD loads it once (5002 .. 5114), then starts the
 // REPL SCHEME; (exit) goes back to FORTH.
 DECIMAL
 [UNDEFINED] SCHEME [IF] BLK @ 2 + LOAD [THEN]       // the words, once
 SCHEME
 @shadow
 Scheme: the app's block. 5000 LOAD (or BROWSE in LCARS) loads the words
-unless SCHEME is there already (blocks 5002 .. 5042, once), then starts
+unless SCHEME is there already (blocks 5002 .. 5114, once), then starts
 the REPL. This block ends the LOAD (next=0): it loads the others itself.
 
 The heap is set up once, when the words are loaded (SCHEME-INIT, block
-5042): what was read or defined stays from one SCHEME to the next. To
+5114): what was read or defined stays from one SCHEME to the next. To
 LOAD a changed Scheme again: a new boot first, else the old words stay.
 
 @block title="Scheme: primitives" type=part
@@ -74,6 +74,7 @@ $13 CONSTANT UNSPEC       // the value of a form that has none
 $17 CONSTANT EOF-OBJ    $1B CONSTANT UNBOUND
 $1F CONSTANT HDR-MARK     // an object's header word: never a value
 $23 CONSTANT FWD          // the GC: a cell or object copied
+: NO-MORE ;  VARIABLE 'SCAN-MORE  ' NO-MORE 'SCAN-MORE !  // block 5086
 $27 CONSTANT RPAREN     $2B CONSTANT DOT    // the reader's own
 // a character c is c * 256 + $0B
 
@@ -116,7 +117,7 @@ TRUTH a FORTH flag as #t / #f.
 // header's address + 2. The header: the payload's length in bytes
 // (bits 31..13), the type (12..8), HDR-MARK (7..0). Types below 16:
 // the payload is values (the GC follows them); 16 up: raw bytes.
-1 CONSTANT T-SYMBOL     // the name (a string), the global value
+1 CONSTANT T-SYMBOL     // the name (a string), global value, form
 2 CONSTANT T-VECTOR
 16 CONSTANT T-STRING
 : HDR?      ( x -- f )  $FF AND HDR-MARK = ;
@@ -174,7 +175,7 @@ then 0s up to the next 8 (OBJ-BYTES: the bytes it takes, header
 included, at least 8, so a copied object has room for FWD and where
 it went). HDR? tells a header word from any value.
 
-Types: T-SYMBOL (payload: name, value), T-VECTOR (values),
+Types: T-SYMBOL (payload: name, value, form), T-VECTOR (values),
 T-STRING (bytes). Below 16 the GC follows the payload's words.
 
 ROOTS    the LVARs' addresses (64 at most); GC forwards each
@@ -231,7 +232,7 @@ VARIABLE FROM-LO  VARIABLE FROM-HI  VARIABLE TO-LO   VARIABLE COPY-P
     ERR-OBJ SCAN-CELL  L0 @ ?DUP IF LSP@ 4 + SWAP SCAN-RANGE THEN
     LINK @ BEGIN DUP UP@ <> WHILE  DUP ERR-OBJ HIS SCAN-CELL
         DUP L0 HIS @ ?DUP IF OVER 'LSP HIS @ 4 + SWAP SCAN-RANGE THEN
-        LINK HIS @ REPEAT DROP ;
+        LINK HIS @ REPEAT DROP  'SCAN-MORE @ EXECUTE ;
 : SCAN ( -- )   // the copies' values forwarded in turn
     TO-LO @ BEGIN DUP COPY-P @ U< WHILE
         DUP @ HDR? IF
@@ -305,8 +306,9 @@ HEAP-INIT ( -- ) the two spaces (the Lisp heap's halves; less than
 // a symbol: its name (a string), its global value (UNBOUND at first)
 : SYM-NAME ( sym -- str )  PAYLOAD @ ;
 : SYM-VALUE ( sym -- a )  PAYLOAD CELL+ ;   // not kept across a GC
+: SYM-FORM  ( sym -- a )  PAYLOAD 8 + ;    // a form's word, or 0
 : MAKE-SYMBOL ( str -- sym )
-    >L  8 T-SYMBOL ALLOC  L> OVER PAYLOAD !
+    >L  12 T-SYMBOL ALLOC  L> OVER PAYLOAD !
     UNBOUND OVER SYM-VALUE ! ;
 
 // lists and vectors
@@ -352,7 +354,8 @@ LENGTH   ( list -- n ) its items; LIST>VECTOR ( list -- vec ) a vector
          of them (the list on the value stack while it allocates)
 
 A symbol: SYM-NAME its name, SYM-VALUE the address of its global
-value (UNBOUND until it is defined: the top level's variables).
+value (UNBOUND until it is defined: the top level's variables),
+SYM-FORM that of its special form's word (0: none; block 5022).
 MAKE-SYMBOL keeps the name on the value stack while it allocates.
 
 OBARRAY  the symbol table (an LVAR): a vector of #BUCKETS lists;
@@ -381,11 +384,12 @@ VARIABLE EOF?  FALSE EOF? !     // the end of (load)'s blocks
 : EOF-ERR ( -- )  S" unexpected end of the blocks" ERROR ;
 : NEXTC ( -- c )  PEEKC  1 LPOS +! ;
 : UNREAD ( -- )  -1 LPOS +! ;
+VARIABLE 'SKIP#                 // #| |# and #; (SKIP#, block 5068)
 : SKIP ( -- )   // blanks, newlines and ; comments (not the end)
     BEGIN PEEKC DUP 0< IF DROP EXIT THEN
         DUP BL <= IF DROP NEXTC DROP FALSE
         ELSE [CHAR] ; = IF BEGIN NEXTC DUP 10 = SWAP 0< OR UNTIL FALSE
-        ELSE TRUE THEN THEN
+        ELSE 'SKIP# @ EXECUTE THEN THEN
     UNTIL ;
 : DELIM? ( c -- f )   // ends a token
     DUP BL <= OVER [CHAR] ( = OR OVER [CHAR] ) = OR
@@ -427,7 +431,7 @@ PEEKC    ( -- c ) the next character (10 at the line's end), kept;
          past the end it refills first; -1 at the end of the input
          (EOF?: the end of (load)'s blocks). NEXTC takes it, UNREAD
          gives the last one back. FLUSH-LINE: the line's rest left
-SKIP     ( -- ) blanks, line ends and ; comments up to the next datum
+SKIP     ( -- ) blanks, line ends and comments up to the next datum
 DELIM?   ( c -- f ) a blank, ( ) " or ; : the end of a token
 
 READ-TOKEN ( -- a n ) the characters up to a delimiter, in lower case
@@ -462,12 +466,13 @@ CREATE STRBUF 1024 ALLOT
         OVER 1023 > IF S" string too long" ERROR THEN
         OVER STRBUF + C!  1+
     REPEAT DROP  STRBUF SWAP MAKE-STRING ;
+VARIABLE '#CHAR  VARIABLE '#TOKEN   // the rest (block 5070)
 : CHAR-NAME ( a n -- c )   // x space newline tab
     DUP 1 = IF DROP C@ EXIT THEN
     2DUP S" space" S= IF 2DROP BL EXIT THEN
     2DUP S" newline" S= IF 2DROP 10 EXIT THEN
     2DUP S" tab" S= IF 2DROP 9 EXIT THEN
-    S" unknown character name" ERROR ;
+    '#CHAR @ EXECUTE ;
 : READ-CHAR ( -- x )   // after #\ : a character, more to a delimiter
     0 TLEN !  NEXTC TOK+
     BEGIN PEEKC DUP DELIM? 0= WHILE TOK+ NEXTC DROP REPEAT DROP
@@ -478,7 +483,7 @@ CREATE STRBUF 1024 ALLOT
     READ-TOKEN
     2DUP S" t" S= >R 2DUP S" true" S= R> OR IF 2DROP #T EXIT THEN
     2DUP S" f" S= >R 2DUP S" false" S= R> OR IF 2DROP #F EXIT THEN
-    2DROP S" bad # syntax" ERROR ;
+    '#TOKEN @ EXECUTE ;
 : (READ-ITEM) ( -- x | RPAREN | DOT )
     SKIP NEXTC  DUP 0< IF EOF-ERR THEN
     DUP [CHAR] ( = IF DROP READ-LIST EXIT THEN
@@ -503,7 +508,8 @@ READ-QUOTED ( lvar -- x ) (sym x) for 'x `x ,x ,@x: lvar holds sym
 READ-STRING ( -- str ) "...", with \" \\ \n \t; it may go on over more
          lines (the line end is a newline in it); at most 1024 bytes
 READ-CHAR  #\a #\A #\( #\space #\newline #\tab (the case is kept)
-READ-HASH  #( #\ #t #true #f #false
+READ-HASH  #( #\ #t #true #f #false; the rest (#x ...) by '#TOKEN, the
+         other names of characters by '#CHAR (blocks 5068, 5070)
 (READ-ITEM) SKIP, then by the first character: ( ) ' ` , ,@ " #,
          else a token (ATOM: a number, a lone ., or a symbol)
 
@@ -545,16 +551,27 @@ VARIABLE 'EVAL
             DUP CAR CAR 3 PICK = IF NIP NIP CAR EXIT THEN  CDR
         REPEAT DROP CDR
     REPEAT DROP ;
+// an alias: a name that a macro's template brought in (block 5074)
+: ALIAS?  ( x -- f )  DUP SYMBOL? IF LEN@ 20 = ELSE DROP FALSE THEN ;
+: UNALIAS ( x -- x' )   // the name it was made of; other x as they are
+    BEGIN DUP ALIAS? WHILE PAYLOAD 12 + @ REPEAT ;
+: ORIGIN  ( b | sym -- b' | sym' )   // an unbound alias: its name's
+    BEGIN DUP ALIAS? WHILE                // binding
+        PAYLOAD DUP 12 + @ SWAP 16 + @ LOOKUP REPEAT ;  // at the macro
+: VALUE-OF ( b | sym -- v )
+    DUP PAIR? IF CDR ELSE SYM-VALUE @ THEN ;
 : VAR-VALUE ( sym env -- v )
-    OVER >R LOOKUP DUP PAIR? IF CDR ELSE SYM-VALUE @ THEN
+    OVER >R LOOKUP DUP PAIR? IF CDR ELSE
+        DUP SYM-VALUE @ DUP UNBOUND = IF DROP ORIGIN VALUE-OF
+        ELSE NIP THEN THEN
     DUP UNBOUND = IF DROP R> S" unbound variable" ERROR-WITH THEN
     R> DROP ;
 : VAR-SET ( v sym env -- )
-    OVER >R LOOKUP DUP PAIR? IF SET-CDR! R> DROP EXIT THEN
+    OVER >R LOOKUP ORIGIN DUP PAIR? IF SET-CDR! R> DROP EXIT THEN
     DUP SYM-VALUE @ UNBOUND = IF 2DROP R> S" set!: unbound" ERROR-WITH
     THEN SYM-VALUE ! R> DROP ;
 : DEFINE-VAR ( v sym env -- )   // a binding in its first frame
-    DUP PAIR? 0= IF DROP SYM-VALUE ! EXIT THEN
+    DUP PAIR? 0= IF DROP UNALIAS SYM-VALUE ! EXIT THEN
     >L  SWAP CONS  L@ CAR CAR CONS  L> CAR SET-CAR! ;
 @shadow
 L2@ L3@ L4@ ( -- x ) the 2nd .. 4th value of the Lisp stack (L@ the
@@ -571,6 +588,10 @@ An environment is () (global: each symbol's value) or a list of
 frames, the innermost first; a frame is a pair, its car the bindings
 (symbol . value). A closure call makes one frame (BIND), so does let.
 LOOKUP   ( sym env -- b | sym ) the binding, or sym for the global
+ALIAS? UNALIAS ORIGIN  an alias is a symbol with two cells more: the
+         symbol it stands for and the macro's environment. It is a name
+         of its own (= by address); not bound as itself, it means the
+         symbol there (ORIGIN). A global define takes the plain name
 VAR-VALUE ( sym env -- v ) its value; UNBOUND: "unbound variable"
 VAR-SET  ( v sym env -- ) set!; a global must be defined first
 DEFINE-VAR ( v sym env -- ) define: the global value, or a new
@@ -612,8 +633,14 @@ DEFINE-VAR ( v sym env -- ) define: the global value, or a new
     2DUP SWAP LENGTH SWAP ARGC-OK?
     0= IF NIP S" wrong number of arguments" ERROR-WITH THEN
     PAYLOAD @ EXECUTE ;
+: SPREAD ( list -- n )   // its items on the Lisp stack
+    0 SWAP BEGIN DUP PAIR? WHILE DUP CAR >L  CDR SWAP 1+ SWAP REPEAT
+    DROP ;
+7 CONSTANT T-COMPILED   // compiled code (block 5082 on)
+: COMPILED? ( x -- f )  T-COMPILED TYPE? ;
 : APPLY-PROC ( args f -- v )   // f applied (not a tail call)
     DUP PRIM? IF APPLY-PRIM EXIT THEN
+    DUP COMPILED? IF DUP >L SWAP SPREAD SWAP PAYLOAD @ EXECUTE EXIT THEN
     DUP CLOSURE? 0= IF NIP S" not a procedure" ERROR-WITH THEN
     DUP >L BIND  L> CLO-BODY SWAP EVAL-SEQ ;
 @shadow
@@ -636,8 +663,7 @@ APPLY-PROC ( args f -- v ) a primitive or a closure, not in a tail
          position (the primitive apply)
 
 @block title="Scheme: special forms" type=part
-LVAR S-IF  LVAR S-DEFINE  LVAR S-SET  LVAR S-LAMBDA  LVAR S-BEGIN
-LVAR S-LET  LVAR S-COND  LVAR S-AND  LVAR S-OR  LVAR S-ELSE
+LVAR S-ELSE  LVAR S-ARROW             // else => (cond, case)
 // each ( -- v TRUE ) a value, or ( -- FALSE ): L1 (x), L2 (env) are
 // set to what EVAL goes on with (a tail call). L: x env
 : F-QUOTE  ( -- v t )  L@ CDR CAR TRUE ;
@@ -658,23 +684,26 @@ LVAR S-LET  LVAR S-COND  LVAR S-AND  LVAR S-OR  LVAR S-ELSE
 : F-BEGIN ( -- v t | f )
     L@ CDR DUP PAIR? 0= IF DROP UNSPEC TRUE EXIT THEN
     TAIL-SEQ FALSE ;
-: F-LET ( -- f )   // (let ((v e) ..) body ..): a new frame
-    L@ CDR CAR SYMBOL? IF L@ S" named let: not yet" ERROR-WITH THEN
-    NIL >L  L2@ CDR CAR >L                // L: rest bnds x env
+: INIT-OF ( spec -- e )  CDR CAR ;
+: LET-FRAME ( xt -- frame )   // of x's specs ((v e) ..); xt ( spec
+    >R NIL >L  L2@ CDR CAR >L             // -- e ). L: rest bnds x env
     BEGIN L@ PAIR? WHILE
-        L@ CAR CDR CAR  L4@ EVAL
+        L@ CAR R@ EXECUTE  L4@ EVAL
         L@ CAR CAR SWAP CONS  L2@ CONS L2!
         L@ CDR L1!
-    REPEAT LDROP
-    L@ NIL CONS  L3@ CONS  LDROP  L2!
-    L@ CDR CDR TAIL-SEQ FALSE ;
+    REPEAT LDROP  R> DROP  L> NIL CONS ;
+: F-LET ( -- f )   // (let ((v e) ..) body ..): a new frame
+    ['] INIT-OF LET-FRAME  L2@ CONS L2!  L@ CDR CDR TAIL-SEQ FALSE ;
 : F-COND ( -- v t | f )
     L@ CDR >L                             // L: clauses x env
     BEGIN L@ PAIR? WHILE
         L@ CAR CAR S-ELSE @ = IF L> CAR CDR TAIL-SEQ FALSE EXIT THEN
         L@ CAR CAR L3@ EVAL  DUP #F <> IF
             L@ CAR CDR PAIR? 0= IF LDROP TRUE EXIT THEN    // (test)
-            DROP L> CAR CDR TAIL-SEQ FALSE EXIT THEN
+            L@ CAR CDR CAR S-ARROW @ = IF         // (test => f):
+                NIL CONS S-QUOTE @ SWAP CONS      // on with (f 'v)
+                NIL CONS  L> CAR CDR CDR CAR SWAP CONS L1! FALSE EXIT
+            THEN DROP L> CAR CDR TAIL-SEQ FALSE EXIT THEN
         DROP L@ CDR L1!
     REPEAT LDROP UNSPEC TRUE ;
 : F-AND ( -- v t | f )
@@ -702,9 +731,13 @@ F-LAMBDA (lambda (a b) body ...), (lambda args ...), (lambda (a . r)
          ...): a closure of the environment it is evaluated in
 F-BEGIN  (begin e ...)
 F-LET    (let ((v e) ...) body ...): the e evaluated, then a new frame
-         (named let: later)
+         (named let, let*, do ...: block 5042)
+LET-FRAME ( xt -- frame ) the frame of x's specs (x's second item): xt
+         ( spec -- e ) gives the expression each v gets (INIT-OF: its
+         second item); all are evaluated in env, before any is bound
 F-COND   (cond (test e ...) ... (else e ...)); a clause (test) gives
-         the test's value
+         the test's value; (test => f) calls f with it, in the tail
+         (EVAL goes on with (f 'v))
 F-AND F-OR  the last form in the tail
 
 @block title="Scheme: quasiquote" type=part
@@ -720,7 +753,7 @@ F-AND F-OR  the last form in the tail
     LDROP  R@ 1+ LPICK  R> 0 ?DO L> SWAP CONS LOOP  LDROP ;
 : QQ ( t env level -- v )   // a template; level 0: , evaluates
     >R >L >L                                  // L: t env, R: level
-    L@ PAIR? 0= IF L> LDROP R> DROP EXIT THEN
+    L@ PAIR? 0= IF L> UNALIAS LDROP R> DROP EXIT THEN
     L@ S-UNQUOTE FORM? IF
         R@ 0= IF L> CDR CAR L> EVAL R> DROP EXIT THEN
         L@ CDR CAR L2@ R@ 1- RECURSE  S-UNQUOTE @ SWAP LIST2
@@ -758,20 +791,23 @@ QQ       ( t env level -- v ) a copy of the template t: ,x at level 0
 F-QUASI  ( -- v t ) the special form: QQ at level 0
 
 @block title="Scheme: eval" type=part
-CREATE SPECIALS   // the special forms: the LVAR of the name, the word
-    S-QUOTE , ' F-QUOTE ,   S-IF , ' F-IF ,   S-DEFINE , ' F-DEFINE ,
-    S-SET , ' F-SET ,   S-LAMBDA , ' F-LAMBDA ,   S-BEGIN , ' F-BEGIN ,
-    S-LET , ' F-LET ,   S-COND , ' F-COND ,   S-AND , ' F-AND ,
-    S-OR , ' F-OR ,   S-QUASI , ' F-QUASI ,   0 ,
+// the table of the special forms: link, the word, the name
+VARIABLE FORM-LINK  0 FORM-LINK !
+: DEFFORM ( xt "name" -- )
+    ALIGN HERE FORM-LINK @ , FORM-LINK !  ,
+    PARSE-NAME DUP C, HERE OVER ALLOT SWAP MOVE ALIGN ;
+' F-QUOTE DEFFORM quote    ' F-IF DEFFORM if
+' F-DEFINE DEFFORM define  ' F-SET DEFFORM set!
+' F-LAMBDA DEFFORM lambda  ' F-BEGIN DEFFORM begin
+' F-COND DEFFORM cond      ' F-QUASI DEFFORM quasiquote
+' F-AND DEFFORM and        ' F-OR DEFFORM or
 : SPECIAL ( x -- xt | 0 )   // the word of a special form's name
-    DUP SYMBOL? 0= IF DROP 0 EXIT THEN
-    SPECIALS BEGIN DUP @ WHILE
-        2DUP @ @ = IF NIP CELL+ @ EXIT THEN  2 CELLS +
-    REPEAT 2DROP 0 ;
+    DUP SYMBOL? IF SYM-FORM @ ELSE DROP 0 THEN ;
 : APPLICATION ( -- v t | f )   // (f a ...): L: x env
     L@ CAR L2@ EVAL >L                    // L: f x env
     L2@ CDR L3@ EVLIS                     ( args )
     L@ PRIM? IF L> APPLY-PRIM TRUE EXIT THEN
+    L@ COMPILED? IF L> APPLY-PROC TRUE EXIT THEN
     L@ CLOSURE? 0= IF L@ S" not a procedure" ERROR-WITH THEN
     L@ BIND  L3!  L> CLO-BODY TAIL-SEQ FALSE ;    // a tail call
 : (EVAL) ( x env -- v )
@@ -784,15 +820,15 @@ CREATE SPECIALS   // the special forms: the LVAR of the name, the word
         THEN THEN
     UNTIL LDROP LDROP ;
 ' (EVAL) 'EVAL !
-: EVAL-SYMBOLS ( -- )   // the special forms' names
-    S" if" INTERN S-IF !  S" define" INTERN S-DEFINE !
-    S" set!" INTERN S-SET !  S" lambda" INTERN S-LAMBDA !
-    S" begin" INTERN S-BEGIN !  S" let" INTERN S-LET !
-    S" cond" INTERN S-COND !  S" and" INTERN S-AND !
-    S" or" INTERN S-OR !  S" else" INTERN S-ELSE ! ;
+: EVAL-SYMBOLS ( -- )   // each form's word into its name's symbol
+    S" else" INTERN S-ELSE !  S" =>" INTERN S-ARROW !
+    FORM-LINK @ BEGIN ?DUP WHILE
+        DUP 8 + COUNT INTERN  OVER CELL+ @ SWAP SYM-FORM !  @
+    REPEAT ;
 @shadow
-SPECIALS the special forms: pairs of the address of the LVAR that
-         holds the name's symbol, and the word (F-QUOTE ...); 0 ends
+DEFFORM  ( xt "name" -- ) an entry of the special forms' table (FORM-
+         LINK, a list in the dictionary: link, xt, the name counted).
+         Block 5042 adds let let* letrec case when unless do.
 SPECIAL  ( x -- xt | 0 ) a form whose car is one of the names (a local
          variable of the same name does not hide it)
 APPLICATION ( -- v t | f ) the operator and the arguments evaluated
@@ -806,7 +842,9 @@ APPLICATION ( -- v t | f ) the operator and the arguments evaluated
          'done (loop (- n 1)))) runs for any n in constant space.
          The non-tail calls (the arguments, the tests) use the FORTH
          return stack: nesting some hundred deep is fine.
-EVAL-SYMBOLS ( -- ) the names: once, at SCHEME-INIT
+EVAL-SYMBOLS ( -- ) once, at SCHEME-INIT: else and =>, and each form's
+         xt (16-aligned: a fixnum to the GC) into the SYM-FORM of its
+         name's symbol, so SPECIAL is one fetch however many there are
 
 @block title="Scheme: primitives 1" type=part
 // a primitive: ( args -- v ), args a fresh list (it may keep it)
@@ -849,6 +887,12 @@ CODE (T-) ( a b -- c f )  TSUB, DUP, VS SET,  END-INLINE
         OVER CAR OVER CAR RECURSE 0= IF 2DROP FALSE EXIT THEN
         CDR SWAP CDR RECURSE EXIT THEN
     OVER STRING? OVER STRING? AND IF STR ROT STR S= EXIT THEN
+    OVER VECTOR? OVER VECTOR? AND IF
+        2DUP LEN@ SWAP LEN@ <> IF 2DROP FALSE EXIT THEN
+        DUP LEN@ 2 RSHIFT 0 ?DO
+            OVER PAYLOAD I CELLS + @  OVER PAYLOAD I CELLS + @
+            RECURSE 0= IF 2DROP FALSE UNLOOP EXIT THEN
+        LOOP 2DROP TRUE EXIT THEN
     2DROP FALSE ;
 @shadow
 A primitive's word takes the arguments as a list, ( args -- v ); APPLY-
@@ -865,7 +909,8 @@ COMPARE  ( args xt -- x ) #t when xt holds for each pair of
          neighbours: = < > <= >= of one or more numbers (fixnums
          compare as they are)
 EQUAL?   ( a b -- f ) the same value, or pairs with equal cars and
-         cdrs, or strings with the same characters
+         cdrs, strings with the same characters, vectors of the same
+         length with equal elements
 
 @block title="Scheme: primitives 2" type=part
 : CHECK-PAIR ( x -- x )
@@ -878,7 +923,9 @@ EQUAL?   ( a b -- f ) the same value, or pairs with equal cars and
 : P-SET-CDR! ( args -- u )
     DUP ARG2 SWAP ARG1 CHECK-PAIR SET-CDR! UNSPEC ;
 : P-LIST ( args -- l ) ;
-: P-LENGTH ( args -- n )  ARG1 LENGTH TAG ;
+: CHECK-PROPER ( x -- x )  DUP BEGIN DUP PAIR? WHILE CDR REPEAT
+    NIL <> IF S" not a list" ERROR-WITH THEN ;
+: P-LENGTH ( args -- n )  ARG1 CHECK-PROPER LENGTH TAG ;
 : P-NULL?   ( args -- x )  ARG1 NIL = TRUTH ;
 : P-PAIR?   ( args -- x )  ARG1 PAIR? TRUTH ;
 : P-NOT     ( args -- x )  ARG1 #F = TRUTH ;
@@ -886,7 +933,8 @@ EQUAL?   ( a b -- f ) the same value, or pairs with equal cars and
 : P-SYMBOL? ( args -- x )  ARG1 SYMBOL? TRUTH ;
 : P-STRING? ( args -- x )  ARG1 STRING? TRUTH ;
 : P-BOOLEAN? ( args -- x )  ARG1 DUP #T = SWAP #F = OR TRUTH ;
-: P-PROCEDURE? ( args -- x )  ARG1 DUP PRIM? SWAP CLOSURE? OR TRUTH ;
+: P-PROCEDURE? ( args -- x )  ARG1 DUP PRIM? OVER CLOSURE? OR
+    SWAP COMPILED? OR TRUTH ;
 : P-EQ?    ( args -- x )  DUP ARG1 SWAP ARG2 = TRUTH ;
 : P-EQUAL? ( args -- x )  DUP ARG1 SWAP ARG2 EQUAL? TRUTH ;
 : P-VECTOR-LENGTH ( args -- n )  ARG1 DUP VECTOR? 0= IF
@@ -897,7 +945,6 @@ EQUAL?   ( a b -- f ) the same value, or pairs with equal cars and
     THEN  CELLS SWAP PAYLOAD + @ ;
 VARIABLE DONE?   // (exit): the REPL ends
 : P-EXIT    ( args -- u )  DROP TRUE DONE? ! UNSPEC ;
-: P-APPLY   ( args -- v )  DUP ARG2 SWAP ARG1 APPLY-PROC ;
 : P-GC ( args -- n )  DROP GC  CUR-HI @ HP@ 1- - TAG ;  // bytes free
 // the table: the word, the least and the most arguments, the name
 VARIABLE PRIM-LINK  0 PRIM-LINK !
@@ -920,18 +967,19 @@ VARIABLE PRIM-LINK  0 PRIM-LINK !
 ' P-EQ? 2 2 DEFPRIM eqv?   ' P-EQUAL? 2 2 DEFPRIM equal?
 ' P-VECTOR-LENGTH 1 1 DEFPRIM vector-length
 ' P-VECTOR-REF 2 2 DEFPRIM vector-ref
-' P-EXIT 0 0 DEFPRIM exit   ' P-APPLY 2 2 DEFPRIM apply
+' P-EXIT 0 0 DEFPRIM exit
 ' P-GC 0 0 DEFPRIM gc
 @shadow
 P-CAR ... P-GC  car cdr cons set-car! set-cdr! list length null? pair?
          not number? symbol? string? boolean? procedure? eq? eqv?
          equal? vector-length vector-ref exit apply gc
          eqv? is eq? (fixnums and characters are immediate values);
-         (apply f list); (gc) collects and gives the bytes free;
+         (apply: block 5058); (gc) collects and gives the bytes free;
          (exit) sets DONE?: the REPL ends after this datum
+CHECK-PROPER ( x -- x ) "not a list" unless x is a proper list
 DEFPRIM  ( xt min max "name" -- ) an entry of the table (PRIM-LINK, a
          list in the dictionary: link, xt, min, max, the name counted).
-         max -1: any number. INIT-PRIMS (block 5042) makes a primitive
+         max -1: any number. INIT-PRIMS (block 5114) makes a primitive
          object of each and binds it to the symbol of its name.
 
 A new primitive: a word ( args -- v ), then  ' word min max DEFPRIM
@@ -1033,7 +1081,7 @@ them has no assembler either, and the first block of the primitives
 refuses it.
 @block title="Scheme: primitives 5" type=part
 // lists: reverse append list-tail list-ref memq member assq assoc
-// list?; map for-each (one list); vectors
+// list?; map for-each of one list
 : CHECK-LIST ( x -- )  NIL <> IF S" not a list" ERROR THEN ;
 : LIST-REVERSE ( list -- list' )   // a reversed copy
     >L NIL BEGIN L@ PAIR? WHILE L@ CAR SWAP CONS L> CDR >L REPEAT
@@ -1068,12 +1116,12 @@ refuses it.
 : P-ASSOC ( args -- x )  ['] EQUAL? ASS ;
 : P-LIST? ( args -- x )
     ARG1 BEGIN DUP PAIR? WHILE CDR REPEAT NIL = TRUTH ;
-: P-MAP ( args -- l )   // L: f list acc
+: MAP1 ( args -- l )   // L: f list acc
     DUP ARG1 >L ARG2 >L NIL >L
     BEGIN L2@ PAIR? WHILE
         L2@ CAR NIL CONS L3@ APPLY-PROC L@ CONS L1!  L2@ CDR L2!
     REPEAT L> LDROP LDROP LIST-REVERSE ;
-: P-FOR-EACH ( args -- u )   // L: f list
+: EACH1 ( args -- u )   // L: f list
     DUP ARG1 >L ARG2 >L
     BEGIN L@ PAIR? WHILE
         L@ CAR NIL CONS L2@ APPLY-PROC DROP  L> CDR >L
@@ -1084,12 +1132,11 @@ refuses it.
 ' P-MEMQ 2 2 DEFPRIM memq   ' P-MEMQ 2 2 DEFPRIM memv
 ' P-MEMBER 2 2 DEFPRIM member   ' P-ASSQ 2 2 DEFPRIM assq
 ' P-ASSQ 2 2 DEFPRIM assv   ' P-ASSOC 2 2 DEFPRIM assoc
-' P-MAP 2 2 DEFPRIM map   ' P-FOR-EACH 2 2 DEFPRIM for-each
 @shadow
 append reverse list-tail list-ref list? memq memv member assq assv
          assoc map for-each. memv assv are memq assq (as eqv? is
          eq?); member assoc compare with equal?. map and for-each
-         take one list: (map f l)
+         of several lists: block 5058
 CHECK-LIST ( x -- ) x must be () (the end of a proper list)
 LIST-REVERSE ( list -- list' ) a reversed copy (the list on the value
          stack while it CONSes; the new one is a CONS operand)
@@ -1099,7 +1146,7 @@ LIST-APPEND ( list rest -- list' ) the copy of list, then rest: list
          the value stack), then a in front; the last is not copied
 TAIL     ( args -- list ) (list-tail l k); MEM ASS ( args xt -- x )
          the search, xt ( x y -- f ) = or EQUAL?. Nothing allocates.
-P-MAP P-FOR-EACH  f, the list and the results on the value stack;
+MAP1 EACH1  f, the list and the results on the value stack;
          each call (APPLY-PROC) gets a fresh list of one argument.
          map's results are collected reversed, then LIST-REVERSE
 @block title="Scheme: primitives 6" type=part
@@ -1121,7 +1168,7 @@ P-MAP P-FOR-EACH  f, the list and the results on the value stack;
 : P-VECTOR->LIST ( args -- l )  ARG1 CHECK-VEC >L
     NIL L@ LEN@ 2 RSHIFT BEGIN ?DUP WHILE
         1- DUP >R CELLS L@ PAYLOAD + @ SWAP CONS R> REPEAT LDROP ;
-: P-LIST->VECTOR ( args -- v )  ARG1 LIST>VECTOR ;
+: P-LIST->VECTOR ( args -- v )  ARG1 CHECK-PROPER LIST>VECTOR ;
 : P-CHAR? ( args -- x )  ARG1 CHAR? TRUTH ;
 : P-CHAR->INTEGER ( args -- n )  ARG1 DUP CHAR? 0= IF
     S" not a character" ERROR-WITH THEN  CHAR> TAG ;
@@ -1131,8 +1178,6 @@ P-MAP P-FOR-EACH  f, the list and the results on the value stack;
 : P-STRING-REF ( args -- c )
     DUP ARG1 CHECK-STR SWAP ARG2 NUM UNTAG  OVER LEN@ CHECK-INDEX
     SWAP PAYLOAD + C@ >CHAR ;
-: P-STRING=? ( args -- x )
-    DUP ARG1 CHECK-STR SWAP ARG2 CHECK-STR EQUAL? TRUTH ;
 ' P-VECTOR? 1 1 DEFPRIM vector?
 ' P-MAKE-VECTOR 1 2 DEFPRIM make-vector
 ' P-VECTOR-SET! 3 3 DEFPRIM vector-set!
@@ -1142,7 +1187,7 @@ P-MAP P-FOR-EACH  f, the list and the results on the value stack;
 ' P-CHAR->INTEGER 1 1 DEFPRIM char->integer
 ' P-INTEGER->CHAR 1 1 DEFPRIM integer->char
 ' P-STRING-LENGTH 1 1 DEFPRIM string-length
-' P-STRING-REF 2 2 DEFPRIM string-ref ' P-STRING=? 2 2 DEFPRIM string=?
+' P-STRING-REF 2 2 DEFPRIM string-ref
 @shadow
 vector? make-vector vector-set! vector->list list->vector vector
          (vector-ref, vector-length: block 5026). (make-vector k x):
@@ -1150,8 +1195,8 @@ vector? make-vector vector-set! vector->list list->vector vector
          stack while ALLOC runs. vector is LIST>VECTOR of the args
 char? char->integer integer->char  a character is c * 256 + $0B;
          codes 0 .. 255 (the strings' bytes)
-string-length string-ref string=?  (substring and the other strings
-         that are made: block 5038)
+string-length string-ref  (substring and the other strings that are
+         made: block 5038; the comparisons: block 5064)
 CHECK-VEC CHECK-STR ( x -- x ) "not a vector" / "not a string"
 CHECK-INDEX ( obj i n -- obj i ) "index out of range" unless 0 <= i < n
          (unsigned: a negative i is too large)
@@ -1191,7 +1236,7 @@ VARIABLE 'PRINT
     DUP SYMBOL? IF SYM-NAME .RAW EXIT THEN
     DUP STRING? IF .STRING EXIT THEN
     DUP VECTOR? IF .VECTOR EXIT THEN
-    DUP CLOSURE? IF DROP ." #<procedure>" EXIT THEN
+    DUP CLOSURE? OVER COMPILED? OR IF DROP ." #<procedure>" EXIT THEN
     DUP PRIM? IF >L ." #<primitive " L> PAYLOAD 12 + @ SYM-NAME .RAW
         ." >" EXIT THEN
     TYPE@ ." #<object " U. ." >" ;
@@ -1259,8 +1304,9 @@ VARIABLE APPEND-P   // string-append: where the next text ends
     DUP T-STRING ALLOC  TUCK PAYLOAD + APPEND-P !
     R> 0 ?DO  -ROT SWAP FRESH SWAP
         APPEND-P @ OVER - DUP APPEND-P ! SWAP MOVE  LOOP ;
+: COPY-STR ( s -- s' )  DUP PAYLOAD 0 ROT LEN@ MAKE-STRING3 ;
 : P-SYMBOL->STRING ( args -- s )  ARG1 DUP SYMBOL? 0= IF
-    S" not a symbol" ERROR-WITH THEN  SYM-NAME ;
+    S" not a symbol" ERROR-WITH THEN  SYM-NAME COPY-STR ;
 : P-STRING->SYMBOL ( args -- sym )   // as INTERN, the hash first
     ARG1 CHECK-STR STR 2DUP FIND-SYMBOL ?DUP IF NIP NIP EXIT THEN
     2DUP HASH >R  0 SWAP MAKE-STRING3 MAKE-SYMBOL  R> SWAP
@@ -1270,9 +1316,6 @@ VARIABLE APPEND-P   // string-append: where the next text ends
     10 THEN  DUP 2 37 WITHIN 0= IF S" bad radix" ERROR THEN
     BASE @ >R BASE !  DUP ABS 0 <# #S ROT SIGN #>  R> BASE !
     MAKE-STRING ;
-: P-STRING->NUMBER ( args -- x )   // #f if it is not one
-    ARG1 CHECK-STR STR DUP 1 128 WITHIN 0= IF 2DROP #F EXIT THEN
-    >NUMBER? 0= IF #F THEN ;
 : P-DISPLAY ( args -- u )  ARG1 DISPLAY UNSPEC ;
 : P-WRITE   ( args -- u )  ARG1 WRITE UNSPEC ;
 : P-NEWLINE ( args -- u )  DROP CR UNSPEC ;
@@ -1282,7 +1325,6 @@ VARIABLE APPEND-P   // string-append: where the next text ends
 ' P-SYMBOL->STRING 1 1 DEFPRIM symbol->string
 ' P-STRING->SYMBOL 1 1 DEFPRIM string->symbol
 ' P-NUMBER->STRING 1 2 DEFPRIM number->string
-' P-STRING->NUMBER 1 1 DEFPRIM string->number
 ' P-DISPLAY 1 1 DEFPRIM display   ' P-WRITE 1 1 DEFPRIM write
 ' P-NEWLINE 0 0 DEFPRIM newline
 @shadow
@@ -1298,13 +1340,11 @@ substring string-copy  (substring s b e), (string-copy s [b [e]]):
          the characters b .. e-1, a new string (SPAN checks them)
 string-append  base and length of each on the stack, the lengths
          added, one ALLOC, then FRESH and MOVE each, from the last
-symbol->string  the symbol's name (the same string)
+symbol->string  the symbol's name (a copy: string-set! may change it)
 string->symbol  as INTERN: FIND-SYMBOL, the HASH before the ALLOCs,
          then MAKE-STRING3. The case is kept: "ABC" is not abc
 number->string  (number->string n [radix]): radix 2 .. 36, 10 without
          it (<# #S SIGN #>, BASE kept), then MAKE-STRING
-string->number  the reader's >NUMBER? (decimal fixnums); #f when the
-         string is not a number
 display write newline  (display x) (write x) as the REPL shows them;
          (newline) a CR. They give no value: the REPL shows nothing
          more, and starts its next line itself (?CR)
@@ -1315,6 +1355,7 @@ display write newline  (display x) (write x) as the REPL shows them;
 $770018 CONSTANT G-COL   // the cursor's column (memory.md: COL)
 : ?CR ( -- )  G-COL @ IF CR THEN ;
 VARIABLE SRC-BLK   VARIABLE SRC-LINE
+VARIABLE GUARDS   0 GUARDS !   // the (guard ..)s an error would meet
 : SCHEME-BLOCK ( u -- a )   // block u: a Scheme block, else an error
     BLOCK DUP SOURCE-BLOCK? 0= IF S" not a source block" ERROR THEN
     DAMAGED? IF S" a damaged block (its CRC)" ERROR THEN
@@ -1339,15 +1380,17 @@ CREATE CTXS #LOADS /CTX * ALLOT   VARIABLE #CTX   0 #CTX !
     -1 #CTX +!  CTX LBUF 256 MOVE  CTX 256 +
     DUP @ LLEN !  DUP 4 + @ LPOS !  DUP 8 + @ 'LREFILL !
     DUP 12 + @ SRC-BLK !  16 + @ SRC-LINE !  FALSE EOF? ! ;
+VARIABLE 'TOP   // EVAL-TOP (block 5112)
 : LOAD-LOOP ( -- )   // each datum evaluated, to the end
-    BEGIN SKIP PEEKC 0< 0= WHILE READ NIL EVAL DROP REPEAT ;
+    BEGIN SKIP PEEKC 0< 0= WHILE READ 'TOP @ EXECUTE DROP REPEAT ;
 : .WHERE ( -- )  BASE @ DECIMAL  ?CR ." in block " SRC-BLK @ .
     ." line " SRC-LINE @ 1- . CR  BASE ! ;
 : SCM-BLOCKS ( u -- )   // Scheme text from block u on
     DUP SCHEME-BLOCK DROP  SAVE-SRC
     SRC-BLK ! 0 SRC-LINE !  ['] BLOCK-REFILL 'LREFILL !
     FALSE EOF? !  FLUSH-LINE
-    ['] LOAD-LOOP CATCH ?DUP IF .WHERE RESTORE-SRC THROW THEN
+    ['] LOAD-LOOP CATCH ?DUP IF
+        GUARDS @ 0= IF .WHERE THEN  RESTORE-SRC THROW THEN
     RESTORE-SRC ;
 : P-LOAD ( args -- u )  ARG1 NUM UNTAG SCM-BLOCKS UNSPEC ;
 : P-DEFINED? ( args -- x )   // a global variable with a value
@@ -1370,10 +1413,2007 @@ SAVE-SRC RESTORE-SRC the reader's input (LBUF, LLEN, LPOS, 'LREFILL,
          (load) in a loaded block with the rest of its block; 4 deep
 LOAD-LOOP each datum read and evaluated, up to the end
 SCM-BLOCKS ( u -- ) the text from block u on; an error says where
-         (.WHERE: in block u line n), then goes on to the REPL
+         (.WHERE: in block u line n; not inside a guard, which may
+         catch it: GUARDS), then goes on to the REPL
 P-LOAD   (load u): SCM-BLOCKS; P-DEFINED? (defined? 'x): x has a
          global value. An app block guards itself with it:
          (if (not (defined? 'queens)) (load 6002))  (queens)
+@block title="Scheme: special forms 2" type=part
+// named let, let*, letrec, case, when, unless, do. L: x env, as the
+// first ones (block 5018): ( -- v TRUE | FALSE )
+: ITEMS ( specs xt -- list )   // xt ( spec -- x ) of each, in order
+    >R >L NIL BEGIN L@ PAIR? WHILE
+        L@ CAR R@ EXECUTE SWAP CONS  L> CDR >L
+    REPEAT LDROP R> DROP LIST-REVERSE ;
+: NEW-ENV ( env -- env' )   // an empty frame in front
+    >L NIL NIL CONS L> CONS ;
+: NAME-OF ( spec -- v )  CAR ;
+: F-NAMED-LET ( -- f )   // (let f ((v e) ..) body ..)
+    L2@ NEW-ENV >L                        // L: env' x env
+    L2@ CDR CDR CAR ['] NAME-OF ITEMS  L2@ CDR CDR CDR
+    L@ MAKE-CLOSURE >L                    // L: clo env' x env
+    L@  L3@ CDR CAR  L2@ DEFINE-VAR       // f in env': the closure
+    L3@ CDR CDR CAR ['] INIT-OF ITEMS  L4@ EVLIS
+    L@ BIND  LDROP LDROP L2!  L@ CDR CDR CDR TAIL-SEQ FALSE ;
+: F-LET2 ( -- f )
+    L@ CDR CAR SYMBOL? IF F-NAMED-LET ELSE F-LET THEN ;
+: F-LET* ( -- f )   // each e sees the v before it: a frame each
+    L2@ NEW-ENV L2!  L@ CDR CAR >L        // L: rest x env
+    BEGIN L@ PAIR? WHILE
+        L@ CAR INIT-OF L3@ EVAL  L@ CAR CAR SWAP CONS
+        NIL CONS NIL CONS L3@ CONS L3!  L@ CDR L1!
+    REPEAT LDROP  L@ CDR CDR TAIL-SEQ FALSE ;
+: F-LETREC ( -- f )   // the e see all the v: as defines in a body
+    L2@ NEW-ENV L2!  L@ CDR CAR >L        // L: rest x env
+    BEGIN L@ PAIR? WHILE
+        L@ CAR INIT-OF L3@ EVAL  L@ CAR CAR L3@ DEFINE-VAR
+        L@ CDR L1!
+    REPEAT LDROP  L@ CDR CDR TAIL-SEQ FALSE ;
+: F-CASE ( -- v t | f )   // (case key ((d ..) e ..) .. (else e ..))
+    L@ CDR CAR L2@ EVAL >L  L2@ CDR CDR >L   // L: clauses key x env
+    BEGIN L@ PAIR? WHILE
+        L@ CAR CAR DUP S-ELSE @ =
+        SWAP BEGIN DUP PAIR? WHILE       ( f ds )
+            DUP CAR UNALIAS L2@ = IF 2DROP TRUE NIL ELSE CDR THEN
+        REPEAT DROP
+        IF L> CAR CDR LDROP TAIL-SEQ FALSE EXIT THEN  L@ CDR L1!
+    REPEAT LDROP LDROP UNSPEC TRUE ;
+: WHEN-TEST ( -- f )  L@ CDR CAR L2@ EVAL #F <> ;
+: WHEN-BODY ( f -- v t | f )
+    IF L@ CDR CDR TAIL-SEQ FALSE ELSE UNSPEC TRUE THEN ;
+: F-WHEN   ( -- v t | f )  WHEN-TEST WHEN-BODY ;
+: F-UNLESS ( -- v t | f )  WHEN-TEST 0= WHEN-BODY ;
+' F-LET2 DEFFORM let       ' F-LET* DEFFORM let*
+' F-LETREC DEFFORM letrec  ' F-LETREC DEFFORM letrec*
+' F-CASE DEFFORM case      ' F-WHEN DEFFORM when
+' F-UNLESS DEFFORM unless
+@shadow
+More special forms, each as in block 5018: EVAL's x and env on the Lisp
+stack; TRUE and a value, or FALSE: go on with the x and env set here.
+Here, not there: they use LIST-REVERSE (block 5032). do: block 5044.
+
+ITEMS    ( specs xt -- list ) xt ( spec -- x ) of each spec, in order:
+         NAME-OF the v of (v e), INIT-OF (block 5018) the e
+NEW-ENV  ( env -- env' ) env with a new, empty frame in front
+F-NAMED-LET  (let f ((v e) ...) body ...): f is bound to a closure in
+         a frame of its own, which only the body sees; the e are
+         evaluated outside it (env). The first call is BIND's frame
+         and the body in the tail: a loop runs in constant space
+F-LET2   let: named (its second item a symbol) or not (F-LET)
+F-LET*   (let* ((v e) ...) body ...): a new frame for each v, so an e
+         sees the ones before it (and a closure in it keeps them)
+F-LETREC (letrec ((v e) ...) body ...), letrec* the same: one frame,
+         the e evaluated in it in order. An e that uses a later v's
+         value at once gets the outer one, or "unbound variable"
+F-CASE   (case key ((d ...) e ...) ... (else e ...)): the first clause
+         with a d that is eqv? to the key's value (so not strings);
+         no clause: no value. => is not known here
+F-WHEN F-UNLESS  (when c e ...), (unless c e ...): the e, the last one
+         in the tail, or no value
+@block title="Scheme: do, cadr ..." type=part
+: STEP-OF ( spec -- e )   // (v init step): step, or v without one
+    DUP CDR CDR DUP PAIR? IF NIP ELSE DROP THEN CAR ;
+: F-DO ( -- v t | f )   // (do ((v init step) ..) (test e ..) c ..)
+    ['] INIT-OF LET-FRAME  L2@ CONS L2!
+    BEGIN L@ CDR CDR CAR CAR L2@ EVAL #F = WHILE
+        L@ CDR CDR CDR L2@ EVAL-SEQ DROP
+        ['] STEP-OF LET-FRAME  L2@ CDR CONS L2!
+    REPEAT
+    L@ CDR CDR CAR CDR DUP PAIR? 0= IF DROP UNSPEC TRUE EXIT THEN
+    TAIL-SEQ FALSE ;
+' F-DO DEFFORM do
+
+// cadr ...: the path as bits after a leading 1, a 0, d 1
+: CXR ( args path -- x )   // the lowest bit (the last letter) first
+    SWAP CAR SWAP BEGIN DUP 1 > WHILE
+        SWAP CHECK-PAIR  OVER 1 AND IF CDR ELSE CAR THEN  SWAP 2/
+    REPEAT DROP ;
+: P-CAAR    4 CXR ;    ' P-CAAR 1 1 DEFPRIM caar
+: P-CADR    5 CXR ;    ' P-CADR 1 1 DEFPRIM cadr
+: P-CDAR    6 CXR ;    ' P-CDAR 1 1 DEFPRIM cdar
+: P-CDDR    7 CXR ;    ' P-CDDR 1 1 DEFPRIM cddr
+: P-CAAAR   8 CXR ;    ' P-CAAAR 1 1 DEFPRIM caaar
+: P-CAADR   9 CXR ;    ' P-CAADR 1 1 DEFPRIM caadr
+: P-CADAR  10 CXR ;    ' P-CADAR 1 1 DEFPRIM cadar
+: P-CADDR  11 CXR ;    ' P-CADDR 1 1 DEFPRIM caddr
+: P-CDAAR  12 CXR ;    ' P-CDAAR 1 1 DEFPRIM cdaar
+: P-CDADR  13 CXR ;    ' P-CDADR 1 1 DEFPRIM cdadr
+: P-CDDAR  14 CXR ;    ' P-CDDAR 1 1 DEFPRIM cddar
+: P-CDDDR  15 CXR ;    ' P-CDDDR 1 1 DEFPRIM cdddr
+: P-CADDDR 23 CXR ;    ' P-CADDDR 1 1 DEFPRIM cadddr
+: P-CDDDDR 31 CXR ;    ' P-CDDDDR 1 1 DEFPRIM cddddr
+@shadow
+F-DO     (do ((v init step) ...) (test e ...) command ...): the v get
+         their inits; while test is #f: the commands, then all the
+         steps evaluated (STEP-OF: a v without a step stays) and a new
+         frame, so a closure keeps the v of its round. Then the e, the
+         last one in the tail; (test) alone gives no value
+CXR      ( args path -- x ) caar .. cddddr: path is the name's letters
+         between c and r as bits after a leading 1, a 0, d 1 (cadr:
+         101 = 5); it goes from the lowest bit up, as the letters
+         apply from the right. Each step: "not a pair" with the value
+All of 2 and 3 letters, and cadddr cddddr.
+@block title="Scheme: graphics, sprites" type=part
+// the hardware's words as primitives of fixnums, in the same order
+: INTS ( args -- n1 .. nk )
+    BEGIN DUP PAIR? WHILE DUP CAR NUM UNTAG SWAP CDR REPEAT DROP ;
+: HW ( xt n res "name" -- )   // res: the xt that makes its value
+    >R >R >R :NONAME POSTPONE INTS  R> COMPILE,  R> R> COMPILE, >R
+    POSTPONE ;  R> DUP DEFPRIM ;
+: NONE ( -- x )  UNSPEC ;
+: HW! ( xt n "name" -- )  ['] NONE HW ;     // ( ints -- )
+: HW? ( xt n "name" -- )  ['] TRUTH HW ;    // ( ints -- f )
+: HW@ ( xt n "name" -- )  ['] TAG HW ;      // ( ints -- n )
+: TEXT-COLOR ( ink paper -- )  255 AND 16 LSHIFT  SWAP 24 LSHIFT OR
+    COLOURS @ $FFFF AND OR COLOURS ! ;
+: RGB! ( n r g b -- )  255 AND 8 LSHIFT  SWAP 255 AND OR 8 LSHIFT
+    SWAP 255 AND OR  SWAP 255 AND PAL! ;
+: PAL-RESET ( -- )  0 256 PAL-START ;
+: LAYER-XY? ( n col row -- )  0 MAX 59 MIN SWAP 0 MAX 79 MIN SWAP
+    LAYER-XY ;
+' P! 3 HW! plot            ' P@ 2 HW@ pixel
+' P-LINE 5 HW! line        ' P-RECT 5 HW! rect
+' G-RECT 5 HW! fill-rect   ' CLG 0 HW! clear-graphics
+' GRAPHIC 0 HW! graphics   ' TEXT 0 HW! text
+' CLS 0 HW! cls            ' PAGE 0 HW! page
+' AT-XY 2 HW! at-xy        ' TEXT-COLOR 2 HW! text-color
+' LAYER 1 HW! layer        ' LAYER-ALL 1 HW! layer-all
+' LAYER-XY? 3 HW! layer-xy ' RGB! 4 HW! palette!
+' PAL-RESET 0 HW! palette-reset
+: GRAB? ( x y p -- )  >R 0 MAX 464 MIN SWAP 0 MAX 624 MIN SWAP
+    R> GRAB ;
+: LOOK2 ( args b1 b2 -- u )   // args (f1 f2 n): sprite n's two bits
+    2DUP OR >R  2 PICK ARG2 #F <> AND  SWAP 2 PICK CAR #F <> AND OR
+    SWAP CDR CDR CAR NUM UNTAG  R> OVER SPRITE-CLEAR SPRITE-SET
+    UNSPEC ;
+: P-FLIP ( args -- u )  S-HFLIP S-VFLIP LOOK2 ;
+: P-DOUBLE ( args -- u )  S-X2 S-Y2 LOOK2 ;
+: SPR-X ( n -- x )  SPRITE-XY@ DROP ;
+: SPR-Y ( n -- y )  SPRITE-XY@ NIP ;
+: INT1 ( args -- n )  CAR NUM UNTAG ;
+: P-PATTERN! ( args -- u )   // (pattern! p colour "..##.." ..)
+    DUP INT1 SWAP DUP CDR INT1 SWAP CDR CDR 0    ( p c rows r )
+    BEGIN OVER PAIR? OVER 16 < AND WHILE
+        OVER CAR CHECK-STR STR 16 MIN 0 ?DO      ( p c rows r a )
+            DUP I + C@ DUP BL <> SWAP [CHAR] . <> AND IF
+                3 PICK I 3 PICK 7 PICK PATTERN-PIXEL! THEN
+        LOOP DROP  1+ SWAP CDR SWAP
+    REPEAT 2DROP 2DROP UNSPEC ;
+' SPRITE 4 HW! sprite          ' SPRITE-XY 3 HW! sprite-xy!
+' SPRITE-PATTERN 2 HW! sprite-pattern!
+' SPRITE-ON 1 HW! sprite-on    ' SPRITE-OFF 1 HW! sprite-off
+@shadow
+INTS     ( args -- n1 .. nk ) the arguments as numbers on the FORTH
+         stack, the first deepest ("not a number" else)
+HW       ( xt n res "name" -- ) a primitive of n fixnums from a FORTH
+         word: a word INTS xt res is compiled (:NONAME) and put into the
+         table (DEFPRIM). HW! for a word without a result, HW? for a
+         flag, HW@ for a number. So the arguments are in the order of
+         the FORTH word: (line x0 y0 x1 y1 c) is P-LINE
+
+plot pixel line rect fill-rect clear-graphics  P! P@ P-LINE P-RECT
+         G-RECT CLG: all cut to the screen, 640 x 480; a colour 0 .. 255
+graphics text layer layer-all layer-xy  what the blocks show: 0 the text
+         .. 3 (LAYER); text written makes its block text again
+cls page at-xy text-color  the text: (at-xy col row), (text-color ink
+         paper) for what is written from now on
+palette! palette-reset  (palette! n r g b), 0 .. 255 each
+GRAB? LAYER-XY?  as GRAB, LAYER-XY, the place kept on the screen
+LOOK2    ( args b1 b2 -- u ) two bits of a sprite's LOOK, each set by
+         a true, cleared by a #f: (sprite-flip! h v n), (sprite-double!
+         wide high n)
+P-PATTERN! (pattern! p colour row ...): up to 16 strings of up to 16
+         characters: a blank or a . leaves the pixel, any other
+         character gives it the colour (pattern-fill! first; a call for
+         each colour). It neither allocates nor PAUSEs
+@block title="Scheme: sound, mouse, keys, time" type=part
+' SPRITES-OFF 0 HW! sprites-off    ' SPRITES-HOLD 0 HW! sprites-hold
+' SPRITES-SHOW 0 HW! sprites-show  ' FRAME-WAIT 0 HW! frame-wait
+' SPR-X 1 HW@ sprite-x             ' SPR-Y 1 HW@ sprite-y
+' PATTERN-FILL 2 HW! pattern-fill!
+' PATTERN-PIXEL! 4 HW! pattern-pixel!
+' GRAB? 3 HW! pattern-grab!        ' P-PATTERN! 3 -1 DEFPRIM pattern!
+' P-FLIP 3 3 DEFPRIM sprite-flip!
+' P-DOUBLE 3 3 DEFPRIM sprite-double!
+: MASK>LIST ( u -- list )   // the numbers of its 1 bits
+    NIL 31 BEGIN DUP 0< 0= WHILE                 ( u list i )
+        2 PICK OVER RSHIFT 1 AND IF DUP >R TAG SWAP CONS R> THEN 1-
+    REPEAT DROP NIP ;
+: P-HITS ( args -- l )  DROP COLLISIONS MASK>LIST >L MASK>LIST
+    L> LIST2 ;
+' P-HITS 0 0 DEFPRIM sprite-hits
+: LOUD! ( n -- )  LOUDNESS ! ;
+' TONE 2 HW! tone    ' NOTE 2 HW! note    ' TONE? 0 HW? tone?
+' BEEP 0 HW! beep    ' SOUND-OFF 0 HW! sound-off
+' LOUD! 1 HW! loudness!    ' GAIN 2 HW! volume!
+: M-X ( -- x )  MOUSE-X @ ;    : M-Y ( -- y )  MOUSE-Y @ ;
+: M-W ( -- n )  MOUSE-WHEEL @ ;
+' MOUSE-ON 0 HW! mouse-on      ' MOUSE-OFF 0 HW! mouse-off
+' MOUSE-SHOW 0 HW! mouse-show  ' MOUSE-HIDE 0 HW! mouse-hide
+' MOUSE-XY! 2 HW! mouse-xy!    ' MOUSE-BUTTON? 1 HW? mouse-button?
+' MOUSE-CLICK? 1 HW? mouse-click?   ' M-X 0 HW@ mouse-x
+' M-Y 0 HW@ mouse-y            ' M-W 0 HW@ mouse-wheel
+: MSECS ( -- n )  MILLIS @ $1FFFFFFF AND ;
+: FRAME# ( -- n )  FRAMES @ $1FFFFFFF AND ;
+: LIST3 ( c b a -- list )   // three numbers as (a b c)
+    -ROT SWAP  NIL 3 0 DO SWAP TAG SWAP CONS LOOP ;
+: P-TIME ( args -- l )  DROP TIME@ LIST3 ;
+: P-DATE ( args -- l )  DROP DATE@ LIST3 ;
+VARIABLE SEED   CYCLES 1 OR SEED !
+: RND ( n -- u )   // 0 .. n-1 (xorshift)
+    DUP 1 < IF S" random: not above 0" ERROR THEN
+    SEED @ DUP 13 LSHIFT XOR DUP 17 RSHIFT XOR DUP 5 LSHIFT XOR
+    DUP SEED !  2 RSHIFT SWAP MOD ;
+: SEED! ( n -- )  DUP 0= OR SEED ! ;
+' MS 1 HW! sleep      ' MSECS 0 HW@ millis   ' FRAME# 0 HW@ frames
+' NOW 0 HW@ now       ' P-TIME 0 0 DEFPRIM time
+' P-DATE 0 0 DEFPRIM date    ' BUTTON? 1 HW? button?
+' RND 1 HW@ random    ' SEED! 1 HW! random-seed!
+@shadow
+The hardware's primitives go on (HW! HW? HW@: block 5046).
+sprite-hits  (sprite-hits): COLLISIONS as a list of two, the sprites
+         that touched a sprite, and those that touched the background,
+         since it was last asked: ((0 3) (5)). MASK>LIST ( u -- list )
+         the numbers of the 1 bits, the lowest first
+sprites-hold sprites-show frame-wait  changes shown together, and the
+         next frame waited for (60 a second)
+tone note tone? beep sound-off  (tone hz ms) goes on by itself, (note hz
+         ms) waits for its end; loudness! 0 .. 32767, volume! left
+         right (32768: as at the start)
+mouse-on ... mouse-wheel  the pointer is sprite 0, pattern 31; button 0
+         left, 1 right, 2 middle; mouse-click? counts presses
+millis frames now  the ms and the frames since COLD (round at 2^29),
+         the seconds since 2020-01-01; sleep: ms
+LIST3    ( c b a -- list ) (a b c): (time) is (hour min sec), (date)
+         (year month day)
+RND      ( n -- u ) xorshift; SEED starts from the processor's ticks at
+         the LOAD; random-seed! for the same numbers again
+button?  the board's button n (2: S2) was pressed since the last look
+
+What waits (note, sleep, frame-wait) PAUSEs with no Lisp value on the
+FORTH stack: the arguments are numbers by then.
+@block title="Scheme: input" type=part
+// read-char, read-key, key-down?: keys; read-line, read: lines
+: CR>NL ( c -- c' )  DUP 13 = IF DROP 10 THEN ;
+: P-READ-CHAR ( args -- c )  DROP KEY CR>NL >CHAR ;
+: KEY-SYM ( x -- v )   // EKEY's key as a character or a symbol
+    DUP 256 < IF CR>NL >CHAR EXIT THEN
+    DUP $110 < IF $100 - 5 *
+        S" up   down rightleft home end  ins  del  pgup pgdn "
+        DROP + 5
+    ELSE $111 - 3 *
+        S" f1 f2 f3 f4 f5 f6 f7 f8 f9 f10f11f12" DROP + 3
+    THEN -TRAILING INTERN ;
+: P-READ-KEY ( args -- v )  DROP EKEY KEY-SYM ;
+: FLUSH-KEYS ( -- )  BEGIN KEY? WHILE KEY DROP REPEAT ;
+' P-READ-CHAR 0 0 DEFPRIM read-char   ' P-READ-KEY 0 0 DEFPRIM read-key
+' KEY? 0 HW? char-ready?   ' FLUSH-KEYS 0 HW! flush-keys
+
+$770C00 CONSTANT KEYS-HELD     // the keyboard's last report (DRIVERS)
+: HELD? ( code -- f )   // the key (its USB code) is down now
+    DUP 0= IF EXIT THEN
+    8 2 DO DUP KEYS-HELD I + C@ = IF DROP TRUE UNLOOP EXIT THEN
+    LOOP DROP FALSE ;
+: CHAR-CODE ( c -- code | 0 )   // a character's key
+    LOWER DUP [CHAR] a [CHAR] z 1+ WITHIN IF 93 - EXIT THEN
+    DUP [CHAR] 1 [CHAR] 9 1+ WITHIN IF 19 - EXIT THEN
+    DUP [CHAR] 0 = IF DROP $27 EXIT THEN
+    DUP BL = IF DROP $2C EXIT THEN
+    DUP 10 = IF DROP $28 EXIT THEN  27 = $29 AND ;
+: KEY-CODE ( x -- code )
+    DUP FIXNUM? IF UNTAG EXIT THEN
+    DUP CHAR? IF CHAR> CHAR-CODE EXIT THEN
+    DUP SYMBOL? IF DUP SYM-NAME STR
+        2DUP S" up" S= IF 2DROP DROP $52 EXIT THEN
+        2DUP S" down" S= IF 2DROP DROP $51 EXIT THEN
+        2DUP S" left" S= IF 2DROP DROP $50 EXIT THEN
+        S" right" S= IF DROP $4F EXIT THEN
+    THEN S" not a key" ERROR-WITH ;
+: P-KEY-DOWN? ( args -- x )  ARG1 KEY-CODE HELD? TRUTH ;
+' P-KEY-DOWN? 1 1 DEFPRIM key-down?
+
+: P-READ-LINE ( args -- s )  DROP STRBUF 255 ACCEPT ?CR
+    STRBUF SWAP MAKE-STRING ;
+: TYPED-REFILL ( -- )  LBUF 255 ACCEPT LLEN ! ?CR ;
+: P-READ ( args -- x )   // a datum typed: the reader's input is kept
+    DROP SAVE-SRC  ['] TYPED-REFILL 'LREFILL !  FALSE EOF? !
+    FLUSH-LINE  ['] READ CATCH RESTORE-SRC THROW ;
+' P-READ-LINE 0 0 DEFPRIM read-line   ' P-READ 0 0 DEFPRIM read
+@shadow
+read-char  waits for a character, without echo; Enter is #\newline
+read-key   the same, and the keys without a character as symbols: up
+         down left right home end ins del pgup pgdn f1 .. f12 (EKEY;
+         KEY-SYM: its number to the name in a string of names)
+char-ready?  a key waits; flush-keys: those that wait are dropped
+key-down?  a key is held now: a character (#\a, #\space, #\newline
+         Enter; the US layout's place), up down left right, or a USB
+         code. Only the board's keyboard, not the serial terminal
+         (KEYS-HELD: bytes 2 .. 7 the codes held)
+read-line  a line typed (255 characters at most), with echo, a string
+read       a datum typed, over more lines if it needs them; the rest of
+         its last line is dropped. The reader's input until now (the
+         typed line, or a load's block) is kept in CTXS (SAVE-SRC, block
+         5040), so a program in blocks can read, too
+
+ACCEPT and KEY PAUSE: no Lisp value waits on the FORTH stack then.
+READ's result meets no allocation before EVAL has it.
+@block title="Scheme: FORTH words" type=part
+// (forth "WORD" x ..): any FORTH word called, its results given back
+CREATE FBUF 1024 ALLOT   VARIABLE FBUF#   // the strings, copied
+: FBUF+ ( str -- a n )
+    STR  FBUF# @ OVER + 1024 > IF S" forth: strings too long" ERROR THEN
+    FBUF FBUF# @ + SWAP  2DUP 2>R MOVE  2R> DUP FBUF# +! ;
+: >ARG ( x -- n | a n )
+    DUP FIXNUM? IF UNTAG EXIT THEN
+    DUP STRING? IF FBUF+ EXIT THEN
+    DUP CHAR? IF CHAR> EXIT THEN
+    DUP #T = IF DROP TRUE EXIT THEN
+    DUP #F = IF DROP FALSE EXIT THEN
+    S" forth: not for a FORTH word" ERROR-WITH ;
+: >ARGS ( list -- i*x )
+    BEGIN DUP PAIR? WHILE DUP >R CAR >ARG R> CDR REPEAT DROP ;
+: >WORD ( x -- xt )   // the name: a string or a symbol
+    DUP SYMBOL? IF SYM-NAME THEN CHECK-STR
+    DUP STR (FIND) 0= IF 2DROP S" not a FORTH word" ERROR-WITH THEN
+    DROP NIP ;
+: >FIX ( n -- x )  DUP TAG DUP UNTAG ROT <> IF OVERFLOW THEN ;
+: P-FORTH ( args -- v )
+    0 FBUF# !  DUP CAR >WORD >R CDR  DEPTH 1- >R  ( list  R: xt d )
+    >ARGS  R> R> SWAP >R EXECUTE  DEPTH R> -      ( results k )
+    DUP 0< IF S" forth: the word took too many" ERROR THEN
+    DUP 0= IF DROP UNSPEC EXIT THEN
+    DUP 1 = IF DROP >FIX EXIT THEN
+    NIL SWAP 0 DO SWAP >FIX SWAP CONS LOOP ;
+' P-FORTH 1 -1 DEFPRIM forth
+@shadow
+(forth name x ...)  the FORTH word name (a string or a symbol, in any
+         case, found in the search order: FORTH and COMPUTER) runs with
+         the x on the FORTH stack, the first deepest: a fixnum as a
+         number, a character as its code, #t #f as -1 0, a string as a n
+         (a copy in FBUF, there until the next forth).
+         Its value: none for no result, a number for one, a list for
+         more, the deepest (the first in the stack comment) first; a
+         flag is -1 or 0, both true in Scheme. "integer overflow" when a
+         result needs more than 30 bits
+   (forth "G-RECT" 10 20 30 40 5)      (forth 'time@)  -> (sec min hour)
+   (forth "EVALUATE" ": SQ DUP * ;")   (forth "SQ" 7)  -> 49
+
+Nothing is checked: a wrong argument, a word that parses its line, a
+compiling word (IF) can stop the board. A word that takes more than it
+got is an error after it ran. Its THROW: "FORTH error n" in the REPL.
+
+FBUF+    ( str -- a n ) the string behind the others in FBUF: in the
+         heap a GC (in a PAUSE) would move it
+>ARG >ARGS  one x, all of them; >WORD the xt; >FIX a fixnum, checked
+P-FORTH  the depth before the arguments is kept: what is above it after
+         the word are its results. A CONS's operands are the only Lisp
+         values on the FORTH stack; the results under them are numbers
+@block title="Scheme: catching errors" type=part
+// an error object: the message, the list of the irritants
+5 CONSTANT T-ERROR
+: ERROR? ( x -- f )  T-ERROR TYPE? ;
+: ERR-MSG ( e -- x )  PAYLOAD @ ;
+: ERR-IRR ( e -- list )  PAYLOAD CELL+ @ ;
+: MAKE-ERROR ( msg list -- e )
+    >L >L  8 T-ERROR ALLOC
+    L> OVER PAYLOAD !  L> OVER PAYLOAD CELL+ ! ;
+: RAISE ( x -- )  0 0 ERROR-WITH ;   // ERR-A 0: ERR-OBJ is x
+: ERR-TEXT ( n -- a u -1 | n 0 )
+    DUP -276 = IF DROP S" value stack full" TRUE EXIT THEN
+    DUP -277 = IF DROP S" value stack empty" TRUE EXIT THEN
+    DUP -5 = IF DROP S" too deep (the return stack)" TRUE EXIT THEN
+    FALSE ;
+: ERR>VALUE ( n -- x )   // what THROW n was, as a Scheme value
+    DUP SCHEME-ERROR = IF DROP
+        ERR-A @ IF ERR-A @ ERR-N @ MAKE-STRING >L
+            ERR-OBJ @ DUP UNSPEC = IF DROP NIL ELSE NIL CONS THEN
+            L> SWAP MAKE-ERROR
+        ELSE ERR-OBJ @ THEN  UNSPEC ERR-OBJ ! EXIT THEN
+    ERR-TEXT IF MAKE-STRING NIL MAKE-ERROR EXIT THEN
+    S" FORTH error" MAKE-STRING >L  TAG NIL CONS  L> SWAP MAKE-ERROR ;
+
+LVAR V-RAISE   // the primitive raise (SCHEME-INIT)
+: GUARD-BODY ( -- v )  L2@ NEW-ENV  L@ CDR CDR  SWAP EVAL-SEQ ;
+: F-GUARD ( -- v t | f )   // (guard (e clause ..) body ..)
+    LSP@ >R  1 GUARDS +!  ['] GUARD-BODY CATCH  -1 GUARDS +!
+    ?DUP 0= IF R> DROP TRUE EXIT THEN
+    R> LSP!  ERR>VALUE >L                 // L: err x env
+    L2@ CDR CAR CAR L@ CONS  NIL CONS NIL CONS  L3@ CONS L3!
+    L> NIL CONS  S-QUOTE @ SWAP CONS  NIL CONS  V-RAISE @ SWAP CONS
+    NIL CONS  S-ELSE @ SWAP CONS  NIL CONS   // ((else (raise 'err)))
+    L@ CDR CAR CDR SWAP APPEND2  NIL SWAP CONS L1!  F-COND ;
+' F-GUARD DEFFORM guard
+
+: WIND-BODY ( -- v )  NIL L@ CDR CAR APPLY-PROC ;
+: WIND-AFTER ( -- )  NIL L2@ CDR CDR CAR APPLY-PROC DROP ;
+: P-WIND ( args -- v )   // (dynamic-wind before thunk after)
+    >L  NIL L@ CAR APPLY-PROC DROP  LSP@ >R  ['] WIND-BODY CATCH
+    ?DUP IF R> LSP! ERR>VALUE >L  WIND-AFTER L> LDROP RAISE THEN
+    R> DROP  >L WIND-AFTER L> LDROP ;
+: .ERR ( e -- )   // the message as display, the irritants as write
+    WRITE? @ >R  >L  L@ ERR-MSG DISPLAY  L> ERR-IRR >L
+    BEGIN L@ PAIR? WHILE SPACE L@ CAR WRITE L> CDR >L REPEAT
+    LDROP  R> WRITE? ! ;
+: .RAISED ( -- )   // ERR-OBJ, not caught
+    L-EMPTY  ERR-OBJ @ >L  UNSPEC ERR-OBJ !
+    L@ ERROR? IF L@ .ERR ELSE ." uncaught: " L@ WRITE THEN  LDROP ;
+@shadow
+Errors as Scheme values, caught with FORTH's CATCH. A THROW n becomes
+ERR>VALUE's value: what was raised (ERR-A 0), else an error object
+(T-ERROR: the message, the list of the irritants) of the Scheme's own
+error (ERR-A ERR-N, ERR-OBJ) or of FORTH's: "too deep ...", "FORTH
+error" with its number.
+
+RAISE    ( x -- ) THROW SCHEME-ERROR with x in ERR-OBJ, a root
+ERR-TEXT ( n -- a u -1 | n 0 ) the text of a THROW that has one
+F-GUARD  (guard (e clause ...) body ...): the body (GUARD-BODY: in a
+         frame of its own) under CATCH. No error: its value. An error:
+         the Lisp stack back to where it was (CATCH does not keep LSP),
+         e bound to the value in a new frame, and the clauses go on as
+         a cond's (F-COND: => and else too), the tail in EVAL's loop,
+         with (else (raise 'err)) behind them: no clause, raised again.
+         V-RAISE is the primitive itself, whatever raise is defined as
+GUARDS   (block 5040) how many guards run: a load inside one does not
+         say where the error was
+P-WIND   (dynamic-wind before thunk after): after runs when thunk ends,
+         and when an error ends it (which is then raised again)
+.ERR     ( e -- ) an error object's text; .RAISED what the REPL shows of
+         a value raised: "too big: n 3", or "uncaught: 42"
+
+A GUARD needs about 10 cells of the return stack while its body runs;
+the clauses need none: a loop through them runs in constant space.
+@block title="Scheme: raise, error, printer" type=part
+: P-RAISE ( args -- )  ARG1 RAISE ;
+: P-ERROR ( args -- )  DUP CAR SWAP CDR MAKE-ERROR RAISE ;
+: CHECK-ERR ( x -- x )  DUP ERROR? 0= IF S" not an error object"
+    ERROR-WITH THEN ;
+: P-ERROR? ( args -- x )  ARG1 ERROR? TRUTH ;
+: P-ERR-MSG ( args -- x )  ARG1 CHECK-ERR ERR-MSG ;
+: P-ERR-IRR ( args -- l )  ARG1 CHECK-ERR ERR-IRR ;
+' P-RAISE 1 1 DEFPRIM raise    ' P-ERROR 1 -1 DEFPRIM error
+' P-ERROR? 1 1 DEFPRIM error-object?
+' P-ERR-MSG 1 1 DEFPRIM error-object-message
+' P-ERR-IRR 1 1 DEFPRIM error-object-irritants
+' P-WIND 3 3 DEFPRIM dynamic-wind
+: (PRINT2) ( x -- )   // the printer knows error objects, too
+    DUP ERROR? IF ." #<error " .ERR ." >" EXIT THEN
+    DUP CHAR? WRITE? @ AND IF DUP CHAR>
+        DUP 32 < SWAP 127 = OR OVER CHAR> 9 11 WITHIN 0= AND IF
+            BASE @ HEX SWAP ." #\x" CHAR> 0 <# #S #> TYPE BASE !
+            EXIT THEN THEN  (PRINT) ;
+' (PRINT2) 'PRINT !
+@shadow
+raise    (raise x): x is any value; the next guard gets it
+error    (error message x ...): raises an error object
+error-object? error-object-message error-object-irritants  the message
+         (a string for the Scheme's own errors) and a list of the rest:
+         (car 3) gives "not a pair" and (3)
+(PRINT2) an error object shows as #<error not a pair 3>, a control
+         character as #\xD
+@block title="Scheme: library, lists" type=part
+: NEXT-ARGS ( ls -- ls' args -1 | 0 )   // the cdrs, the cars
+    >L NIL >L NIL >L                      // L: cdrs cars ls
+    BEGIN L3@ PAIR? WHILE
+        L3@ CAR PAIR? 0= IF LDROP LDROP LDROP FALSE EXIT THEN
+        L3@ CAR CDR L@ CONS L1!  L3@ CAR CAR L2@ CONS L2!
+        L3@ CDR L3!
+    REPEAT L> LIST-REVERSE >L  L2@ LIST-REVERSE L> SWAP
+    LDROP LDROP TRUE ;
+: P-MAP ( args -- l )
+    DUP CDR CDR PAIR? 0= IF MAP1 EXIT THEN
+    DUP CAR >L CDR >L NIL >L              // L: acc ls f
+    BEGIN L2@ NEXT-ARGS WHILE
+        SWAP L2!  L3@ APPLY-PROC L@ CONS L1!
+    REPEAT L> LDROP LDROP LIST-REVERSE ;
+: P-FOR-EACH ( args -- u )
+    DUP CDR CDR PAIR? 0= IF EACH1 EXIT THEN
+    DUP CAR >L CDR >L                     // L: ls f
+    BEGIN L@ NEXT-ARGS WHILE  SWAP L1!  L2@ APPLY-PROC DROP
+    REPEAT LDROP LDROP UNSPEC ;
+: P-APPLY ( args -- v )   // (apply f a .. l)
+    DUP CAR >L  CDR LIST-REVERSE  DUP CDR >L  CAR CHECK-PROPER
+    BEGIN L@ PAIR? WHILE L@ CAR SWAP CONS  L> CDR >L REPEAT
+    LDROP L> APPLY-PROC ;
+: FOLDL ( args f -- v )   // (p init l); f: the element first
+    >R  DUP CAR >L CDR  DUP ARG2 CHECK-PROPER >L  CAR >L
+    BEGIN L2@ PAIR? WHILE                 // L: acc l p
+        L2@ CAR L@  R@ 0= IF SWAP THEN  LIST2
+        L3@ APPLY-PROC L1!  L2@ CDR L2!
+    REPEAT  R> DROP  L> LDROP LDROP ;
+: P-FOLD ( args -- v )  TRUE FOLDL ;
+: P-FOLD-LEFT ( args -- v )  FALSE FOLDL ;
+: P-FOLD-RIGHT ( args -- v )
+    DUP CAR >L CDR  DUP CAR >L  ARG2 LIST-REVERSE
+    NIL CONS  L> SWAP CONS  L> SWAP CONS  TRUE FOLDL ;
+: P-REDUCE ( args -- v )   // (reduce p init l)
+    DUP CDR CDR CAR PAIR? 0= IF ARG2 EXIT THEN
+    DUP CAR >L  CDR CDR CAR DUP CAR >L        // (p (car l) (cdr l))
+    CDR NIL CONS  L> SWAP CONS  L> SWAP CONS  TRUE FOLDL ;
+: FILT ( args keep -- list )   // the x of l with (p x) as keep says
+    >R  DUP CAR >L ARG2 CHECK-PROPER >L NIL >L   // L: acc l p
+    BEGIN L2@ PAIR? WHILE
+        L2@ CAR NIL CONS L3@ APPLY-PROC #F <> R@ = IF
+            L2@ CAR L@ CONS L1! THEN  L2@ CDR L2!
+    REPEAT  R> DROP  L> LDROP LDROP LIST-REVERSE ;
+: P-FILTER ( args -- l )  TRUE FILT ;
+: P-REMOVE ( args -- l )  FALSE FILT ;
+@shadow
+NEXT-ARGS ( ls -- ls' args -1 | 0 ) of a list of lists: the list of
+         their cars (an argument list) and of their cdrs; 0 when one of
+         them is at its end. So map and for-each end with the shortest
+P-MAP P-FOR-EACH  (map f l ...): one list by MAP1, EACH1 (block 5032)
+P-APPLY  (apply f a ... l): the a in front of the list l
+FOLDL    ( args f -- v ) (p init l), acc on the Lisp stack: with f true
+         (p x acc), else (p acc x)
+fold     (fold p init l): (p x acc) for each x; fold-left: (p acc x);
+         fold-right: from the last x on, (p x acc), so (fold-right cons
+         '() l) copies l. No recursion: any length
+reduce   (reduce p init l): fold from l's first element; init if l is ()
+filter remove  (filter p l) the x for which (p x) is true, remove: false
+
+Here the primitives' names are not given yet: the table is in the next
+block.
+@block title="Scheme: library, lists 2" type=part
+: ANY1 ( args stop -- v )   // (p l): stop at true (any), #f (every)
+    >R  DUP CAR >L ARG2 >L  R@ IF #F ELSE #T THEN
+    BEGIN L@ PAIR? WHILE DROP
+        L@ CAR NIL CONS L2@ APPLY-PROC
+        DUP #F <> R@ = IF R> DROP LDROP LDROP EXIT THEN  L> CDR >L
+    REPEAT R> DROP LDROP LDROP ;
+: P-ANY ( args -- v )  TRUE ANY1 ;
+: P-EVERY ( args -- v )  FALSE ANY1 ;
+: P-FIND ( args -- v )   // (find p l)
+    DUP CAR >L ARG2 >L  BEGIN L@ PAIR? WHILE
+        L@ CAR NIL CONS L2@ APPLY-PROC #F <> IF
+            L> CAR LDROP EXIT THEN  L> CDR >L
+    REPEAT LDROP LDROP #F ;
+: P-DELETE ( args -- l )   // (delete x l)
+    DUP CAR >L ARG2 CHECK-PROPER >L NIL >L        // L: acc l x
+    BEGIN L2@ PAIR? WHILE  L2@ CAR L3@ EQUAL? 0= IF
+            L2@ CAR L@ CONS L1! THEN  L2@ CDR L2!
+    REPEAT L> LDROP LDROP LIST-REVERSE ;
+: P-LIST-COPY ( args -- l )  ARG1 NIL LIST-APPEND ;
+: P-LAST ( args -- x )  ARG1 CHECK-PAIR
+    BEGIN DUP CDR PAIR? WHILE CDR REPEAT CAR ;
+: OPTN ( rest d -- rest' n )   // an argument that may be missing
+    OVER PAIR? IF DROP DUP CDR SWAP CAR NUM UNTAG THEN ;
+: P-IOTA ( args -- l )   // (iota n [start [step]])
+    DUP CDR SWAP CAR NUM UNTAG SWAP  0 OPTN SWAP 1 OPTN NIP  NIL
+    BEGIN 3 PICK 0> WHILE                        ( n start step l )
+        3 PICK 1- 2 PICK * 3 PICK + >FIX SWAP CONS
+        >R ROT 1- -ROT R>
+    REPEAT NIP NIP NIP ;
+: P-MAKE-LIST ( args -- l )   // (make-list n [x])
+    DUP CAR NUM UNTAG SWAP CDR DUP PAIR? IF CAR ELSE DROP 0 THEN >L
+    NIL BEGIN OVER 0> WHILE L@ SWAP CONS SWAP 1- SWAP REPEAT
+    NIP LDROP ;
+: P-LIST-SET! ( args -- u )   // (list-set! l k x)
+    DUP TAIL CHECK-PAIR SWAP CDR CDR CAR SWAP SET-CAR! UNSPEC ;
+' P-MAP 2 -1 DEFPRIM map        ' P-FOR-EACH 2 -1 DEFPRIM for-each
+' P-APPLY 2 -1 DEFPRIM apply    ' P-FOLD 3 3 DEFPRIM fold
+' P-FOLD-LEFT 3 3 DEFPRIM fold-left   ' P-REDUCE 3 3 DEFPRIM reduce
+' P-FOLD-RIGHT 3 3 DEFPRIM fold-right  ' P-FILTER 2 2 DEFPRIM filter
+' P-REMOVE 2 2 DEFPRIM remove   ' P-DELETE 2 2 DEFPRIM delete
+' P-ANY 2 2 DEFPRIM any         ' P-EVERY 2 2 DEFPRIM every
+' P-FIND 2 2 DEFPRIM find       ' P-LAST 1 1 DEFPRIM last
+' P-LIST-COPY 1 1 DEFPRIM list-copy   ' P-IOTA 1 3 DEFPRIM iota
+' P-MAKE-LIST 1 2 DEFPRIM make-list
+' P-LIST-SET! 3 3 DEFPRIM list-set!
+@shadow
+any every  (any p l) the first true (p x), else #f; (every p l) the last
+         one's value, #f at the first #f; of one list
+find     (find p l) the first x with (p x) true, else #f
+delete   (delete x l) a copy without the elements equal? to x
+list-copy last make-list list-set!  (make-list n [x]), x 0 without it;
+         (list-set! l k x)
+iota     (iota n [start [step]]): n numbers from start (0) by step (1)
+OPTN     ( rest d -- rest' n ) the next argument as a number, or d
+
+The table has the primitives of block 5058, too.
+@block title="Scheme: library, sort, vectors" type=part
+: MERGE ( a b p -- list )   // two sorted lists
+    >L >L >L NIL >L                       // L: acc a b p
+    BEGIN L2@ PAIR? L3@ PAIR? AND WHILE
+        L3@ CAR L2@ CAR LIST2  L4@ APPLY-PROC #F <> IF
+            L3@ CAR L@ CONS L1!  L3@ CDR L3!       // b before a
+        ELSE L2@ CAR L@ CONS L1!  L2@ CDR L2! THEN
+    REPEAT  L2@ PAIR? IF L2@ ELSE L3@ THEN
+    BEGIN L@ PAIR? WHILE L@ CAR SWAP CONS  L@ CDR L1! REPEAT
+    LDROP LDROP LDROP LDROP ;
+: MSORT ( list n p -- list' )   // its first n elements, sorted
+    >L  DUP 2 < IF IF CAR NIL CONS ELSE DROP NIL THEN LDROP EXIT THEN
+    SWAP >L                               // L: list p
+    L@ OVER 2/ L2@ RECURSE >L             // L: s1 list p
+    DUP 2/ TUCK -                         ( n/2 n-n/2 )
+    L2@ ROT 0 ?DO CDR LOOP  SWAP L3@ RECURSE
+    L> SWAP L2@ MERGE  LDROP LDROP ;
+: VEC>LIST ( v -- list )  NIL CONS P-VECTOR->LIST ;
+: P-SORT ( args -- x )   // (sort l less?): a list or a vector
+    DUP CAR VECTOR? >R  R@ IF
+        DUP CDR >L CAR VEC>LIST L> CONS THEN
+    DUP CAR CHECK-PROPER DUP LENGTH ROT ARG2 MSORT
+    R> IF LIST>VECTOR THEN ;
+: RANGE ( rest len -- s n )   // [start [end]] of len items, checked
+    >R  0 OPTN SWAP R@ OPTN NIP                  ( s e )
+    DUP R> U> >R 2DUP U> R> OR IF S" index out of range" ERROR THEN
+    OVER - ;
+: P-VECTOR-COPY ( args -- v )   // (vector-copy v [s [e]])
+    DUP CDR OVER CAR CHECK-VEC LEN@ 2 RSHIFT RANGE  ROT CAR >L
+    DUP CELLS T-VECTOR ALLOC  SWAP CELLS >R      ( s v )
+    SWAP CELLS L> PAYLOAD +  OVER PAYLOAD R> MOVE ;
+: P-VECTOR-FILL! ( args -- u )   // (vector-fill! v x [s [e]])
+    DUP CDR CDR OVER CAR CHECK-VEC LEN@ 2 RSHIFT RANGE
+    ROT DUP ARG2 SWAP CAR PAYLOAD  2SWAP >R CELLS + R>
+    0 ?DO 2DUP ! CELL+ LOOP 2DROP UNSPEC ;
+: LISTS ( args -- args' )   // (f v ..): each vector as a list
+    DUP CAR >L CDR >L NIL >L  BEGIN L2@ PAIR? WHILE
+        L2@ CAR VEC>LIST L@ CONS L1!  L2@ CDR L2!
+    REPEAT L> LDROP LIST-REVERSE  L> SWAP CONS ;
+: P-VECTOR-MAP ( args -- v )  LISTS P-MAP LIST>VECTOR ;
+: P-VECTOR-EACH ( args -- u )  LISTS P-FOR-EACH ;
+: P-VECTOR-APPEND ( args -- v )  0 SWAP CONS LISTS CDR
+    P-APPEND LIST>VECTOR ;
+' P-SORT 2 2 DEFPRIM sort   ' P-VECTOR-COPY 1 3 DEFPRIM vector-copy
+' P-VECTOR-FILL! 2 4 DEFPRIM vector-fill!
+' P-VECTOR-MAP 2 -1 DEFPRIM vector-map
+' P-VECTOR-EACH 2 -1 DEFPRIM vector-for-each
+' P-VECTOR-APPEND 0 -1 DEFPRIM vector-append
+@shadow
+sort     (sort x less?): a new list (or vector, of a vector) in order; a
+         merge sort, stable: (less? b a) is asked, and only true puts
+         the later b in front. MSORT recurses log2 n deep
+MERGE    ( a b p -- list ) two sorted lists into one, a new one but for
+         its rest
+RANGE    ( rest len -- s n ) the arguments [start [end]] as start and
+         length: 0 <= start <= end <= len, else "index out of range"
+vector-copy  (vector-copy v [start [end]]); the vector waits on the Lisp
+         stack while ALLOC runs
+vector-fill! (vector-fill! v x [start [end]])
+vector-map vector-for-each  of several vectors, by their lists (LISTS)
+vector-append  a new vector of all of them
+@block title="Scheme: library, chars, strings" type=part
+: CHECK-CHAR ( x -- x )  DUP CHAR? 0= IF
+    S" not a character" ERROR-WITH THEN ;
+: NEIGHBOURS ( args xt -- x )   // xt ( a b -- f ) on each two
+    >R BEGIN DUP CDR PAIR? WHILE
+        DUP CAR OVER CDR CAR R@ EXECUTE
+        0= IF DROP R> DROP #F EXIT THEN  CDR
+    REPEAT DROP R> DROP #T ;
+: C2 ( a b -- a b )  CHECK-CHAR SWAP CHECK-CHAR SWAP ;
+: C= ( a b -- f )  C2 = ;    : C< ( a b -- f )  C2 < ;
+: C> ( a b -- f )  C2 > ;    : C<= ( a b -- f )  C2 <= ;
+: C>= ( a b -- f )  C2 >= ;
+: SCMP ( s1 s2 -- n )   // below 0, 0, above 0: s1 before, as, after s2
+    CHECK-STR STR ROT CHECK-STR STR  ROT 2DUP - >R   ( a2 a1 n1 n2 )
+    MIN 0 ?DO DUP I + C@ 2 PICK I + C@ - ?DUP IF
+        NIP NIP UNLOOP R> DROP EXIT THEN LOOP 2DROP R> ;
+: S=? ( a b -- f )  SCMP 0= ;    : S< ( a b -- f )  SCMP 0< ;
+: S> ( a b -- f )  SCMP 0> ;     : S<= ( a b -- f )  SCMP 1 < ;
+: S>= ( a b -- f )  SCMP -1 > ;
+: P-C= ['] C= NEIGHBOURS ;   ' P-C= 1 -1 DEFPRIM char=?
+: P-C< ['] C< NEIGHBOURS ;   ' P-C< 1 -1 DEFPRIM char<?
+: P-C> ['] C> NEIGHBOURS ;   ' P-C> 1 -1 DEFPRIM char>?
+: P-C<= ['] C<= NEIGHBOURS ;   ' P-C<= 1 -1 DEFPRIM char<=?
+: P-C>= ['] C>= NEIGHBOURS ;   ' P-C>= 1 -1 DEFPRIM char>=?
+: P-S= ['] S=? NEIGHBOURS ;   ' P-S= 1 -1 DEFPRIM string=?
+: P-S< ['] S< NEIGHBOURS ;   ' P-S< 1 -1 DEFPRIM string<?
+: P-S> ['] S> NEIGHBOURS ;   ' P-S> 1 -1 DEFPRIM string>?
+: P-S<= ['] S<= NEIGHBOURS ;   ' P-S<= 1 -1 DEFPRIM string<=?
+: P-S>= ['] S>= NEIGHBOURS ;   ' P-S>= 1 -1 DEFPRIM string>=?
+: LOW? ( c -- f )  DUP [CHAR] a [CHAR] z 1+ WITHIN
+    OVER $DF $100 WITHIN ROT $F7 <> AND OR ;       // Latin-1
+: UP? ( c -- f )  DUP [CHAR] A [CHAR] Z 1+ WITHIN
+    OVER $C0 $DF WITHIN ROT $D7 <> AND OR ;
+: UPPER ( c -- c' )
+    DUP LOW? OVER $DF <> AND OVER $FF <> AND IF 32 - THEN ;
+: DOWN ( c -- c' )  DUP UP? IF 32 + THEN ;
+: CH1 ( args -- c )  ARG1 CHECK-CHAR CHAR> ;
+: P-UPCASE ( args -- c )  CH1 UPPER >CHAR ;
+: P-DOWNCASE ( args -- c )  CH1 DOWN >CHAR ;
+: P-ALPHA? ( args -- x )  CH1 DUP LOW? SWAP UP? OR TRUTH ;
+: P-DIGIT? ( args -- x )  CH1 [CHAR] 0 [CHAR] 9 1+ WITHIN TRUTH ;
+: P-WHITE? ( args -- x )  CH1 DUP BL = SWAP 9 14 WITHIN OR TRUTH ;
+: P-UP? ( args -- x )  CH1 UP? TRUTH ;
+: P-LOW? ( args -- x )  CH1 LOW? TRUTH ;
+' P-UPCASE 1 1 DEFPRIM char-upcase
+' P-DOWNCASE 1 1 DEFPRIM char-downcase
+' P-ALPHA? 1 1 DEFPRIM char-alphabetic?
+' P-DIGIT? 1 1 DEFPRIM char-numeric?
+' P-WHITE? 1 1 DEFPRIM char-whitespace?
+' P-UP? 1 1 DEFPRIM char-upper-case?
+' P-LOW? 1 1 DEFPRIM char-lower-case?
+@shadow
+char=? char<? char>? char<=? char>=?, string=? ... string>=?  of one or
+         more: true when it holds for each neighbouring pair
+         (NEIGHBOURS). By the codes: "Z" is before "a"
+SCMP     ( s1 s2 -- n ) the first different characters' difference, or
+         the lengths'
+char-upcase char-downcase char-alphabetic? char-numeric?
+char-whitespace? char-upper-case? char-lower-case?  Latin-1, with its
+         accented letters ($C0 .. $FF but $D7 and $F7)
+@block title="Scheme: library, strings" type=part
+: P-MAKE-STRING ( args -- s )   // (make-string k [c])
+    DUP CAR NUM UNTAG SWAP CDR DUP PAIR? IF CH1 ELSE DROP BL THEN
+    OVER 0< IF S" bad length" ERROR THEN  >R  T-STRING ALLOC
+    DUP PAYLOAD OVER LEN@ R> FILL ;
+: LIST>STRING ( list -- s )
+    CHECK-PROPER >L  L@ LENGTH T-STRING ALLOC  DUP PAYLOAD L>
+    BEGIN DUP PAIR? WHILE                        ( s a l )
+        DUP CH1 2 PICK C!  CDR SWAP 1+ SWAP
+    REPEAT 2DROP ;
+: P-LIST->STRING ( args -- s )  ARG1 LIST>STRING ;
+: P-STRING->LIST ( args -- l )   // (string->list s [start [end]])
+    DUP CDR OVER CAR CHECK-STR LEN@ RANGE  ROT CAR >L
+    OVER + NIL BEGIN 2 PICK 2 PICK < WHILE       ( s e l )
+        SWAP 1- SWAP  OVER L@ PAYLOAD + C@ >CHAR SWAP CONS
+    REPEAT NIP NIP LDROP ;
+: P-STRING-SET! ( args -- u )
+    DUP CDR CDR CH1 >R  DUP CAR CHECK-STR SWAP ARG2 NUM UNTAG
+    OVER LEN@ CHECK-INDEX  SWAP PAYLOAD + R> SWAP C! UNSPEC ;
+: P-STRING-FILL! ( args -- u )
+    DUP CDR CH1 SWAP CAR CHECK-STR STR ROT FILL UNSPEC ;
+: STR-MAP ( args xt -- s )   // xt ( c -- c' ) on a copy
+    >R  ARG1 CHECK-STR COPY-STR  DUP STR
+    BEGIN DUP WHILE OVER DUP C@ R@ EXECUTE SWAP C! 1 /STRING REPEAT
+    2DROP R> DROP ;
+: P-S-UP ( args -- s )  ['] UPPER STR-MAP ;
+: P-S-DOWN ( args -- s )  ['] DOWN STR-MAP ;
+: P-S-INDEX ( args -- k )   // (string-index s c)
+    DUP CDR CH1 SWAP CAR CHECK-STR STR 0 ?DO     ( c a )
+        DUP I + C@ 2 PICK = IF 2DROP I TAG UNLOOP EXIT THEN
+    LOOP 2DROP #F ;
+: P-S-CONTAINS ( args -- k )   // (string-contains s pattern)
+    DUP CAR CHECK-STR STR ROT ARG2 CHECK-STR STR     ( a n p m )
+    2 PICK OVER - 1+ 0 MAX 0 ?DO
+        3 PICK I + OVER 3 PICK 3 PICK S= IF
+            2DROP 2DROP I TAG UNLOOP EXIT THEN
+    LOOP 2DROP 2DROP #F ;
+' P-MAKE-STRING 1 2 DEFPRIM make-string
+' LIST>STRING 0 -1 DEFPRIM string
+' P-LIST->STRING 1 1 DEFPRIM list->string
+' P-STRING->LIST 1 3 DEFPRIM string->list
+' P-STRING-SET! 3 3 DEFPRIM string-set!
+' P-STRING-FILL! 2 2 DEFPRIM string-fill!
+' P-S-UP 1 1 DEFPRIM string-upcase
+' P-S-DOWN 1 1 DEFPRIM string-downcase
+' P-S-INDEX 2 2 DEFPRIM string-index
+' P-S-CONTAINS 2 2 DEFPRIM string-contains
+@shadow
+make-string (make-string k [c]), blanks without c; (string c ...);
+         list->string; (string->list s [start [end]]); string-set!
+         string-fill! change the string itself
+string-upcase string-downcase  a new string (STR-MAP)
+string-index string-contains  the place of a character, of a string in
+         s (the first), else #f
+
+Texts in the heap are read here only where nothing allocates.
+@block title="Scheme: # syntax" type=part
+// #| .. |# (they nest) and #; before a datum: SKIP leaves them out
+: BLOCK-COMMENT ( -- )
+    1 BEGIN NEXTC DUP 0< IF EOF-ERR THEN         ( depth c )
+        DUP [CHAR] | = PEEKC [CHAR] # = AND IF NEXTC 2DROP 1- ELSE
+        [CHAR] # = PEEKC [CHAR] | = AND IF NEXTC DROP 1+ THEN THEN
+    DUP 0= UNTIL DROP ;
+: SKIP# ( -- f )   // true: a datum begins here
+    PEEKC [CHAR] # <> IF TRUE EXIT THEN
+    LPOS @ 1+ LLEN @ < IF LBUF LPOS @ 1+ + C@ ELSE 10 THEN
+    DUP [CHAR] | = IF DROP NEXTC NEXTC 2DROP BLOCK-COMMENT
+        FALSE EXIT THEN
+    [CHAR] ; = IF NEXTC NEXTC 2DROP READ DROP FALSE EXIT THEN  TRUE ;
+' SKIP# 'SKIP# !
+
+// numbers in another base
+: DIGIT-OF ( c -- d )   // 99: not a digit
+    LOWER DUP [CHAR] 0 [CHAR] 9 1+ WITHIN IF [CHAR] 0 - EXIT THEN
+    DUP [CHAR] a [CHAR] z 1+ WITHIN IF 87 - ELSE DROP 99 THEN ;
+: UBASED ( a n base -- u -1 | 0 )
+    OVER 0= IF 2DROP DROP FALSE EXIT THEN
+    0 2SWAP OVER + SWAP ?DO                      ( base u )
+        I C@ DIGIT-OF DUP 3 PICK U< 0= IF
+            2DROP DROP FALSE UNLOOP EXIT THEN    ( base u d )
+        OVER $20000000 4 PICK / U> IF TOO-BIG THEN
+        SWAP 2 PICK * +  DUP $20000000 U> IF TOO-BIG THEN
+    LOOP NIP TRUE ;
+: BASED ( a n base -- x -1 | 0 )   // with a sign
+    >R  DUP 0= IF 2DROP R> DROP FALSE EXIT THEN
+    OVER C@ [CHAR] - = DUP >R  2 PICK C@ [CHAR] + = OR
+    IF 1 /STRING THEN  R> R> SWAP >R UBASED
+    0= IF R> DROP FALSE EXIT THEN
+    R> IF NEGATE ELSE DUP $20000000 = IF TOO-BIG THEN THEN TAG TRUE ;
+: BASE-OF ( c -- base | 0 )
+    DUP [CHAR] x = IF DROP 16 EXIT THEN
+    DUP [CHAR] b = IF DROP 2 EXIT THEN
+    DUP [CHAR] o = IF DROP 8 EXIT THEN  [CHAR] d = 10 AND ;
+: #TOKEN ( a n -- x )   // what follows the #
+    DUP 0= IF 2DROP 0 0 0 ELSE OVER C@ BASE-OF >R 1 /STRING R> THEN
+    DUP IF BASED IF EXIT THEN ELSE DROP 2DROP THEN
+    S" bad # syntax" ERROR ;
+' #TOKEN '#TOKEN !
+@shadow
+SKIP#    ( -- f ) at a #: a comment #| ... |# (over lines, they nest)
+         or #; and the datum after it are left out, FALSE; else TRUE:
+         SKIP ends there. SKIP calls it through 'SKIP# (block 5010)
+BASED    ( a n base -- x -1 | 0 ) a fixnum in base 2 .. 36, with a sign;
+         too big (beyond 2^29): an error
+#TOKEN   ( a n -- x ) #xFF #b101 #o17 #d10, through '#TOKEN (block 5012)
+@block title="Scheme: character names" type=part
+: #CHAR ( a n -- c )   // the other names, and xHH
+    2DUP S" return" S= IF 2DROP 13 EXIT THEN
+    2DUP S" escape" S= IF 2DROP 27 EXIT THEN
+    2DUP S" delete" S= IF 2DROP 127 EXIT THEN
+    2DUP S" backspace" S= IF 2DROP 8 EXIT THEN
+    2DUP S" alarm" S= IF 2DROP 7 EXIT THEN
+    2DUP S" null" S= IF 2DROP 0 EXIT THEN
+    OVER C@ [CHAR] x = IF 1 /STRING 16 UBASED IF
+        DUP 256 U< IF EXIT THEN THEN THEN
+    S" unknown character name" ERROR ;
+' #CHAR '#CHAR !
+: P-STRING->NUMBER ( args -- x )   // (string->number s [radix])
+    DUP CDR 10 OPTN NIP  DUP 2 37 WITHIN 0= IF
+        S" bad radix" ERROR THEN
+    SWAP CAR CHECK-STR STR ROT BASED 0= IF #F THEN ;
+' P-STRING->NUMBER 1 2 DEFPRIM string->number
+@shadow
+#CHAR    ( a n -- c ) #\return #\escape #\delete #\backspace #\alarm
+         #\null and #\x41, through '#CHAR (block 5012)
+string->number  (string->number s [radix]): radix 2 .. 36, 10 without
+         it; #f when s is not a number
+@block title="Scheme: macros, matching" type=part
+// a macro: (rules ellipsis literals env), or (procedure () () ())
+6 CONSTANT T-MACRO
+: MACRO? ( x -- f )  T-MACRO TYPE? ;
+LVAR S-BEGIN  LVAR S-ELL  LVAR S-ANY  LVAR S-KEEP   // see MACRO-INIT
+// the macro being expanded: its ellipsis, literals, env; the matches,
+// the aliases made. Nothing is evaluated meanwhile: no nesting
+LVAR M-ELL  LVAR M-LITS  LVAR M-ENV  LVAR M-BND  LVAR M-NEW
+
+: MEMQ? ( x list -- f )
+    BEGIN DUP PAIR? WHILE
+        2DUP CAR = IF 2DROP TRUE EXIT THEN  CDR REPEAT 2DROP FALSE ;
+: ASSQ ( x alist -- entry | 0 )
+    BEGIN DUP PAIR? WHILE
+        2DUP CAR CAR = IF NIP CAR EXIT THEN  CDR REPEAT 2DROP 0 ;
+: ELL? ( p -- f )   // is the ellipsis after p's first item?
+    CDR DUP PAIR? IF CAR M-ELL @ = ELSE DROP FALSE THEN ;
+: M-BIND ( name x -- )  CONS M-BND @ CONS M-BND ! ;
+
+VARIABLE 'MATCH
+: MATCH-ELL ( -- f )   // L: form pattern; the pattern: (q ... . rest)
+    L@ LENGTH  L2@ CDR CDR LENGTH -  DUP 0< IF DROP FALSE EXIT THEN
+    M-BND @ >L  NIL >L                    // L: matches bnd form pattern
+    BEGIN DUP WHILE  NIL M-BND !
+        L3@ CAR L4@ CAR 'MATCH @ EXECUTE 0= IF
+            DROP LDROP LDROP FALSE EXIT THEN
+        M-BND @ L@ CONS L1!  L3@ CDR L3!  1-
+    REPEAT DROP
+    L@ LIST-REVERSE L1!  L2@ M-BND !
+    L4@ CAR NIL CONS L@ M-BIND            // ((q) . matches)
+    LDROP LDROP  L2@ CDR CDR L2!  TRUE ;
+: MATCH-LEAF ( form pattern -- f )   // not a pair
+    DUP SYMBOL? 0= IF EQUAL? EXIT THEN
+    DUP S-ANY @ = IF 2DROP TRUE EXIT THEN
+    DUP M-LITS @ MEMQ? IF UNALIAS SWAP UNALIAS = EXIT THEN
+    SWAP M-BIND TRUE ;
+: MATCH ( form pattern -- f )   // its variables into M-BND
+    >L >L                                 // L: form pattern
+    BEGIN L2@ PAIR? WHILE
+        L2@ ELL? IF MATCH-ELL ELSE
+            L@ PAIR? IF L@ CAR L2@ CAR RECURSE
+                L@ CDR L1!  L2@ CDR L2!  ELSE FALSE THEN THEN
+        0= IF LDROP LDROP FALSE EXIT THEN
+    REPEAT  L> L> MATCH-LEAF ;
+' MATCH 'MATCH !
+@shadow
+A macro is an object of type 6, four values: the rules ((pattern
+template) ...), the ellipsis (...), the literals, the environment of its
+definition; or a procedure (define-macro) and three ().
+
+M-BND    the matches, a list of (variable . form), and for q ... of
+         ((q) . list), an M-BND list for each item that q matched
+MATCH    ( form pattern -- f ) a variable takes any form, _ too, without
+         a match; a literal only its own name; numbers, strings ... by
+         equal?; (a b . c), (a ... b c): after the ellipsis as many
+         items are left as the rest of the pattern has (MATCH-ELL)
+         A vector in a pattern matches only an equal? one
+
+The form and the pattern are on the Lisp stack: M-BIND's CONS may
+collect. EXECUTE through 'MATCH, as MATCH-ELL and MATCH call each other.
+@block title="Scheme: macros, templates" type=part
+: ALIASES? ( x -- f )   // is there an alias in x?
+    BEGIN DUP PAIR? WHILE
+        DUP CAR RECURSE IF DROP TRUE EXIT THEN  CDR
+    REPEAT  ALIAS? ;
+: UNREV ( tail -- list )   // L: items x: the items, last first, before
+    BEGIN L@ PAIR? WHILE L@ CAR SWAP CONS  L@ CDR L1! REPEAT   // tail
+    LDROP LDROP ;
+// a copy; how: 2 plain names in it, 1 in what is quoted, 0 nowhere
+: COPY-CODE ( x how -- x' )
+    >R  DUP PAIR? 0= IF R> 2 = IF UNALIAS THEN EXIT THEN
+    DUP S-QUOTE FORM? R@ 2 <> AND IF
+        R> IF DUP ALIASES? IF 2 RECURSE THEN THEN EXIT THEN
+    >L NIL >L                             // L: items x
+    BEGIN L2@ PAIR? WHILE
+        L2@ CAR R@ RECURSE L@ CONS L1!  L2@ CDR L2!
+    REPEAT  L2@ R> 2 = IF UNALIAS THEN UNREV ;
+
+VARIABLE M-RAW  VARIABLE 'INST  VARIABLE 'F-MACRO
+: IN? ( sym q -- f )   // does q have the name?
+    BEGIN DUP PAIR? WHILE
+        2DUP CAR RECURSE IF 2DROP TRUE EXIT THEN  CDR REPEAT = ;
+: SHARES? ( t q -- f )   // has t a variable of the pattern q?
+    SWAP BEGIN DUP PAIR? WHILE                   ( q t )
+        2DUP CAR SWAP RECURSE IF 2DROP TRUE EXIT THEN  CDR REPEAT
+    DUP SYMBOL? 0= IF 2DROP FALSE EXIT THEN
+    DUP M-ELL @ =  OVER S-ANY @ = OR  OVER M-LITS @ MEMQ? OR
+    IF 2DROP FALSE ELSE SWAP IN? THEN ;
+: ALIAS ( sym -- alias )   // the same one all through an expansion
+    DUP M-NEW @ ASSQ ?DUP IF NIP CDR EXIT THEN
+    >L  20 T-SYMBOL ALLOC  DUP PAYLOAD
+    L@ SYM-NAME OVER !  UNBOUND OVER CELL+ !
+    L@ SYM-FORM @ OVER 8 + !  L@ OVER 12 + !  M-ENV @ SWAP 16 + !
+    L> SWAP CONS  DUP M-NEW @ CONS M-NEW !  M-NEW @ CAR CDR NIP ;
+: PLAIN? ( sym -- f )   // a name that is not renamed
+    DUP SYM-FORM @ DUP 0<> SWAP 'F-MACRO @ <> AND
+    SWAP S-KEEP @ MEMQ? OR ;
+: INST-NAME ( sym -- x )   // its match, else the name or an alias
+    DUP M-ELL @ = IF S" misplaced ..." ERROR-WITH THEN
+    DUP M-BND @ ASSQ ?DUP IF
+        NIP CDR  M-RAW @ IF 2 ELSE 1 THEN COPY-CODE EXIT THEN
+    M-RAW @ IF UNALIAS EXIT THEN  DUP PLAIN? 0= IF ALIAS THEN ;
+@shadow
+COPY-CODE ( x how -- x' ) every use of a match in a template is a copy
+         of its own: an expansion takes its form's place (F-MACRO), and
+         'e next to e must go on showing what was written
+ALIAS    a name of the template that is no variable of the pattern: a
+         new symbol for each expansion, which means the old one where
+         the macro was defined. So a tmp of the template and a tmp of
+         the caller are two variables, and a list in the template is
+         the list of the macro, also where the caller has a variable
+         list. It shows (and prints) as the name it was made of
+PLAIN?   the special forms' names and else => ... _ unquote unquote-
+         splicing stay as they are; those of macros get an alias, too
+M-RAW    true in a quoted part of a template: plain names there
+SHARES?  tells which matches of q ... an item before ... runs over
+@block title="Scheme: macros, expansion" type=part
+: INST-ELL ( -- )   // L: items t, t = (u ... . rest): each u
+    NIL >L  M-BND @ >L                    // L: bnd groups items t
+    BEGIN L@ PAIR? WHILE
+        L@ CAR CAR PAIR? IF  L4@ CAR L@ CAR CAR CAR SHARES? IF
+            L@ CAR CDR L2@ CONS L2! THEN THEN
+        L@ CDR L1!
+    REPEAT LDROP
+    L@ NIL = IF L3@ CAR S" no variable for ..." ERROR-WITH THEN
+    M-BND @ >L                            // L: bnd groups items t
+    BEGIN L2@ NEXT-ARGS WHILE             ( groups' matches )
+        SWAP L2!  L@ SWAP CONS P-APPEND M-BND !
+        L4@ CAR 'INST @ EXECUTE  L3@ CONS L3!  L@ M-BND !
+    REPEAT LDROP LDROP  L2@ CDR CDR L2! ;
+: INST ( t -- x )   // the template t with the matches of M-BND
+    DUP SYMBOL? IF INST-NAME EXIT THEN
+    DUP VECTOR? IF M-RAW @ >R  TRUE M-RAW !
+        VEC>LIST RECURSE LIST>VECTOR  R> M-RAW ! EXIT THEN
+    DUP PAIR? 0= IF EXIT THEN
+    DUP CAR M-ELL @ = IF                  // (... t): no ellipsis in t
+        CDR CAR  M-ELL @ >L  UNSPEC M-ELL !  RECURSE  L> M-ELL ! EXIT
+    THEN
+    M-RAW @ >R  DUP S-QUOTE FORM? IF TRUE M-RAW ! THEN
+    >L NIL >L                             // L: items t
+    BEGIN L2@ PAIR? WHILE
+        L2@ ELL? IF INST-ELL
+        ELSE L2@ CAR RECURSE L@ CONS L1!  L2@ CDR L2! THEN
+    REPEAT  L2@ RECURSE UNREV  R> M-RAW ! ;
+' INST 'INST !
+: EXPAND ( macro -- x' )   // L: x env, x: the macro's use
+    PAYLOAD DUP @ DUP PAIR? OVER NIL = OR 0= IF
+        NIP L@ CDR SWAP APPLY-PROC 1 COPY-CODE EXIT THEN
+    >L  DUP CELL+ @ M-ELL !  DUP 8 + @ M-LITS !  12 + @ M-ENV !
+    NIL M-NEW !  FALSE M-RAW !
+    BEGIN L@ PAIR? WHILE  NIL M-BND !     // L: rules x env
+        L2@ CDR  L@ CAR CAR CDR MATCH IF L> CAR CDR CAR INST EXIT THEN
+        L@ CDR L1!
+    REPEAT LDROP  L@ S" no syntax rule fits" ERROR-WITH ;
+: EXPAND-HERE ( macro -- )   // L: x env: x becomes its expansion
+    EXPAND  DUP PAIR? 0= IF NIL CONS S-BEGIN @ SWAP CONS THEN
+    L@ OVER CAR OVER SET-CAR!  SWAP CDR SWAP SET-CDR! ;
+: F-MACRO ( -- v t | f )   // the form of every macro's name
+    L@ CAR L2@ LOOKUP ORIGIN VALUE-OF
+    DUP MACRO? IF EXPAND-HERE FALSE ELSE DROP APPLICATION THEN ;
+' F-MACRO 'F-MACRO !
+@shadow
+INST     ( t -- x ) instantiates a template: names by INST-NAME, u ...
+         once for each match (INST-ELL), (... t) t with its ... as they
+         are; in 'd and #( ) plain names
+INST-ELL the groups ((q) . matches) whose variables u uses, walked
+         together (NEXT-ARGS), to the end of the shortest: u with each
+         one's matches added to M-BND
+EXPAND   the first rule whose pattern fits (its first item, the macro's
+         name, is not looked at); a define-macro's procedure is applied
+         to the forms as they are
+F-MACRO  the SYM-FORM word of a macro's name. The macro is the name's
+         value: a local variable or a later define of the same name
+         hides it, then the form is an application. The expansion is
+         written into the form's own pair, so a form is expanded once,
+         however often it is evaluated; EVAL goes on with it (a tail
+         call). A macro defined again changes only what was not
+         evaluated yet
+@block title="Scheme: macros, the forms" type=part
+: MAKE-MACRO ( -- macro )   // L: rules ellipsis literals env, dropped
+    16 T-MACRO ALLOC  DUP PAYLOAD  4 0 DO L> OVER ! CELL+ LOOP
+    DROP ;
+: CHECK-RULES ( rules -- )
+    BEGIN DUP PAIR? WHILE
+        DUP CAR DUP PAIR? IF DUP CAR PAIR? SWAP CDR PAIR? AND
+        ELSE DROP FALSE THEN
+        0= IF CAR S" bad syntax rule" ERROR-WITH THEN  CDR
+    REPEAT DROP ;
+: F-RULES ( -- macro t )   // (syntax-rules [ellipsis] (lit ..) rule ..)
+    L@ CDR  DUP PAIR? IF DUP CAR SYMBOL? ELSE FALSE THEN
+    IF DUP CAR SWAP CDR ELSE S-ELL @ SWAP THEN   ( ellipsis rest )
+    DUP PAIR? 0= IF 2DROP L@ S" bad syntax-rules" ERROR-WITH THEN
+    DUP CDR CHECK-RULES
+    L2@ >L  DUP CAR >L  SWAP >L  CDR >L  MAKE-MACRO TRUE ;
+: DEF-MACRO ( macro name env -- )
+    OVER SYMBOL? 0= IF DROP S" bad name" ERROR-WITH THEN
+    OVER SYM-FORM @ DUP 0<> SWAP 'F-MACRO @ <> AND OVER PAIR? AND IF
+        DROP S" a special form's name" ERROR-WITH THEN
+    'F-MACRO @ 2 PICK SYM-FORM !
+    DUP PAIR? 0= IF 'F-MACRO @ 2 PICK UNALIAS SYM-FORM ! THEN
+    DEFINE-VAR ;
+: MACRO-EVAL ( x env -- macro )  EVAL
+    DUP MACRO? 0= IF S" not a macro" ERROR-WITH THEN ;
+: F-DEFSYN ( -- name t )   // (define-syntax name (syntax-rules ..))
+    L@ CDR CDR CAR L2@ MACRO-EVAL  L@ CDR CAR L2@ DEF-MACRO
+    L@ CDR CAR TRUE ;
+: F-LETSYN ( -- f )   // (let-syntax ((name rules) ..) body ..)
+    L2@ NEW-ENV L2!  L@ CDR CAR >L        // L: specs x env
+    BEGIN L@ PAIR? WHILE
+        L@ CAR INIT-OF L3@ MACRO-EVAL  L@ CAR CAR L3@ DEF-MACRO
+        L@ CDR L1!
+    REPEAT LDROP  L@ CDR CDR TAIL-SEQ FALSE ;
+: F-DEFMAC ( -- name t )   // (define-macro (name . args) body ..)
+    L@ CDR CAR PAIR? IF
+        L@ CDR CAR CDR  L@ CDR CDR  L2@ MAKE-CLOSURE
+    ELSE L@ CDR CDR CAR L2@ EVAL THEN
+    NIL >L NIL >L NIL >L >L MAKE-MACRO
+    L@ CDR CAR DUP PAIR? IF CAR THEN L2@ DEF-MACRO
+    L@ CDR CAR DUP PAIR? IF CAR THEN TRUE ;
+' F-RULES DEFFORM syntax-rules     ' F-DEFSYN DEFFORM define-syntax
+' F-LETSYN DEFFORM let-syntax      ' F-DEFMAC DEFFORM define-macro
+' F-LETSYN DEFFORM letrec-syntax
+@shadow
+F-RULES  (syntax-rules (lit ...) (pattern template) ...): its value is a
+         macro, with the environment it is in; a name before the
+         literals is used in place of ...
+DEF-MACRO  the macro as the value of its name, F-MACRO as its SYM-FORM.
+         In a body (define-syntax) or let-syntax it is a binding of the
+         frame; the global define-syntax may take a special form's name,
+         a local one not
+F-DEFMAC (define-macro (name arg ...) body ...), or (define-macro name
+         procedure): the procedure gets the forms and gives the new one;
+         nothing is renamed (gensym makes a name for that)
+let-syntax letrec-syntax  the same: each macro sees all of them
+@block title="Scheme: macros, primitives" type=part
+VARIABLE #GENSYM   0 #GENSYM !
+: P-GENSYM ( args -- sym )   // a new symbol, not in the table
+    DROP  1 #GENSYM +!  BASE @ DECIMAL
+    #GENSYM @ 0 <# #S [CHAR] g HOLD #>  ROT BASE !
+    MAKE-STRING MAKE-SYMBOL ;
+: P-EXPAND ( args -- x )   // (macroexpand 'form)
+    ARG1 0 COPY-CODE  NIL >L >L           // L: x ()
+    BEGIN L@ PAIR? IF L@ CAR SYMBOL? ELSE FALSE THEN IF
+            L@ CAR NIL LOOKUP ORIGIN VALUE-OF ELSE NIL THEN
+        DUP MACRO? WHILE EXPAND L1!
+    REPEAT DROP  L> LDROP ;
+: P-ENV ( args -- env )  DROP NIL ;
+' P-GENSYM 0 1 DEFPRIM gensym      ' P-EXPAND 1 1 DEFPRIM macroexpand
+' P-ENV 0 0 DEFPRIM interaction-environment
+
+: (PRINT3) ( x -- )
+    DUP MACRO? IF DROP ." #<macro>" ELSE (PRINT2) THEN ;
+' (PRINT3) 'PRINT !
+
+: MACRO-INIT ( -- )
+    S" begin" INTERN S-BEGIN !  S" ..." INTERN S-ELL !
+    S" _" INTERN S-ANY !
+    NIL S-ANY @ SWAP CONS  S-ELL @ SWAP CONS  S-ELSE @ SWAP CONS
+    S-ARROW @ SWAP CONS  S-UNQUOTE @ SWAP CONS  S-SPLICE @ SWAP CONS
+    S-KEEP ! ;
+@shadow
+gensym   (gensym) a symbol g1, g2 ... that no name read is the same as
+macroexpand  (macroexpand 'form) the form after its macro, and that of
+         the result ...; not the macros inside. A renamed name shows as
+         the one it was made of
+MACRO-INIT  at SCHEME-INIT: the names the expander looks for, S-KEEP
+         those it does not rename
+@block title="Compiler: run time" type=part
+// a compiled procedure: (code, the variables it captured ..)
+// called with ( n -- v ), L: the procedure, its n arguments; it drops
+// them all
+ALSO ASSEMBLER
+: CALL-OTHER ( n x -- v )   // a primitive, an interpreted closure
+    DROP NIL SWAP 0 ?DO L> SWAP CONS LOOP  L> APPLY-PROC ;
+CODE CALLN ( n -- v )   // L: f a1 .. an
+    DUP, 2 LSLI, T 4 ADDI2, T LSP T LDR3,            // ( n f )
+    3 2 TTAG, EQ IF,
+        R0 T -1 LDRB3,  R1 31 MOVI2,  R0 R1 AND2,  R0 7 CMPI2,
+        EQ IF, R0 T 2 LDR3,  DROP,  PC R0 MOV2, THEN,
+    THEN,  ' CALL-OTHER GOTO,
+END-CODE
+CODE TAILN ( n d -- v )   // L: d cells, f a1 .. an: over the d cells
+    2 LSLI,  R1 T MOVR,  DROP,                       // R1 = 4d
+    DUP, 2 LSLI, T 4 ADDI2,  R0 LSP T ADD3,  DROP,   // R0: f
+    R4 R0 R1 ADD3,  R2 T MOVR,
+    BEGIN, R3 R0 LDR,  R3 R4 STR,  R0 -4 ADDI2,  R4 -4 ADDI2,
+        R2 -1 ADDI2, MI UNTIL,
+    LSP LSP R1 ADD3,  ' CALLN GOTO,
+END-CODE
+: PAIR-ERR ( x -- )  CHECK-PAIR DROP ;
+: NUM2-ERR ( a b -- )  NUM DROP NUM DROP ;
+: ADD-ERR ( a b -- )  NUM2-ERR OVERFLOW ;
+CODE ADD-FIX ( c -- )   // r13 = b, c = a + b
+    DUP, T R13 SUBR,  DUP, T R13 MOVR,  ' ADD-ERR GOTO, END-CODE
+CODE SUB-FIX ( c -- )   // c = a - b
+    DUP, T R13 ADDR,  DUP, T R13 MOVR,  ' ADD-ERR GOTO, END-CODE
+CODE @SYM ( a -- v )   // the global value of the symbol in the cell a
+    T T LDR,  T T 6 LDR3,  END-INLINE
+: VEC-ERR ( v i -- )
+    NUM SWAP CHECK-VEC 2DROP S" index out of range" ERROR ;
+CODE VSLOT ( v i -- a )   // the address of element i, checked
+    R1 3 MOVI2,  R1 S AND2,  R1 2 CMPI2,  EQ IF,
+        R1 S -1 LDRB3,  R2 31 MOVI2,  R1 R2 AND2,  R1 2 CMPI2,
+        EQ IF,  R1 S -2 LDR3,  R2 13 MOVI2,  R1 R1 R2 LSR3,
+            3 0 TTAG,  EQ IF,  T R1 CMPR,  LO IF,
+                ADD, T 2 ADDI2, RET,
+    THEN, THEN, THEN, THEN,  ' VEC-ERR GOTO,
+END-CODE
+PREVIOUS
+@shadow
+How compiled code is called: the procedure and its arguments are pushed
+on the Lisp stack, the FORTH stack has their number, and the code drops
+them and leaves the value in T. No list is made, and a call needs one
+cell of the return stack.
+
+CALLN    ( n -- v ) calls what is under the n arguments: compiled code
+         is jumped to (type 7), else CALL-OTHER makes the list that
+         APPLY-PROC wants
+TAILN    ( n d -- v ) a tail call: the procedure and the arguments are
+         moved over the caller's d cells first, so a loop of tail calls
+         needs no stack
+PAIR-ERR NUM2-ERR ADD-ERR VEC-ERR  the slow way out of the checks, they
+         throw the interpreter's own errors. ADD-FIX SUB-FIX work the
+         first operand out again: TADD / TSUB have written the result
+         (r13 keeps the second one)
+@SYM     ( a -- v ) a: a cell of the constants (block 5086)
+VSLOT    ( v i -- a ) i is a fixnum, 4 times the index: the offset in
+         bytes; compared without a sign with the vector's length
+@block title="Compiler: code words" type=part
+// pieces of code laid down by the compiler ("," in front: compiles)
+ALSO ASSEMBLER
+: L-WORD ( kind k -- xt )   // 0 fetch, 1 store the k-th value of the
+    CELLS >R >R :NONAME R> R> SWAP        ( xt n kind )   // Lisp stack,
+    DUP 0= IF DROP >R DUP, T LSP R> LDR3, 5 ELSE        // 2 drop k
+    1 = IF >R T LSP R> STR3, DROP, 5 ELSE
+    >R LSP R> ADDI2, 3 THEN THEN
+    >R POSTPONE ;  R> INLINE ;
+: ,CAR ( -- )  3 1 TTAG, NE IF, ['] PAIR-ERR CALL, THEN, CAR, ;
+: ,CDR ( -- )  3 1 TTAG, NE IF, ['] PAIR-ERR CALL, THEN, CDR, ;
+: ,CK1 ( -- )  3 0 TTAG, NE IF, ['] NUM CALL, THEN, ;
+: ,CK2 ( -- )  R0 S T OR3,  R1 3 MOVI2,  R0 R1 AND2,
+    NE IF, ['] NUM2-ERR CALL, THEN, ;
+: ,ADD ( -- )  R13 T MOVR,  TADD, VS IF, ['] ADD-FIX CALL, THEN, ;
+: ,SUB ( -- )  R13 T MOVR,  TSUB, VS IF, ['] SUB-FIX CALL, THEN, ;
+PREVIOUS
+32 CONSTANT #LW
+CREATE L-WORDS #LW 3 * CELLS ALLOT
+: L-WORDS! ( -- )  3 0 DO #LW 1 DO J I L-WORD
+    J #LW * I + CELLS L-WORDS + ! LOOP LOOP ;
+L-WORDS!
+: ,LW ( k kind -- )  #LW * + CELLS L-WORDS + @ COMPILE, ;
+: LPOKE ( x i -- )  CELLS LSP@ + ! ;
+: ,LREF ( k -- )  DUP #LW < IF 0 ,LW EXIT THEN
+    POSTPONE LITERAL POSTPONE LPICK ;
+: ,LSET ( k -- )  DUP #LW < IF 1 ,LW EXIT THEN
+    POSTPONE LITERAL POSTPONE LPOKE ;
+: ,LDROP ( k -- )
+    BEGIN DUP #LW < 0= WHILE 31 2 ,LW 31 - REPEAT ?DUP IF 2 ,LW THEN ;
+@shadow
+L-WORD   ( kind k -- xt ) a nameless inlined word: DUP LDR3 T, LSP, 4k /
+         STR3 T, LSP, 4k DROP / ADDI2 LSP, 4k. L-WORDS is the table of
+         them for k = 1 .. 31, so COMPILE, lays them down as it does
+         FORTH's own words
+,LREF ,LSET ,LDROP  ( k -- ) compile a fetch, a store of the k-th value
+         of the Lisp stack, a drop of k; beyond 31 by a call
+
+,CAR ,CDR  the check of the tag (TTAG, a branch), then the opcode
+,CK1 ,CK2  is T a fixnum, are S and T?
+,ADD ,SUB  TADD, TSUB: V is set by a tag that is not 0, too
+@block title="Compiler: constants, support" type=part
+// the constants in compiled code: cells outside the heap, GC roots
+512 CONSTANT /POOL   VARIABLE POOL   VARIABLE POOL#   0 POOL !
+: +POOL ( -- )   // a new chunk, linked to the one before
+    /POOL CELLS ALLOCATE THROW  POOL @ OVER !  POOL !  1 POOL# ! ;
++POOL
+: SCAN-POOLS ( -- )
+    POOL @ POOL# @ BEGIN OVER WHILE
+        1 ?DO DUP I CELLS + SCAN-CELL LOOP  @ /POOL
+    REPEAT 2DROP ;
+' SCAN-POOLS 'SCAN-MORE !
+: POOL-CELL ( x -- a )   // the cell that has x (a new one)
+    POOL# @ 1 ?DO DUP POOL @ I CELLS + @ = IF
+        DROP POOL @ I CELLS + UNLOOP EXIT THEN LOOP
+    POOL# @ /POOL = IF +POOL THEN
+    POOL @ POOL# @ CELLS + TUCK !  1 POOL# +! ;
+: ,K ( x -- )   // a constant
+    DUP PTR? IF POOL-CELL POSTPONE LITERAL POSTPONE @
+    ELSE POSTPONE LITERAL THEN ;
+
+// called by the compiled code
+: BAD-ARGC ( n -- )  1+ LPICK
+    S" wrong number of arguments" ERROR-WITH ;
+: REST-ARGS ( n k -- )   // all but the first k arguments as a list
+    2DUP < IF DROP BAD-ARGC THEN  -
+    NIL SWAP 0 ?DO L> SWAP CONS LOOP >L ;
+: BOX ( x -- box )  NIL CONS ;
+: MAKE-COMPILED ( xt m -- p )   // L: the m variables it captures
+    DUP 1+ CELLS T-COMPILED ALLOC  ROT OVER PAYLOAD !
+    SWAP BEGIN DUP WHILE
+        2DUP CELLS + PAYLOAD L> SWAP !  1- REPEAT DROP ;
+: G-CHECK ( sym -- v )  NIL VAR-VALUE ;
+: G-SET ( v sym -- u )  NIL VAR-SET UNSPEC ;
+: G-DEF ( v sym -- sym )  TUCK SYM-VALUE ! ;
+: DIV2 ( a b -- a b )  2DUP NUM2-ERR
+    DUP 0= IF S" division by zero" ERROR THEN  UNTAG SWAP UNTAG SWAP ;
+: S-QUOT ( a b -- q )  DIV2 >R S>D R> SM/REM NIP TAG ;
+: S-REM  ( a b -- r )  DIV2 >R S>D R> SM/REM DROP TAG ;
+: S-MOD  ( a b -- r )  DIV2 >R S>D R> FM/MOD DROP TAG ;
+: S-MUL  ( a b -- c )  2DUP NUM2-ERR FIX* ;
+: S-SETA ( p x -- u )  SWAP CHECK-PAIR SET-CAR! UNSPEC ;
+: S-SETD ( p x -- u )  SWAP CHECK-PAIR SET-CDR! UNSPEC ;
+: S-VSET ( v i x -- u )  >R VSLOT R> SWAP ! UNSPEC ;
+@shadow
+POOL     the constants of the code (symbols, lists, strings): the code
+         stays where it is, the values move, so the code has the address
+         of a cell. Chunks of /POOL cells from the FORTH heap, linked by
+         their first cell; SCAN-POOLS, called by each GC through
+         'SCAN-MORE (block 5004), forwards them
+POOL-CELL ( x -- a ) one cell for the same value in a chunk
+,K       ( x -- ) compiles a constant: a literal, or the pool cell's @
+
+BOX      a variable that is captured and assigned lives in a pair, so
+         that the procedures that captured it share it
+MAKE-COMPILED ( xt m -- p ) the object: the code's address (16-aligned:
+         a fixnum to the GC), then the captured values
+G-CHECK G-SET G-DEF  global variables: the value or "unbound variable",
+         set!, define
+S-...    the primitives of two or three arguments without a list
+@block title="Compiler: variables" type=part
+-301 CONSTANT NOT-COMPILED
+: C-NO ( -- )  NOT-COMPILED THROW ;   // left to the interpreter
+: REC ( n -- r )  CELLS T-VECTOR ALLOC ;
+: FLD@ ( r i -- x )  CELLS + 2 + @ ;
+: FLD! ( x r i -- )  CELLS + 2 + ! ;
+LVAR C-SCOPE  LVAR C-LAM  LVAR C-LOOPS  LVAR C-ALL  LVAR C-DEFS
+LVAR C-SELF
+LVAR S-LET  LVAR S-LET*  LVAR S-DEFINE  LVAR S-LAMBDA  LVAR S-IF
+LVAR S-COND  LVAR S-OR  LVAR S-AND  LVAR V-EQ  LVAR V-CONS
+LVAR V-APPEND  LVAR V-CAR  LVAR V-CDR  LVAR V-GUARD
+: NODE ( x op -- node )  TAG SWAP CONS ;
+VARIABLE 'AN   : AN ( x -- node )  'AN @ EXECUTE ;
+: AN-NT ( x -- node )   // not in a tail position
+    C-LOOPS @ >L  NIL C-LOOPS !  AN  L> C-LOOPS ! ;
+: AN-LIST ( xs -- nodes )
+    >L NIL >L BEGIN L2@ PAIR? WHILE
+        L2@ CAR AN-NT L@ CONS L1!  L2@ CDR L2! REPEAT
+    L> LDROP LIST-REVERSE ;
+
+: NEW-VAR ( name -- var )  >L 3 REC  L> OVER 0 FLD! ;
+: BIND-NAME ( name x -- )  CONS C-SCOPE @ CONS C-SCOPE ! ;
+: ADD-VAR ( name -- var )  DUP SYMBOL? 0= IF C-NO THEN
+    NEW-VAR >L  L@ 0 FLD@ L@ BIND-NAME  L> ;
+: ADD-VARS ( names -- vars )
+    >L NIL >L BEGIN L2@ PAIR? WHILE
+        L2@ CAR ADD-VAR L@ CONS L1!  L2@ CDR L2! REPEAT
+    L2@ NIL <> IF C-NO THEN  L> LDROP LIST-REVERSE ;
+: FLAG! ( var bit -- )  OVER 1 FLD@ OR SWAP 1 FLD! ;
+: BOXED? ( var -- f )  1 FLD@ 12 AND 12 = ;
+: LOOP? ( x -- f )  LEN@ 20 = ;
+
+: SCOPE-FIND ( sym -- sym x k -1 | sym 0 )   // k procedures out
+    0 C-SCOPE @ BEGIN DUP PAIR? WHILE            ( sym k s )
+        DUP CAR PAIR? IF DUP CAR CAR 3 PICK = IF
+            CAR CDR SWAP TRUE EXIT THEN
+        ELSE SWAP 1+ SWAP THEN  CDR
+    REPEAT 2DROP FALSE ;
+: CAPTURE ( var lam -- )   // into its list of captured variables, once
+    2DUP 0 FLD@ MEMQ? IF 2DROP EXIT THEN
+    >L  L@ 0 FLD@ CONS  L> 0 FLD! ;
+: CROSS ( var k -- )   // captured by the k innermost procedures
+    DUP 0= IF 2DROP EXIT THEN  OVER 4 FLAG!
+    SWAP >L C-SCOPE @ >L  BEGIN DUP WHILE        // L: scope var
+        L@ CAR PAIR? 0= IF L2@ L@ CAR CAPTURE 1- THEN  L> CDR >L
+    REPEAT DROP LDROP LDROP ;
+: GLOBAL ( sym -- sym' )   // what an alias stands for
+    BEGIN DUP ALIAS? WHILE  DUP PAYLOAD 16 + @ NIL <> IF C-NO THEN
+        PAYLOAD 12 + @ REPEAT ;
+@shadow
+The compiler works in two steps. The analysis (AN) turns a form into a
+tree of nodes (op . operands) with the variables resolved; the code is
+made from the tree (block 5102 on), when all is known about them.
+
+C-NO     ( -- ) something the compiler does not know (a local macro, a
+         define in an odd place): THROW, and the whole top-level form is
+         interpreted
+REC      records are vectors. A variable: 0 name, 1 flags (4 captured, 8
+         assigned), 2 its slot. A loop (5): 0 variables, 1 body, 2 not
+         0: not a loop after all, 3 the depth, 4 the address. A
+         procedure (6): 0 captured variables, 1 parameters, 2 the rest
+         parameter, 3 body, 4 code
+C-SCOPE  what is visible: (name . variable or loop), and each procedure
+         itself where its names end, the innermost first
+C-LOOPS  the loops that a call here may jump to: only in a tail position
+         of theirs, so AN-NT has none
+SCOPE-FIND  finds a name, k: how many procedures lie between. CROSS puts
+         a variable into the lists of these k: each hands it on
+@block title="Compiler: names, forms" type=part
+: BAD-LOOP ( rec -- node )  4 SWAP 2 FLD!  UNSPEC 0 NODE ;
+: AN-VAR ( sym -- node )
+    SCOPE-FIND IF ( sym x k ) ROT DROP
+        OVER LOOP? IF DROP BAD-LOOP EXIT THEN
+        OVER >L CROSS  L> 1 NODE EXIT THEN
+    GLOBAL 2 NODE ;
+: SET-NODE ( e sym -- node )   // (set! sym e)
+    SWAP >L  DUP SYMBOL? 0= IF C-NO THEN
+    SCOPE-FIND IF ROT DROP
+        OVER LOOP? IF DROP LDROP BAD-LOOP EXIT THEN
+        OVER 8 FLAG!  OVER >L CROSS  L> L> CONS 3 NODE EXIT THEN
+    GLOBAL L> CONS 4 NODE ;
+: HEAD ( x -- x xt | x 0 )   // x's special form; a macro is expanded
+    BEGIN DUP CAR SPECIAL DUP 'F-MACRO @ = WHILE DROP
+        DUP CAR SCOPE-FIND IF 2DROP DROP 0 EXIT THEN
+        GLOBAL SYM-VALUE @ DUP MACRO? 0= IF DROP 0 EXIT THEN
+        NIL >L SWAP >L EXPAND-HERE L> LDROP
+    REPEAT ;
+
+VARIABLE 'BODY-SEQ
+: DEF-NAME ( x -- sym )  CDR CAR DUP PAIR? IF CAR THEN
+    DUP SYMBOL? 0= IF C-NO THEN ;
+: SYNTAX? ( xt -- f )   // a macro defined here: not compiled
+    DUP ['] F-DEFSYN = OVER ['] F-DEFMAC = OR SWAP ['] F-LETSYN = OR ;
+: SCAN-DEFS ( forms -- )   // a variable for each define of a body
+    >L BEGIN L@ PAIR? WHILE
+        L@ CAR PAIR? IF  L@ CAR HEAD             ( x xt )
+            DUP ['] F-DEFINE = IF DROP DEF-NAME ADD-VAR
+                DUP 8 FLAG!  C-DEFS @ CONS C-DEFS ! ELSE
+            DUP ['] F-BEGIN = IF DROP CDR RECURSE ELSE
+            SYNTAX? IF C-NO THEN DROP THEN THEN THEN
+        L> CDR >L
+    REPEAT LDROP ;
+: BODY ( forms -- node )   // its defines are variables of a let
+    C-SCOPE @ >L  C-DEFS @ >L  >L            // L: forms defs scope
+    NIL C-DEFS !  L@ SCAN-DEFS  L@ 'BODY-SEQ @ EXECUTE
+    C-DEFS @ PAIR? IF NIL SWAP CONS  C-DEFS @ SWAP CONS  9 NODE THEN
+    LDROP L> C-DEFS !  L> C-SCOPE ! ;
+: BODY-NT ( forms -- node )
+    C-LOOPS @ >L  NIL C-LOOPS !  BODY  L> C-LOOPS ! ;
+@shadow
+The nodes: 0 constant (0 . x), 1 variable (1 . var), 2 global (2 . sym),
+3 set! (3 var . e), 4 set! global (4 sym . e), 5 define global (5 sym .
+e), 6 if (6 a b . c), 7 sequence (7 a . b), 8 procedure (8 . rec), 9 let
+(9 vars inits . body), 10 loop (10 rec . inits), 11 a jump back to it
+(11 rec . args), 12 call (12 f . args), 13 primitive (13 entry . args)
+
+BAD-LOOP a named let whose name is used otherwise than for a jump back:
+         it is analysed again as a procedure (C-NAMED); the node is not
+         used
+HEAD     macros are expanded where they stand, as the interpreter does;
+         an error in an expansion ends the compiling; the interpreter
+         shows it when it gets there
+SCAN-DEFS  the defines of a body, also those in its (begin ...): all of
+         them are visible in all of it, as with letrec*
+@block title="Compiler: procedures, calls" type=part
+: AN-LAMBDA ( params body -- node )
+    C-SCOPE @ >L C-LAM @ >L C-LOOPS @ >L  >L >L   // L: params body ..
+    NIL C-LOOPS !  6 REC C-LAM !  NIL C-LAM @ 0 FLD!
+    C-LAM @ C-SCOPE @ CONS C-SCOPE !  NIL C-LAM @ 1 FLD!
+    BEGIN L@ PAIR? WHILE
+        L@ CAR ADD-VAR C-LAM @ 1 FLD@ CONS C-LAM @ 1 FLD!  L> CDR >L
+    REPEAT  C-LAM @ 1 FLD@ LIST-REVERSE C-LAM @ 1 FLD!
+    L@ NIL <> IF L@ ADD-VAR C-LAM @ 2 FLD! THEN  LDROP
+    L> BODY C-LAM @ 3 FLD!  C-LAM @ C-ALL @ CONS C-ALL !
+    C-LAM @  L> C-LOOPS !  L> C-LAM !  L> C-SCOPE !  8 NODE ;
+: AN-GOTO ( loop k -- node )   // L: x
+    OVER C-LOOPS @ MEMQ? 0=  SWAP 0<> OR
+    OVER 0 FLD@ LENGTH L@ CDR LENGTH <> OR IF BAD-LOOP EXIT THEN
+    >L  L2@ CDR AN-LIST  L> SWAP CONS 11 NODE ;
+
+VARIABLE INL-LINK   0 INL-LINK !   // link xt n flags emitter
+: DEFINL ( xt n flags emitter -- )
+    ALIGN HERE INL-LINK @ , INL-LINK !  2SWAP SWAP , , SWAP , , ;
+: FIND-INL ( xt n -- entry | 0 )
+    INL-LINK @ BEGIN DUP WHILE
+        DUP CELL+ @ 3 PICK =  OVER 8 + @ 3 PICK = AND
+        IF NIP NIP EXIT THEN  @
+    REPEAT NIP NIP ;
+: PRIM-NODE ( args entry -- node )  TAG SWAP CONS 13 NODE ;
+: AN-FOLD ( entry -- node )   // (+ a b c ..) as (+ (+ a b) c)
+    >R L@ CDR AN-LIST >L  L@ CAR L> CDR >L >L    // L: acc rest
+    BEGIN L2@ PAIR? WHILE
+        L@ L2@ CAR LIST2 R@ PRIM-NODE L1!  L2@ CDR L2!
+    REPEAT R> DROP L> LDROP ;
+: AN-PRIM ( prim -- node | 0 )   // L: x
+    PAYLOAD @  L@ CDR LENGTH                     ( xt n )
+    DUP 2 > IF OVER ['] P+ = 2 PICK ['] P* = OR IF
+        DROP 2 FIND-INL AN-FOLD EXIT THEN THEN
+    FIND-INL DUP IF >R L@ CDR AN-LIST R> PRIM-NODE THEN ;
+: AN-APP ( -- node )   // L: x: (f a ..)
+    L@ CAR DUP SYMBOL? IF SCOPE-FIND IF ROT DROP
+            OVER LOOP? IF AN-GOTO EXIT THEN  2DROP NIL
+        ELSE GLOBAL DUP C-SELF @ MEMQ? IF DROP NIL
+        ELSE SYM-VALUE @ THEN THEN THEN
+    DUP PRIM? IF AN-PRIM ?DUP IF EXIT THEN ELSE DROP THEN
+    L@ CAR AN-NT >L  L2@ CDR AN-LIST  L> SWAP CONS 12 NODE ;
+@shadow
+AN-LAMBDA  a procedure's record; it goes into C-ALL when it is complete,
+         so the inner ones come before the outer ones
+AN-GOTO  (loop a ...): a jump, when it is in a tail position of the loop
+         in the same procedure, with the right number of arguments; else
+         the loop becomes a procedure (BAD-LOOP)
+DEFINL   the table of the primitives that get code of their own, for n
+         arguments (block 5104): flags 1 it allocates nothing, 2 it
+         gives a FORTH flag; the emitter ( args -- ) makes the code
+
+A name whose value is one of these primitives while the call is compiled
+is this primitive for good: define a car of your own before the
+procedures that use it. All other global names are looked up when the
+code runs.
+@block title="Compiler: let, loops" type=part
+: C-QUOTE ( -- node )  L@ CDR CAR 0 NODE ;
+: C-IF ( -- node )
+    L@ CDR CAR AN-NT >L  L2@ CDR CDR CAR AN >L     // L: b a x
+    L3@ CDR CDR CDR DUP PAIR? IF CAR ELSE DROP UNSPEC THEN AN
+    L> SWAP CONS  L> SWAP CONS  6 NODE ;
+: DEF-VALUE ( -- node )   // L: (define ..)
+    L@ CDR CAR PAIR? IF L@ CDR CAR CDR L@ CDR CDR AN-LAMBDA EXIT THEN
+    L@ CDR CDR DUP PAIR? 0= IF C-NO THEN  CAR AN-NT ;
+: TOP? ( -- f )  C-SCOPE @ CDR PAIR? 0= ;
+: C-DEFINE ( -- node )   // at the top level
+    TOP? 0= IF C-NO THEN
+    L@ DEF-NAME UNALIAS C-SELF @ CONS C-SELF !  DEF-VALUE
+    DUP CAR 8 TAG <> IF C-SELF @ CDR C-SELF ! THEN
+    L@ DEF-NAME UNALIAS SWAP CONS 5 NODE ;
+: C-SET ( -- node )  L@ CDR CDR CAR AN-NT  L@ CDR CAR SET-NODE ;
+: C-LAMBDA ( -- node )  L@ CDR CAR L@ CDR CDR AN-LAMBDA ;
+: C-BEGIN ( -- node )  L@ CDR DUP PAIR? IF 'BODY-SEQ @ EXECUTE
+    ELSE DROP UNSPEC 0 NODE THEN ;
+: C-NAMED ( -- node )   // (let f specs body ..)
+    L@ CDR CDR CAR ['] INIT-OF ITEMS AN-LIST >L     // L: inits x
+    C-SCOPE @ >L  C-LOOPS @ >L  5 REC >L   // L: rec loops scope inits x
+    5 LPICK CDR CAR  L@ BIND-NAME  L@ C-LOOPS @ CONS C-LOOPS !
+    C-ALL @ L@ 3 FLD!                       // to go back to
+    5 LPICK CDR CDR CAR ['] NAME-OF ITEMS ADD-VARS L@ 0 FLD!
+    5 LPICK CDR CDR CDR BODY L@ 1 FLD!
+    L3@ C-SCOPE !  L2@ C-LOOPS !  L> LDROP LDROP    // L: inits x
+    DUP 2 FLD@ 0= IF L> CONS 10 NODE EXIT THEN  3 FLD@ C-ALL !
+    L2@ CDR CDR CAR ['] NAME-OF ITEMS  L2@ CDR CDR CDR CONS
+    S-LAMBDA @ SWAP CONS  NIL CONS  L2@ CDR CAR SWAP CONS
+    S-DEFINE @ SWAP CONS  L2@ CDR CAR LIST2         // ((define f ..) f)
+    BODY-NT  L> CONS 12 NODE ;
+: C-LET ( -- node )
+    L@ CDR CAR SYMBOL? IF C-NAMED EXIT THEN
+    L@ CDR CAR ['] INIT-OF ITEMS AN-LIST >L  C-SCOPE @ >L
+    L3@ CDR CAR ['] NAME-OF ITEMS ADD-VARS >L   // L: vars scope inits x
+    L4@ CDR CDR BODY  L3@ SWAP CONS  L@ SWAP CONS 9 NODE
+    L2@ C-SCOPE !  LDROP LDROP LDROP ;
+: C-LET* ( -- node )   // (let (s) (let* rest body ..))
+    L@ CDR CAR PAIR? 0= IF L@ CDR CDR BODY EXIT THEN
+    L@ CDR CAR CDR  L@ CDR CDR CONS  S-LET* @ SWAP CONS  NIL CONS >L
+    L2@ CDR CAR CAR NIL CONS  L> CONS  S-LET @ SWAP CONS AN ;
+: C-LETREC ( -- node )   // a body with a define for each
+    L@ CDR CDR >L  L2@ CDR CAR LIST-REVERSE >L  BEGIN L@ PAIR? WHILE
+        S-DEFINE @ L@ CAR CONS L2@ CONS L2!  L> CDR >L
+    REPEAT LDROP L> BODY ;
+@shadow
+Each word ( -- node ) takes the form from L@, as the interpreter's words
+(blocks 5018, 5042) do.
+
+C-DEFINE a global define; the name of a procedure goes into C-SELF: its
+         own calls are not a primitive's of that name, and need no check
+         whether it is bound
+C-NAMED  first as a loop: the body with the name as a loop's record. If
+         every use of it was a jump back, that is it: no procedure, the
+         variables are slots of the caller. Else (it is called inside an
+         expression, handed on, used in an inner lambda) once more, as
+         ((let () (define f (lambda vars body ..)) f) init ..)
+C-LET    let; let* as nested lets; letrec as defines at the head of a
+         body
+@block title="Compiler: cond, case ..." type=part
+: SEQ? ( forms -- node )
+    DUP PAIR? 0= IF C-NO THEN 'BODY-SEQ @ EXECUTE ;
+: IF3 ( test rest -- x )  CONS S-IF @ SWAP CONS ;   // rest: (a b)
+: TMP ( -- sym )  S" tmp" MAKE-STRING MAKE-SYMBOL ;
+: LET1 ( spec forms -- x )   // (let (spec) . forms)
+    >L NIL CONS  L> CONS  S-LET @ SWAP CONS ;
+: C-COND ( -- node )
+    L@ CDR DUP PAIR? 0= IF DROP UNSPEC 0 NODE EXIT THEN  CAR >L
+    L@ CAR S-ELSE @ = IF L> CDR SEQ? EXIT THEN
+    S-COND @ L2@ CDR CDR CONS >L                    // L: rest cl x
+    L2@ CDR PAIR? 0= IF                             // (test)
+        L2@ CAR L@ LIST2  S-OR @ SWAP CONS ELSE
+    L2@ CDR CAR S-ARROW @ = IF                      // (test => f)
+        TMP >L  L@ NIL CONS  L3@ CDR CDR CAR SWAP CONS   // (f t)
+        L2@ LIST2  L@ SWAP IF3  NIL CONS >L         // L: ((if ..)) t ..
+        L4@ CAR NIL CONS  L2@ SWAP CONS  L> LET1  LDROP ELSE
+    L2@ CDR S-BEGIN @ SWAP CONS  L@ LIST2  L2@ CAR SWAP IF3 THEN THEN
+    LDROP LDROP AN ;
+: C-AND ( -- node )
+    L@ CDR DUP PAIR? 0= IF DROP #T 0 NODE EXIT THEN
+    DUP CDR PAIR? 0= IF CAR AN EXIT THEN
+    CDR S-AND @ SWAP CONS #F LIST2  L@ CDR CAR SWAP IF3 AN ;
+: BOOL-NODE? ( node -- f )
+    DUP CAR 13 TAG = IF CDR CAR UNTAG 12 + @ 2 AND 0<>
+    ELSE DROP FALSE THEN ;
+: C-OR ( -- node )
+    L@ CDR DUP PAIR? 0= IF DROP #F 0 NODE EXIT THEN
+    DUP CDR PAIR? 0= IF CAR AN EXIT THEN
+    CAR AN-NT >L  S-OR @ L2@ CDR CDR CONS AN >L     // L: rest a x
+    L2@ BOOL-NODE? IF
+        #T 0 NODE L> CONS  L> SWAP CONS 6 NODE EXIT THEN
+    0 NEW-VAR >L  L@ 1 NODE L2@ CONS >L        // L: (v . rest) v rest a
+    L2@ 1 NODE L> CONS 6 NODE >L               // L: (if v v rest) v ..
+    L4@ NIL CONS L> CONS >L  L2@ NIL CONS L> CONS 9 NODE
+    LDROP LDROP LDROP ;
+: C-WHEN ( -- node )
+    S-BEGIN @ L@ CDR CDR CONS NIL CONS  L@ CDR CAR SWAP IF3 AN ;
+: C-UNLESS ( -- node )
+    S-BEGIN @ L@ CDR CDR CONS NIL CONS UNSPEC SWAP CONS
+    L@ CDR CAR SWAP IF3 AN ;
+@shadow
+cond, and, when ... are rewritten as if, let and begin, and that is
+analysed: the tail position of the clauses comes with it.
+
+IF3      ( test (a b) -- (if test a b) )
+TMP      a new symbol that no program can name
+LET1     ( (v e) forms -- (let ((v e)) . forms) )
+C-COND   the first clause as an if, its else part (cond . the others)
+C-OR     (or a . rest) needs a's value twice: a let with a variable that
+         has no name; when a is a test (a primitive that gives a flag),
+         (if a #t rest)
+@block title="Compiler: do, case, guard" type=part
+: C-DO ( -- node )   // (let f specs (if test (begin res ..)
+    TMP >L                     // L: f x  (begin cmd .. (f step ..))))
+    L2@ CDR CAR ['] STEP-OF ITEMS  L@ SWAP CONS  NIL CONS >L
+    L3@ CDR CDR CDR  L@ APPEND2  S-BEGIN @ SWAP CONS  NIL CONS L1!
+    S-BEGIN @ L3@ CDR CDR CAR CDR CONS  L@ CONS L1!
+    L3@ CDR CDR CAR CAR  L@ IF3  NIL CONS L1!
+    L3@ CDR CAR  L@ CONS  L2@ SWAP CONS  S-LET @ SWAP CONS
+    LDROP LDROP AN ;
+: CASE-TEST ( ds t -- x )   // (or (eq? t 'd) ..)
+    >L LIST-REVERSE >L NIL >L                       // L: acc ds t
+    BEGIN L2@ PAIR? WHILE
+        S-QUOTE @ L2@ CAR UNALIAS LIST2  L3@ SWAP LIST2
+        V-EQ @ SWAP CONS  L@ CONS L1!  L2@ CDR L2!
+    REPEAT  S-OR @ L@ CONS  LDROP LDROP LDROP ;
+: C-CASE ( -- node )
+    TMP >L  L2@ CDR CDR LIST-REVERSE >L  NIL >L     // L: acc cls t x
+    BEGIN L2@ PAIR? WHILE
+        L2@ CAR CAR S-ELSE @ = IF L2@ CAR ELSE
+            L2@ CAR CAR L3@ CASE-TEST  L2@ CAR CDR CONS THEN
+        L@ CONS L1!  L2@ CDR L2!
+    REPEAT  S-COND @ L@ CONS  NIL CONS L1!          // ((cond ..)) ..
+    L4@ CDR CAR NIL CONS  L3@ SWAP CONS  L@ LET1
+    LDROP LDROP LDROP AN ;
+
+: CALL-THUNK ( -- v )  NIL L@ APPLY-PROC ;
+: P-GUARD ( args -- p )   // (#t . value) or (#f . what was raised)
+    ARG1 >L  LSP@ >R  1 GUARDS +!  ['] CALL-THUNK CATCH  -1 GUARDS +!
+    ?DUP IF R> LSP! ERR>VALUE #F ELSE R> DROP #T THEN
+    SWAP CONS LDROP ;
+: C-GUARD ( -- node )   // (guard (e clause ..) body ..)
+    TMP >L                                          // L: t x
+    L2@ CDR CAR CAR  V-RAISE @ SWAP LIST2 NIL CONS
+    S-ELSE @ SWAP CONS  NIL CONS                 // ((else (raise e)))
+    L2@ CDR CAR CDR SWAP APPEND2  S-COND @ SWAP CONS  NIL CONS >L
+    V-CDR @ L2@ LIST2 NIL CONS  L3@ CDR CAR CAR SWAP CONS
+    L@ LET1  NIL CONS L1!           // ((let ((e (cdr t))) (cond ..)))
+    V-CDR @ L2@ LIST2 L@ CONS L1!  V-CAR @ L2@ LIST2 L@ IF3
+    NIL CONS L1!                    // ((if (car t) (cdr t) (let ..)))
+    NIL  L3@ CDR CDR CONS  S-LAMBDA @ SWAP CONS  V-GUARD @ SWAP LIST2
+    NIL CONS  L2@ SWAP CONS  L@ LET1  LDROP LDROP AN ;
+@shadow
+C-DO     do as a named let whose name is a new symbol: always a loop,
+         unless one of its forms makes a procedure of it
+C-CASE   (let ((t key)) (cond ((or (eq? t 'd) ...) e ...) ...)); the
+         primitives eq? car cdr raise and the one of guard stand in the
+         form as objects (V-EQ ...), so it does not matter what their
+         names mean where the form is
+C-GUARD  (let ((t (%guard (lambda () body ...))))
+           (if (car t) (cdr t)
+             (let ((e (cdr t))) (cond clause ... (else (raise e))))))
+         The body is a procedure, the clauses are not: they are in the
+         tail position of the guard, so a loop through them stays a loop
+P-GUARD  ( args -- p ) %guard: calls the procedure under CATCH, as
+         F-GUARD (block 5054) does
+@block title="Compiler: quasiquote, main" type=part
+: QUOTED ( x -- 'x )  S-QUOTE @ SWAP LIST2 ;
+: CONS-X ( a b -- x )  LIST2 V-CONS @ SWAP CONS ;   // (cons a b)
+: QX ( t level -- x )   // an expression that makes the template
+    >R >L
+    L@ PAIR? 0= IF L> UNALIAS QUOTED R> DROP EXIT THEN
+    L@ S-UNQUOTE FORM? IF
+        R@ 0= IF L> CDR CAR R> DROP EXIT THEN
+        L@ CDR R> 1- RECURSE  S-UNQUOTE ELSE
+    L@ S-SPLICE FORM? IF  R@ 0= IF C-NO THEN
+        L@ CDR R> 1- RECURSE  S-SPLICE ELSE
+    L@ S-QUASI FORM? IF  L@ CDR R> 1+ RECURSE  S-QUASI ELSE
+    L@ CAR S-SPLICE FORM? R@ 0= AND IF              // (,@x . rest)
+        L@ CDR R> RECURSE >L  L2@ CAR CDR CAR L> LIST2
+        V-APPEND @ SWAP CONS  LDROP EXIT THEN
+    L@ CAR R@ RECURSE >L  L2@ CDR R> RECURSE  L> SWAP CONS-X
+    LDROP EXIT THEN THEN THEN
+    LDROP  SWAP >L @ QUOTED L> CONS-X ;            // ('unquote . rest)
+: C-QUASI ( -- node )  L@ CDR CAR 0 QX AN ;
+
+CREATE C-FORMS   // the interpreter's word, the compiler's
+' F-QUOTE , ' C-QUOTE ,   ' F-IF , ' C-IF ,   ' F-DEFINE , ' C-DEFINE ,
+' F-SET , ' C-SET ,  ' F-LAMBDA , ' C-LAMBDA ,  ' F-BEGIN , ' C-BEGIN ,
+' F-LET2 , ' C-LET ,   ' F-LET* , ' C-LET* ,  ' F-LETREC , ' C-LETREC ,
+' F-COND , ' C-COND ,   ' F-AND , ' C-AND ,   ' F-OR , ' C-OR ,
+' F-WHEN , ' C-WHEN ,   ' F-UNLESS , ' C-UNLESS ,   ' F-DO , ' C-DO ,
+' F-CASE , ' C-CASE ,   ' F-GUARD , ' C-GUARD ,
+' F-QUASI , ' C-QUASI ,   0 ,
+: C-FORM ( xt -- xt' )
+    C-FORMS BEGIN DUP @ WHILE
+        2DUP @ = IF NIP CELL+ @ EXIT THEN 8 + REPEAT C-NO ;
+: (AN) ( x -- node )
+    DUP SYMBOL? IF AN-VAR EXIT THEN
+    DUP PAIR? 0= IF DUP NIL = IF C-NO THEN 0 NODE EXIT THEN
+    HEAD DUP IF C-FORM ELSE DROP ['] AN-APP THEN
+    SWAP >L EXECUTE LDROP ;
+' (AN) 'AN !
+: BODY-ITEM ( x -- node )   // a define of a body: a set!
+    DUP PAIR? 0= IF AN EXIT THEN
+    HEAD ['] F-DEFINE <> TOP? OR IF AN EXIT THEN  >L
+    L@ DEF-NAME SCOPE-FIND 0= IF C-NO THEN
+    DROP C-DEFS @ MEMQ? 0= IF C-NO THEN DROP
+    DEF-VALUE L> DEF-NAME SET-NODE ;
+: BODY-SEQ ( forms -- node )
+    DUP PAIR? 0= IF C-NO THEN
+    >L  L@ CDR PAIR? 0= IF L> CAR BODY-ITEM EXIT THEN
+    C-LOOPS @ >L NIL C-LOOPS !  L2@ CAR BODY-ITEM  L> C-LOOPS ! >L
+    L2@ CDR RECURSE  L> SWAP CONS  LDROP 7 NODE ;
+' BODY-SEQ 'BODY-SEQ !
+@shadow
+QX       quasiquote as an expression of cons and append (the primitives
+         themselves): `(a ,b ,@c) is (cons 'a (cons b (append c '())))
+C-FORMS  a special form that is not in the table (define-syntax ...) is
+         left to the interpreter with the whole top-level form around it
+(AN)     ( x -- node ) the analysis of any form
+BODY-ITEM  a define in a body assigns the variable that SCAN-DEFS made
+@block title="Compiler: code 1" type=part
+VARIABLE C-D   // how many cells of the Lisp stack the procedure has
+VARIABLE 'GEN  VARIABLE 'GEN-T
+: GEN   ( node -- )  'GEN @ EXECUTE ;     // code that leaves its value
+: GEN-T ( node -- )  'GEN-T @ EXECUTE ;   // and returns
+: ,PUSH ( -- )  POSTPONE >L  1 C-D +! ;
+: ,POP  ( -- )  POSTPONE L>  -1 C-D +! ;
+: INDEX ( x list -- i -1 | 0 )
+    0 >R BEGIN DUP PAIR? WHILE
+        2DUP CAR = IF 2DROP R> TRUE EXIT THEN  CDR R> 1+ >R
+    REPEAT 2DROP R> DROP FALSE ;
+: ,RAW ( var -- )   // its cell: a slot, or in the procedure's object
+    DUP C-LAM @ 0 FLD@ INDEX IF NIP
+        C-D @ ,LREF  CELLS 6 + POSTPONE LITERAL POSTPONE + POSTPONE @
+    ELSE C-D @ SWAP 2 FLD@ UNTAG - ,LREF THEN ;
+: SAFE? ( node -- f )   // it neither allocates nor calls
+    DUP CAR UNTAG SWAP CDR SWAP                  ( x op )
+    DUP 3 < IF 2DROP TRUE EXIT THEN
+    DUP 6 = IF DROP DUP CAR RECURSE 0= IF DROP FALSE EXIT THEN
+        CDR DUP CAR RECURSE 0= IF DROP FALSE EXIT THEN
+        CDR RECURSE EXIT THEN
+    13 <> IF DROP FALSE EXIT THEN
+    DUP CAR UNTAG 12 + @ 1 AND 0= IF DROP FALSE EXIT THEN  CDR
+    BEGIN DUP PAIR? WHILE DUP CAR RECURSE 0= IF DROP FALSE EXIT THEN
+        CDR REPEAT DROP TRUE ;
+: GEN2 ( args -- )   // two values on the FORTH stack
+    DUP CAR GEN  CDR CAR DUP SAFE? IF GEN EXIT THEN
+    ,PUSH GEN ,POP POSTPONE SWAP ;
+: GEN3 ( args -- )
+    DUP CDR CAR SAFE? OVER CDR CDR CAR SAFE? AND IF
+        DUP CAR GEN CDR DUP CAR GEN CDR CAR GEN EXIT THEN
+    DUP CAR GEN ,PUSH CDR DUP CAR GEN ,PUSH CDR CAR GEN
+    ,POP ,POP POSTPONE SWAP POSTPONE ROT ;
+: SMALL? ( node -- f )
+    DUP CAR 0= IF CDR FIXNUM? ELSE DROP FALSE THEN ;
+: GEN-CMP ( args -- )   // two fixnums, checked
+    DUP CDR CAR SMALL? IF DUP CAR GEN ,CK1  CDR CAR GEN
+    ELSE GEN2 ,CK2 THEN ;
+: ,STORE ( var -- )  C-D @ SWAP 2 FLD@ UNTAG - ,LSET ;
+: ,RETURN ( -- )  C-D @ ,LDROP POSTPONE EXIT ;
+@shadow
+The code: values go through T and S as in FORTH; the variables are cells
+of the Lisp stack. The compiler counts the cells (C-D), so each is at a
+known place: LSP + 4 * (C-D - its slot). Slot 0 is the procedure itself,
+then come the parameters, then what let and the loops add.
+
+GEN GEN-T  ( node -- ) the code of a node: the value stays on the FORTH
+         stack; or (a tail position) the cells are dropped and the
+         procedure returns
+,RAW     ( var -- ) a parameter, a local: LDR3 T, LSP, 4k; a captured
+         one: out of the procedure's object. Of a boxed one: the box
+SAFE?    a value on the FORTH stack is lost to the GC: while the second
+         operand is worked out, the first one may only stay there if
+         that cannot allocate; else it waits on the Lisp stack (GEN2)
+
+The nodes themselves are on the FORTH stack here: COMPILE-TOP has made
+room first, so nothing in this step collects.
+@block title="Compiler: primitives" type=part
+: G-CAR  CAR GEN ,CAR ;        : G-CDR  CAR GEN ,CDR ;
+: G-CONS GEN2 POSTPONE CONS ;
+: G-ADD  GEN2 ,ADD ;           : G-SUB  GEN2 ,SUB ;
+: G-NEG  0 POSTPONE LITERAL CAR GEN ,SUB ;
+: G-MUL  GEN2 POSTPONE S-MUL ; : G-QUOT GEN2 POSTPONE S-QUOT ;
+: G-REM  GEN2 POSTPONE S-REM ; : G-MOD  GEN2 POSTPONE S-MOD ;
+: G-SETA GEN2 POSTPONE S-SETA ;  : G-SETD GEN2 POSTPONE S-SETD ;
+: G-VREF GEN2 POSTPONE VSLOT POSTPONE @ ;
+: G-VSET GEN3 POSTPONE S-VSET ;
+: G-LT GEN-CMP POSTPONE < ;    : G-GT GEN-CMP POSTPONE > ;
+: G-LE GEN-CMP POSTPONE <= ;   : G-GE GEN-CMP POSTPONE >= ;
+: G-NE GEN-CMP POSTPONE = ;    : G-EQ GEN2 POSTPONE = ;
+: G-NULL CAR GEN NIL POSTPONE LITERAL POSTPONE = ;
+: G-NOT  CAR GEN #F POSTPONE LITERAL POSTPONE = ;
+: G-PAIR CAR GEN 3 POSTPONE LITERAL POSTPONE AND
+    1 POSTPONE LITERAL POSTPONE = ;
+: G-FIX? CAR GEN 3 POSTPONE LITERAL POSTPONE AND POSTPONE 0= ;
+: G-ZERO CAR GEN ,CK1 POSTPONE 0= ;
+: G-POS  CAR GEN ,CK1 0 POSTPONE LITERAL POSTPONE > ;
+: G-MINUS CAR GEN ,CK1 POSTPONE 0< ;
+: G-ODD  CAR GEN ,CK1 4 POSTPONE LITERAL POSTPONE AND POSTPONE 0<> ;
+: G-EVEN CAR GEN ,CK1 4 POSTPONE LITERAL POSTPONE AND POSTPONE 0= ;
+: G-CADR  CAR GEN ,CDR ,CAR ;  : G-CDDR CAR GEN ,CDR ,CDR ;
+: G-CAAR  CAR GEN ,CAR ,CAR ;  : G-CDAR CAR GEN ,CAR ,CDR ;
+: G-CADDR CAR GEN ,CDR ,CDR ,CAR ;
+' P-CAR 1 1 ' G-CAR DEFINL     ' P-CDR 1 1 ' G-CDR DEFINL
+' P-CONS 2 0 ' G-CONS DEFINL   ' P+ 2 1 ' G-ADD DEFINL
+' P- 2 1 ' G-SUB DEFINL        ' P- 1 1 ' G-NEG DEFINL
+' P* 2 1 ' G-MUL DEFINL        ' P-QUOTIENT 2 1 ' G-QUOT DEFINL
+' P-REMAINDER 2 1 ' G-REM DEFINL   ' P-MODULO 2 1 ' G-MOD DEFINL
+' P-SET-CAR! 2 1 ' G-SETA DEFINL   ' P-SET-CDR! 2 1 ' G-SETD DEFINL
+' P-VECTOR-REF 2 1 ' G-VREF DEFINL
+' P-VECTOR-SET! 3 1 ' G-VSET DEFINL
+' P< 2 3 ' G-LT DEFINL  ' P> 2 3 ' G-GT DEFINL  ' P= 2 3 ' G-NE DEFINL
+' P<= 2 3 ' G-LE DEFINL  ' P>= 2 3 ' G-GE DEFINL
+' P-EQ? 2 3 ' G-EQ DEFINL      ' P-NULL? 1 3 ' G-NULL DEFINL
+' P-NOT 1 3 ' G-NOT DEFINL     ' P-PAIR? 1 3 ' G-PAIR DEFINL
+' P-NUMBER? 1 3 ' G-FIX? DEFINL    ' P-ZERO? 1 3 ' G-ZERO DEFINL
+' P-POSITIVE? 1 3 ' G-POS DEFINL   ' P-NEGATIVE? 1 3 ' G-MINUS DEFINL
+' P-ODD? 1 3 ' G-ODD DEFINL    ' P-EVEN? 1 3 ' G-EVEN DEFINL
+' P-CADR 1 1 ' G-CADR DEFINL   ' P-CDDR 1 1 ' G-CDDR DEFINL
+' P-CAAR 1 1 ' G-CAAR DEFINL   ' P-CDAR 1 1 ' G-CDAR DEFINL
+' P-CADDR 1 1 ' G-CADDR DEFINL
+@shadow
+The primitives with code of their own, each ( args -- ), args the nodes
+of the arguments. The table's lines: the primitive's word, the number of
+arguments, the flags (1: allocates nothing, 2: gives a FORTH flag), the
+word that makes the code.
+
+The tests end with a FORTH comparison: when an if follows, the kernel's
+peephole makes one compare and branch of the two, and no #t or #f is
+made (GEN-TEST, block 5106).
+
+A primitive with another number of arguments, and all the others, are
+called as any procedure is (CALLN), with a list of the arguments.
+@block title="Compiler: code 2" type=part
+: ,UNSPEC ( -- )  UNSPEC POSTPONE LITERAL ;
+: GEN-TEST ( node -- inv )   // a flag; inv: true means #f
+    DUP CAR 13 TAG = IF CDR  DUP CAR UNTAG >R CDR
+        R@ 16 + @ ['] G-NOT = IF R> DROP CAR RECURSE 0= EXIT THEN
+        R@ 12 + @ 2 AND IF R> 16 + @ EXECUTE FALSE EXIT THEN
+        R> 16 + @ EXECUTE ELSE
+    DUP CAR 6 TAG = IF CDR DUP CAR RECURSE       ( x inv )
+        IF POSTPONE 0= THEN POSTPONE IF >R  CDR DUP CAR RECURSE
+        IF POSTPONE 0= THEN R> POSTPONE ELSE >R  CDR RECURSE
+        IF POSTPONE 0= THEN R> POSTPONE THEN FALSE EXIT THEN
+    GEN THEN  #F POSTPONE LITERAL POSTPONE = TRUE ;
+: BRANCHES ( x -- orig b c )   // (a b . c): the test, IF; b first
+    DUP CAR GEN-TEST POSTPONE IF SWAP            ( x orig inv )
+    ROT CDR DUP CAR SWAP CDR ROT IF SWAP THEN ;
+: G-IF ( x -- )  BRANCHES >R GEN POSTPONE ELSE R> GEN POSTPONE THEN ;
+: T-IF ( x -- )  BRANCHES >R GEN-T POSTPONE THEN R> GEN-T ;
+: G-PRIM ( x -- )  DUP CAR UNTAG >R CDR  R@ 16 + @ EXECUTE
+    R> 12 + @ 2 AND IF POSTPONE TRUTH THEN ;
+: G-GREF ( sym -- )
+    DUP SYM-VALUE @ UNBOUND <> OVER C-SELF @ MEMQ? OR IF
+        POOL-CELL POSTPONE LITERAL POSTPONE @SYM
+    ELSE ,K POSTPONE G-CHECK THEN ;
+: G-VAR ( var -- )  DUP ,RAW BOXED? IF POSTPONE CAR THEN ;
+: G-SETV ( x -- )  DUP CDR GEN  CAR DUP BOXED? IF
+    ,RAW POSTPONE SET-CAR! ELSE ,STORE THEN ,UNSPEC ;
+: G-SETG ( x -- )  DUP CDR GEN CAR ,K POSTPONE G-SET ;
+: G-DEFG ( x -- )  DUP CDR GEN CAR ,K POSTPONE G-DEF ;
+: G-DROP ( node -- )  GEN POSTPONE DROP ;
+: G-SEQ ( x -- )  DUP CAR G-DROP CDR GEN ;
+: T-SEQ ( x -- )  DUP CAR G-DROP CDR GEN-T ;
+: G-LAMBDA ( rec -- )
+    DUP 0 FLD@ PAIR? 0= IF 4 FLD@ 0 MAKE-COMPILED ,K EXIT THEN
+    DUP 0 FLD@ 0 BEGIN OVER PAIR? WHILE          ( rec vars m )
+        OVER CAR ,RAW ,PUSH 1+ SWAP CDR SWAP REPEAT NIP
+    SWAP 4 FLD@ POSTPONE LITERAL  DUP POSTPONE LITERAL
+    POSTPONE MAKE-COMPILED  NEGATE C-D +! ;
+@shadow
+GEN-TEST ( node -- inv ) a FORTH flag for the IF that comes next. A
+         primitive that gives one: that; (not x): x's, the other way
+         round; an if (from and, or): one flag out of three; any other
+         value: compared with #f, true when it is #f (inv)
+BRANCHES the test and IF; the two branches in the order they are laid
+         down (the other way round when inv)
+G-...    a node with its value on the stack; T-... in a tail position:
+         after T-IF's IF part has returned nothing has to jump over the
+         else part
+G-GREF   a global variable: without a check when it has a value now (it
+         never loses it) or is the procedure being defined (C-SELF)
+G-LAMBDA a procedure that captures nothing is one object, a constant;
+         else its variables are pushed and MAKE-COMPILED makes one
+@block title="Compiler: code 3" type=part
+: ,BOX? ( var -- )  BOXED? IF POSTPONE BOX THEN ;
+: ,BIND ( vars inits -- k )   // a slot for each, with its first value
+    0 >R BEGIN OVER PAIR? WHILE                  ( vars inits  R: k )
+        DUP PAIR? IF DUP CAR GEN CDR ELSE ,UNSPEC THEN
+        OVER CAR DUP ,BOX?  C-D @ TAG SWAP 2 FLD!  ,PUSH
+        SWAP CDR SWAP  R> 1+ >R
+    REPEAT 2DROP R> ;
+: ,UNBIND ( k -- )  DUP ,LDROP NEGATE C-D +! ;
+: G-LET ( x -- )  DUP CAR SWAP CDR DUP CAR SWAP CDR >R
+    ,BIND R> GEN ,UNBIND ;
+: T-LET ( x -- )  DUP CAR SWAP CDR DUP CAR SWAP CDR >R
+    ,BIND R> GEN-T NEGATE C-D +! ;
+: LOOP-IN ( x -- k body )
+    DUP CAR DUP >R 0 FLD@ SWAP CDR ,BIND
+    C-D @ TAG R@ 3 FLD!  POSTPONE BEGIN TAG R@ 4 FLD!  R> 1 FLD@ ;
+: G-LOOP ( x -- )  LOOP-IN GEN ,UNBIND ;
+: T-LOOP ( x -- )  LOOP-IN GEN-T NEGATE C-D +! ;
+: ,STORES ( vars l? -- )   // the last value first; l?: from L
+    OVER PAIR? 0= IF 2DROP EXIT THEN
+    2DUP SWAP CDR SWAP RECURSE  IF ,POP THEN
+    CAR DUP ,BOX? ,STORE ;
+: ANY-BOXED? ( vars -- f )  BEGIN DUP PAIR? WHILE
+    DUP CAR BOXED? IF DROP TRUE EXIT THEN CDR REPEAT DROP FALSE ;
+: ALL-SAFE? ( nodes -- f )  BEGIN DUP PAIR? WHILE
+    DUP CAR SAFE? 0= IF DROP FALSE EXIT THEN CDR REPEAT DROP TRUE ;
+: G-GOTO ( x -- )
+    C-D @ >R  DUP CAR SWAP CDR                   ( rec args )
+    DUP PAIR? IF DUP CDR ALL-SAFE? 0= ELSE FALSE THEN
+    2 PICK 0 FLD@ ANY-BOXED? OR >R               ( R: d l? )
+    BEGIN DUP PAIR? WHILE
+        DUP CAR GEN  R@ IF ,PUSH THEN  CDR REPEAT DROP
+    DUP 0 FLD@ R> ,STORES
+    DUP 3 FLD@ UNTAG C-D @ SWAP - ,LDROP
+    4 FLD@ UNTAG POSTPONE AGAIN  R> C-D ! ;
+: ,ARGS ( x -- n )   // the procedure and its arguments, pushed
+    DUP CAR GEN ,PUSH  CDR 0 BEGIN OVER PAIR? WHILE
+        OVER CAR GEN ,PUSH  1+ SWAP CDR SWAP REPEAT NIP ;
+: G-CALL ( x -- )  C-D @ >R ,ARGS POSTPONE LITERAL POSTPONE CALLN
+    R> C-D ! ;
+: T-CALL ( x -- )  C-D @ >R ,ARGS POSTPONE LITERAL
+    R@ POSTPONE LITERAL POSTPONE TAILN POSTPONE EXIT  R> C-D ! ;
+@shadow
+,BIND    ( vars inits -- k ) pushes the first values: the variables'
+         slots; a boxed variable's cell is its box. ,UNBIND drops them
+LOOP-IN  a loop is its variables' slots and a label; the jump back
+         (G-GOTO) works out all the new values, then stores them (the
+         last one first), drops what lies above the loop's slots and
+         branches. A boxed variable gets a new box each time round: a
+         procedure made in the round before keeps its own
+G-GOTO   the values wait on the FORTH stack when nothing after the first
+         one can allocate, else on the Lisp stack
+G-CALL T-CALL  a call; a tail call hands over its own cells (C-D of
+         them) to TAILN
+@block title="Compiler: compile" type=part
+CREATE GENS ' ,K , ' G-VAR , ' G-GREF , ' G-SETV , ' G-SETG ,
+' G-DEFG , ' G-IF , ' G-SEQ , ' G-LAMBDA , ' G-LET , ' G-LOOP ,
+' G-GOTO , ' G-CALL , ' G-PRIM ,
+CREATE GENS-T 0 , 0 , 0 , 0 , 0 , 0 , ' T-IF , ' T-SEQ , 0 ,
+' T-LET , ' T-LOOP , ' G-GOTO , ' T-CALL , 0 ,
+: (GEN) ( node -- )  DUP CDR SWAP CAR GENS + @ EXECUTE ;
+: (GEN-T) ( node -- )  DUP CAR GENS-T + @ ?DUP
+    IF SWAP CDR SWAP EXECUTE ELSE GEN ,RETURN THEN ;
+' (GEN) 'GEN !   ' (GEN-T) 'GEN-T !
+: ,SLOTS ( vars -- )
+    BEGIN DUP PAIR? WHILE C-D @ TAG OVER CAR 2 FLD!  1 C-D +!
+        CDR REPEAT DROP ;
+: ,BOXES ( vars -- )   // a parameter that has to live in a box
+    BEGIN DUP PAIR? WHILE DUP CAR BOXED? IF
+        DUP CAR ,RAW POSTPONE BOX DUP CAR ,STORE THEN CDR REPEAT DROP ;
+: GEN-LAM ( rec -- )
+    C-LAM !  1 C-D !  C-LAM @ 1 FLD@ ,SLOTS
+    :NONAME C-LAM @ 4 FLD!  C-D @ 1-             ( k )
+    C-LAM @ 2 FLD@ ?DUP IF
+        SWAP POSTPONE LITERAL POSTPONE REST-ARGS
+        C-D @ TAG OVER 2 FLD!  1 C-D +!
+        DUP BOXED? IF DUP ,RAW POSTPONE BOX ,STORE ELSE DROP THEN
+    ELSE POSTPONE DUP POSTPONE LITERAL POSTPONE <> POSTPONE IF
+        POSTPONE BAD-ARGC POSTPONE THEN POSTPONE DROP THEN
+    C-LAM @ 1 FLD@ ,BOXES  C-LAM @ 3 FLD@ GEN-T  POSTPONE ; ;
+VARIABLE C-BUSY  0 C-BUSY !  VARIABLE TOP-HERE
+CREATE TOP-POOL 2 CELLS ALLOT
+: HERE! ( a -- )  HERE - ALLOT ;
+: COMPILE-TOP ( -- xt )   // L: x: a procedure without parameters
+    NIL C-LOOPS ! NIL C-ALL ! NIL C-DEFS ! NIL C-SELF !
+    6 REC C-LAM !  NIL C-LAM @ 0 FLD!  NIL C-LAM @ 1 FLD!
+    C-LAM @ NIL CONS C-SCOPE !  L@ AN C-LAM @ 3 FLD!
+    C-LAM @ C-ALL @ CONS LIST-REVERSE C-ALL !
+    C-ALL @ LENGTH 16 * ROOM
+    BEGIN HERE TOP-HERE !  POOL @ POOL# @ TOP-POOL 2!
+        C-ALL @ CAR GEN-LAM  C-ALL @ CDR DUP PAIR? WHILE C-ALL !
+    REPEAT DROP  C-LAM @ 4 FLD@ ;
+@shadow
+GENS GENS-T  the words for the nodes 0 .. 13; 0: in a tail position as
+         elsewhere, then ,RETURN
+GEN-LAM  the code of one procedure, a nameless FORTH word: the number of
+         arguments checked (or the rest made a list), the boxes made,
+         the body
+COMPILE-TOP ( -- xt ) a top-level form becomes a procedure, called
+         once. The inner procedures are laid down first, it comes last:
+         TOP-HERE TOP-POOL is where it begins, so its room can be given
+         back after it ran (block 5112)
+@block title="Compiler: top level" type=part
+: ANY-FORM? ( x -- f )   // worth compiling? it has a special form
+    DUP PAIR? 0= IF DROP FALSE EXIT THEN
+    DUP CAR SPECIAL ?DUP IF
+        DUP ['] F-QUOTE = IF 2DROP FALSE EXIT THEN
+        DUP SYNTAX? IF 2DROP FALSE EXIT THEN
+        ['] F-DEFINE = IF CDR DUP CAR PAIR? IF DROP TRUE EXIT THEN
+            CDR DUP PAIR? IF CAR RECURSE ELSE DROP FALSE THEN EXIT THEN
+        DROP TRUE EXIT THEN
+    BEGIN DUP PAIR? WHILE
+        DUP CAR RECURSE IF DROP TRUE EXIT THEN CDR REPEAT DROP FALSE ;
+VARIABLE COMPILE?   TRUE COMPILE? !
+: TRY-COMPILE ( -- xt | 0 )   // L: x
+    TRUE C-BUSY !  HERE >R POOL @ POOL# @ 2>R  LSP@ >R
+    ['] COMPILE-TOP CATCH  FALSE C-BUSY !
+    IF R> LSP!  2R> OVER POOL @ = IF POOL# ! DROP ELSE 2DROP THEN
+        0 STATE !  R> HERE!  UNSPEC ERR-OBJ !  0
+    ELSE R> 2R> 2DROP R> 2DROP THEN
+    NIL C-ALL !  NIL C-LAM !  NIL C-SCOPE ! ;
+: EVAL-TOP ( x -- v )   // compiled and run, or interpreted
+    COMPILE? @ C-BUSY @ 0= AND  UNUSED $8000 U> AND
+    IF DUP ANY-FORM? ELSE FALSE THEN 0= IF NIL EVAL EXIT THEN
+    >L TRY-COMPILE ?DUP 0= IF L> NIL EVAL EXIT THEN  LDROP
+    TOP-HERE @ TOP-POOL 2@ 2>R >R  HERE >R           ( xt )
+    NIL >L  0 SWAP EXECUTE                           ( v )
+    HERE R> = IF R> HERE!  2R> OVER POOL @ = IF POOL# ! DROP
+        ELSE 2DROP THEN ELSE R> 2R> 2DROP DROP THEN ;
+' EVAL-TOP 'TOP !
+: P-EVAL ( args -- v )   // (eval x): a define is compiled
+    ARG1 0 COPY-CODE  DUP PAIR? IF DUP CAR SPECIAL ['] F-DEFINE =
+        IF EVAL-TOP EXIT THEN THEN  NIL EVAL ;
+: P-COMPILE ( args -- u )   // (compile-code #f): only interpret
+    ARG1 #F <> COMPILE? !  UNSPEC ;
+: P-COMPILED? ( args -- x )  ARG1 COMPILED? TRUTH ;
+' P-EVAL 1 2 DEFPRIM eval      ' P-COMPILE 1 1 DEFPRIM compile-code
+' P-COMPILED? 1 1 DEFPRIM compiled?   ' P-GUARD 1 1 DEFPRIM %guard
+: COMPILER-INIT ( -- )
+    S" let" INTERN S-LET !  S" let*" INTERN S-LET* !
+    S" define" INTERN S-DEFINE !  S" lambda" INTERN S-LAMBDA !
+    S" if" INTERN S-IF !  S" cond" INTERN S-COND !
+    S" or" INTERN S-OR !  S" and" INTERN S-AND !
+    S" eq?" INTERN SYM-VALUE @ V-EQ !
+    S" cons" INTERN SYM-VALUE @ V-CONS !
+    S" append" INTERN SYM-VALUE @ V-APPEND !
+    S" car" INTERN SYM-VALUE @ V-CAR !
+    S" cdr" INTERN SYM-VALUE @ V-CDR !
+    S" %guard" INTERN SYM-VALUE @ V-GUARD ! ;
+@shadow
+EVAL-TOP ( x -- v ) what the REPL and (load) do with a form. One without
+         a special form or a macro in it, a call such as (f 1 2), is
+         interpreted: that is quicker than compiling it. Else it is
+         compiled and run, and its own code is given back when nothing
+         was compiled behind it: only procedures take room for good.
+         With less than 32 KB left in the dictionary: interpreted
+TRY-COMPILE  what the compiler refused (C-NO), or any error in a macro,
+         leaves nothing behind; the interpreter does the form
+eval     interprets (a form is mostly evaluated once), but a define
+(compile-code #f)  no more compiling, (compile-code #t) again;
+         (compiled? f) is f compiled code?
 @block title="Scheme: REPL" type=part
 : MAKE-PRIM ( e -- prim )   // a DEFPRIM entry's primitive object
     16 T-PRIM ALLOC >R  DUP CELL+ @ R@ PAYLOAD !
@@ -1388,19 +3428,18 @@ VARIABLE CONT?
     CONT? @ IF ." .. " ELSE ." scheme> " THEN
     LBUF 255 ACCEPT LLEN ! ;
 : REPL-ONE ( -- )   // read, eval, write
-    FALSE CONT? !  SKIP  TRUE CONT? !  READ NIL EVAL
+    FALSE CONT? !  SKIP  TRUE CONT? !  READ EVAL-TOP
     >L ?CR L> DUP UNSPEC = IF DROP ELSE WRITE CR THEN ;
 : .ERROR ( n -- )  ?CR
-    DUP SCHEME-ERROR = IF DROP ." error: " ERR-A @ ERR-N @ TYPE
+    DUP SCHEME-ERROR = IF DROP ." error: "
+        ERR-A @ 0= IF .RAISED CR EXIT THEN  ERR-A @ ERR-N @ TYPE
         ERR-OBJ @ UNSPEC <> IF ." : " ERR-OBJ @ WRITE THEN
         UNSPEC ERR-OBJ !  CR EXIT THEN
-    DUP -276 = IF DROP ." error: value stack full" CR EXIT THEN
-    DUP -277 = IF DROP ." error: value stack empty" CR EXIT THEN
-    DUP -5 = IF DROP ." error: too deep (the return stack)" CR EXIT
+    ERR-TEXT IF ." error: " TYPE CR EXIT
     THEN ." FORTH error " . CR ;
 : REPL ( -- )
     ['] REPL-REFILL 'LREFILL !  FLUSH-LINE  FALSE DONE? !
-    0 #CTX !  FALSE EOF? !
+    0 #CTX !  0 GUARDS !  FALSE EOF? !
     BEGIN  L-EMPTY  ['] REPL-ONE CATCH ?DUP IF .ERROR FLUSH-LINE THEN
     DONE? @ UNTIL ;
 LVAR KEEP     // the tests of the heap, from FORTH (ALSO SCHEMEV)
@@ -1418,14 +3457,17 @@ LVAR KEEP     // the tests of the heap, from FORTH (ALSO SCHEMEV)
     #GC @ SWAP - . ." GCs, all kept" CR  .HEAP ;
 : SCHEME-INIT ( -- )
     #LSTACK LISP-STACK
-    HEAP-INIT SYMBOLS-INIT EVAL-SYMBOLS INIT-PRIMS ;
+    HEAP-INIT SYMBOLS-INIT EVAL-SYMBOLS INIT-PRIMS MACRO-INIT
+    COMPILER-INIT
+    S" raise" INTERN SYM-VALUE @ V-RAISE ! ;
 SCHEME-INIT
 FORTH-WORDLIST SET-CURRENT      // SCHEME into FORTH
 : SCHEME ( -- )   // the Scheme REPL; (exit) goes back to FORTH
     CR ." flo32 Scheme, (exit) to leave" CR
     REPL  ." back in FORTH" CR ;
 : SCM-LOAD ( u -- )   // (load u) from FORTH (and FILE's RUN)
-    L-EMPTY  0 #CTX !  ['] SCM-BLOCKS CATCH ?DUP IF .ERROR DROP THEN ;
+    L-EMPTY  0 #CTX !  0 GUARDS !
+    ['] SCM-BLOCKS CATCH ?DUP IF .ERROR DROP THEN ;
 ONLY FORTH DEFINITIONS
 @shadow
 MAKE-PRIM ( e -- prim ) a primitive object of a DEFPRIM entry: its xt,
@@ -1438,7 +3480,8 @@ REPL-ONE ( -- ) reads a datum, EVALs it in the global environment and
          writes its value (nothing for an unspecified one)
 .ERROR   ( n -- ) a Scheme error: "error: " the message (and the value);
          the value stack full / empty (-276, -277), too deep (-5);
-         else the FORTH error's number
+         else the FORTH error's number (ERR-TEXT, block 5054). ERR-A 0:
+         a value raised (.RAISED)
 REPL     ( -- ) REPL-ONE under CATCH until (exit) sets DONE?: the value
          stack emptied (L-EMPTY) before each datum, the rest of the
          line dropped after an error
