@@ -7,16 +7,17 @@ keyboard and the mouse alike. All of it is FORTH: `lcars.fb`, source blocks from
 directories, `../../forth/source/file.fb`), which COLD loads from the card.
 
 ```
-(make card in ../../forth puts LCARS and LEDIT onto the card with everything else)
+(make card in ../../forth puts LCARS, LEDIT and TEDIT onto the card with everything else)
 
 make send PORT=COM4        build/lcars.blk then the terminal
-> 10000 RECEIVE            on the board: the blocks 10000 .. 10061
+> 10000 RECEIVE            on the board: the blocks 10000 .. 10071
 > 10000 LOAD               loads it and starts it (once loaded: only starts it)
 > LCARS                    starts it again
 ```
 
 The blocks 10000 .. 19999 are reserved for LCARS and the programs that belong to it:
-LCARS itself 10000 .. 10061, LEDIT 11000 .. 11011.
+LCARS itself 10000 .. 10071, LEDIT (source blocks) 11000 .. 11011, TEDIT (text files)
+12000 .. 12019.
 
 It uses the kernel's two GUI globals (`../../forth/memory.md`, the globals):
 `GUI-CODE` is 1 (`LCARS-CODE`) while LCARS runs and 0 again when it ends, and LCARS
@@ -55,7 +56,7 @@ The main menu starts the programs:
 | program | layout | what |
 |---|---|---|
 | **SYSTEM** | delta | the processor, the memory, the date and time, how long it runs, the temperature of the RTC board's DS3231 in degrees Celsius, the card (time, seconds up and temperature new each second); the helpers TASKS and MEMORY |
-| **BROWSE** | stacked | the files and directories, the entry selected below; new directory, rename, copy, delete, undelete |
+| **BROWSE** | stacked | the files and directories, the entry selected below; edit a text, new text, new directory, rename, copy, delete, undelete |
 | **FILES** | single | `DIR` |
 | **FORTH** | open | the console |
 | **LAYOUTS** | each | shows the 20 layouts with their panes' sizes, for who writes a program: NEXT, PREV, LIST (a pop-up menu), MENUS (a menu at the other elbows too, or none). It changes no other program |
@@ -77,8 +78,11 @@ first block is `LOAD`ed. An app that says `GUI-AGAIN` while it is loaded gets LC
 back when it ends (Rim Patrol does: `[DEFINED] GUI-AGAIN [IF] GUI-AGAIN [THEN]` is its
 first line); after the others FORTH's prompt comes. A **text** (TXT, UTF8, MD, DOC) shows its first lines in
 pane 1, and the wheel scrolls it there, 3 lines a click; over the list the wheel selects
-(3 entries a click when the list is longer than the pane); another file gives a status message. Its menu: OPEN, UP, ROOT, BACK. The second
-menu, F5 .. F9, changes things: NEW DIR (the key Insert too), RENAME, COPY, DELETE (the key
+(3 entries a click when the list is longer than the pane); another file gives a status message.
+**Opened again, or with EDIT, a text goes into the editor TEDIT** (below; it is loaded
+from block 12000 when it is not there yet), and after it BROWSE comes back with the file
+selected. Its menu: OPEN, EDIT, UP, ROOT, BACK. The second
+menu, F6 .. F11, changes things: NEW TEXT (a name, then the editor), NEW DIR (the key Insert too), RENAME, COPY, DELETE (the key
 Delete too; it asks first) and UNDELETE, which offers the name deleted last. A name is
 typed into a pop-up (`ASK$`): Enter takes it, ESC does not. The current directory changes with it (`DIR`, `CD` see it). Pane
 1 shows the selected entry: kind, format, first
@@ -315,7 +319,67 @@ Started from the FORTH prompt, LEDIT is the GUI's only screen (and the screen is
 text after it, as after LCARS); typed into LCARS's console, it opens over LCARS and ESC
 goes back to the console. Its words are in the vocabulary `LEDITOR`, `LEDIT` in FORTH.
 
+## TEDIT: the text file editor
+
+`tedit.fb`, blocks 12000 .. 12019: a text file of the card's file system
+(`../../forth/README.md`), whole in memory, in the frame of LEDIT.
+
+```
+make send-tedit PORT=COM4       build/tedit.blk, then the terminal
+> 12000 RECEIVE                 on the board: the blocks 12000 .. 12019
+> 12000 LOAD                    loads it (LCARS too, not started, when it is not loaded)
+> TEDIT notes.txt               edits a file; a new one when it is not there
+```
+
+From a program: `S" notes.txt" EDIT-FILE`. In LCARS: BROWSE, or `TEDIT name` in the
+console.
+
+| key | |
+|---|---|
+| F1 | undo, again: the change before that (typing in one go is one change) |
+| F2 | save |
+| F3 | read the file again (with changes it asks first) |
+| F4 F5 | find (small and capital letters alike), find the next; at the end it goes on from the start |
+| F6 | the mark, on and off: what is between it and the cursor is marked |
+| F7 F8 F9 | copy, cut, paste: the marked text, or the whole line when nothing is marked. The copy stays for the next file |
+| F10 | go to a line |
+| F11 | save under another name, which is the file from then on |
+| F12, ESC, an elbow | exit; with changes not saved a confirmation first |
+| Delete, Backspace | a character, or the marked text |
+| Enter | a new line; it starts below the text of the line before |
+| Insert | insert / overwrite |
+| arrows, Home, End, Page Up, Page Down | |
+| the mouse | a click puts the cursor there (with the mark on it marks up to there); the wheel scrolls 3 lines |
+
+The top bar shows the path, red while there are changes not saved. The bottom bar: the
+mode, the line and how many there are, the column, the characters, the ends of lines,
+CHANGED. A long line is not wrapped: the text moves to the left with the cursor. A tab goes to
+the next multiple of 8.
+
+**The file keeps its form.** In memory a character is one byte of Latin-1 and a line ends
+with LF; SAVE writes what the file had:
+
+| shown | the file |
+|---|---|
+| LATIN | a byte a character: not UTF-8, or a TXT or DOC with only ASCII so far |
+| UTF-8 | UTF-8 whose characters are all in Latin-1 (the umlauts); a MD, UTF8, HTML, ... with only ASCII so far |
+| RAW | UTF-8 with other characters (as the euro sign): these are shown as their bytes and stay as they are; only ASCII can be typed |
+| LF, CRLF | the ends of the lines; a file with both keeps each CR (shown as a dot) |
+
+SAVE writes a new file of the size needed in one row of blocks, and the old one stays
+until the new one is complete, so an error or a power cut on the way leaves the old text.
+A file with a byte 0 in it is refused (NOT A TEXT). The size is limited by the FORTH heap; 205 KB
+open in 0.6 seconds.
+
+The undo log is 64 KB: when it is full the oldest changes are forgotten, and a piece of more
+than 32 KB taken out cannot be put back with F1 (after CUT: with PASTE).
+
+LEDIT and TEDIT share their frame, the bars' text and fields and the pop-up for a number:
+the words `L-EDIT EF-KEYS BAR-AT PART SEP FIELD FIELD#W LINE| NEW? ASK#` of LCARS (`10000 DOC`).
+
 ## Not yet
+
+- TEDIT: long lines wrapped, marking with the mouse, replace
 
 - SYSTEM, FILES and FORTH's output with whole words in the narrow panes (only `P-WORDS`
   wraps at the words' ends)

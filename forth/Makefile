@@ -44,7 +44,7 @@
 #                   then over the serial port the kernel, S" flo32" NEW-VOLUME,
 #                   INSTALL (the kernel onto the card, never into the flash), the
 #                   fonts, the system blocks, every app of source/ and the GUI
-#                   (../gui/lcars: LCARS 10000, LEDIT 11000) at its block
+#                   (../gui/lcars: LCARS 10000, LEDIT 11000, TEDIT 12000) at its block
 #                   (CARD below), with the two slideshows' fonts and pictures
 #                   (SLIDES=0: not; they need Pillow and the pictures the web); then
 #                   it starts the board again and checks that it boots from the card.
@@ -212,7 +212,7 @@ CARD     = $(COMP)/build/fonts.bin:256 source/file.fb:512 \
            source/chess.fb:1300 source/firefly.fb:1400 source/lander.fb:1500 \
            source/brickfall.fb:1600 source/defense.fb:1700 source/swarm.fb:1800 \
            source/pwm.fb:1900 source/patrol.fb:2000 source/scheme.fb:5000 source/hello.scm:6000 \
-           ../gui/lcars/lcars.fb:10000 ../gui/lcars/ledit.fb:11000 \
+           ../gui/lcars/lcars.fb:10000 ../gui/lcars/ledit.fb:11000 ../gui/lcars/tedit.fb:12000 \
            source/entris.fb:20000 source/grenchen.fb:21000
 SLIDES_DATA = $(BUILD)/entris.fnt:20100 $(BUILD)/grenchen.fnt:21100 \
               $(BUILD)/grenchen.pic:21200

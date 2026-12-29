@@ -1024,6 +1024,8 @@ VARIABLE LT-K  VARIABLE LT-XT
     LOOP  LT-I @ LT-K @ ;
 : ERR$ ( code -- a n )   // an error's text
     DUP -13 = IF DROP S" UNDEFINED WORD" EXIT THEN
+    DUP -12 = IF DROP S" NOT A TEXT" EXIT THEN
+    DUP -61 = OVER -59 = OR IF DROP S" NO MEMORY" EXIT THEN
     DUP -4 = IF DROP S" STACK UNDERFLOW" EXIT THEN
     DUP -10 = IF DROP S" DIVISION BY ZERO" EXIT THEN
     DUP -14 = IF DROP S" COMPILE ONLY" EXIT THEN
@@ -1202,6 +1204,113 @@ PM-ROW   ( i -- ) row i: the chosen one LAVENDER with black text, the
 PM-MOVE  ( d -- ) the choice up (-1) or down (1), round
 PM-KEY   ( x -- r ) what an event does: the item, -1 none, -2 not
          decided yet
+
+@block title="LCARS: an editor's frame" type=part
+// what LEDIT and TEDIT share: one pane of 72 x 56 at the right, a bar
+// above it and one below it, the keys F1 .. in the bar on the left
+44 CONSTANT EF-W                // the left bar: 5 characters
+: L-EDIT ( -- )
+    EF-W V-W !
+    8 2 0 ORANGE ELBOW+   8 454 2 ORANGE ELBOW+   8 26 428 ORANGE VBAR
+    8 2 72 56 0 PANE!  1 #PANES ! ;
+// text in a bar, in segments: SX the next one's x
+VARIABLE SX  VARIABLE SY  VARIABLE SC
+: BAR-AT ( y c -- )   // a bar from x 64 to the round end at 632
+    SC !  DUP SY !  64 SWAP 568 SC @ RBAR  70 SX ! ;
+: PART ( a n -- )   // text at SX, black on the bar
+    DUP >R  SX @ SY @ 2 + SC @ BAR-TEXT  R> 8 * SX +! ;
+: PART#R ( u w -- )   // a number on the right of w characters
+    >R 0 <# #S #> R> OVER - 0 MAX 8 * SX +!  PART ;
+: SEP ( -- )   // a black line 4 after the text
+    SX @ 4 + SY @ 2 H-H SEG  10 SX +! ;
+// the keys in the left bar
+: EF-RIGHT ( a n y -- )   // black text on the right of a button
+    >R EF-W 4 - 8 / MIN  8 EF-W + 2 - OVER 8 * - R> LAVENDER BAR-TEXT ;
+: EF-FKEY ( i -- a n )   // F1 .. F12
+    1+  0 <# #S [CHAR] F HOLD #> ;
+: EF-KEYS ( labels n -- )   // counted strings of 16 bytes
+    8 32 EF-W 2 SEG
+    0 DO                                                 ( labels )
+        I 24 * 34 +                                      ( labels y )
+        8 OVER EF-W 22 LAVENDER RECT   8 OVER 22 + EF-W 2 SEG
+        I EF-FKEY 2 PICK 2 + EF-RIGHT
+        OVER I 16 * + COUNT 2 PICK 12 + EF-RIGHT
+        8 SWAP EF-W 22 100 I + HOT+
+    LOOP DROP ;
+// the bar below: fields, each in a place of its own
+: NEW? ( x a -- x f )   // x is not what variable a holds: a takes it
+    2DUP @ = IF DROP 0 EXIT THEN OVER SWAP ! -1 ;
+: FIELD ( a n x -- )  468 ORANGE BAR-TEXT ;   // text in it at x
+: LINE| ( x -- )  466 2 H-H SEG ;              // a black line at x
+: FIELD#W ( u x w -- )   // u in w columns (7 at most), on the right
+    2DUP S"        " DROP -ROT SWAP FIELD
+    ROT 0 <# #S #>  ROT OVER - 8 *  >R ROT R> + FIELD ;
+: FIELD# ( u x -- )  2 FIELD#W ;
+@shadow
+The frame of the editors LEDIT (11000) and TEDIT (12000).
+L-EDIT   the layout: elbows top left and bottom left (8 2, 8 454), a
+         bar of 44 between them; the pane as far right as it goes:
+         column 8, row 2, 72 x 56 cells (x 64 .. 639). The two
+         horizontal bars (y 2 and 466) are drawn by the editor
+
+The bars hold text in segments, black on the bar's colour, a black
+line after each: SX is where the next one starts, SY the bar's y, SC
+its colour.
+BAR-AT   ( y c -- ) a bar at y, colour c, from x 64 to its round end
+PART     ( a n -- ) text at SX
+PART#R   ( u w -- ) a number on the right of w characters
+SEP      ( -- ) the black line, 4 pixels after the text
+
+EF-KEYS  ( labels n -- ) the keys' menu in the left bar, LAVENDER (the
+         frame is ORANGE): from y 34 a button of 22 for each key, 24
+         apart, its key (EF-FKEY) on the first line, what it does on
+         the second (labels: counted strings of 16 bytes, cut to 5
+         characters); each hot (codes 100 ..)
+EF-RIGHT ( a n y -- ) a button's line at y: black on LAVENDER, on the
+         right (2 pixels from the bar's edge)
+
+NEW?     ( x a -- x f ) x differs from what variable a holds (a takes
+         it): the field shows something else now
+FIELD    ( a n x -- ) text in the bar below at x (black on ORANGE:
+         spaces wipe what was there)
+LINE|    ( x -- ) a black line in it at x
+FIELD#W  ( u x w -- ) a number in w columns (7 at most) there, on
+         the right; FIELD# ( u x -- ) in 2
+
+@block title="LCARS: a number asked for" type=part
+// ASK#: a number in a pop-up
+VARIABLE AK-N  VARIABLE AK-X  VARIABLE AK-Y  VARIABLE AK-W
+VARIABLE AK-FRESH
+: AK-FIELD ( -- )   // the number typed so far
+    MINT Q-COL !  AK-X @ 16 + AK-Y @ 32 + 112 16 8 RBOX
+    AK-N @ 0 <# #S #>  AK-X @ 24 + AK-Y @ 36 + MINT BAR-TEXT ;
+: AK-KEY ( x -- r )   // 0 taken, -1 given up, -2 not yet
+    DUP 27 = IF DROP -1 EXIT THEN
+    DUP ENTER? IF DROP 0 EXIT THEN
+    DUP 8 = OVER 127 = OR IF
+        DROP AK-N @ 10 / AK-N !  FALSE AK-FRESH !  -2 EXIT
+    THEN
+    DUP [CHAR] 0 [CHAR] 9 1+ WITHIN IF
+        AK-FRESH @ IF 0 AK-N ! THEN  FALSE AK-FRESH !
+        AK-N @ 100000000 < IF [CHAR] 0 - AK-N @ 10 * + AK-N !
+        ELSE DROP THEN  -2 EXIT
+    THEN DROP -2 ;
+: ASK# ( a n u0 -- u true | false )
+    MSG-OFF  AK-N !  TRUE AK-FRESH !  40 MIN
+    DUP 8 * 32 + 160 MAX UP8 AK-W !
+    640 AK-W @ - 2/ DN8 AK-X !  480 72 - 2/ DN8 AK-Y !
+    AK-X @ AK-Y @ AK-W @ 72 UNDER-SAVE
+    AK-X @ AK-Y @ AK-W @ 72 LAVENDER RING
+    AK-X @ 16 + AK-Y @ 12 + PEACH GAP-TEXT
+    BEGIN AK-FIELD EVENT AK-KEY DUP -2 = WHILE DROP REPEAT
+    UNDER-RESTORE  0< IF FALSE ELSE AK-N @ TRUE THEN ;
+@shadow
+ASK#     ( a n u0 -- u true | false ) a pop-up with the question a n
+         and a number, u0 to start with: a digit first replaces it,
+         Backspace takes the last digit away, Enter takes it, ESC
+         gives up
+AK-FIELD ( -- ) the number in its field (MINT)
+AK-KEY   ( x -- r ) what a key does: 0 Enter, -1 ESC, -2 go on
 
 @block title="LCARS: screens, keys" type=part
 // a screen: drawn, its events until it is left
@@ -1695,21 +1804,57 @@ BR-VIEW  ( e -- ) a text file in pane 1 (until another entry is
          pane is full, there may be more
 
 @block title="LCARS: browse 3" type=part
-: BR-OPEN ( -- )   // the selected entry: .. up, a directory in, an
-    BR# @ 0= IF EXIT THEN                     // app loaded (after
-    BR-SEL @ BR-E ?DUP 0= IF BR-PARENT EXIT THEN    // the GUI)
-    DUP E-DIR? IF DROP BR-SEL @ BR-U @ CWD ! BR-NEW EXIT THEN
-    DUP E-KIND C@ 2 = IF E-FIRST @ G-RUN ! TRUE G-QUIT ! EXIT THEN
-    DUP E-KIND C@ 16 = OVER E-FORMAT C@ 5 < AND IF
-        0 BV-TOP ! BR-VIEW EXIT THEN
-    DROP S" NOT AN APP, NOT A TEXT" MESSAGE ;
-// the files changed: new directory, name, copy, away, back
 CREATE BQ$  80 ALLOT   CREATE BD$ 64 ALLOT  0 BD$ C!
 : BR-CUR ( -- row|0 )   // the selected entry (none, ..: 0)
     BR# @ IF BR-SEL @ BR-U @ 0 MAX ELSE 0 THEN ;
 : BR-DONE ( row ior -- )   // the list anew, that row selected; an
     >R BR-SCAN BR-FIND BR-SHOW BR-SEL!          // error's text
     R> ?DUP IF ERR$ MESSAGE THEN ;
+12000 CONSTANT TEDIT-BLK         // TEDIT, the text editor
+: EDIT-XT ( -- xt )   // EDIT-FILE; TEDIT loaded when it is not there
+    S" EDIT-FILE" FORTH-WORDLIST SEARCH-WORDLIST IF EXIT THEN
+    TEDIT-BLK LOAD
+    S" EDIT-FILE" FORTH-WORDLIST SEARCH-WORDLIST 0= IF -13 THROW THEN ;
+CREATE BE$ 64 ALLOT              // the file edited (counted)
+: (BR-EDIT) ( -- )  BE$ COUNT EDIT-XT EXECUTE ;
+: BR-TEDIT ( a n -- )   // edit it, then the list with it selected
+    63 MIN DUP BE$ C!  BE$ 1+ SWAP MOVE  ['] (BR-EDIT) CATCH
+    BE$ COUNT HERE-DIR FIND-NAME SWAP BR-DONE ;
+: TEXT? ( e -- f )   // a text TEDIT can edit
+    DUP E-KIND C@ 16 = SWAP E-FORMAT C@ DUP 5 < SWAP 6 > OR AND ;
+: BR-EDIT ( -- )   // EDIT: the selected text
+    BR# @ IF BR-SEL @ BR-E ELSE 0 THEN
+    ?DUP IF DUP TEXT? IF E-NAME BR-TEDIT EXIT THEN DROP THEN
+    S" NOT A TEXT" MESSAGE ;
+: BR-NEWTEXT ( -- )
+    S" NEW TEXT, ITS NAME:" S" .TXT" ASK$
+    IF BR-TEDIT ELSE 2DROP THEN ;
+: BR-OPEN ( -- )   // the selected entry: .. up, a directory in, an
+    BR# @ 0= IF EXIT THEN                     // app loaded (after
+    BR-SEL @ BR-E ?DUP 0= IF BR-PARENT EXIT THEN    // the GUI)
+    DUP E-DIR? IF DROP BR-SEL @ BR-U @ CWD ! BR-NEW EXIT THEN
+    DUP E-KIND C@ 2 = IF E-FIRST @ G-RUN ! TRUE G-QUIT ! EXIT THEN
+    DUP TEXT? IF           // a text: shown, again: edited
+        BV-ON @ IF DROP BR-EDIT ELSE 0 BV-TOP ! BR-VIEW THEN EXIT
+    THEN
+    DROP S" NOT AN APP, NOT A TEXT" MESSAGE ;
+@shadow
+BR-OPEN  ( -- ) the selected entry: .. goes up, a directory in (CWD
+         changes: the console and DIR see it), an app (kind 2) is
+         loaded: the GUI ends (G-QUIT), then GUI-RUN LOADs its first
+         block (G-RUN); a text file (TXT, UTF8, MD, DOC): BR-VIEW;
+         another file: a status message
+         (the same text opened again: BR-EDIT)
+TEXT?    ( e -- f ) a text by its kind, no DOCX or PDF
+BR-EDIT  ( -- ) TEDIT for it: EDIT-XT finds EDIT-FILE, or LOADs TEDIT
+         from its block first
+BR-NEWTEXT ( -- ) asks a name; TEDIT makes the file when it is saved
+BR-CUR   ( -- row|0 ) the entry selected
+BR-DONE  ( row ior -- ) after a change: the list anew, that entry
+         selected (0: the first), the error's text when there is one
+
+@block title="LCARS: browse, files" type=part
+// the files changed: new directory, name, copy, away, back
 : BR-NAMED ( -- row )   // the entry named as in the field IN$
     IN$ IN# @ HERE-DIR FIND-NAME ;
 : BR-DO2 ( a1 n1 a2 n2 xt -- )
@@ -1738,14 +1883,6 @@ CREATE BQ$  80 ALLOT   CREATE BD$ 64 ALLOT  0 BD$ C!
     S" UNDELETE THE FILE NAMED:" BD$ COUNT ASK$
     IF ['] (UNDELETE) BR-DO1 ELSE 2DROP THEN ;
 @shadow
-BR-OPEN  ( -- ) the selected entry: .. goes up, a directory in (CWD
-         changes: the console and DIR see it), an app (kind 2) is
-         loaded: the GUI ends (G-QUIT), then GUI-RUN LOADs its first
-         block (G-RUN); a text file (TXT, UTF8, MD, DOC): BR-VIEW;
-         another file: a status message
-BR-CUR   ( -- row|0 ) the entry selected
-BR-DONE  ( row ior -- ) after a change: the list anew, that entry
-         selected (0: the first), the error's text when there is one
 BR-DO1, BR-DO2: a word of FILE with one or two names run, then BR-DONE
 BR-MKDIR BR-RENAME BR-COPY BR-DELETE BR-UNDEL ( -- ) the items of the
          menu M-CHANGE. DELETE asks first (CONFIRM?); UNDELETE offers
@@ -1786,10 +1923,12 @@ BR-MKDIR BR-RENAME BR-COPY BR-DELETE BR-UNDEL ( -- ) the items of the
 : BR-INIT ( -- )   // the browser's init: the list hot (code 250)
     0 PANE  P-PX0 16 + P-PW BR-ROWS 8 * 250 HOT+  BR-NEW ;
 MENU M-BROWSE
-' BR-OPEN ITEM" OPEN"  ' BR-PARENT ITEM" UP"  ' BR-ROOT ITEM" ROOT"
+' BR-OPEN ITEM" OPEN"  ' BR-EDIT ITEM" EDIT"
+' BR-PARENT ITEM" UP"  ' BR-ROOT ITEM" ROOT"
 ' BACK ITEM" BACK"
 END-MENU
 MENU M-CHANGE
+' BR-NEWTEXT ITEM" NEW TEXT"
 ' BR-MKDIR ITEM" NEW DIR"  ' BR-RENAME ITEM" RENAME"
 ' BR-COPY ITEM" COPY"  ' BR-DELETE ITEM" DELETE"
 ' BR-UNDEL ITEM" UNDELETE"
@@ -1810,8 +1949,8 @@ BR-WHEEL ( d -- ) the wheel: with the pointer over a text in pane 1 the
          text 3 rows up or down, else the next entry (3 on in a
          list longer than the pane)
 BR-INIT  ( -- ) the list in pane 0, hot (code 250)
-M-BROWSE the browser's menu: OPEN, UP, ROOT, BACK; M-CHANGE the second:
-         NEW DIR, RENAME, COPY, DELETE, UNDELETE
+M-BROWSE the browser's menu: OPEN, EDIT, UP, ROOT, BACK; M-CHANGE the
+         second: NEW TEXT, NEW DIR, RENAME, COPY, DELETE, UNDELETE
 S-BROWSE the browser's screen; DO-BROWSE runs it when FILE finds the
          card's volume (else a status message)
 
