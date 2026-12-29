@@ -494,8 +494,8 @@ word `SRC_MAGIC` = `$900DF00D`, then the text: 56 lines of 72 characters (`SRC_R
 | 48 .. 51 | `SRC_CRC`: the CRC-32 of the text (bytes 64 .. 4095), written with it |
 | 52 .. 55 | `SRC_TIME`: last modified, the seconds since 2020-01-01 (written with it) |
 | 56 | `SRC_KIND` (`SRC_TYPE`): 0 an ordinary block, 1 a part of a larger program, 2 an application, 3 a directory, 4 documentation; 16 .. the kinds of data files (below) |
-| 57 | `SRC_FORMAT`: the format within the kind (0 for source blocks) |
-| 58 | `SRC_FLAGS`: bit 0 read-only, bit 1 hidden, bit 2 system (not used yet) |
+| 57 | `SRC_FORMAT`: the format within the kind (source blocks: 0 FORTH, 1 Scheme) |
+| 58 | `SRC_FLAGS`: bit 0 read-only, bit 1 hidden, bit 2 system (these three not used yet), bit 3 written by Scheme's `(save u)`, which may write over it (`lisp.md`) |
 | 59 .. 63 | 0, not defined yet |
 
 A source block read with a CRC that does not match (version not 0) is **damaged**:

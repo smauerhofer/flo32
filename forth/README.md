@@ -366,7 +366,9 @@ byte 1 shows bold. `FONT-ADDR` ( f -- a ) is where font f is ($FFFF8000 + 2048 f
 | 48 .. 51 | the CRC-32 of the text, written with it, checked when it is read |
 | 52 .. 55 | last modified: when it was last written, the seconds since 2020-01-01 (the clock, `DAYS` × 86400 + `CLOCK`; put there with the version) |
 | 56 | the type: 0 an ordinary block, 1 a part of a larger program, 2 a whole application (`BLOCK-TYPE`) |
-| 57 .. 63 | not defined yet (0) |
+| 57 | the format, the language of the text: 0 FORTH, 1 Scheme (`BLOCK-FORMAT`) |
+| 58 | flags: bit 3, Scheme's `(save u)` wrote the block and may write over it (`lisp.md`); bits 0 .. 2 are planned (`memory.md`) |
+| 59 .. 63 | not defined yet (0) |
 | 64 .. 4095 | the text: 56 lines of 72 characters |
 
 56 lines of 72 fit the screen (80 x 60): `LIST` shows the whole block at once, each

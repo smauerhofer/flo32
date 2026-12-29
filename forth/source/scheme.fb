@@ -4222,9 +4222,10 @@ never ends before a blank. A newline in a string becomes \n: the
 blanks before it would be lost at a line's end.
 @block title="Scheme: save" type=part
 LVAR V-LOADED   // the saved blocks this session has loaded or saved
-: SAVED? ( u -- f )   // a block that save wrote
-    BLOCK DUP SOURCE-BLOCK? IF 4 + 25 S" Scheme: saved definitions"
-        S= ELSE DROP FALSE THEN ;
+: SAVED? ( u -- f )   // a block that save wrote: byte 58, bit 3; the
+    BLOCK DUP SOURCE-BLOCK? 0= IF DROP FALSE EXIT THEN   // first ones
+    DUP 58 + C@ 8 AND IF DROP TRUE EXIT THEN  // have only their title
+    DUP 29 + C@ 0= SWAP 4 + 25 S" Scheme: saved definitions" S= AND ;
 : LOADED ( u -- )  TAG DUP V-LOADED @ MEMQ? IF DROP ELSE
     V-LOADED @ CONS V-LOADED ! THEN ;
 : LOADER ( -- )   // SCM-BLOCKS: a saved block's definitions are kept
@@ -4254,19 +4255,36 @@ VARIABLE S-POS   VARIABLE OLD-NEXT   // in the text; the old chain
     BEGIN S-POS @ L@ 2 FLD@ UNTAG < IF OVER C@ 10 <> ELSE FALSE THEN
     WHILE OVER C@ OVER C!  1+ SWAP 1+ SWAP  1 S-POS +! REPEAT
     2DROP  1 S-POS +! ;
+CREATE S-TITLE 32 ALLOT
+: TITLE! ( u -- )   // S-TITLE: the save's there now, else the usual one
+    DUP SAVED? IF BLOCK 4 + S-TITLE 32 MOVE EXIT THEN  DROP
+    S-TITLE 32 0 FILL
+    S" Scheme: saved definitions" S-TITLE SWAP MOVE ;
 : SAVE-BLOCK ( u next type -- )
     2>R  DUP SAVED? IF DUP BLOCK DUP 36 + @ OLD-NEXT !  44 + @
     ELSE 0 OLD-NEXT ! 0 THEN                             ( u version )
     SCR @ >R OVER NEW-SOURCE R> SCR !  SWAP BLOCK        ( v a )
-    TUCK 44 + !  S" Scheme: saved definitions" 2 PICK 4 + SWAP MOVE
+    TUCK 44 + !  S-TITLE OVER 4 + 32 MOVE  8 OVER 58 + C!
     2R> 2 PICK 56 + C!  OVER 36 + !  FMT-SCHEME OVER 57 + C!
     56 0 DO DUP 64 + I 72 * + SAVE-LINE LOOP DROP UPDATE ;
 : WRITE-BLOCKS ( u n -- )
-    DUP 0 DO  OVER I 2* +  OVER 1- I = IF 0 ELSE DUP 2 + THEN
+    OVER TITLE!  DUP 0 DO OVER I 2* + OVER 1- I = IF 0 ELSE DUP 2 + THEN
         I IF 1 ELSE 2 THEN SAVE-BLOCK  LOOP 2DROP
     BEGIN OLD-NEXT @ DUP IF DUP SAVED? AND THEN ?DUP WHILE  // the old
         BLOCK DUP 36 + @ OLD-NEXT !  4096 0 FILL UPDATE     // save was
     REPEAT SAVE-BUFFERS ;                                   // longer
+@shadow
+(save u): the kept definitions as Scheme text into the blocks u, u + 2,
+.. (even ones: the odd ones are for shadow blocks), (load u) reads them
+back. Bit 3 of byte 58 says that save wrote a block (the title is free,
+and a save there again keeps the first block's). save writes only into
+an empty block or one of its own, and into one of its own only when
+this session loaded or saved it (V-LOADED): so what is in it is among
+the definitions, and nothing is lost.
+SAVE-BLOCK OLD-NEXT: where the block went on before; what a longer old
+         save leaves behind is made empty (WRITE-BLOCKS). Ctrl-C waits
+         until all is written
+@block title="Scheme: save, inline" type=part
 : SAVE-TEXT ( u -- )   // L: the port
     0 S-POS !  WLINES @ 55 + 56 /  2DUP CHECK-BLOCKS     ( u n )
     BREAK-OFF  2DUP ['] WRITE-BLOCKS CATCH  BREAK-ON  THROW
@@ -4276,17 +4294,6 @@ VARIABLE S-POS   VARIABLE OLD-NEXT   // in the text; the old chain
     CDR L> SWAP >L >L  0 WN ! 0 WS ! 0 WE ! 0 BP !       // L: port text
     L2@ LEN@ 0 ?DO L2@ PAYLOAD I + C@ WC LOOP
     10 WC 10 WC  L> LDROP >L ;   // and an empty line
-@shadow
-(save u): the kept definitions as Scheme text into the blocks u, u + 2,
-.. (even ones: the odd ones are for shadow blocks), (load u) reads them
-back. The title says that save wrote a block. It is written only into
-an empty block or one of its own, and into one of its own only when
-this session loaded or saved it (V-LOADED): so what is in it is among
-the definitions, and nothing is lost.
-SAVE-BLOCK OLD-NEXT: where the block went on before; what a longer old
-         save leaves behind is made empty (WRITE-BLOCKS). Ctrl-C waits
-         until all is written
-@block title="Scheme: save, inline" type=part
 : P-SAVE ( args -- u )   // (save u [name ..])
     DUP CDR >L  CAR NUM UNTAG  DUP 1 AND OVER 1 < OR IF
         S" save: not an even block number" NUM-ERR THEN

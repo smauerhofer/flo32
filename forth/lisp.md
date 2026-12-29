@@ -910,8 +910,14 @@ all is written.
 the card already. The order is the one of the first definitions: with a name that is
 used at once, `(define b (+ a 1))`, a was defined before.
 
-The blocks are ordinary Scheme source blocks, titled `Scheme: saved definitions`: `LIST`
-and `EDIT` work, and `u SCM-LOAD` from FORTH. A line has 72 characters: a longer one is
+The blocks are Scheme source blocks like any other, the first of type 2 (application),
+the others 1 (part): `LIST`, `EDIT` and `APPS` work, and `u SCM-LOAD` from FORTH. What
+marks them as written by `save` is bit 3 of the header's byte 58. The title is
+`Scheme: saved definitions`; give the first block another one in the editor, and the
+next `save` there keeps it, for all its blocks. (The first saves had no flag: they are
+known by that title, and get the flag when saved again.)
+
+A line has 72 characters: a longer one is
 cut at a blank or before a `(`, a string with a `\` at the line's end, a comment goes on
 with a new `;`. (To the reader a `\` at the end of a line in a string joins the next
 line, without the blanks at its start.) A single name of more than 72 characters is
@@ -1039,8 +1045,8 @@ refuses an older one (`Scheme needs CODE: newer kernel`).
 | 5132 ports, primitives | `P-OPEN-IN ... P-CLOSE` and the table; `(PRINT5) PORT-INIT` |
 | 5134 definitions | `CAPTURE-LINE CAP-ON DEF-KEY ADD-DEF TRIMMED COMMENT TOP-DATUM`, `P-DEFS P-DEF P-FORGET` |
 | 5136 save, the lines | `WC LINE-END BREAK-LINE MARK NEXT-STATE` |
-| 5138 save | `SAVED? LOADER EMPTY? CHECK-BLOCKS SAVE-BLOCK WRITE-BLOCKS SAVE-TEXT WRITE-DEF` |
-| 5140 save, inline | `P-SAVE`; `PRIMS! P-INLINE P-NREV P-PROPER` (`%inline! %reverse! %list`) |
+| 5138 save | `SAVED? LOADER EMPTY? CHECK-BLOCKS TITLE! SAVE-BLOCK WRITE-BLOCKS` |
+| 5140 save, inline | `SAVE-TEXT WRITE-DEF P-SAVE`; `PRIMS! P-INLINE P-NREV P-PROPER` (`%inline! %reverse! %list`) |
 | 5142 REPL | `REPL REPL-ONE .ERROR`; the tests `IOTA LSUM .HEAP GC-TEST`; `SCHEME-INIT`; `SCHEME` and `SCM-LOAD` (in FORTH) |
 | 5144 - 5146 inline rules | Scheme text: the loops of [the library](#the-compiler), read by `SCHEME-INIT` |
 
