@@ -4,7 +4,7 @@ The flo32 is made for FORTH, C and LISP. For LISP the processor has tagged value
 list opcodes, an allocation pointer with a heap limit that traps to the garbage
 collector, and a stack of its own for the values the collector must find. On top of
 that runs a **Scheme**, written in FORTH as an app on the SD card (`source/scheme.fb`,
-blocks 5000 .. 5135).
+blocks 5000 .. 5147).
 
 This file is the whole picture: what the hardware gives (in short; the details are in
 `../cpu/isa.md`, LISP), how to use the Scheme, and how it is built.
@@ -20,6 +20,7 @@ This file is the whole picture: what the hardware gives (in short; the details a
 - [The reader and the printer](#the-reader-and-the-printer)
 - [Eval](#eval)
 - [The compiler](#the-compiler)
+- [Saving your work](#saving-your-work)
 - [Scheme source blocks](#scheme-source-blocks)
 - [The words (SCHEMEV)](#the-words-schemev)
 - [Errors](#errors)
@@ -37,7 +38,7 @@ The Scheme needs the bitstream with the Lisp stack (LSP, LPUSH, LPOP: `../comput
     on the board:   5000 RECEIVE      (once: the blocks stay on the card)
                     5000 LOAD
 
-`5000 LOAD` loads the words once (blocks 5002 .. 5134; a second LOAD only starts it),
+`5000 LOAD` loads the words once (blocks 5002 .. 5146; a second LOAD only starts it),
 sets up the heap and starts the REPL, `SCHEME` (a word in FORTH: later just `SCHEME`):
 
     flo32 Scheme, (exit) to leave
@@ -58,7 +59,8 @@ sets up the heap and starts the REPL, `SCHEME` (a word in FORTH: later just `SCH
     back in FORTH
 
 `scheme> ` asks for a datum, `.. ` for the rest of one that goes on over more lines.
-What was read stays in the heap from one `SCHEME` to the next. To load a changed
+What was read stays in the heap from one `SCHEME` to the next; `(save 6100)` keeps it on
+the card: [saving your work](#saving-your-work). To load a changed
 Scheme: a reset first (the old words would stay, and the app block loads only once).
 
 ## The Scheme so far
@@ -124,7 +126,8 @@ the same name is not called.
 | the hardware | graphics, sprites, sound, mouse, time, `random`: [below](#the-hardware-from-scheme) |
 | FORTH | `forth` (`(forth "WORD" x ...)`: [below](#forth-words-from-scheme)) |
 | loading | `load` (`(load u)`: the Scheme text of block u and its chain), `defined?` (`(defined? 'x)`: x has a global value) |
-| errors | `error raise error-object? error-object-message error-object-irritants dynamic-wind`: [catching errors](#catching-errors) |
+| saving | `save definitions definition forget-definition`: [saving your work](#saving-your-work) |
+| errors | `error raise raise-continuable with-exception-handler error-object? error-object-message error-object-irritants dynamic-wind`: [catching errors](#catching-errors) |
 | the rest | `eval`, `interaction-environment`, `gensym`, `macroexpand`, `exit`, `gc` (collects; the bytes free), `compile-code compiled?`: [the compiler](#the-compiler) |
 | tasks | `spawn join kill yield tasks current-task task? task-done? lock-screen unlock-screen`: [tasks](#tasks-from-scheme) |
 
@@ -222,8 +225,14 @@ that defines it (`DEFPRIM`).
 | `values` `call-with-values` | x ... / f f2 | [several values](#several-values) | 5118 |
 | `call/cc` | f | `(f k)`: [call/cc](#callcc) | 5120 |
 | `load` | k | reads and evaluates the Scheme blocks from block k (its chain) | 5040 |
+| `save` | k ['name ...] | writes the kept definitions into Scheme blocks from block k on: [saving your work](#saving-your-work) | 5140 |
+| `definitions` | - | the names of the kept definitions, in order | 5134 |
+| `definition` | 'name | its text, a string | 5134 |
+| `forget-definition` | 'name | not kept any more | 5134 |
 | `defined?` | sym | #t when the symbol has a global value | 5040 |
 | `error` | x x2 ... | raises an error object: x the message, the others its irritants | 5056 |
+| `raise-continuable` | x | as `raise`; the handler's value is its value | 5056 |
+| `with-exception-handler` | f thunk | thunk's value; what is raised in it goes to `(f x)`: [catching errors](#catching-errors) | 5056 |
 | `gc` | | collects; the bytes free | 5026 |
 | `exit` | | the REPL ends after this datum: back to FORTH; in a [task](#tasks-from-scheme): ends it | 5116 |
 
@@ -749,11 +758,11 @@ There is nothing to switch on. Measured on the board, in milliseconds:
 | `(tak 12 8 4)` | 261 | 5 |
 | 20 times the naive reverse of 30 items | 118 | 32 |
 | a vector of 5000 squares filled | 1117 | 34 |
-| 100 times `(map (lambda (x) (* x x)) l)`, 30 items | 196 | 33 |
-| `(fold + 0 l)`, 20,000 items | 205 | 207 |
+| 100 times `(map (lambda (x) (* x x)) l)`, 30 items | 196 | 17 |
+| `(fold + 0 l)`, 20,000 items | 205 | 41 |
 
 A million rounds of the `while` take 954 ms (40 ticks a round), `(fib 24)` 309 ms.
-Where the time goes into the library's words (`append`, `fold`), little changes.
+Where the time goes into the library's words (`append`, `sort`), little changes.
 Calls that are not in a tail position nest as deep as the return stack (3840 calls)
 and the Lisp stack (8192 cells) allow: `(define (f n) (if (= n 0) 0 (+ 1 (f (- n
 1)))))` uses 3 cells a call and gets 2700 deep, instead of 266.
@@ -786,6 +795,23 @@ interpreted procedures call each other freely.
 - Tail calls among compiled procedures, and a loop, take no stack. A tail call from a
   compiled procedure to an interpreted one does: a loop that alternates between the
   two is a recursion.
+
+**The loops of the library.** A call of `map` (one or two lists), `for-each`, `fold`,
+`fold-left`, `fold-right`, `filter`, `any`, `every` or `vector-for-each` (one list, one
+vector) in a compiled procedure becomes a loop in its code. A `(lambda ...)` written
+there is no procedure any more, its body is in the loop; the name of a primitive
+(`+`, `car`) is compiled in, too; any other procedure is called. 20,000 items each, in
+milliseconds: `(fold (lambda (e a) (+ e a)) 0 l)` 40, `(for-each (lambda (x) (set! s (+ s
+x))) l)` 33, `(filter (lambda (x) (> x 10)) l)` 86, `(every ...)` 50, `(any ...)` 46,
+`(fold-right cons '() l)` 70, `(map + l l)` 87. These names are fixed when the
+procedure is compiled, as `car` is: a `map` of your own must be defined before. At
+the prompt, a plain `(fold + 0 l)` is interpreted and calls the primitive (205 ms).
+
+The rules are macros, `syntax-rules` in the Scheme blocks 5144 and 5146, which the
+Scheme reads when it is loaded: `(%inline! map 2 rules)` is for a call of the primitive
+`map` with 2 arguments. The names in the rules mean the primitives, whatever a program
+calls its variables. In them `(%op f)` stands for an argument that is the name of a
+primitive.
 
 **Where the code is.** In the FORTH dictionary, at HERE, as nameless words: it never
 moves. The *procedure* is an object in the Lisp heap (type 7) with the code's address
@@ -839,6 +865,57 @@ HERE and the pool back, and the form is interpreted.
 nodes of the arguments (`GEN2` compiles two of them, `,CK2` checks that both are
 fixnums), then `' P-NAME n flags ' word DEFINL` (block 5104; flags 1: allocates
 nothing, 2: leaves a FORTH flag).
+
+## Saving your work
+
+    scheme> (define (sq x) (* x x))       ; the square
+    sq
+    scheme> (save 6100)
+    saved in block 6100
+
+and after a `COLD` or a reset:
+
+    scheme> (load 6100)
+    scheme> (sq 5)
+    25
+
+The Scheme keeps the text of each definition typed at the prompt: `define`,
+`define-syntax`, `define-macro`, `define-values`, and a `(begin ...)` that starts with
+one of these. It is the text as it was typed, with its comments: those before it since
+the last form, and one behind it on its last line. A name defined again takes the
+place of its old text.
+
+| | |
+|---|---|
+| `(save u)` | all kept definitions as Scheme text into block u and, as needed, u + 2, u + 4 ... |
+| `(save u 'name ...)` | only these, in this order |
+| `(load u)` | reads them back; they are kept again, so change some and `(save u)` again |
+| `(definitions)` | the names, in the order they were first defined |
+| `(definition 'name)` | the text, a string |
+| `(forget-definition 'name)` | not saved any more; the name stays defined |
+
+**What it writes over.** `save` writes only into empty blocks (all bytes 0, or all
+$FF) and into those of an earlier `save`, else "save: the block is in use". Into a block
+of an earlier `save` only when this session loaded or saved it, else "save: (load it)
+first, it has other definitions": so a save after a reset cannot wipe out the one from
+before. After that it replaces all that was there: `(save u 'name)` leaves only that
+name in u; the blocks a longer save had before are made empty. u is an even number:
+the odd ones are for shadow blocks. `save` does not know the directories: a file may
+have blocks that are still empty, so take a u that no file has. Ctrl-C waits until
+all is written.
+
+**What is not saved:** values. `(define n 5)` is saved as this text, also after a
+`(set! n 6)`; a definition made by a running program (`eval`, a `define` in a
+`(let ...)`) has no text; and what is loaded from other blocks is not kept, it is on
+the card already. The order is the one of the first definitions: with a name that is
+used at once, `(define b (+ a 1))`, a was defined before.
+
+The blocks are ordinary Scheme source blocks, titled `Scheme: saved definitions`: `LIST`
+and `EDIT` work, and `u SCM-LOAD` from FORTH. A line has 72 characters: a longer one is
+cut at a blank or before a `(`, a string with a `\` at the line's end, a comment goes on
+with a new `;`. (To the reader a `\` at the end of a line in a string joins the next
+line, without the blanks at its start.) A single name of more than 72 characters is
+an error: "save: a word too long for a line".
 
 ## Scheme source blocks
 
@@ -898,11 +975,11 @@ refuses an older one (`Scheme needs CODE: newer kernel`).
 
 | block | words |
 |---|---|
-| 5002 primitives | each task's variables: `UVAR LBUF LLEN LPOS 'LREFILL EOF? #CTX SRC-BLK SRC-LINE GUARDS TSTATE OUT`; `INLINE ( n -- )` (the newest word's INL, `dictionary.md`; `LVAR` uses it); `CAR CDR CONS SET-CAR! SET-CDR!`; `HP@ HP!` (L, the allocation pointer); `HLIM@ HLIM!`; `TAG UNTAG`; the immediates `NIL #F #T UNSPEC EOF-OBJ UNBOUND`; `FIXNUM? PAIR? OBJ? PTR? CHAR? >CHAR CHAR> TRUTH` |
+| 5002 primitives | each task's variables: `UVAR LBUF LLEN LPOS 'LREFILL EOF? #CTX SRC-BLK SRC-LINE GUARDS TSTATE OUT CAP CAP0 HND`; `INLINE ( n -- )` (the newest word's INL, `dictionary.md`; `LVAR` uses it); `CAR CDR CONS SET-CAR! SET-CDR!`; `HP@ HP!` (L, the allocation pointer); `HLIM@ HLIM!`; `TAG UNTAG`; the immediates `NIL #F #T UNSPEC EOF-OBJ UNBOUND`; `FIXNUM? PAIR? OBJ? PTR? CHAR? >CHAR CHAR> TRUTH` |
 | 5004 objects, roots | `T-SYMBOL T-VECTOR T-STRING`; `HDR@ TYPE@ LEN@ PAYLOAD OBJ-BYTES TYPE? SYMBOL? STRING? VECTOR?`; `LVAR`; `ERROR ( a n -- ) ERROR-WITH ( x a n -- )`; the Lisp stack: `>L L> L@ LDROP LSP@ LSP! LSPL! LSPH! L-STACK L-EMPTY`, `LSTACK`; `ERR-A ERR-N ERR-OBJ` (USER) |
 | 5006 heap, GC | `SPACE-SIZE`; `GC GC-TRAP ROOM ALLOC ( len type -- obj ) HEAP-INIT HOOK-GC`; `#GC` |
 | 5008 strings, symbols | `MAKE-STRING STR S=`; `LENGTH LIST>VECTOR`; `MAKE-SYMBOL SYM-NAME SYM-VALUE SYM-FORM INTERN ( a n -- sym ) FIND-SYMBOL`; `OBARRAY`; `S-QUOTE S-QUASI S-UNQUOTE S-SPLICE` |
-| 5010 reader input | `PEEKC NEXTC UNREAD SKIP FLUSH-LINE JOIN`; `READ-TOKEN >NUMBER? ATOM` |
+| 5010 reader input | `PEEKC NEXTC UNREAD BLANKS SKIP FLUSH-LINE JOIN 'CAPTURE`; `READ-TOKEN >NUMBER? ATOM` |
 | 5012 reader | `READ ( -- x )`, `READ-ITEM READ-LIST READ-QUOTED READ-STRING READ-CHAR READ-HASH` |
 | 5014 environments | `L2@ L3@ L4@ L1! L2! L3! LPICK`; `T-CLOSURE T-PRIM CLOSURE? PRIM? MAKE-CLOSURE CLO-PARAMS CLO-BODY CLO-ENV`; `EVAL ( x env -- v )`; `LOOKUP ALIAS? UNALIAS ORIGIN VAR-VALUE VAR-SET DEFINE-VAR` |
 | 5016 apply | `TAIL-SEQ EVAL-SEQ EVLIS BIND ARGC-OK? APPLY-PRIM SPREAD COMPILED? APPLY-PROC` |
@@ -942,8 +1019,8 @@ refuses an older one (`Scheme needs CODE: newer kernel`).
 | 5084 compiler: code words | `L-WORD ,LW ,LREF ,LSET ,LDROP`, `,CAR ,CDR ,CK1 ,CK2 ,ADD ,SUB` |
 | 5086 compiler: constants, support | `POOL SCAN-POOLS ,K`, `REST-ARGS BOX MAKE-COMPILED G-CHECK S-QUOT ...` |
 | 5088 compiler: variables | the records, the scope: `C-NO REC NODE AN ADD-VAR SCOPE-FIND CROSS` |
-| 5090 compiler: names, forms | `AN-VAR SET-NODE HEAD SCAN-DEFS BODY` |
-| 5092 compiler: procedures, calls | `AN-LAMBDA AN-GOTO DEFINL AN-PRIM AN-APP` |
+| 5090 compiler: names, forms | `AN-VAR SET-NODE HEAD SCAN-DEFS BODY ARG-PRIM` |
+| 5092 compiler: procedures, calls | `AN-LAMBDA AN-GOTO DEFINL AN-PRIM FIND-RULE OP-FORM AN-APP` |
 | 5094 - 5100 compiler: the special forms | `C-IF ... C-NAMED C-LET`; `C-COND C-AND C-OR`; `C-DO C-CASE C-GUARD`; `C-QUASI C-FORMS (AN) BODY-SEQ` |
 | 5102 compiler: code 1 | `GEN GEN-T ,RAW SAFE? GEN2 GEN-CMP` |
 | 5104 compiler: primitives | `G-CAR ... G-CADDR`, the table of them |
@@ -955,12 +1032,17 @@ refuses an older one (`Scheme needs CODE: newer kernel`).
 | 5118 values | `LIST>VALUES VALUES>LIST P-CALL-VALUES P-CHECKED`; `VAR-SPECS M-LET-VALUES M-RECEIVE M-LET*-VALUES M-DEFINE-VALUES` |
 | 5120 call/cc, tables | `K-JUMP P-CALL/CC`; `DEFEXP` (a built-in macro), `MAKE-PRIM INIT-PRIMS INIT-EXPS` |
 | 5122 hash tables | `KHASH SLOT CHAIN INTO SYNC FIND-KEY NEW-TABLE` |
-| 5124 hash tables 2 | `GROW PUT KIND OR-ELSE UNLINK UPDATE`, `P-MAKE-HT ... P-HT-UPDATE/D` |
+| 5124 hash tables 2 | `GROW PUT KIND OR-ELSE UNLINK H-UPDATE`, `P-MAKE-HT ... P-HT-UPDATE/D` |
 | 5126 hash tables 3 | `ENTRIES FILL-TABLE`, `P-HT-KEYS ... P-HT-COPY`; the table for the three |
 | 5128 string ports, output | `T-PORT MAKE-PORT S-EMIT OUT-TO PRINT-TO OUT-STR`, `P-DISPLAY ... P-CALL-OUT` |
 | 5130 string ports, input | `PEEK-C READ-C TO-NL TAKE PORT-REFILL READ-PORT` |
 | 5132 ports, primitives | `P-OPEN-IN ... P-CLOSE` and the table; `(PRINT5) PORT-INIT` |
-| 5134 REPL | `REPL REPL-ONE .ERROR`; the tests `IOTA LSUM .HEAP GC-TEST`; `SCHEME-INIT`; `SCHEME` and `SCM-LOAD` (in FORTH) |
+| 5134 definitions | `CAPTURE-LINE CAP-ON DEF-KEY ADD-DEF TRIMMED COMMENT TOP-DATUM`, `P-DEFS P-DEF P-FORGET` |
+| 5136 save, the lines | `WC LINE-END BREAK-LINE MARK NEXT-STATE` |
+| 5138 save | `SAVED? LOADER EMPTY? CHECK-BLOCKS SAVE-BLOCK WRITE-BLOCKS SAVE-TEXT WRITE-DEF` |
+| 5140 save, inline | `P-SAVE`; `PRIMS! P-INLINE P-NREV P-PROPER` (`%inline! %reverse! %list`) |
+| 5142 REPL | `REPL REPL-ONE .ERROR`; the tests `IOTA LSUM .HEAP GC-TEST`; `SCHEME-INIT`; `SCHEME` and `SCM-LOAD` (in FORTH) |
+| 5144 - 5146 inline rules | Scheme text: the loops of [the library](#the-compiler), read by `SCHEME-INIT` |
 
 Each source block has a shadow block (the odd one after it) that says what its words
 do: `5003 LIST`, or `5002 EDIT` and its shadow there.
@@ -1015,6 +1097,8 @@ outside or the REPL.
 |---|---|
 | `(raise x)` | raises any value: e is x |
 | `(error message x ...)` | raises an error object |
+| `(with-exception-handler handler thunk)` | the thunk's value; what is raised meanwhile goes to `(handler x)` |
+| `(raise-continuable x)` | as `raise`, but a handler may come back: its value is the value of `(raise-continuable x)` |
 | `(error-object? e)` `(error-object-message e)` `(error-object-irritants e)` | the message, the list of the x |
 | `(dynamic-wind before thunk after)` | the three called without arguments: after runs when thunk ends, also by an error (raised again then) or a [call/cc](#callcc): to put sprites, sounds or the screen back |
 
@@ -1022,6 +1106,26 @@ The Scheme's own errors are error objects too: `(car 3)` "not a pair" and `(3)`,
 `nosuch` "unbound variable" and `(nosuch)`, "too deep (the return stack)", "out of
 memory", "value stack full"; another THROW n of FORTH is "FORTH error" and `(n)`. An
 error object prints as `#<error not a pair 3>`.
+
+**A handler** is called where the `raise` is, before anything is left:
+
+    (with-exception-handler
+      (lambda (e) 10)
+      (lambda () (+ 1 (raise-continuable 5))))       11
+
+    (call/cc (lambda (k)
+      (with-exception-handler
+        (lambda (e) (k (list 'caught e)))
+        (lambda () (raise 'boom)))))                 (caught boom)
+
+While it runs, the handlers outside it are in force, so a `raise` in it goes to the
+next one. After `raise` and `error` a handler must not come back (it leaves with a
+`call/cc`, or raises something): else the error is "the handler came back" and x,
+raised for the next handler outside. The Scheme's own errors, as in `(car 3)`, go to
+the handler, too, but the thunk has been left then, with the after thunks of its
+`dynamic-wind`s: a handler cannot repair a `(car 3)`. A `guard` inside the thunk comes
+before the handler. Ctrl-C goes to no handler. Without a handler `raise-continuable`
+is `raise`. Each task has its own handlers; a new task starts with none.
 
 **How.** `guard` runs its body under FORTH's `CATCH`: its frame (the handler before,
 PSP, T, S, the return address) is on the return stack, linked to the one before, so
@@ -1032,8 +1136,10 @@ LSP: guard keeps it on the return stack too, and puts it back after a THROW. The
 clauses run outside the CATCH, in the tail position: a loop that goes on from a clause
 runs in constant space.
 
-There is no `with-exception-handler` and no `raise-continuable`: the body is always
-left. A `(load)` inside a guard does not print where its error was.
+The handler in force is in a cell of the Lisp stack with the one outside it (`HND`, a
+variable of the task, has the address). `with-exception-handler` CATCHes, too, for the
+Scheme's own errors, so it nests as deep as guards do. A `(load)` inside a guard or a
+handler's thunk does not print where its error was.
 
 ## Testing from FORTH
 
@@ -1062,6 +1168,7 @@ the roots, and the symbol table found again after it.
 | - | macros: `define-syntax`, `let-syntax`, `syntax-rules`, `define-macro` | done |
 | 7 | a compiler to flo32 code: subroutine threaded as FORTH, CAR / CDR / TADD inlined, `LDR3 T, LSP, 4n` for the arguments | done |
 | - | the gaps in the language: hash tables, `values`, string ports, `call/cc` outwards | done |
+| - | `save`: definitions kept as text and written into Scheme blocks; `with-exception-handler`, `raise-continuable`; the library's loops compiled in place | done |
 | - | Scheme in several tasks (below), with FORTH's task words (`TASK`, `ACTIVATE`: `tasks.md`) | done |
 
 ## Scheme in several tasks
