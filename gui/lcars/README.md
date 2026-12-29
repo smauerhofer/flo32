@@ -1,6 +1,6 @@
 # LCARS: a GUI for the flo32 FORTH
 
-Frames of bars and elbows around one or two panes of text or graphics, in seven
+Frames of bars and elbows around one to four panes of text or graphics, in 20
 layouts; menus in the vertical bars; three pop-ups; a FORTH console in a pane. The
 keyboard and the mouse alike. All of it is FORTH: `lcars.fb`, source blocks from
 10000, its words in the vocabulary `GUI`. It needs the vocabulary FILE (the
@@ -9,12 +9,14 @@ directories, `../../forth/source/file.fb`), which COLD loads from the card.
 ```
 (make card in ../../forth puts LCARS and LEDIT onto the card with everything else)
 
-make send PORT=COM4        build/lcars.blk (rename Makefile.txt to Makefile first),
-                           then the terminal
-> 10000 RECEIVE            on the board: the blocks 10000 .. 10047
+make send PORT=COM4        build/lcars.blk then the terminal
+> 10000 RECEIVE            on the board: the blocks 10000 .. 10053
 > 10000 LOAD               loads it and starts it (once loaded: only starts it)
 > LCARS                    starts it again
 ```
+
+The blocks 10000 .. 19999 are reserved for LCARS and the programs that belong to it:
+LCARS itself 10000 .. 10053, LEDIT 11000 .. 11011.
 
 It uses the kernel's two GUI globals (`../../forth/memory.md`, the globals):
 `GUI-CODE` is 1 (`LCARS-CODE`) while LCARS runs and 0 again when it ends, and LCARS
@@ -23,12 +25,12 @@ into `GUI-XT`, so `GUI-XT @ EXECUTE` starts it again (the GUI loaded last). A
 program that takes the whole screen asks `GUI-CODE @` first (Chess refuses to start
 inside LCARS's console).
 
-![the seven layouts](preview-layouts.png)
+![the 20 layouts](preview-layouts.png)
 
 ![the pop-ups and the console](preview-popups.png)
 
-(The pictures are drawn on the PC, by the same code, from the text, the pixels
-and the palette it leaves.)
+(The layouts are the board's own screens: the pixels and the text cells read back over
+the serial line. The pop-ups are drawn on the PC, by the same code.)
 
 ## Using it
 
@@ -44,9 +46,10 @@ and the Lisp heap, the date and time, how long it runs, the temperature of the R
 board's DS3231 in degrees Celsius, the card, the tasks; the time, the seconds up and
 the temperature are new each second while SYSTEM is shown),
 **BROWSE** (the directories), **FILES** (`DIR`), **FORTH** (the console), **LAYOUT**
-(a pop-up menu of the seven), **SCAN** (graphics in a pane), **EXIT** (a
-confirmation). The layouts with two menus have a second one: TIME (a status
-message), CLEAR, SCAN.
+(a pop-up menu of the 20, the one shown chosen first), **SCAN** (graphics in a pane), **EXIT** (a
+confirmation). The main screen has a second menu, at the second elbow of the
+layouts that have one: TIME (a status message), CLEAR, SCAN. The main screen shows what the layout has room for: help in
+pane 0, a scan in pane 1, the tasks in pane 2, the free memory in pane 3.
 
 BROWSE shows the current directory: its path, then `..` (the directory above; not in
 the root), the directories, then the files, each with its kind and length.
@@ -57,8 +60,9 @@ first block is `LOAD`ed. An app that says `GUI-AGAIN` while it is loaded gets LC
 back when it ends (Rim Patrol does: `[DEFINED] GUI-AGAIN [IF] GUI-AGAIN [THEN]` is its
 first line); after the others FORTH's prompt comes. Another file gives a status message. Its menu: OPEN, UP,
 ROOT, BACK. The current directory changes with it (`DIR`, `CD` see it). In the
-layouts with two panes the second one shows the selected entry: kind, format, first
-block, blocks, bytes; the status the number of entries.
+layouts with two or more panes pane 1 shows the selected entry: kind, format, first
+block, blocks, bytes; the status the number of entries. In a pane of 32 columns or
+less a row is only the name.
 
 The console: type a line, Enter runs it (`EVALUATE`); what FORTH prints goes into the
 pane, then `ok` or the error, and the stack's depth in the status. Up gives the last
@@ -117,19 +121,71 @@ before is not kept.
 
 ## The layouts
 
-| `G-LAYOUT` | name | panes | menus | title | status |
+The screen is divided into tiles that never overlap. **Every elbow has room for a menu**
+in its vertical bar, and a menu is optional everywhere: a screen has up to four, 0 .. 3.
+A bar is as wide as its menus' labels need (8 x + 4), or narrow (20) without a menu, and
+the panes get the rest. The sizes below, columns x rows, are the main screen's: menu 0
+with labels of 7 letters, menu 1 of 5.
+
+| `G-LAYOUT` | name | panes, from pane 0 | menus, from menu 0 | title | status |
 |---|---|---|---|---|---|
-| 0 | single | 1 | left | top bar, right | - |
-| 1 | stacked | 2 (upper, lower) | left of each | upper bar, right | lower bar, right |
-| 2 | open | 1 | left, upper part | top bar, right | bottom bar, right |
-| 3 | mirrored | 1 | right | top bar, left | - |
-| 4 | paired | 1 | left | top bar, middle | bottom bar, middle |
-| 5 | side | 2 (left, right) | beside each | right top bar, right | - |
-| 6 | closed | 1 | left | top bar, left | bottom bar, left half |
+| 0 | single | 1: 70x55 | left | top bar, right | - |
+| 1 | stacked | 2: above 70x27, below 70x25 | left of each | upper bar, right | lower bar, right |
+| 2 | open | 1: 70x52 | left: upper, lower half | top bar, right | bottom bar, right |
+| 3 | mirrored | 1: 69x55 | right | top bar, left | - |
+| 4 | paired | 1: 62x52 | upper left, upper right, lower left, lower right | top bar, middle | bottom bar, middle |
+| 5 | side | 2: left 29x55, right 30x55 | beside each | right top bar, right | - |
+| 6 | closed | 1: 62x52 | as paired | top bar, left | bottom bar, left half |
+| 7 | triple | 3: above 70x27; below 32x25, 33x25 | beside each pane | upper bar | lower right bar |
+| 8 | delta | 3: above 31x27 twice; below 70x25 | beside each pane | upper right bar | lower bar |
+| 9 | column | 3: left 31x55; right 31x26 over 31x25 | beside each pane | left bar | lower right bar |
+| 10 | column right | the same mirrored: pane 0 on the right | beside each pane | right bar | lower left bar |
+| 11 | rows | 3: 70x16, 70x15, 70x15 | left: upper, lower half | top bar | bottom bar |
+| 12 | pillars | 3: 19x55 each | beside each pane | left bar | right bar |
+| 13 | quad | 4: above 31x27 twice; below 31x25 twice | beside each pane | upper right bar | lower right bar |
+| 14 | bridge | 4: left 38x55; right 24x16, 24x15, 24x16 | beside each pane | left bar | lowest right bar |
+| 15 | deck | 4: above 70x27; below 20x25 three times | beside each pane | upper bar | lower right bar |
+| 16 | keel | 4: below 70x25; above 20x27 three times | beside each pane | upper right bar | lower bar |
+| 17 | bands | 4: 70x10; 33x26 twice; 70x10 | left: upper, lower half | top bar | bottom bar |
+| 18 | wings | 4: left 19x55; middle 19x26 over 19x25; right 19x55 | beside each pane | left bar | right bar |
+| 19 | cross | 4: above 31x27 twice; below 31x25 twice; the four elbows in the middle | beside each pane | upper right bar | lower right bar |
+
+Pane 0 is the one the main screen, SYSTEM, BROWSE and the console write in: the large one
+where there is one. In the narrow bars of 12, 16 and 18 a long title is cut.
+
+![up to four menus, one at each elbow](preview-menus.png)
+
+(PAIRED, COLUMN, QUAD, DECK, WINGS, CROSS with a menu at every elbow.)
+
+- A layout shows the menus it has elbows for (menu 0 .. elbows - 1); the others are left
+  out, their keys too. So the menu that is always needed is menu 0.
+- F1 .. F12, Up, Down and the letters go through all the menus shown, menu 0 first.
+- A tile of half the screen holds 7 or 8 buttons, the small ones of BRIDGE 4. Items
+  that do not fit are not drawn (no click), but the keys still run them.
+- Labels of 15 letters at every elbow leave the narrow panes of 12, 15, 16 and 18 only 8
+  columns: short labels there.
+
+**A layout of your own** is made of tiles (`LCARS: tiles`): `TILE` ( x xe y ye dir c n -- )
+draws an elbow in the corner dir (0 top left, 1 top right, 2 bottom left, 3 bottom
+right), its two bars in colour c, makes pane n of what is left, and puts menu n into the
+vertical bar when the screen has one. `2-COLS` and `3-COLS` place the columns; they take a
+mask of the menus in each (1, 2, 4, 8 for menu 0 .. 3), for the bars' widths. `COL1 COL2
+COL3 WIDE` give x and xe, `ABOVE UPPER LOWER TALL` the y, ye and dir:
+
+```
+: L-QUAD ( -- )   // two above, two below
+    5 10 2-COLS  COL1 ABOVE LAVENDER 0 TILE
+    COL2+ ABOVE PINK 1 TILE  X2 632 228 PINK TITLE-IN
+    COL1 LOWER ORANGE 2 TILE
+    COL2+ LOWER PEACH 3 TILE  PEACH S-LOWER  4 #PANES ! ;
+```
+
+A screen gets it with `FIXED`; for the LAYOUT menu its xt goes into `LAYOUTS` and its name
+into `M-LAYOUTS`.
 
 ## A program of its own
 
-A screen is a record: menu A, menu B (0: none), the handler of the other keys, the
+A screen is a record: menu 0, menu 1 (0: none), the handler of the other keys, the
 init that fills the panes, the title, the status. `GUI-RUN` shows it at the top;
 inside the GUI a menu item can show another with `SCREEN-RUN` (ESC comes back).
 
@@ -148,6 +204,7 @@ ALSO GUI S-MINE GUI-RUN PREVIOUS
 |---|---|---|
 | `MENU` `ITEM"` `END-MENU` | | a menu: `MENU name  xt ITEM" LABEL" ...  END-MENU` (15 characters a label) |
 | `SCREEN` `TEXT"` | ( ma mb handler init "name" -- ) | a screen, then its title and its status |
+| `MENU-AT` | ( m n scr -- ) | menu n (0 .. 3) of the screen is m, 0 none; for menus 2 and 3, or to change one (then `REDRAW`) |
 | `FIXED` | ( xt scr -- ) | the screen gets a layout of its own (xt draws it), not `G-LAYOUT`'s |
 | `G-BACK` | ( -- a ) | what ESC and a click on an elbow do: `BACK`; a screen's init can put its own xt there |
 | `GUI-RUN` | ( scr -- ) | the GUI with scr at the top (`LCARS` is `S-MAIN GUI-RUN`) |
@@ -156,9 +213,10 @@ ALSO GUI S-MINE GUI-RUN PREVIOUS
 | `G-TICK` | ( -- a ) | an xt `EVENT` runs while it waits (SYSTEM's clock); 0 none; a new page of pane 0 ends it |
 | `G-QUIT` `G-RUN` | ( -- a ) | TRUE: leave all screens at once; a block to `LOAD` after the GUI (0: none) |
 | `MENU-KEYS` | ( x -- ) | the handler of a menu (Up, Down, Enter, letters) |
-| `G-LAYOUT` | ( -- a ) | the layout, 0 .. 6; `REDRAW` draws the screen anew |
+| `G-LAYOUT` | ( -- a ) | the layout, 0 .. 19; `REDRAW` draws the screen anew |
 | `PANE` `#PANES` | ( n -- ), ( -- a ) | the pane to write in, how many the layout has |
 | `P-EMIT` `P-TYPE` `P-CR` `P-.` `P-PAGE` | | as `EMIT TYPE CR . PAGE`, into the pane |
+| `P-WORDS` | ( a n -- ) | text whose words stay whole: one that does not fit goes to the next row |
 | `P-INK!` | ( c -- ) | the colour of the text from now on (0 .. 7) |
 | `HEAD` | ( a n -- ) | the pane blank, a heading |
 | `P-TEXT` `P-GRAPHIC` | ( -- ) | the pane's blocks text or graphics, blank |
@@ -166,7 +224,7 @@ ALSO GUI S-MINE GUI-RUN PREVIOUS
 | `CAPTURE` | ( xt -- code ) | runs xt, what it prints into the pane; the error's code (0: none) |
 | `MESSAGE` | ( a n -- ) | the status message: 3 seconds, or to the next key or click |
 | `CONFIRM?` | ( a n -- f ) | CANCEL or CONFIRM |
-| `POPUP` | ( m x y -- i ) | a pop-up menu of m's labels: the one chosen, -1 none |
+| `POPUP` `POPUP-AT` | ( m x y -- i ), ( m x y i -- i ) | a pop-up menu of m's labels: the one chosen, -1 none; `POPUP-AT` starts at item i |
 | `STATUS!` | ( a n -- ) | a new status |
 | `T-LINES` `S-LINES` | ( -- a ) | the black lines beside the title, the status: 0 none, 1 before, 2 after, 3 both |
 | `SHADE` `FULL` | ( c level -- n ), ( c -- n ) | a colour's palette number: level 0 .. 8, full |
@@ -220,7 +278,9 @@ goes back to the console. Its words are in the vocabulary `LEDITOR`, `LEDIT` in 
 
 ## Not yet
 
-- words wrapped at their ends in a pane (now a line goes on at any character)
+- SYSTEM, FILES and FORTH's output with whole words in the narrow panes (only `P-WORDS`
+  wraps at the words' ends)
+- a program of its own in each pane, and a way to choose the pane the keys go to
 - the mouse's wheel, dragging, a scroll bar
 - the status in the layouts single, mirrored and side (they have no place for it)
 - fonts of other sizes in the bars
