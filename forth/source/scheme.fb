@@ -5,7 +5,7 @@ forms, closures and tail calls, the first primitives, a REPL.
   make blocks FB=source/scheme.fb FIRST=5000 PORT=COM4
   on the board:  5000 RECEIVE   then  5000 LOAD   (loads it, starts it)
 
-5000 LOAD loads the words once (blocks 5002 .. 5118; again: only
+5000 LOAD loads the words once (blocks 5002 .. 5134; again: only
 started) and starts SCHEME, the REPL: "scheme> " asks for a datum,
 ".. " for the rest of one that goes on over more lines; (exit) goes back
 to FORTH.
@@ -25,18 +25,18 @@ SCHEME is in FORTH.
 These lines, before the first @block, are a comment: they stay on the PC.
 
 @block title="Scheme" type=app next=0
-// Scheme: 5000 LOAD loads it once (5002 .. 5118), then starts the
+// Scheme: 5000 LOAD loads it once (5002 .. 5134), then starts the
 // REPL SCHEME; (exit) goes back to FORTH.
 DECIMAL
 [UNDEFINED] SCHEME [IF] BLK @ 2 + LOAD [THEN]       // the words, once
 SCHEME
 @shadow
 Scheme: the app's block. 5000 LOAD (or BROWSE in LCARS) loads the words
-unless SCHEME is there already (blocks 5002 .. 5118, once), then starts
+unless SCHEME is there already (blocks 5002 .. 5134, once), then starts
 the REPL. This block ends the LOAD (next=0): it loads the others itself.
 
 The heap is set up once, when the words are loaded (SCHEME-INIT, block
-5118): what was read or defined stays from one SCHEME to the next. To
+5134): what was read or defined stays from one SCHEME to the next. To
 LOAD a changed Scheme again: a new boot first, else the old words stay.
 
 @block title="Scheme: primitives" type=part
@@ -95,6 +95,7 @@ CODE LBUF ( -- a )  DUP, T R31 40 LDR3, END-INLINE   // 'LSTACK @
 PREVIOUS
 UVAR LLEN   UVAR LPOS   UVAR 'LREFILL   UVAR EOF?   UVAR #CTX
 UVAR SRC-BLK   UVAR SRC-LINE   UVAR GUARDS   UVAR TSTATE
+UVAR OUT   // block 5128
 @shadow
 INLINE   ( n -- ) sets the newest word's INL to n (dictionary.md): the
          compiler copies its first n bytes into a caller, instruction
@@ -158,7 +159,7 @@ CREATE ROOTS 64 CELLS ALLOT   VARIABLE #ROOTS   0 #ROOTS !
     NIL , ;
 
 // errors: THROW SCHEME-ERROR; the REPL shows ERR-A ERR-N (ERR-OBJ)
--300 CONSTANT SCHEME-ERROR
+-300 CONSTANT SCHEME-ERROR   -302 CONSTANT K-THROW  // call/cc
 USER ERR-A   USER ERR-N   USER ERR-OBJ  // the task's (GC: SCAN-TASKS)
 : ERROR-WITH ( x a n -- )  ERR-N ! ERR-A ! ERR-OBJ !
     SCHEME-ERROR THROW ;
@@ -181,7 +182,7 @@ CODE LSPH! ( a -- )  LSPH T MOVR, DROP,  END-INLINE
     DUP CELLS /RD + ALLOCATE THROW  'LSTACK @ ?DUP IF FREE DROP THEN
     DUP 'LSTACK !  /RD + SWAP L-STACK  0 #CTX !  0 GUARDS ! ;
 : L-EMPTY ( -- )  L0 @ DUP 0= ABORT" no Lisp stack (LISP-STACK)"
-    4 - LSP! ;
+    4 - LSP!  0 OUT ! ;
 @shadow
 An object: obj - 2 the header word, obj + 2 (PAYLOAD) its payload,
 then 0s up to the next 8 (OBJ-BYTES: the bytes it takes, header
@@ -390,11 +391,12 @@ S-QUOTE S-QUASI S-UNQUOTE S-SPLICE  quote quasiquote unquote
 // (LBUF LLEN LPOS 'LREFILL EOF?: the task's own, block 5002)
 : LREFILL ( -- )  'LREFILL @ EXECUTE  0 LPOS ! ;
 : FLUSH-LINE ( -- )  LLEN @ 1+ LPOS ! ;   // the next PEEKC refills
+VARIABLE JOIN   0 JOIN !   // 1: no newline at its end (block 5130)
 : PEEKC ( -- c )   // -1: the end of the input (EOF?)
-    BEGIN LPOS @ LLEN @ > WHILE
+    BEGIN LPOS @ LLEN @ JOIN @ - > WHILE
         EOF? @ IF -1 EXIT THEN  LREFILL REPEAT
     LPOS @ LLEN @ = IF 10 ELSE LBUF LPOS @ + C@ THEN ;
-: EOF-ERR ( -- )  S" unexpected end of the blocks" ERROR ;
+: EOF-ERR ( -- )  S" unexpected end of the input" ERROR ;
 : NEXTC ( -- c )  PEEKC  1 LPOS +! ;
 : UNREAD ( -- )  -1 LPOS +! ;
 VARIABLE 'SKIP#                 // #| |# and #; (SKIP#, block 5068)
@@ -989,7 +991,7 @@ P-CAR ... P-GC  car cdr cons set-car! set-cdr! list length null? pair?
 CHECK-PROPER ( x -- x ) "not a list" unless x is a proper list
 DEFPRIM  ( xt min max "name" -- ) an entry of the table (PRIM-LINK, a
          list in the dictionary: link, xt, min, max, the name counted).
-         max -1: any number. INIT-PRIMS (block 5118) makes a primitive
+         max -1: any number. INIT-PRIMS (block 5120) makes a primitive
          object of each and binds it to the symbol of its name.
 
 A new primitive: a word ( args -- v ), then  ' word min max DEFPRIM
@@ -1175,9 +1177,10 @@ MAP1 EACH1  f, the list and the results on the value stack;
 : P-VECTOR-SET! ( args -- u )  DUP CDR CDR CAR >R  DUP ARG1 CHECK-VEC
     SWAP ARG2 NUM UNTAG  OVER LEN@ 2 RSHIFT CHECK-INDEX
     CELLS SWAP PAYLOAD +  R> SWAP !  UNSPEC ;
-: P-VECTOR->LIST ( args -- l )  ARG1 CHECK-VEC >L
-    NIL L@ LEN@ 2 RSHIFT BEGIN ?DUP WHILE
+: OBJ>LIST ( obj -- l )   // the values of its payload
+    >L NIL L@ LEN@ 2 RSHIFT BEGIN ?DUP WHILE
         1- DUP >R CELLS L@ PAYLOAD + @ SWAP CONS R> REPEAT LDROP ;
+: P-VECTOR->LIST ( args -- l )  ARG1 CHECK-VEC OBJ>LIST ;
 : P-LIST->VECTOR ( args -- v )  ARG1 CHECK-PROPER LIST>VECTOR ;
 : P-CHAR? ( args -- x )  ARG1 CHAR? TRUTH ;
 : P-CHAR->INTEGER ( args -- n )  ARG1 DUP CHAR? 0= IF
@@ -1326,17 +1329,12 @@ VARIABLE APPEND-P   // string-append: where the next text ends
     10 THEN  DUP 2 37 WITHIN 0= IF S" bad radix" ERROR THEN
     BASE @ >R BASE !  DUP ABS 0 <# #S ROT SIGN #>  R> BASE !
     MAKE-STRING ;
-: P-DISPLAY ( args -- u )  ARG1 DISPLAY UNSPEC ;
-: P-WRITE   ( args -- u )  ARG1 WRITE UNSPEC ;
-: P-NEWLINE ( args -- u )  DROP CR UNSPEC ;
 ' P-SUBSTRING 3 3 DEFPRIM substring
 ' P-SUBSTRING 1 3 DEFPRIM string-copy
 ' P-STRING-APPEND 0 -1 DEFPRIM string-append
 ' P-SYMBOL->STRING 1 1 DEFPRIM symbol->string
 ' P-STRING->SYMBOL 1 1 DEFPRIM string->symbol
 ' P-NUMBER->STRING 1 2 DEFPRIM number->string
-' P-DISPLAY 1 1 DEFPRIM display   ' P-WRITE 1 1 DEFPRIM write
-' P-NEWLINE 0 0 DEFPRIM newline
 @shadow
 A text in the heap is base k n: base the payload's start (STR), k an
 offset, n a length. A GC in the ALLOC changes only the first two words
@@ -1397,7 +1395,8 @@ VARIABLE 'TOP   // EVAL-TOP (block 5112)
     SRC-BLK ! 0 SRC-LINE !  ['] BLOCK-REFILL 'LREFILL !
     FALSE EOF? !  FLUSH-LINE
     ['] LOAD-LOOP CATCH ?DUP IF
-        GUARDS @ 0= IF .WHERE THEN  RESTORE-SRC THROW THEN
+        DUP K-THROW <> GUARDS @ 0= AND IF .WHERE THEN
+        RESTORE-SRC THROW THEN
     RESTORE-SRC ;
 : P-LOAD ( args -- u )  ARG1 NUM UNTAG SCM-BLOCKS UNSPEC ;
 : P-DEFINED? ( args -- x )   // a global variable with a value
@@ -1696,7 +1695,7 @@ FORTH stack: the arguments are numbers by then.
     THEN -TRAILING INTERN ;
 : P-READ-KEY ( args -- v )  DROP ['] EKEY KEYED ?BREAK KEY-SYM ;
 : FLUSH-KEYS ( -- )  BEGIN KEY? WHILE KEY ?BREAK DROP REPEAT ;
-' P-READ-CHAR 0 0 DEFPRIM read-char   ' P-READ-KEY 0 0 DEFPRIM read-key
+' P-READ-KEY 0 0 DEFPRIM read-key
 ' KEY? 0 HW? char-ready?   ' FLUSH-KEYS 0 HW! flush-keys
 
 $770C00 CONSTANT KEYS-HELD     // the keyboard's last report (DRIVERS)
@@ -1728,7 +1727,6 @@ $770C00 CONSTANT KEYS-HELD     // the keyboard's last report (DRIVERS)
 : P-READ ( args -- x )   // a datum typed: the reader's input is kept
     DROP SAVE-SRC  ['] TYPED-REFILL 'LREFILL !  FALSE EOF? !
     FLUSH-LINE  ['] READ CATCH RESTORE-SRC THROW ;
-' P-READ-LINE 0 0 DEFPRIM read-line   ' P-READ 0 0 DEFPRIM read
 @shadow
 read-char  waits for a character, without echo; Enter is #\newline
 read-key   the same, and the keys without a character as symbols: up
@@ -1819,6 +1817,8 @@ P-FORTH  the depth before the arguments is kept: what is above it after
     DUP -276 = IF DROP S" value stack full" TRUE EXIT THEN
     DUP -277 = IF DROP S" value stack empty" TRUE EXIT THEN
     DUP -28 = IF DROP S" interrupted" TRUE EXIT THEN
+    DUP K-THROW = IF DROP S" call/cc: its call has ended" TRUE EXIT
+    THEN
     DUP -5 = IF DROP S" too deep (the return stack)" TRUE EXIT THEN
     FALSE ;
 : ERR>VALUE ( n -- x )   // what THROW n was, as a Scheme value
@@ -1830,12 +1830,14 @@ P-FORTH  the depth before the arguments is kept: what is above it after
     ERR-TEXT IF MAKE-STRING NIL MAKE-ERROR EXIT THEN
     S" FORTH error" MAKE-STRING >L  TAG NIL CONS  L> SWAP MAKE-ERROR ;
 
+: THROUGH? ( n -- f )   // not for guard: Ctrl-C, call/cc's jump
+    DUP -28 = SWAP K-THROW = OR ;
 LVAR V-RAISE   // the primitive raise (SCHEME-INIT)
 : GUARD-BODY ( -- v )  L2@ NEW-ENV  L@ CDR CDR  SWAP EVAL-SEQ ;
 : F-GUARD ( -- v t | f )   // (guard (e clause ..) body ..)
     LSP@ >R  1 GUARDS +!  ['] GUARD-BODY CATCH  -1 GUARDS +!
     ?DUP 0= IF R> DROP TRUE EXIT THEN
-    DUP -28 = IF THROW THEN               // Ctrl-C goes through
+    DUP THROUGH? IF THROW THEN
     R> LSP!  ERR>VALUE >L                 // L: err x env
     L2@ CDR CAR CAR L@ CONS  NIL CONS NIL CONS  L3@ CONS L3!
     L> NIL CONS  S-QUOTE @ SWAP CONS  NIL CONS  V-RAISE @ SWAP CONS
@@ -1847,7 +1849,8 @@ LVAR V-RAISE   // the primitive raise (SCHEME-INIT)
 : WIND-AFTER ( -- )  NIL L2@ CDR CDR CAR APPLY-PROC DROP ;
 : P-WIND ( args -- v )   // (dynamic-wind before thunk after)
     >L  NIL L@ CAR APPLY-PROC DROP  LSP@ >R  ['] WIND-BODY CATCH
-    DUP -28 = IF R> LSP! NIL >L WIND-AFTER THROW THEN   // Ctrl-C
+    DUP THROUGH? IF  R> LSP!  ERR-OBJ @ >L  WIND-AFTER
+        L> ERR-OBJ !  THROW THEN
     ?DUP IF R> LSP! ERR>VALUE >L  WIND-AFTER L> LDROP RAISE THEN
     R> DROP  >L WIND-AFTER L> LDROP ;
 : .ERR ( e -- )   // the message as display, the irritants as write
@@ -3026,7 +3029,7 @@ C-OR     (or a . rest) needs a's value twice: a let with a variable that
 : CALL-THUNK ( -- v )  NIL L@ APPLY-PROC ;
 : P-GUARD ( args -- p )   // (#t . value) or (#f . what was raised)
     ARG1 >L  LSP@ >R  1 GUARDS +!  ['] CALL-THUNK CATCH  -1 GUARDS +!
-    DUP -28 = IF THROW THEN               // Ctrl-C goes through
+    DUP THROUGH? IF THROW THEN
     ?DUP IF R> LSP! ERR>VALUE #F ELSE R> DROP #T THEN
     SWAP CONS LDROP ;
 : C-GUARD ( -- node )   // (guard (e clause ..) body ..)
@@ -3562,18 +3565,487 @@ tasks current-task task? task-done?  the running ones, me (#f: the
 lock-screen unlock-screen  FORTH's facility SCREEN: a task that locks
          it waits for the one that has it, so lines stay whole. It holds
          only for those that ask
-@block title="Scheme: REPL" type=part
+@block title="Scheme: values, call/cc" type=part
+// several values: an object that holds them (one: the value itself)
+9 CONSTANT T-VALUES   LVAR V-VALUES   LVAR S-SET
+: LIST>VALUES ( list -- v )
+    DUP PAIR? IF DUP CDR NIL = IF CAR EXIT THEN THEN  LIST>VECTOR
+    DUP 2 - DUP @ $1F00 INVERT AND T-VALUES 8 LSHIFT OR SWAP ! ;
+: VALUES>LIST ( v -- list )
+    DUP T-VALUES TYPE? IF OBJ>LIST ELSE NIL CONS THEN ;
+: P-CALL-VALUES ( args -- v )   // (call-with-values producer consumer)
+    DUP ARG2 >L  CAR NIL SWAP APPLY-PROC VALUES>LIST L> APPLY-PROC ;
+: P-CHECKED ( args -- list )   // (%values v n): n values; n < 0: at
+    DUP ARG2 UNTAG  SWAP CAR VALUES>LIST  DUP LENGTH ROT // least -n-1
+    DUP 0< IF NEGATE 1- < ELSE <> THEN
+    IF S" wrong number of values" ERROR THEN ;
+' LIST>VALUES 0 -1 DEFPRIM values   ' P-CHECKED 2 2 DEFPRIM %values
+' P-CALL-VALUES 2 2 DEFPRIM call-with-values
+
+// the forms are macros (T-MACRO) with a primitive as procedure: each
+// ( args -- x ), args the form without its name, x what it stands for
+: #VARS ( formals -- n )  0 SWAP BEGIN DUP PAIR? WHILE
+        CDR SWAP 1+ SWAP REPEAT  NIL <> IF NEGATE 1- THEN ;
+: VAR-SPECS ( formals -- )   // L: t specs: (a (car t)) .. added
+    >L BEGIN L@ PAIR? WHILE
+        V-CAR @ L2@ LIST2 L@ CAR SWAP LIST2 L3@ CONS L3!
+        V-CDR @ L2@ LIST2 L2!  L> CDR >L
+    REPEAT  L@ NIL <> IF L@ L2@ LIST2 L3@ CONS L3! THEN LDROP LDROP ;
+: M-LET-VALUES ( args -- x )   // (let ((t (%values e n)) ..) (let ..
+    DUP CDR >L CAR >L NIL >L NIL >L      // L: ts specs clauses body
+    BEGIN L3@ PAIR? WHILE  TMP >L        // L: t ts specs clauses body
+        L4@ CAR CAR #VARS TAG NIL CONS  L4@ CAR INIT-OF SWAP CONS
+        V-VALUES @ SWAP CONS  L@ SWAP LIST2  L2@ CONS L2!
+        L4@ CAR CAR  L3@ >L L2@ >L VAR-SPECS  L> L3!
+        LDROP  L3@ CDR L3!
+    REPEAT  L2@ L4@ CONS S-LET @ SWAP CONS NIL CONS L2!
+    L@ LIST-REVERSE L2@ CONS S-LET @ SWAP CONS
+    LDROP LDROP LDROP LDROP ;
+: M-RECEIVE ( args -- x )   // (receive formals e body ..)
+    >L  L@ CAR L@ CDR CAR LIST2 NIL CONS
+    L> CDR CDR CONS M-LET-VALUES ;
+: M-LET*-VALUES ( args -- x )   // one clause in each
+    DUP CAR DUP PAIR? IF CDR THEN PAIR? 0= IF M-LET-VALUES EXIT THEN
+    >L  L@ CAR CDR L@ CDR CONS RECURSE NIL CONS >L
+    L2@ CAR CAR NIL CONS L> CONS  LDROP M-LET-VALUES ;
+: M-DEFINE-VALUES ( args -- x )   // (begin (define a #f) .. (let ..
+    >L  TMP >L  UNSPEC NIL CONS >L  NIL >L      // L: defs sets t args
+    L4@ CAR  NIL >L  L4@ >L  VAR-SPECS    // L: specs defs sets t args
+    BEGIN L@ PAIR? WHILE
+        S-SET @ L@ CAR CONS  L3@ CONS L3!
+        #F NIL CONS  L@ CAR CAR SWAP CONS  S-DEFINE @ SWAP CONS
+        L2@ CONS L2!  L> CDR >L
+    REPEAT LDROP
+    L4@ CAR #VARS TAG NIL CONS  L4@ CDR CAR SWAP CONS
+    V-VALUES @ SWAP CONS  L3@ SWAP LIST2  L2@ LET1  NIL CONS
+    L@ SWAP APPEND2  S-BEGIN @ SWAP CONS  LDROP LDROP LDROP LDROP ;
+@shadow
+(values x ..) makes one object of its values (T-VALUES), for one x the
+x itself; call-with-values and the forms take it apart again.
+VALUES>LIST ( v -- list )  any value: a list of one
+P-CHECKED (%values v n) the values of v as a list, their number checked:
+         n of them, or (n < 0) at least -n - 1: the rest is a list
+The forms receive, let-values, let*-values, define-values are macros
+whose procedure is a primitive (block 5120: DEFEXP), so they work in
+the interpreter and in the compiler, and their bodies are in a tail
+position:
+  (receive (a . r) e body ..)  ->
+  (let ((t (%values e -2))) (let ((a (car t)) (r (cdr t))) body ..))
+VAR-SPECS a let's (name expression) for each of the formals
+M-DEFINE-VALUES defines the names first (#f), then sets them, so that
+         a body's scan finds the defines
+@block title="Scheme: call/cc, tables" type=part
+// call/cc: k is a compiled procedure (its code: K-JUMP, the task while
+// its call/cc runs, else 0). It only jumps out: a THROW to P-CALL/CC
+: K-JUMP ( n -- )   // L: k and its n arguments
+    NIL SWAP 0 ?DO L> SWAP CONS LOOP LIST>VALUES  L> SWAP     ( k v )
+    OVER 1 FLD@ 0= IF S" call/cc: its call has ended" ERROR THEN
+    OVER 1 FLD@ UP@ <> IF S" call/cc: another task's" ERROR THEN
+    CONS ERR-OBJ !  K-THROW THROW ;
+: K-BODY ( -- v )  L@ NIL CONS L2@ APPLY-PROC ;
+: P-CALL/CC ( args -- v )
+    CAR >L  8 T-COMPILED ALLOC >L         // L: k procedure
+    ['] K-JUMP L@ 0 FLD!  UP@ L@ 1 FLD!
+    LSP@ >R  ['] K-BODY CATCH  R> LSP!  0 L@ 1 FLD!
+    DUP K-THROW = IF ERR-OBJ @ CAR L@ = IF    // to this one
+        DROP  ERR-OBJ @ CDR 0  UNSPEC ERR-OBJ ! THEN THEN
+    LDROP LDROP  THROW ;
+' P-CALL/CC 1 1 DEFPRIM call/cc
+' P-CALL/CC 1 1 DEFPRIM call-with-current-continuation
+
+// the built-in macros: as DEFPRIM's entries, a list of their own
+VARIABLE EXP-LINK   0 EXP-LINK !
+: DEFEXP ( xt min max "name" -- )
+    PRIM-LINK @ >R  EXP-LINK @ PRIM-LINK !  DEFPRIM
+    PRIM-LINK @ EXP-LINK !  R> PRIM-LINK ! ;
+' M-RECEIVE 3 -1 DEFEXP receive
+' M-LET-VALUES 2 -1 DEFEXP let-values
+' M-LET*-VALUES 2 -1 DEFEXP let*-values
+' M-DEFINE-VALUES 2 2 DEFEXP define-values
+
 : MAKE-PRIM ( e -- prim )   // a DEFPRIM entry's primitive object
     16 T-PRIM ALLOC >R  DUP CELL+ @ R@ PAYLOAD !
     DUP 8 + @ TAG R@ PAYLOAD CELL+ !  12 + @ TAG R@ PAYLOAD 8 + !  R> ;
+: NAMED-PRIM ( e -- sym )   // L: the new primitive of the entry
+    DUP MAKE-PRIM >L  16 + COUNT INTERN  DUP L@ PAYLOAD 12 + ! ;
 : INIT-PRIMS ( -- )   // each one the value of its name's symbol
     PRIM-LINK @ BEGIN ?DUP WHILE
-        DUP MAKE-PRIM >L  DUP 16 + COUNT INTERN      ( e sym )
-        L> 2DUP SWAP SYM-VALUE !  PAYLOAD 12 + !  @
-    REPEAT ;
+        DUP NAMED-PRIM  L> SWAP SYM-VALUE !  @ REPEAT ;
+: INIT-EXPS ( -- )   // each name a macro
+    S" set!" INTERN S-SET !  S" %values" INTERN SYM-VALUE @ V-VALUES !
+    EXP-LINK @ BEGIN ?DUP WHILE
+        DUP NAMED-PRIM DROP  L> NIL >L NIL >L NIL >L >L MAKE-MACRO >L
+        DUP 16 + COUNT INTERN  L> SWAP NIL DEF-MACRO  @ REPEAT ;
+@shadow
+call/cc gives its procedure k, a way out: (k x) ends everything begun
+since, and x is what call/cc gives. dynamic-wind's after thunks run on
+the way, guards let it pass (THROUGH?). Once call/cc has its value,
+k is an error: nothing here can go back in. To go on with something
+that waits, use a task (spawn, yield).
+K-JUMP   ERR-OBJ = (k . value), THROW K-THROW: P-CALL/CC looks whether
+         the k is its own, else the THROW goes on outwards
+k's task: its UP (an address: a fixnum to the GC); 0 when the call/cc
+         has ended. Another task's k is an error, too
+DEFEXP ( xt min max "name" -- ) a built-in macro: the word xt gets the
+         form's arguments as a list and gives the form it stands for
+MAKE-PRIM ( e -- prim ) a primitive object of a DEFPRIM entry: its xt,
+         least and most arguments (fixnums), and (NAMED-PRIM) its name
+INIT-PRIMS ( -- ) every primitive bound to its name: (car x) finds it
+         as the global value of car (a define can replace it)
+@block title="Scheme: hash tables" type=part
+// a table: (buckets, count, eq? 0 / 4, its #GC, 4: address hashes)
+// a bucket: a list of the pairs (key . value)
+10 CONSTANT T-HASH
+VARIABLE BY-ADR   // a hash was made of an address: a GC changes it
+: SHASH ( str -- h )  STR 0 -ROT OVER + SWAP ?DO 31 * I C@ + LOOP ;
+: KHASH ( x n -- h )   // for equal?: of the first n parts at most
+    OVER PTR? 0= IF DROP EXIT THEN
+    OVER STRING? IF DROP SHASH EXIT THEN
+    OVER SYMBOL? IF DROP SYM-NAME SHASH EXIT THEN
+    OVER PAIR? IF  0 ROT                                 ( n h x )
+        BEGIN DUP PAIR? 3 PICK 0> AND WHILE
+            ROT 1- -ROT  DUP CAR 3 PICK 2/ RECURSE
+            ROT 31 * + SWAP CDR  REPEAT DROP NIP EXIT THEN
+    OVER VECTOR? IF  SWAP 0                              ( n v h )
+        OVER LEN@ 2 RSHIFT 3 PICK MIN 0 ?DO
+            31 *  OVER I FLD@ 3 PICK 2/ RECURSE + LOOP NIP NIP EXIT THEN
+    DROP TRUE BY-ADR ! ;
+: SLOT ( key t -- a )   // the cell of the key's bucket
+    >R  FALSE BY-ADR !  R@ 2 FLD@
+    IF DUP PTR? BY-ADR ! ELSE 8 KHASH THEN
+    BY-ADR @ IF 4 R@ 4 FLD! THEN
+    $9E3779B1 * DUP 15 RSHIFT XOR
+    R> 0 FLD@ DUP LEN@ 2 RSHIFT 1- ROT AND CELLS + 2 + ;
+: CHAIN ( vec -- list )   // all its buckets as one list, and emptied
+    NIL SWAP  DUP LEN@ 2 RSHIFT 0 ?DO                    ( l vec )
+        DUP I FLD@  BEGIN DUP PAIR? WHILE                ( l vec b )
+            DUP CDR >R  ROT OVER SET-CDR!  SWAP R> REPEAT
+        DROP  NIL OVER I FLD!
+    LOOP DROP ;
+: INTO ( list t -- )   // the list's pairs into t's buckets
+    SWAP BEGIN DUP PAIR? WHILE                           ( t b )
+        DUP CDR >R  2DUP CAR CAR SWAP SLOT               ( t b a )
+        DUP @ 2 PICK SET-CDR!  !  R>
+    REPEAT 2DROP ;
+: SYNC ( t -- t )   // after a GC the addresses are other ones
+    #GC @ TAG OVER 3 FLD@ <> IF
+        DUP 4 FLD@ IF
+            BREAK-OFF DUP 0 FLD@ CHAIN OVER INTO BREAK-ON THEN
+        #GC @ TAG OVER 3 FLD! THEN ;
+: FIND-KEY ( key t -- entry | 0 )   // entry: (key . value)
+    SYNC 2DUP SLOT @  SWAP 2 FLD@ >R                     ( key list )
+    BEGIN DUP PAIR? WHILE
+        2DUP CAR CAR  R@ IF = ELSE EQUAL? THEN
+        IF NIP CAR R> DROP EXIT THEN  CDR
+    REPEAT 2DROP R> DROP 0 ;
+: NEW-TABLE ( eq? -- t )
+    8 CELLS T-VECTOR ALLOC >L  20 T-HASH ALLOC
+    L> OVER 0 FLD!  TUCK 2 FLD! ;
+@shadow
+A key's hash: in an equal? table of what the key consists of (KHASH: a
+string's characters, a symbol's name, the first parts of a list or a
+vector), in an eq? table of the value itself: for a pair or an object
+that is its address, which a GC changes. So a table with such hashes
+(field 4) remembers the number of GCs (field 3), and SYNC, before each
+search, puts its pairs into their new buckets (CHAIN, INTO: they
+allocate nothing, and BREAK-OFF keeps Ctrl-C out meanwhile). In an
+equal? table procedures, tables, tasks are hashed by address, too.
+SLOT ( key t -- a ) valid until the next GC, as every address
+@block title="Scheme: hash tables 2" type=part
+: GROW ( -- )   // L: value key table: twice as many buckets
+    L3@ 0 FLD@ LEN@ 2* T-VECTOR ALLOC
+    BREAK-OFF  L3@ 0 FLD@ CHAIN  SWAP L3@ 0 FLD!
+    L3@ INTO  BREAK-ON ;
+: PUT ( -- )   // L: value key table: set it; they are dropped
+    L2@ L3@ FIND-KEY ?DUP IF L@ SWAP SET-CDR! ELSE
+        L3@ 1 FLD@ L3@ 0 FLD@ LEN@ 2* < 0= IF GROW THEN
+        L2@ L@ CONS NIL CONS  BREAK-OFF  L2@ L3@ SYNC SLOT  ( b a )
+        DUP @ 2 PICK SET-CDR!  !  L3@ 1 FLD@ 4 + L3@ 1 FLD!
+        BREAK-ON THEN
+    LDROP LDROP LDROP ;
+: CHECK-HT ( x -- x )  DUP T-HASH TYPE? 0= IF
+    S" not a hash table" ERROR-WITH THEN ;
+: KEY-TABLE ( args -- key t )  DUP ARG2 SWAP CAR CHECK-HT ;
+: KIND ( proc -- 0 | 4 )   // the equivalence
+    DUP PRIM? IF DUP PAYLOAD @
+        DUP ['] P-EQ? = IF 2DROP 4 EXIT THEN
+        DUP ['] P-EQUAL? =  OVER ['] P-S= = OR  OVER ['] P= = OR
+        SWAP ['] P-C= = OR IF DROP 0 EXIT THEN THEN
+    S" not eq? eqv? equal? string=? = char=?" ERROR-WITH ;
+: KIND-OF ( rest -- 0 | 4 )  DUP PAIR? IF CAR KIND ELSE DROP 0 THEN ;
+: P-MAKE-HT ( args -- t )  KIND-OF NEW-TABLE ;
+: P-HT? ( args -- x )  CAR T-HASH TYPE? TRUTH ;
+: P-HT-SET ( args -- u )
+    DUP KEY-TABLE >L >L  CDR CDR CAR >L PUT UNSPEC ;
+: OR-ELSE ( args k -- v )   // the k-th argument, a thunk, called
+    OVER SWAP 0 ?DO CDR LOOP DUP PAIR? IF NIP CAR NIL SWAP APPLY-PROC
+    ELSE DROP ARG2 S" no such key" ERROR-WITH THEN ;
+: P-HT-REF ( args -- v )   // (hash-table-ref t k [thunk])
+    DUP KEY-TABLE FIND-KEY ?DUP IF NIP CDR ELSE 2 OR-ELSE THEN ;
+: P-HT-REF/D ( args -- v )   // (hash-table-ref/default t k d)
+    DUP KEY-TABLE FIND-KEY ?DUP IF NIP CDR ELSE CDR CDR CAR THEN ;
+: P-HT-HAS ( args -- x )  KEY-TABLE FIND-KEY 0<> TRUTH ;
+: UNLINK ( entry a -- )   // out of the bucket in the cell a
+    2DUP @ CAR = IF DUP @ CDR SWAP ! DROP EXIT THEN
+    @ BEGIN 2DUP CDR CAR <> WHILE CDR REPEAT
+    DUP CDR CDR SWAP SET-CDR! DROP ;
+: P-HT-DELETE ( args -- u )
+    KEY-TABLE 2DUP FIND-KEY ?DUP IF                      ( k t entry )
+        BREAK-OFF  OVER 1 FLD@ 4 - 2 PICK 1 FLD!
+        -ROT SLOT UNLINK  BREAK-ON
+    ELSE 2DROP THEN UNSPEC ;
+: UPDATE ( args v -- u )   // (.. t k f ..): (f v) is the new value
+    SWAP >L  NIL CONS L@ CDR CDR CAR APPLY-PROC
+    L> SWAP >L  KEY-TABLE L> SWAP >L SWAP >L >L PUT UNSPEC ;
+: P-HT-UPDATE ( args -- u )   // (hash-table-update! t k f [thunk])
+    DUP >L  DUP KEY-TABLE FIND-KEY ?DUP IF NIP CDR ELSE 3 OR-ELSE THEN
+    L> SWAP UPDATE ;
+: P-HT-UPDATE/D ( args -- u )   // (hash-table-update!/default t k f d)
+    DUP KEY-TABLE FIND-KEY ?DUP IF CDR ELSE DUP CDR CDR CDR CAR THEN
+    UPDATE ;
+@shadow
+PUT      a new pair is made first (CONS may GC), then its bucket found;
+         twice as many pairs as buckets: GROW
+KIND     the tables know two equivalences: 4 eq? (eqv? is the same
+         here), 0 equal?, which does for string=? = char=? as well
+OR-ELSE  what hash-table-ref and hash-table-update! give for a key that
+         is not there: the thunk's value, else an error
+UPDATE   the key is looked for again after f: f may change the table
+@block title="Scheme: hash tables 3" type=part
+: E-KEY ( e -- x )  CAR ;       : E-VALUE ( e -- x )  CDR ;
+: E-COPY ( e -- e' )  DUP CAR SWAP CDR CONS ;
+: ENTRIES ( t xt -- list )   // xt ( entry -- x ) of each
+    SWAP >L NIL >L NIL >L                 // L: bucket list t
+    L3@ 0 FLD@ LEN@ 2 RSHIFT 0 ?DO  L3@ 0 FLD@ I FLD@ L1!
+        BEGIN L@ PAIR? WHILE
+            L@ CAR OVER EXECUTE L2@ CONS L2!  L> CDR >L REPEAT
+    LOOP DROP LDROP L> LDROP ;
+: HT1 ( args -- t )  CAR CHECK-HT ;
+: P-HT-KEYS ( args -- l )  HT1 ['] E-KEY ENTRIES ;
+: P-HT-VALUES ( args -- l )  HT1 ['] E-VALUE ENTRIES ;
+: P-HT->ALIST ( args -- l )  HT1 ['] E-COPY ENTRIES ;
+: P-HT-SIZE ( args -- n )  HT1 1 FLD@ ;
+: P-HT-CLEAR ( args -- u )
+    >L  8 CELLS T-VECTOR ALLOC  L> HT1 TUCK 0 FLD!  0 OVER 4 FLD!
+    0 SWAP 1 FLD!  UNSPEC ;
+: P-HT-WALK ( args -- u )   // (hash-table-walk t f): (f key value)
+    DUP ARG2 >L  P-HT->ALIST >L  BEGIN L@ PAIR? WHILE
+        L@ CAR DUP CAR SWAP CDR LIST2 L2@ APPLY-PROC DROP  L> CDR >L
+    REPEAT LDROP LDROP UNSPEC ;
+: FILL-TABLE ( alist eq? -- t )   // the first of equal keys counts
+    SWAP >L  NEW-TABLE L> SWAP >L >L      // L: alist t
+    BEGIN L@ PAIR? WHILE
+        L@ CAR CHECK-PAIR CAR L2@ FIND-KEY 0= IF
+            L@ CAR  L2@ >L  DUP CAR >L  CDR >L PUT THEN  L> CDR >L
+    REPEAT LDROP L> ;
+: P-ALIST->HT ( args -- t )   // (alist->hash-table l [eq?])
+    DUP CDR KIND-OF  SWAP CAR CHECK-PROPER SWAP FILL-TABLE ;
+: P-HT-COPY ( args -- t )
+    DUP HT1 2 FLD@ >R  P-HT->ALIST R> FILL-TABLE ;
+' P-MAKE-HT 0 1 DEFPRIM make-hash-table
+' P-HT? 1 1 DEFPRIM hash-table?
+' P-HT-SET 3 3 DEFPRIM hash-table-set!
+' P-HT-REF 2 3 DEFPRIM hash-table-ref
+' P-HT-REF/D 3 3 DEFPRIM hash-table-ref/default
+' P-HT-HAS 2 2 DEFPRIM hash-table-contains?
+' P-HT-HAS 2 2 DEFPRIM hash-table-exists?
+' P-HT-DELETE 2 2 DEFPRIM hash-table-delete!
+' P-HT-UPDATE 3 4 DEFPRIM hash-table-update!
+' P-HT-UPDATE/D 4 4 DEFPRIM hash-table-update!/default
+' P-HT-SIZE 1 1 DEFPRIM hash-table-size
+' P-HT-KEYS 1 1 DEFPRIM hash-table-keys
+' P-HT-VALUES 1 1 DEFPRIM hash-table-values
+' P-HT->ALIST 1 1 DEFPRIM hash-table->alist
+' P-HT-WALK 2 2 DEFPRIM hash-table-walk
+' P-HT-CLEAR 1 1 DEFPRIM hash-table-clear!
+' P-HT-COPY 1 1 DEFPRIM hash-table-copy
+' P-ALIST->HT 1 2 DEFPRIM alist->hash-table
+@shadow
+ENTRIES  a new list, in no particular order; hash-table-walk goes
+         through such a copy, so its procedure may change the table
+The names are SRFI 69's (hash-table-contains? SRFI 125's). (make-hash-
+table) compares with equal?, (make-hash-table eq?) with eq?; a hash
+function of one's own is not possible.
+A key that is a list, a vector or a string must not be changed while it
+is in an equal? table: it would no longer be found.
+@block title="Scheme: string ports, output" type=part
+// a port: (0 reads / 4 writes / 8 the screen and keys, its string,
+// how far it is read / written)
+11 CONSTANT T-PORT   LVAR V-SCREEN   UVAR OUT-XT
+: 'EMIT ( -- a )  UP@ 16 + ;            // EMIT's word, the task's
+: PORT? ( x -- f )  T-PORT TYPE? ;
+: MAKE-PORT ( str kind -- p )
+    SWAP >L  12 T-PORT ALLOC  TUCK 0 FLD!  L> OVER 1 FLD! ;
+: (S-EMIT) ( c port -- )   // one more character, a CR LF as LF
+    >L  L@ 2 FLD@ UNTAG L@ 1 FLD@ LEN@ = IF          // full: larger
+        L@ 1 FLD@ LEN@ 2* T-STRING ALLOC             ( c str )
+        L@ 1 FLD@ STR  2 PICK PAYLOAD SWAP MOVE  L@ 1 FLD! THEN
+    L@ 1 FLD@ PAYLOAD  L@ 2 FLD@ UNTAG               ( c a n )
+    2 PICK 10 = OVER 0> AND IF 2DUP + 1- C@ 13 = IF 1- THEN THEN
+    TUCK + ROT SWAP C!  1+ TAG L> 2 FLD! ;
+: S-EMIT ( c -- )   // the 'EMIT of a task that writes to a string
+    OUT @ ?DUP IF @ (S-EMIT) ELSE OPERATOR OUT-XT HIS @ EXECUTE THEN ;
+: OUT-TO ( i*x xt -- j*x )   // L: a port: what xt writes goes there
+    OUT @ >R  'EMIT @ >R
+    OUT @ 0= IF 'EMIT @ OUT-XT ! THEN
+    L@ 0 FLD@ 8 = IF 0 OUT !  OUT-XT @
+    ELSE LSP@ 4 + OUT !  ['] S-EMIT THEN 'EMIT !
+    CATCH  R> 'EMIT !  R> OUT !  THROW ;
+: PORT-ARG ( rest -- port | 0 )   // 0: none given
+    DUP PAIR? IF CAR DUP PORT? 0= IF S" not a port" ERROR-WITH THEN
+    ELSE DROP 0 THEN ;
+: PRINT-TO ( args xt -- u )   // (x [port]): xt ( x -- ) writes x
+    OVER CDR PORT-ARG ?DUP IF
+        DUP 0 FLD@ 0= IF S" not an output port" ERROR-WITH THEN
+        >L SWAP CAR SWAP OUT-TO LDROP
+    ELSE SWAP CAR SWAP EXECUTE THEN UNSPEC ;
+: .NL ( x -- )  DROP CR ;
+: .WCHAR ( x -- )  CHECK-CHAR CHAR> EMIT ;
+: .WSTR ( x -- )  CHECK-STR .RAW ;
+: P-DISPLAY ( args -- u )  ['] DISPLAY PRINT-TO ;
+: P-WRITE ( args -- u )  ['] WRITE PRINT-TO ;
+: P-NEWLINE ( args -- u )  0 SWAP CONS ['] .NL PRINT-TO ;
+: P-WRITE-CHAR ( args -- u )  ['] .WCHAR PRINT-TO ;
+: P-WRITE-STRING ( args -- u )  ['] .WSTR PRINT-TO ;
+: P-OPEN-OUT ( args -- p )  DROP 64 T-STRING ALLOC 4 MAKE-PORT ;
+: OUT-STR ( p -- s )   // what was written so far
+    DUP 1 FLD@ PAYLOAD 0 ROT 2 FLD@ UNTAG MAKE-STRING3 ;
+: P-GET-OUT ( args -- s )  PORT-ARG DUP 0 FLD@ 4 <> IF
+    S" not a string's output port" ERROR-WITH THEN OUT-STR ;
+: OUT-THUNK ( -- v )  NIL L2@ APPLY-PROC ;
+: P-WITH-OUT ( args -- s )   // (with-output-to-string thunk)
+    CAR >L  0 P-OPEN-OUT >L  ['] OUT-THUNK OUT-TO DROP
+    L> OUT-STR LDROP ;
+: P-CALL-OUT ( args -- s )   // (call-with-output-string f): (f port)
+    CAR >L  0 P-OPEN-OUT >L  L@ NIL CONS L2@ APPLY-PROC DROP
+    L> OUT-STR LDROP ;
+@shadow
+Everything that is written goes through the task's 'EMIT: a string port
+puts S-EMIT there for as long as something writes to it (OUT-TO), so all
+the words that print, FORTH's as well, can write into a string.
+OUT      the task's: the address of the port's cell on the Lisp stack
+         (the port itself may move), 0: the screen. OUT-XT: its 'EMIT
+         for the screen. A task spawned meanwhile inherits S-EMIT, but
+         its OUT is 0: it writes to the screen
+OUT-TO   CATCHes: an error, Ctrl-C or a call/cc's k ends the
+         redirection, too
+CR sends 13 10: in a string only the 10 stays
+@block title="Scheme: string ports, input" type=part
+: IN-ARG ( rest -- port | 0 )   // 0: the keys
+    PORT-ARG DUP IF DUP 0 FLD@ DUP 8 = IF 2DROP 0 EXIT THEN
+        IF S" not an input port" ERROR-WITH THEN THEN ;
+: PEEK-C ( p -- x )   // the next character or the end
+    DUP 2 FLD@ UNTAG  SWAP 1 FLD@                    ( i str )
+    2DUP LEN@ < IF PAYLOAD + C@ >CHAR ELSE 2DROP EOF-OBJ THEN ;
+: READ-C ( p -- x )   // the same, and past it
+    DUP PEEK-C  DUP EOF-OBJ = IF NIP EXIT THEN
+    OVER 2 FLD@ 4 +  ROT 2 FLD! ;
+: TO-NL ( p -- n )   // the characters before the next newline
+    DUP 2 FLD@ UNTAG  SWAP 1 FLD@ STR ROT /STRING    ( a n )
+    DUP >R 0 ?DO DUP I + C@ 10 = IF
+        DROP I UNLOOP R> DROP EXIT THEN LOOP  DROP R> ;
+: TAKE ( p n -- s )   // the next n characters
+    OVER 2 FLD@ UNTAG  2DUP + TAG 3 PICK 2 FLD!      ( p n i )
+    ROT 1 FLD@ PAYLOAD -ROT SWAP MAKE-STRING3 ;
+: P-RCHAR ( args -- x )
+    IN-ARG ?DUP IF READ-C ELSE NIL P-READ-CHAR THEN ;
+: P-PEEK ( args -- x )  IN-ARG ?DUP 0= IF
+    S" peek-char: only for a string" ERROR THEN PEEK-C ;
+: P-RLINE ( args -- x )   // a string without its newline
+    IN-ARG ?DUP 0= IF NIL P-READ-LINE EXIT THEN
+    DUP PEEK-C EOF-OBJ = IF DROP EOF-OBJ EXIT THEN
+    >L  L@ L@ TO-NL TAKE  L> READ-C DROP ;
+: P-RSTRING ( args -- x )   // (read-string k port)
+    DUP CDR IN-ARG ?DUP 0= IF S" read-string: only for a string" ERROR
+    THEN  DUP PEEK-C EOF-OBJ = IF 2DROP EOF-OBJ EXIT THEN
+    SWAP CAR NUM UNTAG 0 MAX  OVER 1 FLD@ LEN@ 2 PICK 2 FLD@ UNTAG -
+    MIN TAKE ;
+// read: the reader's lines come from the port, 255 characters at most;
+// JOIN: the line goes on in the next one. Nothing here PAUSEs
+LVAR R-PORT   VARIABLE R-BASE
+: PORT-REFILL ( -- )
+    R-PORT @ DUP 2 FLD@ UNTAG  DUP R-BASE !          ( p i )
+    0 JOIN !  OVER 1 FLD@ LEN@ OVER > 0= IF
+        2DROP TRUE EOF? !  -1 LLEN ! EXIT THEN
+    OVER TO-NL DUP 255 > IF DROP 255 1 JOIN ! THEN LLEN !
+    OVER 1 FLD@ PAYLOAD OVER + LBUF LLEN @ MOVE
+    JOIN @ IF LBUF 254 + C@ [CHAR] # = IF -1 LLEN +! THEN THEN
+    LLEN @ + 1+ JOIN @ - TAG SWAP 2 FLD! ;
+: DATUM? ( -- x )  SKIP PEEKC 0< IF EOF-OBJ ELSE READ THEN ;
+: READ-PORT ( p -- x )
+    R-PORT !  SAVE-SRC  ['] PORT-REFILL 'LREFILL !  FALSE EOF? !
+    FLUSH-LINE  ['] DATUM? CATCH                     ( x 0 | n )
+    EOF? @ 0= IF R-BASE @ LPOS @ + TAG R-PORT @ 2 FLD! THEN
+    0 JOIN !  NIL R-PORT !  RESTORE-SRC THROW ;
+: P-RREAD ( args -- x )
+    IN-ARG ?DUP IF READ-PORT ELSE NIL P-READ THEN ;
+@shadow
+PEEK-C, READ-C ( p -- x )  a character, #<eof> at the end
+TAKE     the position is moved before the string is made (a GC)
+READ-PORT the reader works on lines in LBUF. PORT-REFILL gives it the
+         next line of the port's string; one longer than 255 comes in
+         pieces: JOIN 1 lets PEEKC (block 5010) go on to the next
+         piece without the newline that ends a line. No piece ends
+         with a #: SKIP# looks one character ahead. Afterwards the
+         port goes on right after the datum (R-BASE + LPOS)
+@block title="Scheme: ports, primitives" type=part
+: P-OPEN-IN ( args -- p )   // of a copy: the string may be changed
+    CAR CHECK-STR COPY-STR 0 MAKE-PORT ;
+: P-EOF? ( args -- x )  CAR EOF-OBJ = TRUTH ;
+: P-EOF ( args -- x )  DROP EOF-OBJ ;
+: P-PORT? ( args -- x )  CAR PORT? TRUTH ;
+: P-IN? ( args -- x )   // the screen's port is both
+    CAR DUP PORT? IF 0 FLD@ 4 <> ELSE DROP FALSE THEN TRUTH ;
+: P-OUT? ( args -- x )
+    CAR DUP PORT? IF 0 FLD@ 0<> ELSE DROP FALSE THEN TRUTH ;
+: P-CUR-OUT ( args -- p )  DROP OUT @ ?DUP IF @ ELSE V-SCREEN @ THEN ;
+: P-CUR-IN ( args -- p )  DROP V-SCREEN @ ;
+: P-CLOSE ( args -- u )  PORT-ARG DROP UNSPEC ;   // nothing to do
+' P-DISPLAY 1 2 DEFPRIM display   ' P-WRITE 1 2 DEFPRIM write
+' P-NEWLINE 0 1 DEFPRIM newline
+' P-WRITE-CHAR 1 2 DEFPRIM write-char
+' P-WRITE-STRING 1 2 DEFPRIM write-string
+' P-OPEN-OUT 0 0 DEFPRIM open-output-string
+' P-GET-OUT 1 1 DEFPRIM get-output-string
+' P-WITH-OUT 1 1 DEFPRIM with-output-to-string
+' P-CALL-OUT 1 1 DEFPRIM call-with-output-string
+' P-OPEN-IN 1 1 DEFPRIM open-input-string
+' P-RCHAR 0 1 DEFPRIM read-char   ' P-PEEK 1 1 DEFPRIM peek-char
+' P-RLINE 0 1 DEFPRIM read-line   ' P-RREAD 0 1 DEFPRIM read
+' P-RSTRING 2 2 DEFPRIM read-string
+' P-EOF? 1 1 DEFPRIM eof-object?  ' P-EOF 0 0 DEFPRIM eof-object
+' P-PORT? 1 1 DEFPRIM port?       ' P-IN? 1 1 DEFPRIM input-port?
+' P-OUT? 1 1 DEFPRIM output-port?
+' P-CUR-OUT 0 0 DEFPRIM current-output-port
+' P-CUR-IN 0 0 DEFPRIM current-input-port
+' P-CLOSE 1 1 DEFPRIM close-port
+' P-CLOSE 1 1 DEFPRIM close-input-port
+' P-CLOSE 1 1 DEFPRIM close-output-port
+: PORT-INIT ( -- )  0 T-STRING ALLOC 8 MAKE-PORT V-SCREEN ! ;
+
+: .VALUES ( v -- )   // L: them
+    >L ." #<values"  L@ LEN@ 2 RSHIFT 0 ?DO
+        SPACE L@ I FLD@ PRINT LOOP  LDROP ." >" ;
+: (PRINT5) ( x -- )
+    DUP T-VALUES TYPE? IF .VALUES EXIT THEN
+    DUP T-HASH TYPE? IF 1 FLD@
+        ." #<hash-table " .FIX ." >" EXIT THEN
+    DUP PORT? IF DROP ." #<port>" EXIT THEN  (PRINT4) ;
+' (PRINT5) 'PRINT !
+@shadow
+display write newline write-char write-string take a port as their last
+argument, read-char read-line read as their only one; without it they
+write to the current output (the screen, or with-output-to-string's
+string) and read the keys.
+current-output-port, current-input-port: the port of the screen and the
+keys (V-SCREEN), or with-output-to-string's. Its use: (display x p) with
+the p of the screen writes there from within with-output-to-string.
+close-port and the like do nothing: a port is only an object, the GC
+takes it.
+@block title="Scheme: REPL" type=part
 VARIABLE CONT?
 : REPL-REFILL ( -- )   // the reader's next line: a prompt, ACCEPT
-    CONT? @ IF ." .. " ELSE ." scheme> " THEN
+    0 JOIN !  0 #CTX !  CONT? @ IF ." .. " ELSE ." scheme> " THEN
     LBUF 255 ['] ACCEPT KEYED LLEN ! ;
 : REPL-ONE ( -- )   // read, eval, write
     REAP  FALSE CONT? !  SKIP  TRUE CONT? !  READ EVAL-TOP
@@ -3607,7 +4079,7 @@ LVAR KEEP     // the tests of the heap, from FORTH (ALSO SCHEMEV)
 : SCHEME-INIT ( -- )
     #LSTACK LISP-STACK
     HEAP-INIT SYMBOLS-INIT EVAL-SYMBOLS INIT-PRIMS MACRO-INIT
-    COMPILER-INIT
+    COMPILER-INIT INIT-EXPS PORT-INIT
     S" raise" INTERN SYM-VALUE @ V-RAISE ! ;
 SCHEME-INIT
 FORTH-WORDLIST SET-CURRENT      // SCHEME into FORTH
@@ -3619,10 +4091,6 @@ FORTH-WORDLIST SET-CURRENT      // SCHEME into FORTH
     ['] SCM-BLOCKS CATCH ?DUP IF .ERROR DROP THEN ;
 ONLY FORTH DEFINITIONS
 @shadow
-MAKE-PRIM ( e -- prim ) a primitive object of a DEFPRIM entry: its xt,
-         least and most arguments (fixnums), and (INIT-PRIMS) its name
-INIT-PRIMS ( -- ) every primitive bound to its name: (car x) finds it
-         as the global value of car (a define can replace it)
 REPL-REFILL the reader's lines: "scheme> " before a datum, ".. " while
          one goes on over more lines (CONT?), then ACCEPT
 REPL-ONE ( -- ) reads a datum, EVALs it in the global environment and

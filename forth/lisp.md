@@ -4,13 +4,14 @@ The flo32 is made for FORTH, C and LISP. For LISP the processor has tagged value
 list opcodes, an allocation pointer with a heap limit that traps to the garbage
 collector, and a stack of its own for the values the collector must find. On top of
 that runs a **Scheme**, written in FORTH as an app on the SD card (`source/scheme.fb`,
-blocks 5000 .. 5119).
+blocks 5000 .. 5135).
 
 This file is the whole picture: what the hardware gives (in short; the details are in
 `../cpu/isa.md`, LISP), how to use the Scheme, and how it is built.
 
 - [Getting started](#getting-started)
 - [The Scheme so far](#the-scheme-so-far)
+- [Values, call/cc, hash tables, string ports](#values-callcc-hash-tables-string-ports)
 - [Macros](#macros)
 - [The hardware](#the-hardware)
 - [Values](#values)
@@ -36,7 +37,7 @@ The Scheme needs the bitstream with the Lisp stack (LSP, LPUSH, LPOP: `../comput
     on the board:   5000 RECEIVE      (once: the blocks stay on the card)
                     5000 LOAD
 
-`5000 LOAD` loads the words once (blocks 5002 .. 5118; a second LOAD only starts it),
+`5000 LOAD` loads the words once (blocks 5002 .. 5134; a second LOAD only starts it),
 sets up the heap and starts the REPL, `SCHEME` (a word in FORTH: later just `SCHEME`):
 
     flo32 Scheme, (exit) to leave
@@ -95,6 +96,7 @@ case (`Define` is `define`), as in R5RS, so the keyboard's capitals do no harm.
 | `(case key ((d ...) e ...) ... (else e ...))` | the clause with a d that is `eqv?` to the key (so not strings); no `=>` here |
 | `(when c e ...)`, `(unless c e ...)` | the e if c is true / false, else no value |
 | `(guard (e clause ...) body ...)` | the body; an error in it: e is its value, and the clauses go on as `cond`'s: [catching errors](#catching-errors) |
+| `(receive formals e body ...)`, `let-values`, `let*-values`, `define-values` | the values of e get names: [several values](#several-values) |
 | `define-syntax`, `let-syntax`, `letrec-syntax`, `syntax-rules`, `define-macro` | [macros](#macros): forms of your own |
 | `(and e ...)`, `(or e ...)` | the last one in the tail |
 | `` `(a ,b ,@c) ``, `(quasiquote ...)` | a copy of the template: `,x` the value of x, `,@x` the elements of the list x spliced in; nested `` ` `` keep their own `,` (a level each); vectors are not walked |
@@ -114,8 +116,11 @@ the same name is not called.
 | vectors | `vector make-vector vector-length vector-ref vector-set! vector->list list->vector vector-copy vector-fill! vector-append vector-map vector-for-each` |
 | characters | `char->integer integer->char`, `char=? char<? char>? char<=? char>=?`, `char-upcase char-downcase char-alphabetic? char-numeric? char-whitespace? char-upper-case? char-lower-case?` |
 | strings | `string make-string string-length string-ref string-set! string-fill! substring string-copy string-append string->list list->string string-upcase string-downcase string-index string-contains`, `string=? string<? string>? string<=? string>=?`, `symbol->string string->symbol number->string string->number` |
-| output | `display write newline` |
+| hash tables | `make-hash-table hash-table? hash-table-set! hash-table-ref` ...: [hash tables](#hash-tables) |
+| values, escapes | `values call-with-values`, `call/cc call-with-current-continuation`: [below](#several-values) |
+| output | `display write newline write-char write-string` |
 | input | `read read-line read-char read-key char-ready? flush-keys key-down?` |
+| string ports | `open-input-string open-output-string get-output-string with-output-to-string` ...: [string ports](#string-ports) |
 | the hardware | graphics, sprites, sound, mouse, time, `random`: [below](#the-hardware-from-scheme) |
 | FORTH | `forth` (`(forth "WORD" x ...)`: [below](#forth-words-from-scheme)) |
 | loading | `load` (`(load u)`: the Scheme text of block u and its chain), `defined?` (`(defined? 'x)`: x has a global value) |
@@ -211,8 +216,11 @@ that defines it (`DEFPRIM`).
 | `compiled?` | x | is x a compiled procedure? | 5112 |
 | `gensym` | | a new symbol that no name read is the same as | 5080 |
 | `macroexpand` | x | the form x after its macro (and the macro of the result ...) | 5080 |
-| `display` `write` | x | x shown as the printer shows it: strings and characters as they are / as the reader reads them back | 5038 |
-| `newline` | | a new line | 5038 |
+| `display` `write` | x [port] | x shown as the printer shows it: strings and characters as they are / as the reader reads them back; into the [port](#string-ports) when there is one | 5132 |
+| `newline` | [port] | a new line | 5132 |
+| `write-char` `write-string` | c / s [port] | a character, a string, as they are | 5132 |
+| `values` `call-with-values` | x ... / f f2 | [several values](#several-values) | 5118 |
+| `call/cc` | f | `(f k)`: [call/cc](#callcc) | 5120 |
 | `load` | k | reads and evaluates the Scheme blocks from block k (its chain) | 5040 |
 | `defined?` | sym | #t when the symbol has a global value | 5040 |
 | `error` | x x2 ... | raises an error object: x the message, the others its irritants | 5056 |
@@ -258,9 +266,9 @@ The input:
 
 | primitive | what |
 |---|---|
-| `(read-line)` | a line typed, with echo, as a string (255 characters at most) |
-| `(read)` | a datum typed, over more lines if it needs them; the rest of the last line is dropped |
-| `(read-char)` | waits for a character, without echo; Enter is `#\newline` |
+| `(read-line [port])` | without a [port](#string-ports): a line typed, with echo, as a string (255 characters at most) |
+| `(read [port])` | a datum typed, over more lines if it needs them; the rest of the last line is dropped |
+| `(read-char [port])` | waits for a character, without echo; Enter is `#\newline` |
 | `(read-key)` | the same, and the other keys as symbols: `up down left right home end ins del pgup pgdn f1 .. f12` |
 | `(char-ready?)` `(flush-keys)` | a key waits; drop those that wait |
 | `(key-down? k)` | the key is held now: a character, `'up 'down 'left 'right`, or a USB code; the board's keyboard only, not the serial terminal |
@@ -298,6 +306,117 @@ safe way. A word's THROW ends the evaluation (`FORTH error n`).
 **A hardware word as a primitive of its own**, checked for the number of its arguments
 and faster (no search by name): `' G-RECT 5 HW! fill-rect` in the Scheme's blocks; `HW!`
 for a word without a result, `HW?` for a flag, `HW@` for a number (block 5046).
+
+## Values, call/cc, hash tables, string ports
+
+### Several values
+
+    (define (div n d) (values (quotient n d) (remainder n d)))
+    (receive (q r) (div 100 7) (list q r))                        (14 2)
+    (let-values (((a b) (div 9 2)) ((c) 5)) (list a b c))         (4 1 5)
+
+| form | |
+|---|---|
+| `(values x ...)` | gives them all; `(values x)` is x |
+| `(call-with-values f g)` | f called without arguments, then g with its values |
+| `(receive formals e body ...)` | formals as `lambda`'s: `(a b)`, `(a . rest)`, `all` |
+| `(let-values ((formals e) ...) body ...)` | the e are all evaluated outside; `let*-values`: each sees the names before it |
+| `(define-values formals e)` | global names, or local ones in a body |
+
+Another number of values than names is an error, "wrong number of values". The bodies
+are in a tail position. Several values are one object (type 9) that these forms take
+apart: put into a variable it stays whole and prints as `#<values 14 2>`.
+
+The four forms are macros made in FORTH (`(macroexpand '(receive (a) 1 a))` shows it),
+so the interpreter and the compiler know them without more, and a name of your own
+may take their place.
+
+### call/cc
+
+`(call/cc f)`, or `call-with-current-continuation`, calls f with a procedure k: `(k x)`
+leaves everything that was begun since, however deep, and x is what the `call/cc`
+gives. `(k x y)` gives several values.
+
+    (define (first-even l)
+      (call/cc (lambda (return)
+        (for-each (lambda (x) (if (even? x) (return x))) l)
+        #f)))
+    (first-even '(1 3 4 5))                                       4
+
+**It only jumps out.** Once the `call/cc` has given its value, k is an error, "call/cc:
+its call has ended"; a k of another task is one, too. So no generators that go back in:
+a task does that (`spawn`, `yield`). On the way out the after thunks of `dynamic-wind`
+run, `guard` lets the jump pass, and what `with-output-to-string` or `load` changed is
+put back.
+
+**How.** k is a compiled procedure whose code is `K-JUMP`: it puts (k . value) into the
+task's ERR-OBJ and THROWs -302. Each `P-CALL/CC` on the way CATCHes it and looks whether
+the k is its own. A jump takes some 36 us; as with `guard`, each open `call/cc` takes
+room on the return stack: the body is not in a tail position.
+
+### Hash tables
+
+    (define h (make-hash-table))
+    (hash-table-set! h "one" 1)
+    (hash-table-ref/default h "one" 0)                            1
+    (hash-table-update!/default h 'n (lambda (x) (+ x 1)) 0)
+
+| primitive | |
+|---|---|
+| `(make-hash-table [same?])` | an empty table; same? is `equal?` (without it), `string=?`, `=`, `char=?`, or `eq?`, `eqv?` |
+| `(hash-table-set! t key x)` | |
+| `(hash-table-ref t key [thunk])` | the value; no such key: what the thunk gives, else the error "no such key" |
+| `(hash-table-ref/default t key x)` | the value, else x |
+| `(hash-table-contains? t key)`, `hash-table-exists?` | #t / #f |
+| `(hash-table-delete! t key)` `(hash-table-clear! t)` | one key (that may be missing), all |
+| `(hash-table-update! t key f [thunk])` | the value becomes `(f value)`; the thunk gives the one of a new key |
+| `(hash-table-update!/default t key f x)` | the same, x for a new key |
+| `(hash-table-size t)` | the number of keys |
+| `(hash-table-keys t)` `(hash-table-values t)` `(hash-table->alist t)` | new lists, in no particular order |
+| `(hash-table-walk t f)` | `(f key value)` for each; f may change the table |
+| `(hash-table-copy t)` `(alist->hash-table l [same?])` | new tables; of equal keys in l the first counts |
+| `(hash-table? x)` | |
+
+The names are SRFI 69's. An access takes about 50 us, however large the table (measured
+with 10,000 keys, the loop around it included). A list, vector or string that is a key
+of an `equal?` table must not be changed meanwhile.
+
+**How.** A vector of lists of (key . value), doubled when there are twice as many keys.
+An `equal?` table hashes what a key consists of; an `eq?` table hashes a pair or an
+object by its address, and the GC moves it: the table keeps the number of the GC
+(`#GC`), and after another GC the next access first sorts the entries anew (`SYNC`: 11
+ms for 2000 keys), without allocating and with the break key held.
+
+### String ports
+
+    (with-output-to-string (lambda () (display "x = ") (write 'a)))     "x = a"
+    (define p (open-input-string "(a b) 42 rest"))
+    (read p)                                                      (a b)
+    (read p)                                                      42
+
+| primitive | |
+|---|---|
+| `(with-output-to-string thunk)` | a string of all that the thunk writes |
+| `(call-with-output-string f)` | `(f port)`: a string of what it writes to the port |
+| `(open-output-string)` `(get-output-string port)` | a port to write to; its string so far |
+| `(open-input-string s)` | a port that reads (a copy of) s |
+| `display write newline write-char write-string` | with the port as last argument |
+| `(read port)` `(read-line port)` `(read-char port)` `(peek-char port)` `(read-string k port)` | the next datum, line (without its newline), character (`peek-char` leaves it there), at most k characters; at the end `#<eof>` |
+| `(eof-object? x)` `(eof-object)` | |
+| `(current-output-port)` `(current-input-port)` | the port of the screen and the keys; within `with-output-to-string` the output is its string's |
+| `port? input-port? output-port?`, `close-port close-input-port close-output-port` | closing does nothing: the GC takes the port |
+
+`with-output-to-string` catches FORTH's words as well: `(with-output-to-string (lambda
+() (forth "WORDS")))`. It holds for its own task: another task goes on writing to the
+screen. An error, Ctrl-C or a `call/cc` in the thunk ends it, and the text is lost.
+`(display x p)` with the p that `(current-output-port)` gave outside still reaches the
+screen. A CR LF, as FORTH's `CR` sends, becomes one newline. `peek-char` and
+`read-string` need a string's port.
+
+**How.** Everything that is written goes through the task's `'EMIT` (`memory.md`): while a
+port is written to, `S-EMIT` is there and puts the characters into the port's string,
+which doubles when it is full. `read` gives the reader the string's lines instead of
+typed ones (`PORT-REFILL`), so a datum may go over any number of them.
 
 ## Macros
 
@@ -444,6 +563,9 @@ least 8 in all):
 | 6 | macro | its rules, ellipsis, literals, environment; or a procedure (`define-macro`) and three `()` |
 | 7 | compiled procedure | its code's address in the dictionary (16-aligned), the values it captured |
 | 8 | task | its user area (0: ended), its state, the thunk or the value, joined |
+| 9 | several values | the values |
+| 10 | hash table | the vector of its buckets, the number of keys, 4: `eq?`, the number of the GC its hashes are from, 4: there are hashes of addresses |
+| 11 | port | 0 reads, 4 writes, 8 the screen and the keys; its string; how far it is read or written |
 | 16 | string | bytes |
 
 Below type 16 the payload is values, which the GC follows; from 16 up it is bytes.
@@ -776,11 +898,11 @@ refuses an older one (`Scheme needs CODE: newer kernel`).
 
 | block | words |
 |---|---|
-| 5002 primitives | each task's variables: `UVAR LBUF LLEN LPOS 'LREFILL EOF? #CTX SRC-BLK SRC-LINE GUARDS TSTATE`; `INLINE ( n -- )` (the newest word's INL, `dictionary.md`; `LVAR` uses it); `CAR CDR CONS SET-CAR! SET-CDR!`; `HP@ HP!` (L, the allocation pointer); `HLIM@ HLIM!`; `TAG UNTAG`; the immediates `NIL #F #T UNSPEC EOF-OBJ UNBOUND`; `FIXNUM? PAIR? OBJ? PTR? CHAR? >CHAR CHAR> TRUTH` |
+| 5002 primitives | each task's variables: `UVAR LBUF LLEN LPOS 'LREFILL EOF? #CTX SRC-BLK SRC-LINE GUARDS TSTATE OUT`; `INLINE ( n -- )` (the newest word's INL, `dictionary.md`; `LVAR` uses it); `CAR CDR CONS SET-CAR! SET-CDR!`; `HP@ HP!` (L, the allocation pointer); `HLIM@ HLIM!`; `TAG UNTAG`; the immediates `NIL #F #T UNSPEC EOF-OBJ UNBOUND`; `FIXNUM? PAIR? OBJ? PTR? CHAR? >CHAR CHAR> TRUTH` |
 | 5004 objects, roots | `T-SYMBOL T-VECTOR T-STRING`; `HDR@ TYPE@ LEN@ PAYLOAD OBJ-BYTES TYPE? SYMBOL? STRING? VECTOR?`; `LVAR`; `ERROR ( a n -- ) ERROR-WITH ( x a n -- )`; the Lisp stack: `>L L> L@ LDROP LSP@ LSP! LSPL! LSPH! L-STACK L-EMPTY`, `LSTACK`; `ERR-A ERR-N ERR-OBJ` (USER) |
 | 5006 heap, GC | `SPACE-SIZE`; `GC GC-TRAP ROOM ALLOC ( len type -- obj ) HEAP-INIT HOOK-GC`; `#GC` |
 | 5008 strings, symbols | `MAKE-STRING STR S=`; `LENGTH LIST>VECTOR`; `MAKE-SYMBOL SYM-NAME SYM-VALUE SYM-FORM INTERN ( a n -- sym ) FIND-SYMBOL`; `OBARRAY`; `S-QUOTE S-QUASI S-UNQUOTE S-SPLICE` |
-| 5010 reader input | `PEEKC NEXTC UNREAD SKIP FLUSH-LINE`; `READ-TOKEN >NUMBER? ATOM` |
+| 5010 reader input | `PEEKC NEXTC UNREAD SKIP FLUSH-LINE JOIN`; `READ-TOKEN >NUMBER? ATOM` |
 | 5012 reader | `READ ( -- x )`, `READ-ITEM READ-LIST READ-QUOTED READ-STRING READ-CHAR READ-HASH` |
 | 5014 environments | `L2@ L3@ L4@ L1! L2! L3! LPICK`; `T-CLOSURE T-PRIM CLOSURE? PRIM? MAKE-CLOSURE CLO-PARAMS CLO-BODY CLO-ENV`; `EVAL ( x env -- v )`; `LOOKUP ALIAS? UNALIAS ORIGIN VAR-VALUE VAR-SET DEFINE-VAR` |
 | 5016 apply | `TAIL-SEQ EVAL-SEQ EVLIS BIND ARGC-OK? APPLY-PRIM SPREAD COMPILED? APPLY-PROC` |
@@ -794,7 +916,7 @@ refuses an older one (`Scheme needs CODE: newer kernel`).
 | 5032 primitives 5 | lists: `CHECK-LIST LIST-REVERSE LIST-APPEND (APPEND) TAIL MEM ASS MAP1 EACH1`, `P-APPEND ... P-ASSOC` |
 | 5034 primitives 6 | vectors, characters, strings: `CHECK-VEC CHECK-STR CHECK-INDEX`, `P-VECTOR? ... P-STRING-REF` |
 | 5036 printer | `WRITE ( x -- ) DISPLAY ( x -- ) PRINT` |
-| 5038 primitives 7 | `FRESH >TEXT MAKE-STRING3 COPY-STR SPAN APPEND-P`, `P-SUBSTRING P-STRING-APPEND P-SYMBOL->STRING P-STRING->SYMBOL P-NUMBER->STRING P-DISPLAY P-WRITE P-NEWLINE` |
+| 5038 primitives 7 | `FRESH >TEXT MAKE-STRING3 COPY-STR SPAN APPEND-P`, `P-SUBSTRING P-STRING-APPEND P-SYMBOL->STRING P-STRING->SYMBOL P-NUMBER->STRING` |
 | 5040 load | `FMT-SCHEME ?CR SCHEME-BLOCK BLOCK-REFILL SAVE-SRC RESTORE-SRC LOAD-LOOP .WHERE SCM-BLOCKS P-LOAD P-DEFINED?` |
 | 5042 special forms 2 | `ITEMS NEW-ENV F-NAMED-LET F-LET2 F-LET* F-LETREC F-CASE F-WHEN F-UNLESS` |
 | 5044 do, cadr ... | `STEP-OF F-DO`; `CXR P-CAAR ... P-CDDDDR` |
@@ -802,7 +924,7 @@ refuses an older one (`Scheme needs CODE: newer kernel`).
 | 5048 sound, mouse, keys, time | `MASK>LIST P-HITS LIST3 P-TIME P-DATE RND SEED` and the table |
 | 5050 input | `KEYED KEY-SYM HELD? KEY-CODE P-READ-CHAR P-READ-KEY P-KEY-DOWN? P-READ-LINE P-READ` |
 | 5052 FORTH words | `>ARG >ARGS >WORD >FIX P-FORTH`; `FBUF`; `D-IN D-OUT` |
-| 5054 catching errors | `T-ERROR ERROR? MAKE-ERROR RAISE ERR-TEXT ERR>VALUE F-GUARD P-WIND .ERR .RAISED` |
+| 5054 catching errors | `T-ERROR ERROR? MAKE-ERROR RAISE ERR-TEXT ERR>VALUE THROUGH? F-GUARD P-WIND .ERR .RAISED` |
 | 5056 raise, error, printer | `P-RAISE P-ERROR P-ERROR? P-ERR-MSG P-ERR-IRR (PRINT2)` |
 | 5058 library, lists | `NEXT-ARGS FOLDL FILT`, `P-MAP P-FOR-EACH P-APPLY P-FOLD ... P-REMOVE` |
 | 5060 library, lists 2 | `ANY1 OPTN`, `P-ANY ... P-LIST-SET!`; the table for both |
@@ -830,7 +952,15 @@ refuses an older one (`Scheme needs CODE: newer kernel`).
 | 5112 compiler: top level | `ANY-FORM? TRY-COMPILE EVAL-TOP P-EVAL COMPILER-INIT` |
 | 5114 tasks | `NEW-TASK TASK-RUN TASK-END START-TASK REAP C-FREE .TASK-ERR WARMED` |
 | 5116 tasks, primitives | `P-SPAWN P-JOIN P-KILL P-TASKS ... P-EXIT`, `(PRINT4)` |
-| 5118 REPL | `MAKE-PRIM INIT-PRIMS REPL REPL-ONE .ERROR`; the tests `IOTA LSUM .HEAP GC-TEST`; `SCHEME-INIT`; `SCHEME` and `SCM-LOAD` (in FORTH) |
+| 5118 values | `LIST>VALUES VALUES>LIST P-CALL-VALUES P-CHECKED`; `VAR-SPECS M-LET-VALUES M-RECEIVE M-LET*-VALUES M-DEFINE-VALUES` |
+| 5120 call/cc, tables | `K-JUMP P-CALL/CC`; `DEFEXP` (a built-in macro), `MAKE-PRIM INIT-PRIMS INIT-EXPS` |
+| 5122 hash tables | `KHASH SLOT CHAIN INTO SYNC FIND-KEY NEW-TABLE` |
+| 5124 hash tables 2 | `GROW PUT KIND OR-ELSE UNLINK UPDATE`, `P-MAKE-HT ... P-HT-UPDATE/D` |
+| 5126 hash tables 3 | `ENTRIES FILL-TABLE`, `P-HT-KEYS ... P-HT-COPY`; the table for the three |
+| 5128 string ports, output | `T-PORT MAKE-PORT S-EMIT OUT-TO PRINT-TO OUT-STR`, `P-DISPLAY ... P-CALL-OUT` |
+| 5130 string ports, input | `PEEK-C READ-C TO-NL TAKE PORT-REFILL READ-PORT` |
+| 5132 ports, primitives | `P-OPEN-IN ... P-CLOSE` and the table; `(PRINT5) PORT-INIT` |
+| 5134 REPL | `REPL REPL-ONE .ERROR`; the tests `IOTA LSUM .HEAP GC-TEST`; `SCHEME-INIT`; `SCHEME` and `SCM-LOAD` (in FORTH) |
 
 Each source block has a shadow block (the odd one after it) that says what its words
 do: `5003 LIST`, or `5002 EDIT` and its shadow there.
@@ -843,7 +973,7 @@ next line:
 
 | what the REPL shows | from |
 |---|---|
-| `error: <message>` / `error: <message>: <value>` | a Scheme error: "unbound variable: foo", "not a procedure: 3", "wrong number of arguments", "not a number", "not a pair", "integer overflow", "division by zero", "unexpected )", "out of memory", "not a Scheme block", "unexpected end of the blocks", ... |
+| `error: <message>` / `error: <message>: <value>` | a Scheme error: "unbound variable: foo", "not a procedure: 3", "wrong number of arguments", "not a number", "not a pair", "integer overflow", "division by zero", "unexpected )", "out of memory", "not a Scheme block", "unexpected end of the input", ... |
 | `error: <message> <value> ...` | `(error message x ...)` in a program, not caught |
 | `error: uncaught: <value>` | `(raise x)`, not caught |
 | `in block u line n` (before the error) | the error came from a `(load)`: where it was reading |
@@ -886,7 +1016,7 @@ outside or the REPL.
 | `(raise x)` | raises any value: e is x |
 | `(error message x ...)` | raises an error object |
 | `(error-object? e)` `(error-object-message e)` `(error-object-irritants e)` | the message, the list of the x |
-| `(dynamic-wind before thunk after)` | the three called without arguments: after runs when thunk ends, also by an error (raised again then): to put sprites, sounds or the screen back |
+| `(dynamic-wind before thunk after)` | the three called without arguments: after runs when thunk ends, also by an error (raised again then) or a [call/cc](#callcc): to put sprites, sounds or the screen back |
 
 The Scheme's own errors are error objects too: `(car 3)` "not a pair" and `(3)`,
 `nosuch` "unbound variable" and `(nosuch)`, "too deep (the return stack)", "out of
@@ -931,6 +1061,7 @@ the roots, and the symbol table found again after it.
 | 6 | the library: lists, vectors, strings, characters, bits, the graphics, sound, mouse and input, FORTH words from Scheme, `sort`, `fold` ..., `eval` | done |
 | - | macros: `define-syntax`, `let-syntax`, `syntax-rules`, `define-macro` | done |
 | 7 | a compiler to flo32 code: subroutine threaded as FORTH, CAR / CDR / TADD inlined, `LDR3 T, LSP, 4n` for the arguments | done |
+| - | the gaps in the language: hash tables, `values`, string ports, `call/cc` outwards | done |
 | - | Scheme in several tasks (below), with FORTH's task words (`TASK`, `ACTIVATE`: `tasks.md`) | done |
 
 ## Scheme in several tasks

@@ -57,7 +57,7 @@ pins are the interrupt inputs).
 | `memory.md` | the memory: the system area, the globals, a task's area, the stacks |
 | `dictionary.md` | the headers, compiling, inlining, the line rule, the control structures |
 | `tasks.md` | the tasks and PAUSE |
-| `lisp.md` | LISP: the CPU's support, the Scheme (`source/scheme.fb`), its heap, GC and Lisp stack, its compiler to flo32 code, Scheme in several tasks |
+| `lisp.md` | LISP: the CPU's support, the Scheme (`source/scheme.fb`), its heap, GC and Lisp stack, its compiler to flo32 code, hash tables, string ports, `call/cc`, Scheme in several tasks |
 | `forth_tb.v` | the test bench: the whole computer boots the kernel from the flash's model |
 | `reference.md` | every word, alphabetically: its stack effect and what it does |
 | `tools/reference.py` | makes `reference.md` from `forth.s`, `wordlists.fs`, `asm.fs`, `editor.fs` and `source/file.fb` |
