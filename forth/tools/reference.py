@@ -243,7 +243,7 @@ KERNEL = {
 "THROW":("n --","0: nothing; else return to the innermost CATCH with n (no CATCH: the message and QUIT)."),
 "ABORT":("--","THROW -1: empty the stacks and go back to QUIT, silently."),
 "QUIT":("--","The interpreter loop: empty the return stack, prompt '> ', read a line, interpret it under CATCH, ' ok'."),
-"COLD":("--","Start FORTH again from scratch (the dictionary back to the kernel)."),
+"COLD":("--","Start FORTH again from scratch (the dictionary back to the kernel), the screen cleared."),
 "HEADER":("a n --","Make a header named a n in CURRENT; HERE is its xt."),
 ":":("\"name\" --","Start a colon definition (hidden until ;)."),
 ";":("--","End a colon definition; a last call becomes a jump."),

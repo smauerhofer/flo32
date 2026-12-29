@@ -160,7 +160,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `CMOVE` | `( from to n -- )` |  | Copy n bytes, lowest address first. |
 | `CMOVE>` | `( from to n -- )` |  | Copy n bytes, highest address first. |
 | `CODE` | `( "name" -- )` | F | a word written in flo32 code: its code starts at a line, ASSEMBLER first in the search order, until END-CODE or END-INLINE |
-| `COLD` | `( -- )` |  | Start FORTH again from scratch (the dictionary back to the kernel). |
+| `COLD` | `( -- )` |  | Start FORTH again from scratch (the dictionary back to the kernel), the screen cleared. |
 | `COMPILE,` | `( xt -- )` |  | Compile a call to xt (or inline its code). |
 | `COMPUTER` | `( -- )` | F | the word list COMPUTER (the hardware's words) in place of the first of the search order |
 | `COMPUTER-WORDLIST` | `( -- wid )` |  | The word list COMPUTER: the hardware's words (the screen, the SD card, the fonts, the frame counter, the clock, the device addresses); searched after FORTH. |
