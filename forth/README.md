@@ -112,8 +112,9 @@ pins are the interrupt inputs).
   (`ISAVE` / `IREST` in `forth.s`). An error in a handler ends the interrupts and
   `THROW`s on the task's stacks.
 - **Output**: `EMIT` writes to the screen and into a 1 KB queue that the serial port's
-  TX interrupt empties. COLD clears the screen (`CLS`) before it prints
-  anything, so the loader's lines go (the serial port still has them); the screen scrolls at the bottom of the text window; green on
+  TX interrupt empties. After a hardware reset the screen goes on below the
+  loader's lines; `COLD` typed (or in a program) clears it (`CLS`) before it prints
+  anything. The screen scrolls at the bottom of the text window; green on
   black, font 0 Latin-1
   (the byte as it is). The cursor (the cell's ink and paper swapped) shows while
   `KEY` waits. Fonts 1 and 2 are PETSCII (capitals and graphics, small letters), font

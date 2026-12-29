@@ -35,8 +35,8 @@
 ;     read puts the task to sleep (PAUSE): with no task awake the processor WAITs.
 ;   - tasks: OPERATOR (COLD), and more with TASK / TERMINAL (editor.fs), in the ring
 ;     that PAUSE goes round (tasks.md); PAUSE keeps the Lisp stack's registers too.
-;   - COLD clears the screen (CLS) before it prints: what the boot loader wrote is
-;     gone. The screen scrolls at the bottom.
+;   - the screen: after a reset it goes on below what the boot loader wrote (the
+;     loader's row, r14); the word COLD clears it (CLS). It scrolls at the bottom.
 ;   - the SD card for FORTH: SD-READ, SD-WRITE (the card's 512-byte blocks), the
 ;     standard BLOCK words on blocks of 4 KB (BLOCK, BUFFER, UPDATE, FLUSH, LOAD,
 ;     THRU, LIST; 4 buffers); a source block (for LOAD, LIST) is a header of 64
@@ -1063,11 +1063,12 @@ exc_other:
         B       A, throw_r0
 
 ; ================================================================ COLD
-; From the loader: VEC = 0, E = 0, I = 0, r1 = where the image came from.
-; COLD sets up the system area (memory.md), OPERATOR, the
+; From the loader: VEC = 0, E = 0, I = 0, r1 = where the image came from, r14 = the row the
+; loader would write next (0: from the word COLD). COLD sets up the system area (memory.md), OPERATOR, the
 ; devices' interrupts, and starts QUIT.
 cold:   CLRE
         MOV2    r20, r1                 ; the boot source
+        MOV2    r21, r14                ; the loader's row
         LIT     GP_BASE
         MOVR    r30, T
         LIT     OP_UP
@@ -1190,9 +1191,38 @@ cold:   CLRE
         LDA     r2, 250                 ; BREAK-MS
         STR3    r2, r30, G_BRKMS
 
-        ; ---- the screen: cleared (the loader's lines, or what a program left), the
+        ; ---- the screen. After a reset (r14 in the text): the loader's lines stay, the
+        ;      cursor on the row below them. The word COLD (r14 = 0): cleared, the
         ;      cursor at the text window's top
-        CALL    w_cls
+        LIT     TEXT
+        MOVR    r0, T
+        CMP2    r21, r0
+        B       LO, @clear
+        LIT     TEXT_END
+        MOVR    r1, T
+        CMP2    r21, r1
+        B       HS, @clear
+        SUB3    r3, r21, r0
+        MOVI2   r2, 0
+        LIT     320
+        MOVR    r4, T
+@div:   CMP2    r3, r4
+        B       LO, @row
+        SUB2    r3, r4
+        INCR    r2
+        B       A, @div
+@clear: CALL    w_cls
+        B       A, @oper
+@row:   LDR3    r0, r30, G_WTOP         ; inside the text window
+        CMP2    r2, r0
+        B       HS, @intop
+        MOV2    r2, r0
+@intop: LDR3    r1, r30, G_WROWS
+        ADD2    r0, r1
+        DECR    r0
+        MINU2   r2, r0
+        STR3    r2, r30, G_ROW
+@oper:
 
         ; ---- OPERATOR: its user area, linked to itself
         MOVI2   r0, 1
@@ -6030,6 +6060,7 @@ errword:
         SETE
         B       A, @line
         HEAD    w_cold, w_base, "COLD", 4, 0, 0
+        MOVI2   r14, 0                  ; no loader's row: the screen is cleared
         B       A, cold
 
 ; ---------------------------------------------------------------- defining words
