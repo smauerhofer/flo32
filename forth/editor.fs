@@ -1969,6 +1969,27 @@ FORTH-WORDLIST SET-CURRENT            // EDIT into FORTH, EDITOR still searched
     ED-MOUSE-OFF  ED-SCREEN SCREEN-RESTORE
     R> BASE !  THROW ;
 
+// ================================================================ WARM
+// WARM ( -- ) everything back in order, as COLD leaves it, but nothing defined is lost:
+// the words, the variables, the FORTH heap, a loaded Scheme, the changed blocks in their
+// buffers all stay. The other tasks HALTed (ACTIVATE starts them again), the facilities
+// and the GUI's mark free, the sound, the sprites, the mouse and timer 1 off, the text
+// on the whole screen, cleared, green on black, 'KEY and 'EMIT, the keys' repeat and the
+// break key as at COLD, DECIMAL, ONLY FORTH DEFINITIONS; the stacks empty, QUIT. The palette, the
+// fonts and the pixels stay as they are. Only for OPERATOR
+: WARM ( -- )
+    UP@ OPERATOR <> ABORT" WARM: only for OPERATOR"
+    OPERATOR BEGIN LINK HIS @ DUP OPERATOR <> WHILE DUP HALT REPEAT DROP
+    0 SCREEN !  0 SERIAL !  0 KEYS !  0 GUI-CODE !
+    SND-STOP SOUND-OFF  T1-STOP
+    MOUSE-OFF SPRITES-OFF  0 SPRITE-IO !  COLLISIONS 2DROP
+    ['] (KEY) OPERATOR 12 + !  ['] (EMIT) OPERATOR 16 + !
+    500 KEY-DELAY !  33 KEY-RATE !  250 BREAK-MS !
+    $A6000000 COLOURS !  TEXT  0 60 TEXT-WINDOW CLS
+    DECIMAL  ONLY FORTH DEFINITIONS
+    ." flo32 FORTH, warm: " UNUSED U. ." bytes free" CR
+    0 UP@ 32 - !  ABORT ;                 // no CATCH: the stacks empty, QUIT
+
 ONLY FORTH DEFINITIONS
 
 // At COLD: the clock from the real-time clock, when the DS3231 is there

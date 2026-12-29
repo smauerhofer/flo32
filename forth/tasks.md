@@ -174,6 +174,7 @@ queue): it never switches tasks itself.
 | `SLEEP` | ( task -- ) | `STATUS` 0, until `WAKE` (a wait in `MS` is over then) |
 | `MS` | ( n -- ) | the running task sleeps n milliseconds (COMPUTER) |
 | `HALT` | ( task -- ) | it stops for good: `ACTIVATE` with `STOP` as its code |
+| `WARM` | ( -- ) | every task but OPERATOR `HALT`ed, the facilities free, the devices in order (`README.md`, The break key) |
 | `KILL` | ( task -- ) | out of the ring, its area and its Lisp stack (`'LSTACK`) `FREE`d: gone (not OPERATOR, not the running task); its waits in `KEY` / `EMIT` and its facilities are let go |
 | `GET` | ( facility -- ) | owns the facility: at once when it is free (or its own), else it waits with `PAUSE` |
 | `RELEASE` | ( facility -- ) | frees it, if this task owns it |

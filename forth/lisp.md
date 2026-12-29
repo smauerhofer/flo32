@@ -828,7 +828,7 @@ refuses an older one (`Scheme needs CODE: newer kernel`).
 | 5106 - 5108 compiler: code 2, 3 | `GEN-TEST G-IF ... G-LAMBDA`; `,BIND G-LET G-LOOP G-GOTO G-CALL T-CALL` |
 | 5110 compiler: compile | `GENS GEN-LAM COMPILE-TOP` |
 | 5112 compiler: top level | `ANY-FORM? TRY-COMPILE EVAL-TOP P-EVAL COMPILER-INIT` |
-| 5114 tasks | `NEW-TASK TASK-RUN TASK-END START-TASK REAP C-FREE .TASK-ERR` |
+| 5114 tasks | `NEW-TASK TASK-RUN TASK-END START-TASK REAP C-FREE .TASK-ERR WARMED` |
 | 5116 tasks, primitives | `P-SPAWN P-JOIN P-KILL P-TASKS ... P-EXIT`, `(PRINT4)` |
 | 5118 REPL | `MAKE-PRIM INIT-PRIMS REPL REPL-ONE .ERROR`; the tests `IOTA LSUM .HEAP GC-TEST`; `SCHEME-INIT`; `SCHEME` and `SCM-LOAD` (in FORTH) |
 
@@ -865,6 +865,10 @@ else in the REPL), and in Scheme:
   with it at once. At the prompt it drops a form that is not finished yet.
 - It waits for a GC and for the compiler laying down code (`BREAK-OFF`), but not for a
   macro's procedure. A definition that was being compiled then is not made.
+
+After a program that left graphics, sprites or sounds behind: `(forth "WARM")`. It ends at
+FORTH's prompt with everything in order; `SCHEME` goes back, and all definitions are still
+there. The tasks have ended as if killed (`WARMED`, block 5114).
 
 ### Catching errors
 

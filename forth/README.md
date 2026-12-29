@@ -179,10 +179,27 @@ and variable is still there. `CATCH` catches it like any other THROW.
   The kernel does it for the card and the block buffers, `ALLOCATE FREE RESIZE` for the
   FORTH heap, Scheme for its GC and its compiler.
 - `0 BREAK-MS !` turns it off. The screen's mode, sprites and sounds stay as the program
-  left them, as after any error.
+  left them, as after any error: `WARM` puts them back.
 
 The input handlers start the count (`inq_put` in `forth.s`), timer 0's handler does the
 rest (`@brk` in `irq_timer0`), `PAUSE` when the task is not running just then.
+
+**`WARM`** puts everything back in order as `COLD` does, but keeps what was defined: the
+words, the variables, the FORTH heap, a loaded Scheme, the changed blocks in their
+buffers (neither written nor dropped).
+
+| | after Ctrl-C or an error | `WARM` | `COLD` |
+|---|---|---|---|
+| the stacks empty, the prompt | yes | yes | yes |
+| text on the whole screen, green on black, cleared | no | yes | cleared; the text window stays |
+| sound, sprites, mouse pointer, timer 1 off | no | yes | sprites and mouse |
+| `DECIMAL`, `ONLY FORTH DEFINITIONS`, `KEY`, `EMIT`, the keys' repeat, the break key | no | yes | yes |
+| the other tasks | go on | `HALT`ed: `ACTIVATE` starts them again | gone |
+| the definitions, the heaps | kept | kept | gone |
+
+The palette, the fonts and the pixels stay as they are. In Scheme, `(forth "WARM")` leads
+to FORTH's prompt; `SCHEME` goes back, with all its definitions; its tasks have ended as if
+killed. A hardware reset always starts from scratch: the loader reads the kernel again.
 
 ## The words
 
@@ -218,7 +235,7 @@ rest (`@brk` in `irq_timer0`), `PAUSE` when the task is not running just then.
 | numbers in, parsing | `NUMBER? PARSE-NAME PARSE WORD CHAR ( // /* .(` |
 | finding | `(FIND) FIND ' WORDS` |
 | word lists | `FORTH-WORDLIST SYSTEM-WORDLIST COMPUTER-WORDLIST ROOT-WORDLIST WORDLIST SEARCH-WORDLIST (SEARCH) GET-ORDER SET-ORDER GET-CURRENT SET-CURRENT ONLY ALSO PREVIOUS FORTH SYSTEM COMPUTER DEFINITIONS ORDER VOCABULARY` |
-| interpreter | `INTERPRET EVALUATE CATCH THROW ABORT QUIT COLD` |
+| interpreter | `INTERPRET EVALUATE CATCH THROW ABORT QUIT WARM COLD` |
 | defining | `HEADER : :NONAME ; IMMEDIATE CREATE VARIABLE CONSTANT DOES> VALUE TO 2CONSTANT 2VARIABLE` |
 | the assembler (ASSEMBLER) | `CODE END-CODE END-INLINE [ASM ASM]`; the registers `R0 .. R31 T S R L PC PSP RSP FP ...`, the conditions `EQ NE CS HS CC LO MI PL VS VC HI LS GE LT GT LE A TZ`, every instruction of `../cpu/isa.md` as its mnemonic with a comma (`DUP, MOVR, LDR3, CBR, ...`), `IF, ELSE, THEN, BEGIN, UNTIL, AGAIN, WHILE, REPEAT,`, `CALL, GOTO, BR, NEXT, LIT, LDA,` (`assembler.md`) |
 | compiling | `[ ] COMPILE, LITERAL RECURSE ['] [CHAR] POSTPONE EXIT` |

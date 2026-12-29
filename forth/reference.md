@@ -1,6 +1,6 @@
 # flo32 FORTH word reference
 
-Every word, 1174 in all, by vocabulary: FORTH (374), ASSEMBLER (316), COMPUTER (268), EDITOR (102), FILE (73), ROOT (11), SYSTEM (30).
+Every word, 1175 in all, by vocabulary: FORTH (375), ASSEMBLER (316), COMPUTER (268), EDITOR (102), FILE (73), ROOT (11), SYSTEM (30).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `wordlists.fs`, `asm.fs`, `editor.fs` and `source/file.fb`
@@ -19,7 +19,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## FORTH
 
-374 words.
+375 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -380,6 +380,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `VOCABULARY` | `( "name" -- )` | F | a vocabulary: name puts its word list in place of the first of the search order |
 | `VOLUME` | `( -- )` |  | Print the volume: its name, the startup block, the ranges. |
 | `WAKE` | `( task -- )` |  | Wake a task (it runs at its next turn). |
+| `WARM` | `( -- )` | F | everything back in order, as COLD leaves it, but nothing defined is lost: the words, the variables, the FORTH heap, a loaded Scheme, the changed blocks in their buffers all stay. The other tasks HALTed (ACTIVATE starts them again), the facilities and the GUI's mark free, the sound, the sprites, the mouse and timer 1 off, the text on the whole screen, cleared, green on black, 'KEY and 'EMIT, the keys' repeat and the break key as at COLD, DECIMAL, ONLY FORTH DEFINITIONS; the stacks empty, QUIT. The palette, the fonts and the pixels stay as they are. Only for OPERATOR |
 | `WHILE` | `( f -- )` | I C | In BEGIN ... WHILE ... REPEAT: leave the loop when f is false. |
 | `WITHIN` | `( x lo hi -- f )` |  | True if lo <= x < hi (computed as x-lo U< hi-lo, so it also works for unsigned ranges and ranges that wrap). |
 | `WORD` | `( c "ccc<c>" -- c-addr )` |  | Parse up to c, skipping leading c's; a counted string in the WORD buffer. |

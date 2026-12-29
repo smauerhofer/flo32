@@ -3484,6 +3484,11 @@ meanwhile the others interpret. All lay code into OPERATOR's dictionary
     OPERATOR BEGIN LINK HIS @ DUP OPERATOR <> WHILE
         DUP TSTATE HIS @ 2 =  OVER UP@ <> AND
         IF KILL OPERATOR THEN  REPEAT DROP ;
+: WARMED ( -- )   // tasks that FORTH's WARM halted: killed
+    OPERATOR DUP C-FREE BEGIN LINK HIS @ DUP OPERATOR <> WHILE
+        DUP TSTATE HIS @ 1 =  OVER 32 - @ 0= AND   // no CATCH: halted
+        IF DUP L0 HIS @ 4 - @  3 TAG OVER 1 FLD!  0 SWAP 0 FLD!
+            DUP C-FREE KILL OPERATOR THEN  REPEAT DROP ;
 @shadow
 NEW-TASK ( n -- up ) a FORTH task as TERMINAL makes one, without a name
          in the dictionary: its area (user area, TIB, WORD, HOLD, PAD,
@@ -3498,6 +3503,8 @@ TASK-END a task cannot free its own memory: TSTATE 2 (a user variable;
          1: runs, 0: not one of these) tells REAP to (KILL), called by
          the REPL before each datum and by spawn
 C-FREE   the compiler is free when the task that used it ends
+WARMED   SCHEME calls it: a task that runs has a CATCH (TASK-RUN); one
+         without was HALTed by WARM: its object says killed
 @block title="Scheme: tasks, primitives" type=part
 : CHECK-TASK ( x -- x )  DUP T-TASK TYPE? 0= IF
     S" not a task" ERROR-WITH THEN ;
@@ -3606,7 +3613,7 @@ SCHEME-INIT
 FORTH-WORDLIST SET-CURRENT      // SCHEME into FORTH
 : SCHEME ( -- )   // the Scheme REPL; (exit) goes back to FORTH
     CR ." flo32 Scheme, (exit) to leave" CR
-    REPL  ." back in FORTH" CR ;
+    WARMED REPL  ." back in FORTH" CR ;
 : SCM-LOAD ( u -- )   // (load u) from FORTH (and FILE's RUN)
     L-EMPTY  0 #CTX !  0 GUARDS !
     ['] SCM-BLOCKS CATCH ?DUP IF .ERROR DROP THEN ;
