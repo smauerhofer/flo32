@@ -365,7 +365,7 @@ byte 1 shows bold. `FONT-ADDR` ( f -- a ) is where font f is ($FFFF8000 + 2048 f
 | 44 .. 47 | the version: + 1 each time the block is written |
 | 48 .. 51 | the CRC-32 of the text, written with it, checked when it is read |
 | 52 .. 55 | last modified: when it was last written, the seconds since 2020-01-01 (the clock, `DAYS` × 86400 + `CLOCK`; put there with the version) |
-| 56 | the type: 0 an ordinary block, 1 a part of a larger program, 2 a whole application (`BLOCK-TYPE`) |
+| 56 | the type: 0 an ordinary block, 1 a part of a larger program, 2 a whole application, 3 a directory, 4 documentation (`BLOCK-TYPE`) |
 | 57 | the format, the language of the text: 0 FORTH, 1 Scheme (`BLOCK-FORMAT`) |
 | 58 | flags: bit 3, Scheme's `(save u)` wrote the block and may write over it (`lisp.md`); bits 0 .. 2 are planned (`memory.md`) |
 | 59 .. 63 | not defined yet (0) |
@@ -729,7 +729,7 @@ shadow blocks).
 | 0 | the block, its title (32 characters, edited in place), the block `LOAD` goes on with (`CHAIN`), CHANGED while there are changes not written |
 | 1 | a ruler over the 72 columns; the cursor's column marked |
 | 2 .. 57 | the 56 lines, their numbers on the left (the cursor's marked), between two bars |
-| 58 | insert or overwrite, the cursor's line:column, the block's version, its shadow block (a shadow block: `source` and its source block), its type (`block`, `part`, `app`), its language (`forth`, `scheme`: the format, `lisp.md`); on the right a message (until the next key), or when the block was last written |
+| 58 | insert or overwrite, the cursor's line:column, the block's version, its shadow block (a shadow block: `source` and its source block), its type (`block`, `part`, `app`, `doc`), its language (`forth`, `scheme`: the format, `lisp.md`); on the right a message (until the next key), or when the block was last written |
 | 59 | the function keys |
 
 | key | what |
@@ -739,7 +739,7 @@ shadow blocks).
 | F3 | restore: the block as it is on the card, the changes lost |
 | F4 | the next block: the number typed in row 58, Enter (it starts with the one there is: a digit replaces it, Backspace edits it; 0: none; Esc: no change) |
 | F5, F6 | insert a blank line at the cursor (the last line must be blank), delete the cursor's line |
-| F7 | the block's type: ordinary, part, application, ordinary again |
+| F7 | the block's type: ordinary, part, application, documentation, ordinary again |
 | F9 | the block's language: FORTH or Scheme (the format byte: `LOAD` takes FORTH, Scheme's `(load u)` Scheme) |
 | Page Up, Page Down | the block 2 before, 2 after (not while there are changes: F2 or F3 first) |
 | Insert | insert or overwrite |
