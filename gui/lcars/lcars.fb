@@ -491,8 +491,8 @@ draws the frame: ' L-QUAD; each program has the one that suits it),
 menus 2 and 3 (0; MENU-AT puts one there), the helpers in its panes
 (0; HELPER-AT), then the title and the status, each a counted string
 in 32 bytes (TEXT" ..."):
-    M-MAIN M-AUX ' MENU-KEYS ' WELCOME ' L-BRIDGE SCREEN S-MAIN
-    TEXT" FLO32 LCARS"  TEXT" READY"   M-MORE 2 S-MAIN MENU-AT
+    M-MAIN M-HELPER ' MENU-KEYS ' WELCOME ' L-BRIDGE SCREEN S-MAIN
+    TEXT" FLO32 LCARS"  TEXT" READY"   M-HELPER 2 S-MAIN MENU-AT
 LAYOUT!  ( layout scr -- ) a program can change its layout: then REDRAW
 CUR is the screen shown; TITLE$ STATUS$ ( -- a n ) its texts.
 MENU-AT  ( m n scr -- ) menu n of scr is m from now on (REDRAW shows it)
@@ -1396,7 +1396,6 @@ FILES-INIT DIR: the current directory, as FILE shows it
     S" SCAN" P-PX0 SWAP 8 + SWAP 8 + PEACH GAP-TEXT
     P-PX0 P-PH + 16 - SWAP 8 + SWAP S" SECTOR 001" 2SWAP
     LAVENDER GAP-TEXT ;
-: DO-TIME ( -- )  ['] .NOW CAPTURE$ MESSAGE ;
 : DO-EXIT ( -- )  S" LEAVE LCARS?" CONFIRM? IF BACK THEN ;
 
 : WELCOME ( -- )   // the main screen's panes
@@ -1406,11 +1405,10 @@ FILES-INIT DIR: the current directory, as FILE shows it
     S" THE NEXT WITH IT)" P-WORDS P-CR P-CR
     S" ESC OR A CLICK ON AN ELBOW: BACK, AND OUT OF LCARS" P-WORDS
     P-CR P-CR  S" LCARS STARTS IT AGAIN" P-WORDS
-    P-CR P-CR  S" HELPER: PUT A HELPER INTO AN AREA" P-WORDS ;
+    P-CR P-CR  S" HELPER: WHAT THE AREA BESIDE IT SHOWS" P-WORDS ;
 @shadow
 SCAN     ( -- ) the current pane becomes graphics: a scan (circles, a
          cross, a sweep, three contacts) and its labels
-DO-TIME  the date and the time as a status message
 DO-EXIT  CONFIRM?: then out of the GUI
 WELCOME  the main screen's init: help in pane 0
 
@@ -1427,23 +1425,25 @@ WELCOME  the main screen's init: help in pane 0
 ' W-MEMORY TRUE HELPER H-MEMORY    ' SCAN FALSE HELPER H-SCAN
 : H-NONE ( -- 0 )  0 ;
 
-// one chosen from pop-up menus: which, then where
+// the button HELPER beside an area: one chosen for it
 MENU M-HELPERS
 ' H-CLOCK ITEM" CLOCK"  ' H-TASKS ITEM" TASKS"
 ' H-MEMORY ITEM" MEMORY"  ' H-SCAN ITEM" SCAN"  ' H-NONE ITEM" NONE"
 END-MENU
-MENU M-AREAS  ' NOTHING ITEM" AREA 1"
-' NOTHING ITEM" AREA 2"  ' NOTHING ITEM" AREA 3"
-END-MENU
 : BESIDE ( -- x y )   // where a pop-up of the selected button goes
     SEL @ WHERE B-L ! B-A !  B-X B-W + 8 +  B-Y ;
-: DO-HELPER ( -- )
-    #PANES @ 1- DUP 0= IF DROP S" ONLY ONE AREA" MESSAGE EXIT THEN
-    M-AREAS !                                  // so many items
-    M-HELPERS BESIDE POPUP DUP 0< IF DROP EXIT THEN
-    M-HELPERS SWAP M-ITEM I-XT EXECUTE               ( h )
-    M-AREAS BESIDE POPUP DUP 0< IF 2DROP EXIT THEN
-    1+ PLACE ;
+: H-INDEX ( n -- i )   // the item of the helper in pane n
+    HELPER?  M-HELPERS @ 0 DO
+        M-HELPERS I M-ITEM I-XT EXECUTE OVER =
+        IF DROP I UNLOOP EXIT THEN
+    LOOP DROP 0 ;
+: DO-HELPER ( -- )   // menu n's button is for pane n
+    SEL @ WHERE DROP  DUP 1 #PANES @ WITHIN 0= IF
+        DROP S" NO AREA FOR A HELPER" MESSAGE EXIT THEN
+    M-HELPERS BESIDE 3 PICK H-INDEX POPUP-AT            ( n i )
+    DUP 0< IF 2DROP EXIT THEN
+    M-HELPERS SWAP M-ITEM I-XT EXECUTE  SWAP PLACE ;
+MENU M-HELPER  ' DO-HELPER ITEM" HELPER"  END-MENU
 @shadow
 W-CLOCK  the date, the time, how long it runs, the temperature
 W-TASKS  the tasks (P-RING)
@@ -1451,11 +1451,13 @@ W-MEMORY what is free, in a pane of 50 columns or more all of P-HEAPS
 H-CLOCK H-TASKS H-MEMORY (live), H-SCAN: the helpers
 M-HELPERS their names; the xts give the helper (H-NONE 0). A new helper
          gets a line here
-M-AREAS  the panes but pane 0, the program's; DO-HELPER sets how many
 BESIDE   ( -- x y ) beside the selected button
-DO-HELPER ( -- ) a menu item for any program: the user puts a helper
-         into an area. It stays with the program (its screen) until
+H-INDEX  ( n -- i ) for the list to start at the helper that is there
+DO-HELPER ( -- ) a menu item: the user chooses the helper for the pane
+         beside the button, menu n's is pane n (1 .. 3; pane 0 is the
+         program's). It stays with the program (its screen) until
          LCARS is loaded again
+M-HELPER a menu with this one button, for menus 1, 2 and 3
 
 @block title="LCARS: FORTH console" type=part
 // a FORTH console in pane 0: a line typed, Enter runs it
@@ -1790,10 +1792,9 @@ MENU M-MAIN
 ' DO-LAYOUTS ITEM" LAYOUTS"  ' DO-SCANNER ITEM" SCAN"
 ' DO-EXIT ITEM" EXIT"
 END-MENU
-MENU M-AUX
-' DO-TIME ITEM" TIME"  ' DO-HELPER ITEM" HELPER"
-END-MENU  M-MAIN M-AUX ' MENU-KEYS ' WELCOME ' L-BRIDGE SCREEN S-MAIN
+M-MAIN M-HELPER ' MENU-KEYS ' WELCOME ' L-BRIDGE SCREEN S-MAIN
     TEXT" FLO32 LCARS"  TEXT" READY"
+M-HELPER 2 S-MAIN MENU-AT  M-HELPER 3 S-MAIN MENU-AT
 H-CLOCK 1 S-MAIN HELPER-AT  H-TASKS 2 S-MAIN HELPER-AT
 H-MEMORY 3 S-MAIN HELPER-AT
 // starting and ending: the palette, the mouse as before; all text
@@ -1832,9 +1833,8 @@ M-FORTH  the console's menu: CLEAR, WORDS, ORDER, STACK (.S), BACK
 S-FORTH  the console's screen (DO-FORTH runs it)
 M-MAIN   the main menu: SYSTEM, BROWSE, FILES, FORTH (the console),
          LAYOUTS (all of them to look at), SCAN, EXIT (a confirmation)
-M-AUX    menu 1: TIME, HELPER
 S-MAIN   the main screen, in the layout BRIDGE, with the helpers
-         CLOCK, TASKS and MEMORY
+         CLOCK, TASKS and MEMORY and a button HELPER beside each
 
 GUI-START ( -- ) the GUI's palette, the font, the text window all 60
          rows, the mouse followed and its pointer shown (the screen

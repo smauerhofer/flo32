@@ -62,10 +62,11 @@ The main menu starts the programs:
 | **SCAN** | closed | graphics |
 | **EXIT** | | a confirmation, then out |
 
-SYSTEM, FILES and SCAN have the menu RENEW (all anew), BACK. The main screen's second menu:
-TIME (a status message) and **HELPER**: which helper (CLOCK, TASKS, MEMORY, SCAN, or NONE:
-the area is free), then which area, 1 to 3 (area 0 is the program's). A helper that is in
-another area already moves. The choice stays until LCARS is loaded again.
+SYSTEM, FILES and SCAN have the menu RENEW (all anew), BACK. Beside each of the
+three areas on the right the main screen has the button **HELPER**: it lists CLOCK, TASKS,
+MEMORY, SCAN and NONE (the area is free), starting at what is there, and the one chosen goes
+into that area. A helper that is in another area already moves. The choice stays until LCARS
+is loaded again.
 
 BROWSE shows the current directory: its path, then `..` (the directory above; not in
 the root), the directories, then the files, each with its kind and length.
@@ -220,7 +221,7 @@ ALSO GUI S-MINE GUI-RUN PREVIOUS
 finds (`P-COLS P-ROWS`). It has no menu and gets no keys. With TRUE it runs again each
 second, writing over the old text (`H-HEAD H-CR H-END` do not blank the pane first); with
 FALSE once. An error in it shows its code, and the pane is free. A line in `M-HELPERS` puts
-it into the HELPER menu.
+it into the list of the HELPER buttons.
 
 ```
 : W-DEPTH ( -- )  S" STACK" H-HEAD  S" DEPTH " P-TYPE DEPTH P-.  H-END ;
@@ -237,7 +238,7 @@ H-DEPTH 1 S-MINE HELPER-AT
 | `HELPER` | ( xt live "name" -- ) | a helper; `name` ( -- h ) |
 | `HELPER-AT` | ( h n scr -- ) | helper h in pane n of the screen, 0 none |
 | `PLACE` | ( h n -- ) | the same while the screen is shown: at once; a helper moves |
-| `DO-HELPER` | ( -- ) | for a menu: the user chooses the helper and the area |
+| `M-HELPER` | ( -- m ) | the menu with the button HELPER; as menu n (1 .. 3) of a screen it is for pane n: `M-HELPER 2 S-MINE MENU-AT` (`DO-HELPER` is its item's xt, for a menu of your own) |
 | `H-HEAD` `H-CR` `H-END` | ( a n -- ), ( -- ), ( -- ) | in a helper: a heading; the rest of the row blank and the next; the rest of the pane blank |
 | `G-BACK` | ( -- a ) | what ESC and a click on an elbow do: `BACK`; a screen's init can put its own xt there |
 | `GUI-RUN` | ( scr -- ) | the GUI with scr at the top (`LCARS` is `S-MAIN GUI-RUN`) |
