@@ -4,7 +4,7 @@ The flo32 is made for FORTH, C and LISP. For LISP the processor has tagged value
 list opcodes, an allocation pointer with a heap limit that traps to the garbage
 collector, and a stack of its own for the values the collector must find. On top of
 that runs a **Scheme**, written in FORTH as an app on the SD card (`source/scheme.fb`,
-blocks 5000 .. 5115).
+blocks 5000 .. 5119).
 
 This file is the whole picture: what the hardware gives (in short; the details are in
 `../cpu/isa.md`, LISP), how to use the Scheme, and how it is built.
@@ -36,7 +36,7 @@ The Scheme needs the bitstream with the Lisp stack (LSP, LPUSH, LPOP: `../comput
     on the board:   5000 RECEIVE      (once: the blocks stay on the card)
                     5000 LOAD
 
-`5000 LOAD` loads the words once (blocks 5002 .. 5114; a second LOAD only starts it),
+`5000 LOAD` loads the words once (blocks 5002 .. 5118; a second LOAD only starts it),
 sets up the heap and starts the REPL, `SCHEME` (a word in FORTH: later just `SCHEME`):
 
     flo32 Scheme, (exit) to leave
@@ -121,6 +121,7 @@ the same name is not called.
 | loading | `load` (`(load u)`: the Scheme text of block u and its chain), `defined?` (`(defined? 'x)`: x has a global value) |
 | errors | `error raise error-object? error-object-message error-object-irritants dynamic-wind`: [catching errors](#catching-errors) |
 | the rest | `eval`, `interaction-environment`, `gensym`, `macroexpand`, `exit`, `gc` (collects; the bytes free), `compile-code compiled?`: [the compiler](#the-compiler) |
+| tasks | `spawn join kill yield tasks current-task task? task-done? lock-screen unlock-screen`: [tasks](#tasks-from-scheme) |
 
 ### The primitives one by one
 
@@ -216,7 +217,7 @@ that defines it (`DEFPRIM`).
 | `defined?` | sym | #t when the symbol has a global value | 5040 |
 | `error` | x x2 ... | raises an error object: x the message, the others its irritants | 5056 |
 | `gc` | | collects; the bytes free | 5026 |
-| `exit` | | the REPL ends after this datum: back to FORTH | 5026 |
+| `exit` | | the REPL ends after this datum: back to FORTH; in a [task](#tasks-from-scheme): ends it | 5116 |
 
 An argument of the wrong type is an error (`not a number`, `not a pair`, `not a
 vector`, `not a string`, `not a list`, `index out of range`, ...), a result beyond the
@@ -442,6 +443,7 @@ least 8 in all):
 | 5 | error object | its message, the list of its irritants |
 | 6 | macro | its rules, ellipsis, literals, environment; or a procedure (`define-macro`) and three `()` |
 | 7 | compiled procedure | its code's address in the dictionary (16-aligned), the values it captured |
+| 8 | task | its user area (0: ended), its state, the thunk or the value, joined |
 | 16 | string | bytes |
 
 Below type 16 the payload is values, which the GC follows; from 16 up it is bytes.
@@ -537,7 +539,8 @@ before anything is done.
 
 In the Scheme, `L-STACK ( a n -- )` makes n cells at a the running task's Lisp stack:
 it sets LSP, LSPL and LSPH, and `L0`, the stack's empty end, in the task's user area.
-`LISP-STACK ( n -- )` takes the n cells from the FORTH heap (`ALLOCATE`) and keeps
+`LISP-STACK ( n -- )` takes the n cells, with 3408 bytes in front of them for the
+reader's texts (`/RD`), from the FORTH heap (`ALLOCATE`) and keeps
 their address in the user variable `'LSTACK`, so the stack goes back to the heap with
 the task (`KILL`, `BUILD`) or when the task takes a new one (a second `LISP-STACK`).
 OPERATOR's is 8192 cells (32 KB, `#LSTACK`) from the FORTH heap (`SCHEME-INIT`, at the
@@ -773,11 +776,11 @@ refuses an older one (`Scheme needs CODE: newer kernel`).
 
 | block | words |
 |---|---|
-| 5002 primitives | `INLINE ( n -- )` (the newest word's INL, `dictionary.md`; `LVAR` uses it); `CAR CDR CONS SET-CAR! SET-CDR!`; `HP@ HP!` (L, the allocation pointer); `HLIM@ HLIM!`; `TAG UNTAG`; the immediates `NIL #F #T UNSPEC EOF-OBJ UNBOUND`; `FIXNUM? PAIR? OBJ? PTR? CHAR? >CHAR CHAR> TRUTH` |
+| 5002 primitives | each task's variables: `UVAR LBUF LLEN LPOS 'LREFILL EOF? #CTX SRC-BLK SRC-LINE GUARDS TSTATE`; `INLINE ( n -- )` (the newest word's INL, `dictionary.md`; `LVAR` uses it); `CAR CDR CONS SET-CAR! SET-CDR!`; `HP@ HP!` (L, the allocation pointer); `HLIM@ HLIM!`; `TAG UNTAG`; the immediates `NIL #F #T UNSPEC EOF-OBJ UNBOUND`; `FIXNUM? PAIR? OBJ? PTR? CHAR? >CHAR CHAR> TRUTH` |
 | 5004 objects, roots | `T-SYMBOL T-VECTOR T-STRING`; `HDR@ TYPE@ LEN@ PAYLOAD OBJ-BYTES TYPE? SYMBOL? STRING? VECTOR?`; `LVAR`; `ERROR ( a n -- ) ERROR-WITH ( x a n -- )`; the Lisp stack: `>L L> L@ LDROP LSP@ LSP! LSPL! LSPH! L-STACK L-EMPTY`, `LSTACK`; `ERR-A ERR-N ERR-OBJ` (USER) |
 | 5006 heap, GC | `SPACE-SIZE`; `GC GC-TRAP ROOM ALLOC ( len type -- obj ) HEAP-INIT HOOK-GC`; `#GC` |
 | 5008 strings, symbols | `MAKE-STRING STR S=`; `LENGTH LIST>VECTOR`; `MAKE-SYMBOL SYM-NAME SYM-VALUE SYM-FORM INTERN ( a n -- sym ) FIND-SYMBOL`; `OBARRAY`; `S-QUOTE S-QUASI S-UNQUOTE S-SPLICE` |
-| 5010 reader input | `PEEKC NEXTC UNREAD SKIP FLUSH-LINE 'LREFILL`; `READ-TOKEN >NUMBER? ATOM` |
+| 5010 reader input | `PEEKC NEXTC UNREAD SKIP FLUSH-LINE`; `READ-TOKEN >NUMBER? ATOM` |
 | 5012 reader | `READ ( -- x )`, `READ-ITEM READ-LIST READ-QUOTED READ-STRING READ-CHAR READ-HASH` |
 | 5014 environments | `L2@ L3@ L4@ L1! L2! L3! LPICK`; `T-CLOSURE T-PRIM CLOSURE? PRIM? MAKE-CLOSURE CLO-PARAMS CLO-BODY CLO-ENV`; `EVAL ( x env -- v )`; `LOOKUP ALIAS? UNALIAS ORIGIN VAR-VALUE VAR-SET DEFINE-VAR` |
 | 5016 apply | `TAIL-SEQ EVAL-SEQ EVLIS BIND ARGC-OK? APPLY-PRIM SPREAD COMPILED? APPLY-PROC` |
@@ -792,13 +795,13 @@ refuses an older one (`Scheme needs CODE: newer kernel`).
 | 5034 primitives 6 | vectors, characters, strings: `CHECK-VEC CHECK-STR CHECK-INDEX`, `P-VECTOR? ... P-STRING-REF` |
 | 5036 printer | `WRITE ( x -- ) DISPLAY ( x -- ) PRINT` |
 | 5038 primitives 7 | `FRESH >TEXT MAKE-STRING3 COPY-STR SPAN APPEND-P`, `P-SUBSTRING P-STRING-APPEND P-SYMBOL->STRING P-STRING->SYMBOL P-NUMBER->STRING P-DISPLAY P-WRITE P-NEWLINE` |
-| 5040 load | `FMT-SCHEME ?CR SCHEME-BLOCK BLOCK-REFILL SAVE-SRC RESTORE-SRC LOAD-LOOP .WHERE SCM-BLOCKS P-LOAD P-DEFINED?`; `EOF?` (block 5010) |
+| 5040 load | `FMT-SCHEME ?CR SCHEME-BLOCK BLOCK-REFILL SAVE-SRC RESTORE-SRC LOAD-LOOP .WHERE SCM-BLOCKS P-LOAD P-DEFINED?` |
 | 5042 special forms 2 | `ITEMS NEW-ENV F-NAMED-LET F-LET2 F-LET* F-LETREC F-CASE F-WHEN F-UNLESS` |
 | 5044 do, cadr ... | `STEP-OF F-DO`; `CXR P-CAAR ... P-CDDDDR` |
 | 5046 graphics, sprites | `INTS HW HW! HW? HW@`; `TEXT-COLOR RGB! LAYER-XY? GRAB? LOOK2 P-PATTERN!` and the table |
 | 5048 sound, mouse, keys, time | `MASK>LIST P-HITS LIST3 P-TIME P-DATE RND SEED` and the table |
-| 5050 input | `KEY-SYM HELD? KEY-CODE P-READ-CHAR P-READ-KEY P-KEY-DOWN? P-READ-LINE P-READ` |
-| 5052 FORTH words | `>ARG >ARGS >WORD >FIX P-FORTH`; `FBUF` |
+| 5050 input | `KEYED KEY-SYM HELD? KEY-CODE P-READ-CHAR P-READ-KEY P-KEY-DOWN? P-READ-LINE P-READ` |
+| 5052 FORTH words | `>ARG >ARGS >WORD >FIX P-FORTH`; `FBUF`; `D-IN D-OUT` |
 | 5054 catching errors | `T-ERROR ERROR? MAKE-ERROR RAISE ERR-TEXT ERR>VALUE F-GUARD P-WIND .ERR .RAISED` |
 | 5056 raise, error, printer | `P-RAISE P-ERROR P-ERROR? P-ERR-MSG P-ERR-IRR (PRINT2)` |
 | 5058 library, lists | `NEXT-ARGS FOLDL FILT`, `P-MAP P-FOR-EACH P-APPLY P-FOLD ... P-REMOVE` |
@@ -825,7 +828,9 @@ refuses an older one (`Scheme needs CODE: newer kernel`).
 | 5106 - 5108 compiler: code 2, 3 | `GEN-TEST G-IF ... G-LAMBDA`; `,BIND G-LET G-LOOP G-GOTO G-CALL T-CALL` |
 | 5110 compiler: compile | `GENS GEN-LAM COMPILE-TOP` |
 | 5112 compiler: top level | `ANY-FORM? TRY-COMPILE EVAL-TOP P-EVAL COMPILER-INIT` |
-| 5114 REPL | `MAKE-PRIM INIT-PRIMS REPL REPL-ONE .ERROR`; the tests `IOTA LSUM .HEAP GC-TEST`; `SCHEME-INIT`; `SCHEME` and `SCM-LOAD` (in FORTH) |
+| 5114 tasks | `NEW-TASK TASK-RUN TASK-END START-TASK REAP C-FREE .TASK-ERR` |
+| 5116 tasks, primitives | `P-SPAWN P-JOIN P-KILL P-TASKS ... P-EXIT`, `(PRINT4)` |
+| 5118 REPL | `MAKE-PRIM INIT-PRIMS REPL REPL-ONE .ERROR`; the tests `IOTA LSUM .HEAP GC-TEST`; `SCHEME-INIT`; `SCHEME` and `SCM-LOAD` (in FORTH) |
 
 Each source block has a shadow block (the odd one after it) that says what its words
 do: `5003 LIST`, or `5002 EDIT` and its shadow there.
@@ -907,7 +912,7 @@ the roots, and the symbol table found again after it.
 | 6 | the library: lists, vectors, strings, characters, bits, the graphics, sound, mouse and input, FORTH words from Scheme, `sort`, `fold` ..., `eval` | done |
 | - | macros: `define-syntax`, `let-syntax`, `syntax-rules`, `define-macro` | done |
 | 7 | a compiler to flo32 code: subroutine threaded as FORTH, CAR / CDR / TADD inlined, `LDR3 T, LSP, 4n` for the arguments | done |
-| - | Scheme in several tasks (below), with FORTH's task words (`TASK`, `ACTIVATE`: `tasks.md`) | the stacks, the GC, the printer: done; the reader per task: next |
+| - | Scheme in several tasks (below), with FORTH's task words (`TASK`, `ACTIVATE`: `tasks.md`) | done |
 
 ## Scheme in several tasks
 
@@ -933,7 +938,8 @@ the FORTH heap:
     WORK  ...  WORKER KILL      // KILL FREEs the task's area and its Lisp stack
 
 `ERR-A`, `ERR-N`, `ERR-OBJ` (the error the REPL shows) and `WRITE?` (the printer's
-mode) are USER variables: each task has its own.
+mode) are USER variables: each task has its own. From Scheme it is simpler:
+[`spawn`](#tasks-from-scheme).
 
 **The GC scans every task** (`SCAN-TASKS`). Its roots: the LVARs (global), and for
 each task in the ring with `L0` not 0 the cells from its LSP + 4 up to its `L0` (the
@@ -961,10 +967,68 @@ left out: the waiting task would PAUSE inside a CONS's trap, with the CONS's ope
 on its FORTH stack, and a second task collecting meanwhile would leave them stale;
 and a task that allocates while it holds the lock never gets it back.
 
-**Not yet: the reader per task.** The reader's input (`LBUF`, `'LREFILL`, `EOF?`,
-`CONT?`, the load's contexts `CTXS`) and `DONE?` are still global: one task at a time
-may read Scheme text (the REPL, `load`, `SCM-LOAD`). Another task can evaluate and
-print meanwhile, with values it got before. These go into USER variables next.
+**Each task's own.** The reader's state (`LLEN LPOS 'LREFILL EOF? #CTX SRC-BLK SRC-LINE
+GUARDS`) is in user variables (`UVAR`, block 5002: as `USER`, but inlined: 6 bytes,
+the offset below 128). Its texts (the line, a string being read, the contexts of the
+loads, the strings for `(forth ...)`; 3408 bytes, `/RD`) lie in front of the task's
+Lisp stack and come and go with it. So two tasks can `(load)` at the same time.
+
+**One at a time.**
+
+- *The compiler* (`C-BUSY`: the task that uses it) never PAUSEs by itself, but a
+  `define-macro` procedure that it calls may; the other tasks interpret meanwhile. A
+  task has no dictionary (its `H` is 0), so all code goes to the end of OPERATOR's:
+  `D-IN` / `D-OUT` (block 5052) take its `HERE` and give it back. While OPERATOR is
+  inside a FORTH definition nothing is compiled. A `CREATE` typed in FORTH and its
+  `ALLOT` belong on one line when a task may compile in between.
+- *The input* (`KEY` wakes one waiting task only): `read-char read-key read-line read`
+  and the REPL's prompt own FORTH's facility `KEYS` while they wait (`KEYED`). Who asked
+  first gets the keys: a task that waits in `read-char` gets the next key typed, the
+  REPL's line begins after it.
+
+### Tasks from Scheme
+
+    scheme> (define ticks 0)
+    scheme> (define t (spawn (lambda ()
+    ..   (let loop () (set! ticks (+ ticks 1)) (sleep 1000) (loop)))))
+    scheme> ticks                                  ; the REPL goes on meanwhile
+    5
+    scheme> (kill t)
+    scheme> (join (spawn (lambda () (fib 20))))    ; its value
+    6765
+
+| | |
+|---|---|
+| `(spawn thunk [cells])` | a new task that calls thunk (no arguments); its value is the task. cells: the size of its return stack and of its Lisp stack, 128 .. 8192 (1024) |
+| `(yield)` | the other tasks' turn |
+| `(join t)` | waits until t has ended: the value of its thunk; an error that ended it is raised again here; "the task was killed" |
+| `(kill t)` | ends t where it is (no `dynamic-wind` of it runs); an ended one: nothing |
+| `(exit)` | in a task: ends it (in the REPL: back to FORTH, the tasks go on) |
+| `(tasks)` | the list of those that run (not the REPL) |
+| `(current-task)` | the running one, `#f` in the REPL |
+| `(task? x)`, `(task-done? t)` | is x a task; has t ended |
+| `(lock-screen)`, `(unlock-screen)` | FORTH's facility `SCREEN`: between them no other task that asks for it, too, can print: whole lines |
+
+**The switch is cooperative**: a task runs until it prints, waits (`sleep`, `note`,
+`frame-wait`, a key, `join`) or calls `yield`. So `(set! n (+ n 1))` needs no lock, but
+a task that computes for a second stops the REPL and all others for a second, and one
+that loops without any of these stops them for good: there is no key that breaks it.
+
+**An error** that ends a task is shown at once, `error in a task: not a pair 5`, unless
+someone waits in `join`: then it is raised there.
+
+**What a task costs**: 15 KB of the FORTH heap with 1024 cells (its area 7.6 KB, the Lisp
+stack and the reader's texts 7.4 KB); 49 with 8192 cells each fitted in, then "no room
+for a task". With 1024 cells `(define (deep k) (if (= k 0) 0 (+ 1 (deep (- k 1)))))` gets
+340 calls deep compiled, 168 interpreted. A task
+cannot free its own memory: `REAP` does (the REPL before each datum, `spawn`). Making
+one, running it and joining it takes 2 ms, a switch some microseconds.
+
+**How** (blocks 5114, 5116). `NEW-TASK` makes a FORTH task as `TERMINAL` does, but with no
+name in the dictionary (`.TASKS` shows `SCM-TASK`). The Scheme object (type 8: the task's
+UP or 0, its state, the thunk and later the value, whether someone joins it) is the first
+cell of the task's Lisp stack, so the GC keeps it. `TASK-RUN` calls the thunk under
+`CATCH`, `TASK-END` puts the result into the object and stops.
 
 ## Notes
 

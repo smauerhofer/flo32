@@ -222,6 +222,9 @@ A task's area is in the FORTH heap, but its code and its name are in the diction
 forgotten code. `KILL` the task first (or `HALT` it, if it should stay). `COLD` starts
 with OPERATOR alone again, and an empty heap.
 
+From Scheme, `(spawn thunk)` makes such a task without a name in the dictionary, `(join
+t)` waits for its value: `lisp.md`, Tasks from Scheme.
+
 ## What is there now
 
 `forth.s` has the ring, `PAUSE` (with the Lisp stack's registers), `STOP`, `WAKE`,

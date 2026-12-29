@@ -5,7 +5,7 @@ forms, closures and tail calls, the first primitives, a REPL.
   make blocks FB=source/scheme.fb FIRST=5000 PORT=COM4
   on the board:  5000 RECEIVE   then  5000 LOAD   (loads it, starts it)
 
-5000 LOAD loads the words once (blocks 5002 .. 5114; again: only
+5000 LOAD loads the words once (blocks 5002 .. 5118; again: only
 started) and starts SCHEME, the REPL: "scheme> " asks for a datum,
 ".. " for the rest of one that goes on over more lines; (exit) goes back
 to FORTH.
@@ -25,18 +25,18 @@ SCHEME is in FORTH.
 These lines, before the first @block, are a comment: they stay on the PC.
 
 @block title="Scheme" type=app next=0
-// Scheme: 5000 LOAD loads it once (5002 .. 5114), then starts the
+// Scheme: 5000 LOAD loads it once (5002 .. 5118), then starts the
 // REPL SCHEME; (exit) goes back to FORTH.
 DECIMAL
 [UNDEFINED] SCHEME [IF] BLK @ 2 + LOAD [THEN]       // the words, once
 SCHEME
 @shadow
 Scheme: the app's block. 5000 LOAD (or BROWSE in LCARS) loads the words
-unless SCHEME is there already (blocks 5002 .. 5114, once), then starts
+unless SCHEME is there already (blocks 5002 .. 5118, once), then starts
 the REPL. This block ends the LOAD (next=0): it loads the others itself.
 
 The heap is set up once, when the words are loaded (SCHEME-INIT, block
-5114): what was read or defined stays from one SCHEME to the next. To
+5118): what was read or defined stays from one SCHEME to the next. To
 LOAD a changed Scheme again: a new boot first, else the old words stay.
 
 @block title="Scheme: primitives" type=part
@@ -87,6 +87,14 @@ $27 CONSTANT RPAREN     $2B CONSTANT DOT    // the reader's own
 : >CHAR   ( c -- x )  8 LSHIFT $0B OR ;
 : CHAR>   ( x -- c )  8 RSHIFT ;
 : TRUTH   ( f -- x )  IF #T ELSE #F THEN ;
+
+ALSO ASSEMBLER   // each task's own variables, as USER's, but inlined
+: UVAR ( "name" -- )  #USER @ >R  4 #USER +!
+    CODE DUP, T R31 MOVR, T R> ADDI2, END-INLINE ;
+CODE LBUF ( -- a )  DUP, T R31 40 LDR3, END-INLINE   // 'LSTACK @
+PREVIOUS
+UVAR LLEN   UVAR LPOS   UVAR 'LREFILL   UVAR EOF?   UVAR #CTX
+UVAR SRC-BLK   UVAR SRC-LINE   UVAR GUARDS   UVAR TSTATE
 @shadow
 INLINE   ( n -- ) sets the newest word's INL to n (dictionary.md): the
          compiler copies its first n bytes into a caller, instruction
@@ -111,6 +119,11 @@ out of READ-ITEM, never into the heap.
 FIXNUM? PAIR? OBJ? the tag; PTR? a pair or an object (what the GC
 follows); CHAR? a character; >CHAR CHAR> between c and the value;
 TRUTH a FORTH flag as #t / #f.
+
+UVAR     ( "name" -- ) a user variable (tasks.md) in 6 bytes of code;
+         its offset from r31 (UP) must stay below 128. The reader's are
+         here: each task reads its own text (blocks 5010, 5040). LBUF,
+         its line, is the start of its Lisp stack's memory (LISP-STACK)
 
 @block title="Scheme: objects, roots" type=part
 // an object (tag 10): a header word, then its payload; obj = the
@@ -153,7 +166,7 @@ USER ERR-A   USER ERR-N   USER ERR-OBJ  // the task's (GC: SCAN-TASKS)
 
 // the value stack: the CPU's Lisp stack (LSP, LSPL, LSPH; isa.md,
 // LISP): LPUSH / LPOP check its limits (THROW -276 / -277)
-8192 CONSTANT #LSTACK               // OPERATOR's: cells (LISP-STACK)
+8192 CONSTANT #LSTACK   3408 CONSTANT /RD   // OPERATOR's cells; bytes
 CODE >L    ( x -- )  LPUSH,  END-INLINE
 CODE L>    ( -- x )  LPOP,  END-INLINE
 CODE L@    ( -- x )  DUP, T LSP 4 LDR3,  END-INLINE
@@ -164,9 +177,9 @@ CODE LSPL! ( a -- )  LSPL T MOVR, DROP,  END-INLINE
 CODE LSPH! ( a -- )  LSPH T MOVR, DROP,  END-INLINE
 : L-STACK ( a n -- )   // n cells at a: the running task's stack
     CELLS OVER + DUP L0 !  4 - DUP LSP!  1 OR LSPH!  4 - 1 OR LSPL! ;
-: LISP-STACK ( n -- )  // n cells of the FORTH heap: the task's stack
-    DUP CELLS ALLOCATE THROW  'LSTACK @ ?DUP IF FREE DROP THEN
-    DUP 'LSTACK !  SWAP L-STACK ;   // the old one from the heap freed
+: LISP-STACK ( n -- )  // /RD bytes and n cells: the task's stack
+    DUP CELLS /RD + ALLOCATE THROW  'LSTACK @ ?DUP IF FREE DROP THEN
+    DUP 'LSTACK !  /RD + SWAP L-STACK  0 #CTX !  0 GUARDS ! ;
 : L-EMPTY ( -- )  L0 @ DUP 0= ABORT" no Lisp stack (LISP-STACK)"
     4 - LSP! ;
 @shadow
@@ -194,6 +207,8 @@ LISP-STACK ( n -- ) n cells from the FORTH heap (ALLOCATE) become the
          running task's stack (L-STACK); 'LSTACK keeps them, so the
          next LISP-STACK, BUILD and KILL FREE them. #LSTACK: OPERATOR's
          8192 cells, at the LOAD
+/RD      the reader's texts in front of it, the task's own: LBUF 256,
+         STRBUF 1024, the loads' contexts 1104, FBUF 1024 bytes
 L-EMPTY  ( -- ) the running task's stack empty (L0 0: ABORT")
 >L L>    LPUSH, LPOP: one byte each, inlined; full or empty: the
          exceptions 12, 13, THROW -276, -277 (the REPL shows them)
@@ -372,11 +387,9 @@ S-QUOTE S-QUASI S-UNQUOTE S-SPLICE  quote quasiquote unquote
 @block title="Scheme: reader input" type=part
 // the reader's input: a line in LBUF; at its end PEEKC gives a
 // newline (10), then 'LREFILL brings the next line (the REPL: ACCEPT)
-CREATE LBUF 256 ALLOT   VARIABLE LLEN  0 LLEN !   VARIABLE LPOS
-VARIABLE 'LREFILL
+// (LBUF LLEN LPOS 'LREFILL EOF?: the task's own, block 5002)
 : LREFILL ( -- )  'LREFILL @ EXECUTE  0 LPOS ! ;
 : FLUSH-LINE ( -- )  LLEN @ 1+ LPOS ! ;   // the next PEEKC refills
-VARIABLE EOF?  FALSE EOF? !     // the end of (load)'s blocks
 : PEEKC ( -- c )   // -1: the end of the input (EOF?)
     BEGIN LPOS @ LLEN @ > WHILE
         EOF? @ IF -1 EXIT THEN  LREFILL REPEAT
@@ -457,7 +470,7 @@ VARIABLE 'READ-ITEM
     UNTIL  R> 0 ?DO L> SWAP CONS LOOP ;
 : READ-QUOTED ( lvar -- x )   // 'x: (quote x), the same for ` , ,@
     >R READ NIL CONS  R> @ SWAP CONS ;
-CREATE STRBUF 1024 ALLOT
+: STRBUF ( -- a )  LBUF 256 + ;    // 1024 bytes
 : READ-STRING ( -- str )   // after its " : up to the next "
     0 BEGIN NEXTC DUP [CHAR] " <> WHILE  DUP 0< IF EOF-ERR THEN
         DUP [CHAR] \ = IF DROP NEXTC
@@ -943,8 +956,6 @@ EQUAL?   ( a b -- f ) the same value, or pairs with equal cars and
     OVER VECTOR? 0= IF DROP S" not a vector" ERROR-WITH THEN
     2DUP SWAP LEN@ 2 RSHIFT U< 0= IF S" index out of range" ERROR
     THEN  CELLS SWAP PAYLOAD + @ ;
-VARIABLE DONE?   // (exit): the REPL ends
-: P-EXIT    ( args -- u )  DROP TRUE DONE? ! UNSPEC ;
 : P-GC ( args -- n )  DROP GC  CUR-HI @ HP@ 1- - TAG ;  // bytes free
 // the table: the word, the least and the most arguments, the name
 VARIABLE PRIM-LINK  0 PRIM-LINK !
@@ -967,7 +978,6 @@ VARIABLE PRIM-LINK  0 PRIM-LINK !
 ' P-EQ? 2 2 DEFPRIM eqv?   ' P-EQUAL? 2 2 DEFPRIM equal?
 ' P-VECTOR-LENGTH 1 1 DEFPRIM vector-length
 ' P-VECTOR-REF 2 2 DEFPRIM vector-ref
-' P-EXIT 0 0 DEFPRIM exit
 ' P-GC 0 0 DEFPRIM gc
 @shadow
 P-CAR ... P-GC  car cdr cons set-car! set-cdr! list length null? pair?
@@ -975,11 +985,11 @@ P-CAR ... P-GC  car cdr cons set-car! set-cdr! list length null? pair?
          equal? vector-length vector-ref exit apply gc
          eqv? is eq? (fixnums and characters are immediate values);
          (apply: block 5058); (gc) collects and gives the bytes free;
-         (exit) sets DONE?: the REPL ends after this datum
+         (exit: block 5116)
 CHECK-PROPER ( x -- x ) "not a list" unless x is a proper list
 DEFPRIM  ( xt min max "name" -- ) an entry of the table (PRIM-LINK, a
          list in the dictionary: link, xt, min, max, the name counted).
-         max -1: any number. INIT-PRIMS (block 5114) makes a primitive
+         max -1: any number. INIT-PRIMS (block 5118) makes a primitive
          object of each and binds it to the symbol of its name.
 
 A new primitive: a word ( args -- v ), then  ' word min max DEFPRIM
@@ -1350,12 +1360,10 @@ display write newline  (display x) (write x) as the REPL shows them;
          more, and starts its next line itself (?CR)
 @block title="Scheme: load" type=part
 // (load u): Scheme text from source block u (format 1, Scheme) and
-// the blocks it CHAINs to; the input before it is kept (CTXS)
+// the blocks it CHAINs to; the input before it is kept (CTX)
 1 CONSTANT FMT-SCHEME
 $770018 CONSTANT G-COL   // the cursor's column (memory.md: COL)
 : ?CR ( -- )  G-COL @ IF CR THEN ;
-VARIABLE SRC-BLK   VARIABLE SRC-LINE
-VARIABLE GUARDS   0 GUARDS !   // the (guard ..)s an error would meet
 : SCHEME-BLOCK ( u -- a )   // block u: a Scheme block, else an error
     BLOCK DUP SOURCE-BLOCK? 0= IF S" not a source block" ERROR THEN
     DAMAGED? IF S" a damaged block (its CRC)" ERROR THEN
@@ -1369,8 +1377,7 @@ VARIABLE GUARDS   0 GUARDS !   // the (guard ..)s an error would meet
     SRC-BLK @ BLOCK 64 + SRC-LINE @ 72 * +  LBUF 72 MOVE
     LBUF 72 -TRAILING NIP LLEN !  1 SRC-LINE +! ;
 4 CONSTANT #LOADS   276 CONSTANT /CTX    // LBUF and 5 cells
-CREATE CTXS #LOADS /CTX * ALLOT   VARIABLE #CTX   0 #CTX !
-: CTX ( -- a )  CTXS #CTX @ /CTX * + ;
+: CTX ( -- a )  LBUF 1280 +  #CTX @ /CTX * + ;
 : SAVE-SRC ( -- )   // the reader's input, for after the load
     #CTX @ #LOADS = IF S" load: nested too deep" ERROR THEN
     LBUF CTX 256 MOVE  CTX 256 +
@@ -1408,7 +1415,7 @@ BLOCK-REFILL the reader's lines from SRC-BLK, line SRC-LINE (trailing
          blanks cut), then the block it CHAINs to; at the chain's end
          EOF? (PEEKC gives -1)
 SAVE-SRC RESTORE-SRC the reader's input (LBUF, LLEN, LPOS, 'LREFILL,
-         SRC-BLK, SRC-LINE) kept in CTXS while a load reads blocks: a
+         SRC-BLK, SRC-LINE) kept in CTX while a load reads blocks: a
          (load) in a typed line goes on with the rest of the line, a
          (load) in a loaded block with the rest of its block; 4 deep
 LOAD-LOOP each datum read and evaluated, up to the end
@@ -1675,7 +1682,9 @@ FORTH stack: the arguments are numbers by then.
 @block title="Scheme: input" type=part
 // read-char, read-key, key-down?: keys; read-line, read: lines
 : CR>NL ( c -- c' )  DUP 13 = IF DROP 10 THEN ;
-: P-READ-CHAR ( args -- c )  DROP KEY CR>NL >CHAR ;
+: KEYED ( xt -- )   // the input is one task's at a time
+    KEYS GET EXECUTE KEYS RELEASE ;
+: P-READ-CHAR ( args -- c )  DROP ['] KEY KEYED CR>NL >CHAR ;
 : KEY-SYM ( x -- v )   // EKEY's key as a character or a symbol
     DUP 256 < IF CR>NL >CHAR EXIT THEN
     DUP $110 < IF $100 - 5 *
@@ -1684,7 +1693,7 @@ FORTH stack: the arguments are numbers by then.
     ELSE $111 - 3 *
         S" f1 f2 f3 f4 f5 f6 f7 f8 f9 f10f11f12" DROP + 3
     THEN -TRAILING INTERN ;
-: P-READ-KEY ( args -- v )  DROP EKEY KEY-SYM ;
+: P-READ-KEY ( args -- v )  DROP ['] EKEY KEYED KEY-SYM ;
 : FLUSH-KEYS ( -- )  BEGIN KEY? WHILE KEY DROP REPEAT ;
 ' P-READ-CHAR 0 0 DEFPRIM read-char   ' P-READ-KEY 0 0 DEFPRIM read-key
 ' KEY? 0 HW? char-ready?   ' FLUSH-KEYS 0 HW! flush-keys
@@ -1712,9 +1721,9 @@ $770C00 CONSTANT KEYS-HELD     // the keyboard's last report (DRIVERS)
 : P-KEY-DOWN? ( args -- x )  ARG1 KEY-CODE HELD? TRUTH ;
 ' P-KEY-DOWN? 1 1 DEFPRIM key-down?
 
-: P-READ-LINE ( args -- s )  DROP STRBUF 255 ACCEPT ?CR
+: P-READ-LINE ( args -- s )  DROP STRBUF 255 ['] ACCEPT KEYED ?CR
     STRBUF SWAP MAKE-STRING ;
-: TYPED-REFILL ( -- )  LBUF 255 ACCEPT LLEN ! ?CR ;
+: TYPED-REFILL ( -- )  LBUF 255 ['] ACCEPT KEYED LLEN ! ?CR ;
 : P-READ ( args -- x )   // a datum typed: the reader's input is kept
     DROP SAVE-SRC  ['] TYPED-REFILL 'LREFILL !  FALSE EOF? !
     FLUSH-LINE  ['] READ CATCH RESTORE-SRC THROW ;
@@ -1732,14 +1741,18 @@ key-down?  a key is held now: a character (#\a, #\space, #\newline
 read-line  a line typed (255 characters at most), with echo, a string
 read       a datum typed, over more lines if it needs them; the rest of
          its last line is dropped. The reader's input until now (the
-         typed line, or a load's block) is kept in CTXS (SAVE-SRC, block
+         typed line, or a load's block) is kept in CTX (SAVE-SRC, block
          5040), so a program in blocks can read, too
 
+KEYED    KEY wakes one waiting task only: the others wait in GET
 ACCEPT and KEY PAUSE: no Lisp value waits on the FORTH stack then.
 READ's result meets no allocation before EVAL has it.
 @block title="Scheme: FORTH words" type=part
 // (forth "WORD" x ..): any FORTH word called, its results given back
-CREATE FBUF 1024 ALLOT   VARIABLE FBUF#   // the strings, copied
+: FBUF ( -- a )  LBUF 2384 + ;   VARIABLE FBUF#   // strings, copied
+OPERATOR 76 - CONSTANT DP       // OPERATOR's H: the dictionary's end
+: D-IN  ( -- )  DP @ UP@ 76 - ! ;    // HERE in any task
+: D-OUT ( -- )  HERE DP ! ;
 : FBUF+ ( str -- a n )
     STR  FBUF# @ OVER + 1024 > IF S" forth: strings too long" ERROR THEN
     FBUF FBUF# @ + SWAP  2DUP 2>R MOVE  2R> DUP FBUF# +! ;
@@ -1759,7 +1772,8 @@ CREATE FBUF 1024 ALLOT   VARIABLE FBUF#   // the strings, copied
 : >FIX ( n -- x )  DUP TAG DUP UNTAG ROT <> IF OVERFLOW THEN ;
 : P-FORTH ( args -- v )
     0 FBUF# !  DUP CAR >WORD >R CDR  DEPTH 1- >R  ( list  R: xt d )
-    >ARGS  R> R> SWAP >R EXECUTE  DEPTH R> -      ( results k )
+    >ARGS  R> R> SWAP >R  D-IN HERE >R EXECUTE
+    R> HERE <> IF D-OUT THEN  DEPTH R> -      ( results k )
     DUP 0< IF S" forth: the word took too many" ERROR THEN
     DUP 0= IF DROP UNSPEC EXIT THEN
     DUP 1 = IF DROP >FIX EXIT THEN
@@ -1782,6 +1796,8 @@ Nothing is checked: a wrong argument, a word that parses its line, a
 compiling word (IF) can stop the board. A word that takes more than it
 got is an error after it ran. Its THROW: "FORTH error n" in the REPL.
 
+D-IN D-OUT  a task has no dictionary of its own (its H is 0): before
+         a word that compiles it takes OPERATOR's, and gives it back
 FBUF+    ( str -- a n ) the string behind the others in FBUF: in the
          heap a GC (in a PAUSE) would move it
 >ARG >ARGS  one x, all of them; >WORD the xt; >FIX a fixnum, checked
@@ -3333,8 +3349,9 @@ CREATE GENS-T 0 , 0 , 0 , 0 , 0 , 0 , ' T-IF , ' T-SEQ , 0 ,
     ELSE POSTPONE DUP POSTPONE LITERAL POSTPONE <> POSTPONE IF
         POSTPONE BAD-ARGC POSTPONE THEN POSTPONE DROP THEN
     C-LAM @ 1 FLD@ ,BOXES  C-LAM @ 3 FLD@ GEN-T  POSTPONE ; ;
-VARIABLE C-BUSY  0 C-BUSY !  VARIABLE TOP-HERE
-CREATE TOP-POOL 2 CELLS ALLOT
+VARIABLE C-BUSY  0 C-BUSY !   // the task that compiles
+VARIABLE TOP-HERE  CREATE TOP-POOL 2 CELLS ALLOT
+VARIABLE C-HERE    CREATE C-POOL 2 CELLS ALLOT
 : HERE! ( a -- )  HERE - ALLOT ;
 : COMPILE-TOP ( -- xt )   // L: x: a procedure without parameters
     NIL C-LOOPS ! NIL C-ALL ! NIL C-DEFS ! NIL C-SELF !
@@ -3342,9 +3359,10 @@ CREATE TOP-POOL 2 CELLS ALLOT
     C-LAM @ NIL CONS C-SCOPE !  L@ AN C-LAM @ 3 FLD!
     C-LAM @ C-ALL @ CONS LIST-REVERSE C-ALL !
     C-ALL @ LENGTH 16 * ROOM
+    D-IN  HERE C-HERE !  POOL @ POOL# @ C-POOL 2!
     BEGIN HERE TOP-HERE !  POOL @ POOL# @ TOP-POOL 2!
         C-ALL @ CAR GEN-LAM  C-ALL @ CDR DUP PAIR? WHILE C-ALL !
-    REPEAT DROP  C-LAM @ 4 FLD@ ;
+    REPEAT DROP  D-OUT  C-LAM @ 4 FLD@ ;
 @shadow
 GENS GENS-T  the words for the nodes 0 .. 13; 0: in a tail position as
          elsewhere, then ,RETURN
@@ -3367,21 +3385,23 @@ COMPILE-TOP ( -- xt ) a top-level form becomes a procedure, called
     BEGIN DUP PAIR? WHILE
         DUP CAR RECURSE IF DROP TRUE EXIT THEN CDR REPEAT DROP FALSE ;
 VARIABLE COMPILE?   TRUE COMPILE? !
+: POOL! ( pool n -- )  OVER POOL @ = IF POOL# ! DROP ELSE 2DROP THEN ;
 : TRY-COMPILE ( -- xt | 0 )   // L: x
-    TRUE C-BUSY !  HERE >R POOL @ POOL# @ 2>R  LSP@ >R
-    ['] COMPILE-TOP CATCH  FALSE C-BUSY !
-    IF R> LSP!  2R> OVER POOL @ = IF POOL# ! DROP ELSE 2DROP THEN
-        0 STATE !  R> HERE!  UNSPEC ERR-OBJ !  0
-    ELSE R> 2R> 2DROP R> 2DROP THEN
+    UP@ C-BUSY !  0 C-HERE !  LSP@ >R
+    ['] COMPILE-TOP CATCH  0 C-BUSY !
+    IF R> LSP!  C-HERE @ ?DUP IF HERE! D-OUT  C-POOL 2@ POOL! THEN
+        0 STATE !  UNSPEC ERR-OBJ !  0
+    ELSE R> DROP THEN
     NIL C-ALL !  NIL C-LAM !  NIL C-SCOPE ! ;
 : EVAL-TOP ( x -- v )   // compiled and run, or interpreted
-    COMPILE? @ C-BUSY @ 0= AND  UNUSED $8000 U> AND
+    D-IN  COMPILE? @  C-BUSY @ 0= AND  UNUSED $8000 U> AND
+    OPERATOR 80 - @ 0= AND       // not inside a FORTH definition
     IF DUP ANY-FORM? ELSE FALSE THEN 0= IF NIL EVAL EXIT THEN
     >L TRY-COMPILE ?DUP 0= IF L> NIL EVAL EXIT THEN  LDROP
     TOP-HERE @ TOP-POOL 2@ 2>R >R  HERE >R           ( xt )
     NIL >L  0 SWAP EXECUTE                           ( v )
-    HERE R> = IF R> HERE!  2R> OVER POOL @ = IF POOL# ! DROP
-        ELSE 2DROP THEN ELSE R> 2R> 2DROP DROP THEN ;
+    D-IN HERE R> = IF R> HERE! D-OUT 2R> POOL!
+    ELSE R> 2R> 2DROP DROP THEN ;
 ' EVAL-TOP 'TOP !
 : P-EVAL ( args -- v )   // (eval x): a define is compiled
     ARG1 0 COPY-CODE  DUP PAIR? IF DUP CAR SPECIAL ['] F-DEFINE =
@@ -3412,8 +3432,122 @@ EVAL-TOP ( x -- v ) what the REPL and (load) do with a form. One without
 TRY-COMPILE  what the compiler refused (C-NO), or any error in a macro,
          leaves nothing behind; the interpreter does the form
 eval     interprets (a form is mostly evaluated once), but a define
+One task compiles at a time (C-BUSY: a macro's procedure may PAUSE);
+meanwhile the others interpret. All lay code into OPERATOR's dictionary
+(D-IN D-OUT, block 5052).
 (compile-code #f)  no more compiling, (compile-code #t) again;
          (compiled? f) is f compiled code?
+@block title="Scheme: tasks" type=part
+// a task that runs a Scheme procedure: a FORTH task (tasks.md) and an
+// object: (its UP or 0, its state, the thunk or its value, joined?)
+8 CONSTANT T-TASK      // states: 0 runs, 1 done, 2 an error, 3 killed
+: SCM-TASK ( -- ) ;    // its name in .TASKS
+: NO-ROOM ( -- )  S" no room for a task" ERROR ;
+: NEW-TASK ( n -- up )   // L: its object; n: cells of its stacks
+    DUP CELLS 3584 + DUP ALLOCATE IF NO-ROOM THEN  DUP ROT 0 FILL
+    $80 +  OVER CELLS /RD + ALLOCATE IF DROP $80 - FREE NO-ROOM THEN
+    -ROT >R CELLS                             ( ls bytes  R: up )
+    R@ 1404 + OVER + DUP R@ R0 HIS !  2048 + R@ S0 HIS !
+    R@ 384 + R@ -64 U!  R@ 640 + R@ -40 U!    // TIB, WORD
+    R@ 1152 + DUP R@ -44 U!  R@ -36 U!        // HOLD, PAD
+    ['] SCM-TASK R@ 20 U!
+    OPERATOR LINK HIS @ R@ LINK HIS !  R@ OPERATOR LINK HIS !
+    R@ BUILD                                  // then the larger stacks:
+    R@ R0 HIS @ OVER - 257 + R@ -100 U!  R@ S0 HIS @ 2047 - R@ -108 U!
+    OVER R@ 40 U!  SWAP /RD +                 // 'LSTACK, the Lisp stack
+    DUP 4 - 1 OR R@ 28 U!  +  DUP R@ 36 U!    // LSPL, L0
+    4 - DUP 1 OR R@ 32 U!  L@ OVER !  4 - R@ 24 U!   // LSPH, LSP
+    1 R@ TSTATE HIS !  UNSPEC R@ ERR-OBJ HIS !  R> ;
+: C-FREE ( up -- )  C-BUSY @ = IF 0 C-BUSY ! THEN ;
+: .TASK-ERR ( -- )   // L: the task
+    SCREEN GET  ?CR ." error in a task: "  L@ 2 FLD@
+    DUP ERROR? IF .ERR ELSE ." uncaught: " WRITE THEN  CR ;
+: L-BASE ( -- )  L0 @ 8 - LSP! ;   // only the task's object is left
+: TASK-END ( v state -- )   // the running task stops: it never returns
+    L-BASE  TAG L@ 1 FLD!  L@ 2 FLD!
+    L@ 1 FLD@ 2 TAG =  L@ 3 FLD@ 0= AND
+    IF ['] .TASK-ERR CATCH IF L-BASE THEN THEN
+    UP@ C-FREE  KEYS RELEASE  SCREEN RELEASE
+    0 L@ 0 FLD!  2 TSTATE !  (HALTED) ;
+: RUN-THUNK ( -- v )  NIL L@ 2 FLD@ APPLY-PROC ;
+: TASK-RUN ( -- )  ['] RUN-THUNK CATCH
+    ?DUP IF L-BASE ERR>VALUE 2 ELSE 1 THEN  TASK-END ;
+: START-TASK ( up -- )  ACTIVATE TASK-RUN ;
+: REAP ( -- )   // the memory of the tasks that ended
+    OPERATOR BEGIN LINK HIS @ DUP OPERATOR <> WHILE
+        DUP TSTATE HIS @ 2 =  OVER UP@ <> AND
+        IF KILL OPERATOR THEN  REPEAT DROP ;
+@shadow
+NEW-TASK ( n -- up ) a FORTH task as TERMINAL makes one, without a name
+         in the dictionary: its area (user area, TIB, WORD, HOLD, PAD,
+         a return stack of n cells, a parameter stack of 512) and its
+         Lisp stack of n cells with the reader's texts (/RD) in front,
+         both from the FORTH heap; in the ring, asleep. The task's
+         object is the first cell of its Lisp stack: a root of the GC
+TASK-RUN what the task does: the thunk under CATCH, then TASK-END: the
+         value or the error into the object. An error that nobody joins
+         is shown at once
+TASK-END a task cannot free its own memory: TSTATE 2 (a user variable;
+         1: runs, 0: not one of these) tells REAP to (KILL), called by
+         the REPL before each datum and by spawn
+C-FREE   the compiler is free when the task that used it ends
+@block title="Scheme: tasks, primitives" type=part
+: CHECK-TASK ( x -- x )  DUP T-TASK TYPE? 0= IF
+    S" not a task" ERROR-WITH THEN ;
+: P-SPAWN ( args -- task )   // (spawn thunk [cells])
+    DUP CDR PAIR? IF DUP ARG2 NUM UNTAG ELSE 1024 THEN
+    DUP 128 8193 WITHIN 0= IF S" spawn: 128 .. 8192 cells" ERROR THEN
+    >R  ARG1 >L  REAP  16 T-TASK ALLOC  L> OVER 2 FLD!  >L
+    R> NEW-TASK  DUP L@ 0 FLD!  START-TASK  L> ;
+: P-YIELD ( args -- u )  DROP PAUSE UNSPEC ;
+: P-JOIN ( args -- v )   // waits for its end: its value, or its error
+    ARG1 CHECK-TASK
+    DUP 0 FLD@ UP@ = IF S" join: the task itself" ERROR THEN
+    #T OVER 3 FLD!  >L  BEGIN L@ 1 FLD@ 0= WHILE PAUSE REPEAT
+    L> DUP 2 FLD@ SWAP 1 FLD@ UNTAG           ( v state )
+    DUP 1 = IF DROP EXIT THEN  2 = IF RAISE THEN
+    S" the task was killed" ERROR ;
+: P-KILL ( args -- u )
+    ARG1 CHECK-TASK DUP 0 FLD@  DUP 0= IF 2DROP UNSPEC EXIT THEN
+    DUP UP@ = IF UNSPEC 1 TASK-END THEN       ( task up )
+    OVER 1 FLD@ 0= IF 3 TAG 2 PICK 1 FLD! THEN
+    0 ROT 0 FLD!  DUP C-FREE KILL  UNSPEC ;
+: P-TASKS ( args -- list )   // those that run
+    DROP NIL  OPERATOR BEGIN LINK HIS @ DUP OPERATOR <> WHILE
+        >R  R@ TSTATE HIS @ 1 = IF R@ L0 HIS @ 4 - @ SWAP CONS THEN R>
+    REPEAT DROP ;
+: P-SELF ( args -- task )   // #f: the REPL's own
+    DROP  TSTATE @ 1 = IF L0 @ 4 - @ ELSE #F THEN ;
+: P-TASK? ( args -- x )  ARG1 T-TASK TYPE? TRUTH ;
+: P-DONE? ( args -- x )  ARG1 CHECK-TASK 1 FLD@ 0<> TRUTH ;
+: P-LOCK ( args -- u )    DROP SCREEN GET UNSPEC ;
+: P-UNLOCK ( args -- u )  DROP SCREEN RELEASE UNSPEC ;
+VARIABLE DONE?   // (exit): the REPL ends; in a task: the task
+: P-EXIT ( args -- u )
+    DROP TSTATE @ 1 = IF UNSPEC 1 TASK-END THEN  TRUE DONE? ! UNSPEC ;
+' P-SPAWN 1 2 DEFPRIM spawn    ' P-JOIN 1 1 DEFPRIM join
+' P-KILL 1 1 DEFPRIM kill      ' P-YIELD 0 0 DEFPRIM yield
+' P-TASKS 0 0 DEFPRIM tasks    ' P-SELF 0 0 DEFPRIM current-task
+' P-TASK? 1 1 DEFPRIM task?    ' P-DONE? 1 1 DEFPRIM task-done?
+' P-LOCK 0 0 DEFPRIM lock-screen
+' P-UNLOCK 0 0 DEFPRIM unlock-screen   ' P-EXIT 0 0 DEFPRIM exit
+: (PRINT4) ( x -- )
+    DUP T-TASK TYPE? IF DROP ." #<task>" ELSE (PRINT3) THEN ;
+' (PRINT4) 'PRINT !
+@shadow
+spawn    (spawn thunk [cells]) a task that calls thunk; the caller goes
+         on. cells: the size of its return and Lisp stacks (1024)
+yield    the other tasks' turn. They get one, too, whenever this one
+         waits (sleep, frame-wait, a key) or prints: no other place
+join     waits until the task has ended: its value; its error is raised
+         here (and not shown there); "the task was killed"
+kill     ends a task where it is (its dynamic-wind is not run); its own
+         kill or (exit) ends the running one
+tasks current-task task? task-done?  the running ones, me (#f: the
+         REPL), is it a task, has it ended
+lock-screen unlock-screen  FORTH's facility SCREEN: a task that locks
+         it waits for the one that has it, so lines stay whole. It holds
+         only for those that ask
 @block title="Scheme: REPL" type=part
 : MAKE-PRIM ( e -- prim )   // a DEFPRIM entry's primitive object
     16 T-PRIM ALLOC >R  DUP CELL+ @ R@ PAYLOAD !
@@ -3426,9 +3560,9 @@ eval     interprets (a form is mostly evaluated once), but a define
 VARIABLE CONT?
 : REPL-REFILL ( -- )   // the reader's next line: a prompt, ACCEPT
     CONT? @ IF ." .. " ELSE ." scheme> " THEN
-    LBUF 255 ACCEPT LLEN ! ;
+    LBUF 255 ['] ACCEPT KEYED LLEN ! ;
 : REPL-ONE ( -- )   // read, eval, write
-    FALSE CONT? !  SKIP  TRUE CONT? !  READ EVAL-TOP
+    REAP  FALSE CONT? !  SKIP  TRUE CONT? !  READ EVAL-TOP
     >L ?CR L> DUP UNSPEC = IF DROP ELSE WRITE CR THEN ;
 : .ERROR ( n -- )  ?CR
     DUP SCHEME-ERROR = IF DROP ." error: "
@@ -3440,7 +3574,8 @@ VARIABLE CONT?
 : REPL ( -- )
     ['] REPL-REFILL 'LREFILL !  FLUSH-LINE  FALSE DONE? !
     0 #CTX !  0 GUARDS !  FALSE EOF? !
-    BEGIN  L-EMPTY  ['] REPL-ONE CATCH ?DUP IF .ERROR FLUSH-LINE THEN
+    BEGIN  L-EMPTY  ['] REPL-ONE CATCH ?DUP IF
+        .ERROR FLUSH-LINE KEYS RELEASE SCREEN RELEASE THEN
     DONE? @ UNTIL ;
 LVAR KEEP     // the tests of the heap, from FORTH (ALSO SCHEMEV)
 : IOTA ( n -- list )  NIL SWAP 0 ?DO I TAG SWAP CONS LOOP ;
