@@ -1091,7 +1091,8 @@ FORTH-WORDLIST SET-CURRENT             // the rest into FORTH again
 // size, the header too, a multiple of 16, bit 0 set while it is in use; HEAP-MAGIC),
 // then the data. FREE joins a block with its free neighbours, so two free blocks never
 // touch and the empty heap is one free block: the kernel (heap_init, fheap_check)
-// knows it so. No lock for the tasks: these words never PAUSE.
+// knows it so. No lock for the tasks: these words never PAUSE. The break key (Ctrl-C)
+// waits until they are done (BREAK-OFF, BREAK-ON).
 
 SYSTEM-WORDLIST SET-CURRENT             // the heap's own words into SYSTEM
 // HEAP-MAGIC ( -- x ) the second cell of every header of the FORTH heap
@@ -1146,12 +1147,8 @@ VARIABLE (HEAP-N)
 VARIABLE (HEAP-FREE)
 // (HEAP-BIG) ( -- a ) Variable: HEAP-STATS finds the largest free block there
 VARIABLE (HEAP-BIG)
-FORTH-WORDLIST SET-CURRENT
-
-// ALLOCATE ( u -- a ior ) u bytes of the FORTH heap, at a (on a 16-byte line; not
-// cleared); ior 0, else -59 (no room: a is 0). The first free block that is large
-// enough is taken
-: ALLOCATE ( u -- a ior )
+// (ALLOCATE) ( u -- a ior ) ALLOCATE's work: the first free block that is large enough
+: (ALLOCATE) ( u -- a ior )
     HEAP-BYTES ?DUP 0= IF 0 -59 EXIT THEN  >R  HEAP-LO
     BEGIN DUP HEAP-HI U< WHILE
         DUP HEAP-OK? 0= IF R> 2DROP 0 -59 EXIT THEN
@@ -1159,26 +1156,36 @@ FORTH-WORDLIST SET-CURRENT
             DUP R> HEAP-SPLIT  1 OVER +!  16 + 0 EXIT THEN
         HEAP-NEXT
     REPEAT DROP R> DROP 0 -59 ;
-// FREE ( a -- ior ) the block of ALLOCATE at a back to the FORTH heap, joined with its
-// free neighbours; ior 0, else -60 (a is not a block in use)
-: FREE ( a -- ior )
+// (HEAP-FREE!) ( a -- ior ) FREE's work: the block free, joined with its neighbours
+: (HEAP-FREE!) ( a -- ior )
     HEAP-FIND 0= IF -60 EXIT THEN
     DUP HEAP-USED? 0= IF 2DROP -60 EXIT THEN
     DUP @ 1- OVER !  DUP HEAP-JOIN
     OVER IF OVER HEAP-USED? 0= IF DROP HEAP-JOIN 0 EXIT THEN THEN
     2DROP 0 ;
-// RESIZE ( a u -- a' ior ) the block of ALLOCATE at a with room for u bytes: in place
-// when it can grow into the free block after it (or shrinks), else a new block a' with
-// the data copied and a freed. ior 0, else -61 (a stays as it was)
-: RESIZE ( a u -- a' ior )
+// (RESIZE) ( a u -- a' ior ) RESIZE's work
+: (RESIZE) ( a u -- a' ior )
     DUP HEAP-BYTES ?DUP 0= IF DROP -61 EXIT THEN  >R
     OVER HEAP-FIND 0= IF R> 2DROP -61 EXIT THEN  NIP
     DUP HEAP-USED? 0= IF R> 2DROP DROP -61 EXIT THEN
     DUP HEAP-ROOM R@ U>= IF
         NIP  DUP @ 1- OVER !  DUP HEAP-JOIN  DUP R> HEAP-SPLIT  1 SWAP +!  0 EXIT THEN
     R> DROP  HEAP-SIZE 16 - OVER MIN >R
-    ALLOCATE IF R> 2DROP -61 EXIT THEN
-    2DUP R> MOVE  SWAP FREE DROP 0 ;
+    (ALLOCATE) IF R> 2DROP -61 EXIT THEN
+    2DUP R> MOVE  SWAP (HEAP-FREE!) DROP 0 ;
+FORTH-WORDLIST SET-CURRENT
+
+// ALLOCATE ( u -- a ior ) u bytes of the FORTH heap, at a (on a 16-byte line; not
+// cleared); ior 0, else -59 (no room: a is 0). The first free block that is large
+// enough is taken
+: ALLOCATE ( u -- a ior )  BREAK-OFF (ALLOCATE) BREAK-ON ;
+// FREE ( a -- ior ) the block of ALLOCATE at a back to the FORTH heap, joined with its
+// free neighbours; ior 0, else -60 (a is not a block in use)
+: FREE ( a -- ior )  BREAK-OFF (HEAP-FREE!) BREAK-ON ;
+// RESIZE ( a u -- a' ior ) the block of ALLOCATE at a with room for u bytes: in place
+// when it can grow into the free block after it (or shrinks), else a new block a' with
+// the data copied and a freed. ior 0, else -61 (a stays as it was)
+: RESIZE ( a u -- a' ior )  BREAK-OFF (RESIZE) BREAK-ON ;
 // HEAP-CHECK ( -- b | 0 ) the first block of the FORTH heap whose header is not whole
 // (0: none, the heap is sound)
 : HEAP-CHECK ( -- b | 0 )
@@ -1255,9 +1262,9 @@ $771A80 CONSTANT OPERATOR
 // HIS ( task user -- a ) that task's copy of a user variable: TIMER BASE HIS @
 : HIS ( task user -- a )  UP@ - + ;
 // #USER ( -- a ) Variable: the next free offset from UP in the user area (USER)
-VARIABLE #USER  48 #USER !
+VARIABLE #USER  52 #USER !
 // USER ( "name" -- ) a new user variable: the next free cell of every task's user area
-// (up to 84 of them; ABORT" when it is full)
+// (up to 83 of them; ABORT" when it is full)
 : USER ( "name" -- )
     #USER @ 380 > ABORT" the user area is full"  #USER @ (USER)  4 #USER +! ;
 // U! ( x task off -- ) x into the cell at UP + off of the task
@@ -1266,10 +1273,10 @@ VARIABLE #USER  48 #USER !
 : (HALTED) ( -- )  BEGIN STOP AGAIN ;
 // BUILD ( task -- ) its user area again: asleep, the stacks empty with their limits
 // (from S0 and R0: a parameter stack of 1 KB, a return stack of 1 KB), BASE 10, HLD,
-// no CATCH, no wait in MS, no Lisp stack (one from the FORTH heap FREEd: 'LSTACK); the search order,
+// no CATCH, no wait in MS, no BREAK-OFF, no Lisp stack (one from the FORTH heap FREEd: 'LSTACK); the search order,
 // 'KEY and 'EMIT as OPERATOR's
 : BUILD ( task -- )
-    >R  0 R@ 44 U!  0 R@ -128 U!  0 R@ -112 U!  10 R@ -84 U!  0 R@ -80 U!  0 R@ -32 U!
+    >R  0 R@ 48 U!  0 R@ 44 U!  0 R@ -128 U!  0 R@ -112 U!  10 R@ -84 U!  0 R@ -80 U!  0 R@ -32 U!
     R@ -92 + @  DUP R@ -120 U!  DUP 1+ R@ -104 U!  1023 - R@ -108 U!
     R@ -88 + @  DUP R@ -116 U!  DUP 1+ R@ -96 U!  767 - R@ -100 U!
     R@ -44 + @ R@ -48 U!                  // HLD: at 'HOLD
@@ -1305,7 +1312,8 @@ VARIABLE #USER  48 #USER !
     DUP -88 + @  0 OVER !  ['] (HALTED) OVER 4 - !  ROT OVER 8 - !
     12 - OVER -116 U!                      // R: the code, then (HALTED)
     DUP -92 + @  0 OVER !  0 OVER 4 - !  8 - OVER -120 U!   // T, S
-    0 OVER -112 U!  0 OVER -32 U!  0 OVER 44 U!  WAKE ;   // FP, HANDLER, U_MS
+    0 OVER -112 U!  0 OVER -32 U!  0 OVER 44 U!  // FP, HANDLER, U_MS
+    0 OVER 48 U!  WAKE ;                   // U_NOBRK: the break key works
 // HALT ( task -- ) the task stops for good: its code becomes (HALTED), at its next turn
 : HALT ( task -- )  ACTIVATE (HALTED) ;
 // (UNHOOK) ( task a -- task ) the cell at a, when it names the task, 0

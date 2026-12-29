@@ -256,10 +256,10 @@ VARIABLE FROM-LO  VARIABLE FROM-HI  VARIABLE TO-LO   VARIABLE COPY-P
             DUP @ HDR>LEN OBJ-BYTES +
         ELSE DUP SCAN-CELL DUP CELL+ SCAN-CELL 8 + THEN
     REPEAT DROP ;
-: GC ( -- )
+: GC ( -- )  BREAK-OFF  1 #GC +!
     CUR-LO @ FROM-LO ! CUR-HI @ FROM-HI ! OTHER DUP TO-LO ! DUP COPY-P !
     ROOTS #ROOTS @ CELLS OVER + SWAP ?DO I @ SCAN-CELL 4 +LOOP
-    SCAN-TASKS  SCAN  SET-SPACE  COPY-P @ 1+ HP!  1 #GC +! ;
+    SCAN-TASKS  SCAN  SET-SPACE  COPY-P @ 1+ HP!  BREAK-ON ;
 : GC-TRAP ( car cdr -- car cdr )   // CONS's exception 4: a GC,
     >L >L GC  HP@ HLIM@ U>          // then the CONS runs again
     IF S" out of memory" ERROR THEN  L> L> ;
@@ -1684,7 +1684,8 @@ FORTH stack: the arguments are numbers by then.
 : CR>NL ( c -- c' )  DUP 13 = IF DROP 10 THEN ;
 : KEYED ( xt -- )   // the input is one task's at a time
     KEYS GET EXECUTE KEYS RELEASE ;
-: P-READ-CHAR ( args -- c )  DROP ['] KEY KEYED CR>NL >CHAR ;
+: ?BREAK ( c -- c )  DUP 3 = IF -28 THROW THEN ;   // Ctrl-C
+: P-READ-CHAR ( args -- c )  DROP ['] KEY KEYED ?BREAK CR>NL >CHAR ;
 : KEY-SYM ( x -- v )   // EKEY's key as a character or a symbol
     DUP 256 < IF CR>NL >CHAR EXIT THEN
     DUP $110 < IF $100 - 5 *
@@ -1693,8 +1694,8 @@ FORTH stack: the arguments are numbers by then.
     ELSE $111 - 3 *
         S" f1 f2 f3 f4 f5 f6 f7 f8 f9 f10f11f12" DROP + 3
     THEN -TRAILING INTERN ;
-: P-READ-KEY ( args -- v )  DROP ['] EKEY KEYED KEY-SYM ;
-: FLUSH-KEYS ( -- )  BEGIN KEY? WHILE KEY DROP REPEAT ;
+: P-READ-KEY ( args -- v )  DROP ['] EKEY KEYED ?BREAK KEY-SYM ;
+: FLUSH-KEYS ( -- )  BEGIN KEY? WHILE KEY ?BREAK DROP REPEAT ;
 ' P-READ-CHAR 0 0 DEFPRIM read-char   ' P-READ-KEY 0 0 DEFPRIM read-key
 ' KEY? 0 HW? char-ready?   ' FLUSH-KEYS 0 HW! flush-keys
 
@@ -1817,6 +1818,7 @@ P-FORTH  the depth before the arguments is kept: what is above it after
 : ERR-TEXT ( n -- a u -1 | n 0 )
     DUP -276 = IF DROP S" value stack full" TRUE EXIT THEN
     DUP -277 = IF DROP S" value stack empty" TRUE EXIT THEN
+    DUP -28 = IF DROP S" interrupted" TRUE EXIT THEN
     DUP -5 = IF DROP S" too deep (the return stack)" TRUE EXIT THEN
     FALSE ;
 : ERR>VALUE ( n -- x )   // what THROW n was, as a Scheme value
@@ -1833,6 +1835,7 @@ LVAR V-RAISE   // the primitive raise (SCHEME-INIT)
 : F-GUARD ( -- v t | f )   // (guard (e clause ..) body ..)
     LSP@ >R  1 GUARDS +!  ['] GUARD-BODY CATCH  -1 GUARDS +!
     ?DUP 0= IF R> DROP TRUE EXIT THEN
+    DUP -28 = IF THROW THEN               // Ctrl-C goes through
     R> LSP!  ERR>VALUE >L                 // L: err x env
     L2@ CDR CAR CAR L@ CONS  NIL CONS NIL CONS  L3@ CONS L3!
     L> NIL CONS  S-QUOTE @ SWAP CONS  NIL CONS  V-RAISE @ SWAP CONS
@@ -1844,6 +1847,7 @@ LVAR V-RAISE   // the primitive raise (SCHEME-INIT)
 : WIND-AFTER ( -- )  NIL L2@ CDR CDR CAR APPLY-PROC DROP ;
 : P-WIND ( args -- v )   // (dynamic-wind before thunk after)
     >L  NIL L@ CAR APPLY-PROC DROP  LSP@ >R  ['] WIND-BODY CATCH
+    DUP -28 = IF R> LSP! NIL >L WIND-AFTER THROW THEN   // Ctrl-C
     ?DUP IF R> LSP! ERR>VALUE >L  WIND-AFTER L> LDROP RAISE THEN
     R> DROP  >L WIND-AFTER L> LDROP ;
 : .ERR ( e -- )   // the message as display, the irritants as write
@@ -3022,6 +3026,7 @@ C-OR     (or a . rest) needs a's value twice: a let with a variable that
 : CALL-THUNK ( -- v )  NIL L@ APPLY-PROC ;
 : P-GUARD ( args -- p )   // (#t . value) or (#f . what was raised)
     ARG1 >L  LSP@ >R  1 GUARDS +!  ['] CALL-THUNK CATCH  -1 GUARDS +!
+    DUP -28 = IF THROW THEN               // Ctrl-C goes through
     ?DUP IF R> LSP! ERR>VALUE #F ELSE R> DROP #T THEN
     SWAP CONS LDROP ;
 : C-GUARD ( -- node )   // (guard (e clause ..) body ..)
@@ -3359,7 +3364,7 @@ VARIABLE C-HERE    CREATE C-POOL 2 CELLS ALLOT
     C-LAM @ NIL CONS C-SCOPE !  L@ AN C-LAM @ 3 FLD!
     C-LAM @ C-ALL @ CONS LIST-REVERSE C-ALL !
     C-ALL @ LENGTH 16 * ROOM
-    D-IN  HERE C-HERE !  POOL @ POOL# @ C-POOL 2!
+    BREAK-OFF  D-IN  HERE C-HERE !  POOL @ POOL# @ C-POOL 2!
     BEGIN HERE TOP-HERE !  POOL @ POOL# @ TOP-POOL 2!
         C-ALL @ CAR GEN-LAM  C-ALL @ CDR DUP PAIR? WHILE C-ALL !
     REPEAT DROP  D-OUT  C-LAM @ 4 FLD@ ;
@@ -3388,11 +3393,13 @@ VARIABLE COMPILE?   TRUE COMPILE? !
 : POOL! ( pool n -- )  OVER POOL @ = IF POOL# ! DROP ELSE 2DROP THEN ;
 : TRY-COMPILE ( -- xt | 0 )   // L: x
     UP@ C-BUSY !  0 C-HERE !  LSP@ >R
-    ['] COMPILE-TOP CATCH  0 C-BUSY !
-    IF R> LSP!  C-HERE @ ?DUP IF HERE! D-OUT  C-POOL 2@ POOL! THEN
+    ['] COMPILE-TOP CATCH  0 C-BUSY !  DUP -28 = >R
+    IF 2R> SWAP LSP! >R
+        C-HERE @ ?DUP IF HERE! D-OUT  C-POOL 2@ POOL! THEN
         0 STATE !  UNSPEC ERR-OBJ !  0
-    ELSE R> DROP THEN
-    NIL C-ALL !  NIL C-LAM !  NIL C-SCOPE ! ;
+    ELSE 2R> NIP >R THEN
+    NIL C-ALL !  NIL C-LAM !  NIL C-SCOPE !
+    BREAK-ON  R> IF -28 THROW THEN ;   // Ctrl-C in a macro
 : EVAL-TOP ( x -- v )   // compiled and run, or interpreted
     D-IN  COMPILE? @  C-BUSY @ 0= AND  UNUSED $8000 U> AND
     OPERATOR 80 - @ 0= AND       // not inside a FORTH definition

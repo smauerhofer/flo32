@@ -120,7 +120,7 @@ in one set. The globals stay where they were (apps use their addresses).
 | `002C` | -84 | `FORTH-HEAP` | the FORTH heap's start, the dictionary's end (`DICT-LIMIT!`) |
 | `0030` | -80 | `DICT-END` | the end of the dictionary |
 | `0034` | -76 | `BOOTED` | where the image came from (1 flash, 2 card, 3 serial) |
-| `0038` | -72 | | free |
+| `0038` | -72 | `G_BRKT` | Ctrl-C: ms until the break (1: now), 0 none asked for |
 | `003C` | -68 | `SCREEN` | facility: the task that owns it, 0 = free (`GET`, `RELEASE`) |
 | `0040` | -64 | `SERIAL` | facility: the serial port's output |
 | `0044` | -60 | `KEYS` | facility: the input |
@@ -159,7 +159,9 @@ in one set. The globals stay where they were (apps use their addresses).
 | `00D4` | 84 | `VSYNC-RATE` | the vertical sync rate: the jiffies a second (60, COLD) |
 | `00D8` | 88 | `G_DAY` | 86400: the seconds of a day (for the frame handler) |
 | `00DC` | 92 | `DAYS` | the date: the days since 2020-01-01, + 1 at midnight |
-| `00E0 - 00E8` | 96 .. 104 | | free |
+| `00E0` | 96 | `G_BRKTO` | the task the break goes to, 0 not decided yet |
+| `00E4` | 100 | `G_PSTATE` | 0 no `PAUSE` since the Ctrl-C, 1 in `PAUSE`, 2 out of it |
+| `00E8` | 104 | `BREAK-MS` | the ms a program has to read a Ctrl-C as a key (250; 0: no break key) |
 | `00EC` | 108 | `G_TIMER` | `$FFFF_0700`: the timers (for timer 0's handler) |
 | `00F0` | 112 | `G_T0ACK` | `$303`: T0CTRL with F, OVR cleared and EN, IE kept |
 | `00F4` | 116 | `RECEIVED` | the length of the last `RECEIVE`'s payload (`RECEIVE-FILE`) |
@@ -200,7 +202,7 @@ a new GUI takes the next free one.
 | `10 - 2F` | free (the keyboard's handler keeps its registers on the interrupts' stack) |
 | `30` | the report being looked at (8 bytes) |
 | `38` | `D_S1`: `S1VARS`, the second serial port's state (for its handler) |
-| `3C` | free |
+| `3C` | `D_BRKPOS`: the input queue's index after the last Ctrl-C |
 | `40 - 4F` | `SD_CSD`: the card's CSD (`SD-CSD`) |
 | `50 - 5F` | `SD_CID`: its CID (`SD-CID`) |
 | `60 - 6B` | `D_CLICKS`: the presses of each mouse button |
@@ -272,7 +274,8 @@ back.
 | `A4` | 36 | `L0` | the end of the task's Lisp stack (0: none; Scheme's `L-STACK`, its GC) |
 | `A8` | 40 | `'LSTACK` | the Lisp stack's memory when it came from the FORTH heap (Scheme's `LISP-STACK`), else 0: `KILL` and `BUILD` FREE it |
 | `AC` | 44 | (MS) | the milliseconds the task still sleeps in `MS`, counted down by timer 0, which wakes it at 0 (0: no wait) |
-| `B0 - 1FF` | 48 .. | | `USER` variables (`USER` allots them; up to `FF` in reach of one `LDR3`) |
+| `B0` | 48 | (NOBRK) | `BREAK-OFF`: not 0, a Ctrl-C waits; `BREAK-ON` counts it down, `THROW` makes it 0 |
+| `B4 - 1FF` | 52 .. | | `USER` variables (`USER` allots them; up to `FF` in reach of one `LDR3`) |
 
 ## The stacks
 

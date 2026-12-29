@@ -152,6 +152,37 @@ pins are the interrupt inputs).
   `/`, `MOD` and `/MOD` divide directly, 33 `DIVS` in a row; the words on doubles go
   through `udiv`, so use the single ones where the number fits a cell.
 
+## The break key
+
+**Ctrl-C stops a program that does not come back**, on the keyboard and in the terminal:
+
+    > : HANG BEGIN AGAIN ;  HANG
+    interrupted
+    >
+
+It is a `THROW -28` in the middle of the program: the prompt is back, every definition
+and variable is still there. `CATCH` catches it like any other THROW.
+
+- **A program that reads its keys decides itself.** Ctrl-C goes into the input queue as
+  character 3. A `KEY` that takes it within `BREAK-MS` (250 ms) just gets a 3: the editors
+  and the games are not stopped in the middle, they ignore it and have their own key to
+  leave (ESC, in `EDIT` F12). So `BEGIN KEY DROP AGAIN` cannot be stopped. `ACCEPT` ends with -28: at the
+  prompt Ctrl-C drops the line.
+- **Which task.** The one that has not come to `PAUSE` since the Ctrl-C, whichever it is:
+  it holds up all the others. When the tasks take their turns, OPERATOR, also when it
+  sleeps in `MS` or `STOP`; a well-behaved background task goes on (`HALT`, `KILL`). A
+  background task without a `CATCH` stops for good, as after any error.
+- **What was typed** before the Ctrl-C is dropped, what comes after it stays.
+- **What must not be cut in half**: `BREAK-OFF ... BREAK-ON`, nested if need be. A Ctrl-C
+  in between happens at the last `BREAK-ON`; a `THROW` ends every `BREAK-OFF` of the task.
+  The kernel does it for the card and the block buffers, `ALLOCATE FREE RESIZE` for the
+  FORTH heap, Scheme for its GC and its compiler.
+- `0 BREAK-MS !` turns it off. The screen's mode, sprites and sounds stay as the program
+  left them, as after any error.
+
+The input handlers start the count (`inq_put` in `forth.s`), timer 0's handler does the
+rest (`@brk` in `irq_timer0`), `PAUSE` when the task is not running just then.
+
 ## The words
 
 | | |
@@ -165,6 +196,7 @@ pins are the interrupt inputs).
 | variables | `BASE STATE >IN HEX DECIMAL PAD SOURCE` |
 | the system's variables (vocabulary SYSTEM) | `CONTEXT #ORDER CURRENT INLINE-MAX VOC-LINK DICT-LIMIT! LISP-LIMIT! FORTH-HEAP LISP-HEAP` |
 | the frames, the clock (COMPUTER) | `FRAMES JIFFIES CLOCK CLOCK-JIFFY VSYNC-RATE DAYS TIME@ TIME! .TIME DATE@ DATE! .DATE TIME&DATE DAYS>DATE DATE>DAYS NOW .STAMP` |
+| the break key | `BREAK-OFF BREAK-ON`; `BREAK-MS` (COMPUTER) |
 | the timers (COMPUTER) | `MILLIS MS CPU-HZ CYCLES T1-START T1-STOP T1? T1-WAIT` |
 | the performance counters (COMPUTER) | `PERF PERF-START PERF-STOP PERF@ .PERF PERF-IO` |
 | the second serial port (COMPUTER) | `UART1-OPEN UART1-CLOSE UART1-BAUD UART1-KEY? UART1-KEY UART1-EMIT UART1-TYPE UART1-CR UART1-FLUSH UART1-STATUS UART1-LOST UART1-TERM` (RX pin 20, TX pin 26; received on interrupt line 8, vector 24, into a 1 KB queue) |

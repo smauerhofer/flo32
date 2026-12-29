@@ -848,8 +848,23 @@ next line:
 | `error: uncaught: <value>` | `(raise x)`, not caught |
 | `in block u line n` (before the error) | the error came from a `(load)`: where it was reading |
 | `error: value stack full` / `empty` | exception 12 / 13 (`THROW -276` / `-277`): the Lisp stack; also compiled procedures nested too deep, some 2700 calls and more |
+| `error: interrupted` | Ctrl-C (`THROW -28`): see [the break key](#the-break-key) |
 | `error: too deep (the return stack)` | `THROW -5`: calls nested too deep, not in tail positions (or a list nested too deep for the printer) |
 | `FORTH error <n>` | any other THROW |
+
+### The break key
+
+Ctrl-C stops a program that does not come back, `(let loop () (loop))` for one:
+`error: interrupted`, and the prompt; what was defined is still there. It works as in
+FORTH (`README.md`, The break key: after 250 ms, in the task that holds up the others,
+else in the REPL), and in Scheme:
+
+- `guard` does not catch it, so a loop around a `guard` stops too. The after of a
+  `dynamic-wind` runs: sprites, sounds and the screen can be put back there.
+- `read-char`, `read-key`, `read-line`, `read` and `flush-keys` that get a Ctrl-C end
+  with it at once. At the prompt it drops a form that is not finished yet.
+- It waits for a GC and for the compiler laying down code (`BREAK-OFF`), but not for a
+  macro's procedure. A definition that was being compiled then is not made.
 
 ### Catching errors
 
@@ -1002,7 +1017,7 @@ Lisp stack and come and go with it. So two tasks can `(load)` at the same time.
 | `(spawn thunk [cells])` | a new task that calls thunk (no arguments); its value is the task. cells: the size of its return stack and of its Lisp stack, 128 .. 8192 (1024) |
 | `(yield)` | the other tasks' turn |
 | `(join t)` | waits until t has ended: the value of its thunk; an error that ended it is raised again here; "the task was killed" |
-| `(kill t)` | ends t where it is (no `dynamic-wind` of it runs); an ended one: nothing |
+| `(kill t)` | ends t where it is (no `dynamic-wind` of it runs); an ended one: nothing. Ctrl-C does not end a task that takes its turns |
 | `(exit)` | in a task: ends it (in the REPL: back to FORTH, the tasks go on) |
 | `(tasks)` | the list of those that run (not the REPL) |
 | `(current-task)` | the running one, `#f` in the REPL |
@@ -1012,7 +1027,8 @@ Lisp stack and come and go with it. So two tasks can `(load)` at the same time.
 **The switch is cooperative**: a task runs until it prints, waits (`sleep`, `note`,
 `frame-wait`, a key, `join`) or calls `yield`. So `(set! n (+ n 1))` needs no lock, but
 a task that computes for a second stops the REPL and all others for a second, and one
-that loops without any of these stops them for good: there is no key that breaks it.
+that loops without any of these stops them for good: Ctrl-C ends it
+([the break key](#the-break-key)), and the others go on.
 
 **An error** that ends a task is shown at once, `error in a task: not a pair 5`, unless
 someone waits in `join`: then it is raised there.

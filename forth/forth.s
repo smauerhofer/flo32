@@ -460,12 +460,60 @@ irq_timer0:
 @ack:   LDR3    r24, r30, G_TIMER
         LDR3    r25, r30, G_T0ACK
         STR3    r25, r24, 0             ; T0CTRL: F, OVR cleared (EN, IE kept)
-        LDR3    r24, r30, G_IRQC
+        LDR3    r24, r30, G_BRKT        ; a Ctrl-C that no KEY has taken?
+        CMPI2   r24, 0
+        B       NE, @brk
+@eoi:   LDR3    r24, r30, G_IRQC
         STR3    r24, r24, 12            ; EOI
         IREST   r25
         IREST   r24
         POPF
         RTI
+
+; The break key. inq_put sees a Ctrl-C and starts G_BRKT (BREAK-MS). A program that
+; reads its keys takes it within that time: then it is a key like any other ((KEY) sets
+; G_BRKT back to 0). Else, here: THROW -28 in the task that has not come to PAUSE since
+; (it keeps all the others waiting), or, when the tasks take their turns, in OPERATOR:
+; at once if it runs, else when PAUSE goes on with it. A task with BREAK-OFF first
+; comes to its BREAK-ON: asked again every millisecond.
+@brk:   ADDI2   r24, -1
+        B       EQ, @now
+        STR3    r24, r30, G_BRKT
+        B       A, @eoi
+@now:   LDR3    r25, r30, G_BRKTO       ; decided already which task?
+        CMPI2   r25, 0
+        B       NE, @have
+        LDR3    r24, r30, G_DRV         ; what was typed before the Ctrl-C, and the
+        STR3    r25, r24, D_RKEY        ; Ctrl-C: gone (and it repeats no more)
+        LDR3    r25, r24, D_BRKPOS
+        STR3    r25, r30, G_INTAIL
+        MOV2    r25, r31
+        LDR3    r24, r30, G_PSTATE
+        CMPI2   r24, 0
+        B       EQ, @set
+        MOVI2   r25, (OP_UP - GP_BASE) >> 8     ; OPERATOR (no LDA here: it needs r13)
+        MOVI2   r24, 8
+        LSL2    r25, r24
+        ADD2    r25, r30
+@set:   STR3    r25, r30, G_BRKTO
+@have:  LDR3    r24, r25, U_NOBRK
+        CMPI2   r24, 0
+        B       NE, @eoi
+        STR3    r24, r25, U_MS          ; awake, whatever it waits for
+        MOVI2   r24, 1
+        STR3    r24, r25, U_STATUS
+        CMP2    r25, r31
+        B       NE, @eoi
+        LDR3    r24, r30, G_PSTATE      ; in PAUSE: PAUSE does it (w_pause)
+        CMPI2   r24, 1
+        B       EQ, @eoi
+; brk_throw: the break happens in the running task (r0, r1 are free)
+brk_throw:
+        MOVI2   r0, 0
+        STR3    r0, r30, G_BRKT
+        STR3    r0, r30, G_BRKTO
+        MOVI2   r0, -28
+        B       A, throw_r0
 
 ; kbd_repeat: the held key D_RKEY once more, with the modifiers held now (D_RMOD),
 ; through kbd_press. Only while the input queue is empty: a program that is slow to
@@ -703,7 +751,8 @@ snd_fill:
         STR3    r27, r24, 24            ; BSTATUS: its DONE cleared
         RET
 
-; inq_put: the byte in r29 into the input queue (lost if it is full), and the task
+; inq_put: the byte in r29 into the input queue (lost if it is full), a Ctrl-C starts
+; the break key's time (irq_timer0), and the task
 ; waiting in KEY woken. Uses r26 .. r29.
 inq_put:
         LDR3    r26, r30, G_INHEAD
@@ -713,12 +762,33 @@ inq_put:
         AND2    r27, r28
         LDR3    r28, r30, G_INTAIL
         CMP2    r27, r28
-        B       EQ, @ret                ; full
+        B       EQ, @full
         LDR3    r28, r30, G_INQB
         ADD2    r28, r26
         STRB    r29, r28
         STR3    r27, r30, G_INHEAD
-        LDR3    r28, r30, G_INWAIT
+        B       A, @brk
+@full:  MOV2    r27, r26                ; lost; but a Ctrl-C still counts
+@brk:   MOVI2   r26, 24                 ; Ctrl-C (bits 7..0 = 3)?
+        LSL3    r28, r29, r26
+        LSR2    r28, r26
+        CMPI2   r28, 3
+        B       NE, @wake
+        LDR3    r28, r30, G_BRKT        ; it counts down already?
+        CMPI2   r28, 1
+        B       GT, @pos
+        LDR3    r28, r30, G_BRKMS       ; the break key: irq_timer0
+        STR3    r28, r30, G_BRKT
+        MOVI2   r28, 0
+        STR3    r28, r30, G_BRKTO
+        LDR3    r28, r30, G_PSTATE      ; running: no PAUSE since now
+        CMPI2   r28, 1
+        B       EQ, @pos
+        MOVI2   r28, 0
+        STR3    r28, r30, G_PSTATE
+@pos:   LDR3    r28, r30, G_DRV
+        STR3    r27, r28, D_BRKPOS
+@wake:  LDR3    r28, r30, G_INWAIT
         CMPI2   r28, 0
         B       EQ, @ret
         MOVI2   r29, 1
@@ -1118,6 +1188,8 @@ cold:   CLRE
         STR3    r2, r0, D_RDELAY
         MOVI2   r2, 33                  ; KEY-RATE: then one every 33 ms (30 a second)
         STR3    r2, r0, D_RRATE
+        LDA     r2, 250                 ; BREAK-MS
+        STR3    r2, r30, G_BRKMS
 
         ; ---- the cursor: on the row below the loader's lines (row 8 if r14 is not
         ;      in the text)
@@ -4033,6 +4105,7 @@ cmove_down:
         GLOBV   w_clock, 0, "CLOCK", 5, G_CLOCK
         GLOBV   w_vrate, 0, "VSYNC-RATE", 10, G_VRATE
         GLOBV   w_days, 0, "DAYS", 4, G_DAYS
+        GLOBV   w_breakms, 0, "BREAK-MS", 8, G_BRKMS
         GLOBV   w_millis, 0, "MILLIS", 6, G_TICKS
         GLOBV   w_clockrtc, 0, "CLOCK-RTC", 9, G_RTC
 ; GUI-CODE ( -- a ): the GUI running now, by its code (0: none; LCARS 1). A GUI sets
@@ -4218,6 +4291,8 @@ cmove_down:
         STR3    r0, r31, U_LSPL
         MOV2    r0, LSPH
         STR3    r0, r31, U_LSPH
+        MOVI2   r0, 1                   ; in PAUSE (the break key: irq_timer0)
+        STR3    r0, r30, G_PSTATE
         MOV2    r1, r31                 ; where the round starts
 @again: CLRE
 @scan:  LDR3    r31, r31, U_LINK        ; the next task ...
@@ -4254,7 +4329,35 @@ cmove_down:
         POP                             ; R: where it goes on
         DROP
         DROP                            ; T, S
+        LDR3    r0, r30, G_BRKTO        ; a break waits for this task?
+        CMP2    r0, r31
+        B       EQ, @brk
+@out:   MOVI2   r0, 2                   ; out of PAUSE
+        STR3    r0, r30, G_PSTATE
         RET
+@brk:   MOVI2   r0, 2
+        STR3    r0, r30, G_PSTATE
+        LDR3    r0, r31, U_NOBRK        ; BREAK-OFF: not yet
+        CMPI2   r0, 0
+        B       NE, @out
+        B       A, brk_throw
+        HEAD    w_breakoff, w_execute, "BREAK-OFF", 9, 0, 0
+brk_off:                                ; ( -- ): the break key waits; uses r1
+        LDR3    r1, r31, U_NOBRK
+        INCR    r1
+        STR3    r1, r31, U_NOBRK
+        RET
+        HEAD    w_breakon, w_lrotate, "BREAK-ON", 8, 0, 0
+brk_on: LDR3    r1, r31, U_NOBRK        ; ( -- ): ends one BREAK-OFF; uses r1
+        CMPI2   r1, 0
+        B       EQ, @r
+        ADDI2   r1, -1
+        STR3    r1, r31, U_NOBRK        ; (no flags)
+        B       NE, @r
+        LDR3    r1, r30, G_BRKTO        ; the last one, and a break waited: now
+        CMP2    r1, r31
+        B       EQ, brk_throw
+@r:     RET
         HEAD    w_stop, w_cmoveup, "STOP", 4, 0, 0
         MOVI2   r0, 0
         STR3    r0, r31, U_STATUS
@@ -4270,7 +4373,7 @@ cmove_down:
         STR3    r0, T, U_STATUS
         DROP
         RET
-        HEAD    w_upfetch, w_lrotate, "UP@", 3, 0, 4
+        HEAD    w_upfetch, w_breakon, "UP@", 3, 0, 4
         DUP                             ; ( -- task ): the running task's UP
         MOV2    T, r31
         RET
@@ -4347,6 +4450,11 @@ cmove_down:
         SETE
         DUP
         LDRB    T, r1
+        CMPI2   T, 3                    ; Ctrl-C, read as a key: no break (irq_timer0)
+        B       NE, cursor_off
+        MOVI2   r0, 0
+        STR3    r0, r30, G_BRKT
+        STR3    r0, r30, G_BRKTO
         B       A, cursor_off
         HEAD    w_type, w_emit, "TYPE", 4, 0, 0
         CMPI2   T, 0                    ; ( a n -- )
@@ -4592,7 +4700,7 @@ cmove_down:
 @ret:   RET
 ; COLOURS ( -- a ): the colours EMIT and T! write in: the text cell's bytes 1 .. 3,
 ; font + LAYER (bits 13..12) + BLINK (bit 15), paper << 16, ink << 24
-        GLOBV   w_colours, 0, "COLOURS", 7, G_COLOURS
+        GLOBV   w_colours, w_breakms, "COLOURS", 7, G_COLOURS
 ; BLINK ( -- ), -BLINK ( -- ): what EMIT and T! write from now on blinks, does not
 ; (bit 15 of COLOURS)
         HEAD    w_blink, 0, "BLINK", 5, 0, 0
@@ -4863,6 +4971,8 @@ cmove_down:
         B       EQ, @bs
         CMPI2   T, 127
         B       EQ, @bs
+        CMPI2   T, 3                    ; Ctrl-C: no line (THROW -28)
+        B       EQ, brk_throw
         CMPI2   T, ' '
         B       LO, @drop               ; other control codes
         LDR3    r0, PSP, 4              ; the end
@@ -5310,7 +5420,7 @@ hexdot: LDR3    r0, r31, U_BASE
         DROP
         LDRB    T, T
         RET
-        HEAD    w_paren, w_execute, "(", 1, F_IMMEDIATE, 0
+        HEAD    w_paren, w_breakoff, "(", 1, F_IMMEDIATE, 0
         PUSHL   ')'
         CALL    w_parse
         DROP
@@ -5804,6 +5914,8 @@ throw_r0:
         MOV2    R, r1
         RTI                             ; to throw_prog, I = 0, E = 1
 throw_prog:
+        MOVI2   r1, 0                   ; the break key works again
+        STR3    r1, r31, U_NOBRK
         LDA     r1, I_S0
         MOV2    iPSP, r1
         LDA     r1, I_R0
@@ -6579,22 +6691,26 @@ c_string:
         MOVR    r9, T                   ; ( addr lba -- ior ): the card's block lba
         DROP                            ; (512 bytes) to addr; ior 0: done
         MOVR    r10, T
+        CALL    brk_off                 ; no break in the middle of it
         CALL    sd_read
         MOVR    T, r0
-        RET
+        B       A, brk_on
         HEAD    w_sdwrite, w_twinat, "SD-WRITE", 8, 0, 0
         MOVR    r9, T                   ; ( addr lba -- ior ): 512 bytes from addr
         DROP                            ; to the card's block lba
         MOVR    r10, T
+        CALL    brk_off
         CALL    sd_write
         MOVR    T, r0
-        RET
+        B       A, brk_on
 ; @chain FORTH
         HEAD    w_block, w_dotquote, "BLOCK", 5, 0, 0
         MOVR    r0, T                   ; ( u -- addr ): block u in a buffer, read
         MOVI2   r20, 1
 block_common:
+        CALL    brk_off
         CALL    block_get
+        CALL    brk_on
         CMPI2   r0, 0
         B       NE, throw_r0
         MOVR    T, r14
@@ -6612,7 +6728,9 @@ block_common:
         HEAD    w_savebufs, w_block, "SAVE-BUFFERS", 12, 0, 0
         MOVI2   r21, 0                  ; the changed buffers onto the card
 @l:     MOV2    r16, r21
+        CALL    brk_off
         CALL    buf_save
+        CALL    brk_on
         CMPI2   r0, 0
         B       NE, @err
         INCR    r21
@@ -7020,7 +7138,9 @@ digit_emit:
         MOVI2   r21, 3
 @l:     MOV2    r9, r19
         MOV2    r10, r20
+        CALL    brk_off
         CALL    sd_read
+        CALL    brk_on
         CMPI2   r0, 0
         B       NE, @err
         INCR    r19
@@ -7552,6 +7672,7 @@ errtab: .word   -3, msg_m3
         .word   -16, msg_m16
         .word   -19, msg_m19
         .word   -24, msg_m24
+        .word   -28, msg_m28
         .word   -33, msg_m33
         .word   -34, msg_m34
         .word   -35, msg_m35
@@ -7593,6 +7714,7 @@ msg_m10:  .asciiz "division by zero"
 msg_m16:  .asciiz "a name is missing"
 msg_m19:  .asciiz "name too long"
 msg_m24:  .asciiz "invalid numeric argument"
+msg_m28:  .asciiz "interrupted"
 msg_m33:  .asciiz "block read error (no card?)"
 msg_m34:  .asciiz "block write error"
 msg_m35:  .asciiz "invalid block number"

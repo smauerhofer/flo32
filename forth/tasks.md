@@ -3,7 +3,7 @@
 Several FORTH tasks, as polyFORTH has them: **cooperative** and **round robin**. A
 task runs until it calls `PAUSE` (by itself, or inside `KEY`, `EMIT`, `MS`, `GET`,
 ...); then the next task that is awake runs. No timer takes the processor away from
-a task, so the tasks need no locks for the dictionary, the heap (CONS) or a
+a task (only Ctrl-C ends one that never does: `README.md`, The break key), so the tasks need no locks for the dictionary, the heap (CONS) or a
 variable: between two `PAUSE`s a task is alone. Only the interrupt handlers come in
 between, and they touch only their queues, the globals and, to wake a task, its
 `STATUS` (timer 0 also its count for `MS`).
@@ -87,6 +87,7 @@ as FP does):
             POP                     ; R = where this task goes on (T: nothing)
             DROP
             DROP                    ; T, S back
+                                    ; a break (Ctrl-C) waits for this task: THROW -28
             RET                     ; into the task
 
 The `CLI` .. `SEI` keeps an interrupt out while the limits already belong to the new
@@ -147,7 +148,8 @@ make the call to it a jump (a tail call), and the code would be the caller's.
 A `THROW` that no `CATCH` catches: in OPERATOR the message and `QUIT`, as always; in
 any other task its stacks are emptied and it `STOP`s, for good (`forth.s`,
 `throw_prog`). `ACTIVATE` starts it again. So does a stack overflow or underflow
-(the exceptions 8 .. 11, `THROW` -3 .. -6) and the Lisp stack's (12, 13).
+(the exceptions 8 .. 11, `THROW` -3 .. -6) and the Lisp stack's (12, 13), and Ctrl-C
+(-28) when the task has not come to `PAUSE` for `BREAK-MS`.
 
 ## Waking tasks from interrupts
 
@@ -177,7 +179,7 @@ queue): it never switches tasks itself.
 | `RELEASE` | ( facility -- ) | frees it, if this task owns it |
 | `HIS` | ( task user -- addr ) | that task's copy of a user variable: `TIMER BASE HIS @` |
 | `.TASKS` | ( -- ) | the ring: each task's name and whether it is awake |
-| `USER` | ( "name" -- ) | a new user variable: the next free cell of every user area (from `U_FREE`, up to 84) |
+| `USER` | ( "name" -- ) | a new user variable: the next free cell of every user area (from `U_FREE`, up to 83) |
 
 The facilities are `SCREEN`, `SERIAL` and `KEYS` (globals at SYSTEM + `3C`, `40`,
 `44`): a background task that prints does `SCREEN GET ... SCREEN RELEASE`, so its

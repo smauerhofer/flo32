@@ -1,6 +1,6 @@
 # flo32 FORTH word reference
 
-Every word, 1168 in all, by vocabulary: FORTH (372), ASSEMBLER (316), COMPUTER (267), EDITOR (102), FILE (73), ROOT (11), SYSTEM (27).
+Every word, 1174 in all, by vocabulary: FORTH (374), ASSEMBLER (316), COMPUTER (268), EDITOR (102), FILE (73), ROOT (11), SYSTEM (30).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `wordlists.fs`, `asm.fs`, `editor.fs` and `source/file.fb`
@@ -19,7 +19,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## FORTH
 
-372 words.
+374 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -138,8 +138,10 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `BLOCK-TYPE` | `( n -- )` | F | the type of block SCR: 0 ordinary, 1 a part of a larger program, 2 an application, 4 documentation |
 | `BLOCK-TYPE@` | `( u -- n )` | F | the type of block u (-1: not a source block) |
 | `BLOCKS` | `( -- u )` |  | The number of FORTH blocks (4 KB) on the card. |
+| `BREAK-OFF` | `( -- )` |  | From here on a Ctrl-C waits: the task is in the middle of something that must be finished. Counted: as many BREAK-ONs end it, or a THROW. |
+| `BREAK-ON` | `( -- )` |  | Ends one BREAK-OFF; after the last one a Ctrl-C that came meanwhile stops the task (THROW -28). |
 | `BUFFER` | `( u -- addr )` |  | A buffer for block u, not read. |
-| `BUILD` | `( task -- )` | F | its user area again: asleep, the stacks empty with their limits (from S0 and R0: a parameter stack of 1 KB, a return stack of 1 KB), BASE 10, HLD, no CATCH, no wait in MS, no Lisp stack (one from the FORTH heap FREEd: 'LSTACK); the search order, 'KEY and 'EMIT as OPERATOR's |
+| `BUILD` | `( task -- )` | F | its user area again: asleep, the stacks empty with their limits (from S0 and R0: a parameter stack of 1 KB, a return stack of 1 KB), BASE 10, HLD, no CATCH, no wait in MS, no BREAK-OFF, no Lisp stack (one from the FORTH heap FREEd: 'LSTACK); the search order, 'KEY and 'EMIT as OPERATOR's |
 | `C!` | `( c a -- )` |  | Store a byte. |
 | `C,` | `( c -- )` |  | Store a byte at HERE and advance HERE. |
 | `C-UPPER` | `( c -- c' )` | F | a small letter as a capital, any other character as it is |
@@ -372,7 +374,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `UNUSED` | `( -- u )` |  | Bytes left in the dictionary. |
 | `UP@` | `( -- task )` |  | The running task: its UP, the address of its user area + $80 (tasks.md). |
 | `UPDATE` | `( -- )` |  | Mark the last BLOCK / BUFFER as changed. |
-| `USER` | `( "name" -- )` | F | a new user variable: the next free cell of every task's user area (up to 84 of them; ABORT" when it is full) |
+| `USER` | `( "name" -- )` | F | a new user variable: the next free cell of every task's user area (up to 83 of them; ABORT" when it is full) |
 | `VALUE` | `( x "name" -- )` | F | name gives x; x TO name changes it |
 | `VARIABLE` | `( "name" -- )` |  | Make a variable (one cell, inlined when used). |
 | `VOCABULARY` | `( "name" -- )` | F | a vocabulary: name puts its word list in place of the first of the search order |
@@ -721,7 +723,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## COMPUTER
 
-267 words.
+268 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -779,6 +781,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `BLIT-WAIT` | `( -- )` | F | wait until the blitter has finished (PAUSE meanwhile) |
 | `BLIT?` | `( -- f )` | F | the blitter is there (the computer may be built without it: BLIT=0) |
 | `BOARD-IO` | `( -- a )` | F | the board: +4 BUTTONS (bit 0 S1, bit 1 S2), +8 TICKS, +12 CTRL (the buttons' interrupts) |
+| `BREAK-MS` | `( -- a )` |  | Variable: the break key. A program has so many ms (250 at COLD) to read a Ctrl-C as a key; else it is stopped, THROW -28. 0: no break key. |
 | `BUTTON?` | `( n -- f )` | F | button n (1 S1, 2 S2) pressed since the last BUTTON? n; S1 only after S1-BUTTON |
 | `BUTTONS@` | `( -- x )` | F | the buttons as they are now: bit 0 S1, bit 1 S2 (1 pressed) |
 | `CLG` | `( -- )` |  | Fill every pixel with the current paper colour. |
@@ -1202,17 +1205,20 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## SYSTEM
 
-27 words.
+30 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
 | `#ORDER` | `( -- a )` |  | User variable: how many word lists of CONTEXT are searched (1 .. 8). |
+| `(ALLOCATE)` | `( u -- a ior )` | F | ALLOCATE's work: the first free block that is large enough |
 | `(CONS-HLIM)` | `( -- x )` | F | the CONS heap's limit HLIM: the last L at which CONS allocates |
 | `(CONS-L)` | `( -- x )` | F | the CONS heap's pointer L: the next cell + 1 (tagged) |
 | `(HEAP-BIG)` | `( -- a )` | F | Variable: HEAP-STATS finds the largest free block there |
+| `(HEAP-FREE!)` | `( a -- ior )` | F | FREE's work: the block free, joined with its neighbours |
 | `(HEAP-FREE)` | `( -- a )` | F | Variable: HEAP-STATS counts the bytes free there |
 | `(HEAP-N)` | `( -- a )` | F | Variable: HEAP-STATS counts the blocks in use there |
 | `(HEAP-USED)` | `( -- a )` | F | Variable: HEAP-STATS counts the bytes in use there |
+| `(RESIZE)` | `( a u -- a' ior )` | F | RESIZE's work |
 | `CONTEXT` | `( -- a )` |  | User variable: the search order, 8 cells; CONTEXT @ is searched first (GET-ORDER, SET-ORDER). |
 | `CURRENT` | `( -- a )` |  | User variable: the word list new definitions go into (GET-CURRENT, SET-CURRENT). |
 | `DICT-LIMIT!` | `( a -- )` |  | Move the end of the dictionary and the start of the FORTH heap (ALLOCATE) to a: on a 16-byte line, HERE .. LISP-HEAP @ (else THROW -24); only while the FORTH heap is empty (else THROW -279). The Lisp heap stays. COLD sets the build's split back ($200000). |

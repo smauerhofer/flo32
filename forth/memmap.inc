@@ -67,7 +67,7 @@ D_LOCKS     = 8                 ; the lock keys, as LEDS: bit 0 Num Lock, 1 Caps
 
 D_NEW       = 48                ; the report just read (8 bytes)
 D_S1        = 56                ; S1VARS: the second serial port's state (below)
-                                ; DRIVERS + 60 .. 63: free
+D_BRKPOS    = 60                ; the input queue's index after the last Ctrl-C
 
 ; the second serial port's state (S1VARS, reached through D_S1; UART1-..., editor.fs):
 ; irq_uart1 puts what comes into S1Q
@@ -205,7 +205,7 @@ G_TICKS     = $28 - $80         ; MILLIS: the ms since COLD, counted by timer 0 
 G_HEAP      = $2C - $80         ; the start of the free memory
 G_DICTEND   = $30 - $80
 G_BOOTED    = $34 - $80         ; r1 of the loader: 1 flash, 2 card, 3 serial port
-                                ; $38: free
+G_BRKT      = $38 - $80         ; Ctrl-C: ms until the break (1: now), 0: none asked for
 G_SCREEN    = $3C - $80         ; facility: the task that owns the screen, 0 = free
 G_SERIAL    = $40 - $80         ; facility: the serial port's output
 G_KEYS      = $44 - $80         ; facility: the input
@@ -256,7 +256,10 @@ G_CLOCK     = $D0 - $80         ; CLOCK: the seconds since midnight (0 .. 86399)
 G_VRATE     = $D4 - $80         ; VSYNC-RATE: the frames a second (60), a second's jiffies
 G_DAY       = $D8 - $80         ; 86400, the seconds of a day (for the handler: no LIT)
 G_DAYS      = $DC - $80         ; DAYS: the date, the days since 2020-01-01 (+ 1 at midnight)
-                                ; $E0 .. $EB: free
+G_BRKTO     = $E0 - $80         ; the task the break goes to, 0 not decided yet
+G_PSTATE    = $E4 - $80         ; 0 no PAUSE since the Ctrl-C, 1 in PAUSE, 2 out of it
+G_BRKMS     = $E8 - $80         ; BREAK-MS: a program has so many ms to read the Ctrl-C (0:
+                                ; no break key)
 G_TIMER     = $EC - $80         ; $FFFF_0700 the timers (for timer 0's handler)
 G_T0ACK     = $F0 - $80         ; $303: T0CTRL with F and OVR cleared, EN and IE kept
 G_RECVLEN   = $F4 - $80         ; RECEIVED: the length of the last RECEIVE's payload
@@ -340,7 +343,8 @@ U_LSTACK    = $A8 - $80         ; the Lisp stack's memory from ALLOCATE (LISP-ST
                                 ; none, or not from the heap): KILL FREEs it
 U_MS        = $AC - $80         ; MS: the milliseconds the task still sleeps (0: no
                                 ; wait). Timer 0 counts it down and WAKEs the task at 0
-U_FREE      = $B0 - $80         ; from here: USER variables (USER allots them)
+U_NOBRK     = $B0 - $80         ; BREAK-OFF: not 0, a break waits (THROW: 0)
+U_FREE      = $B4 - $80         ; from here: USER variables (USER allots them)
 
 ; ---------------------------------------------------------------- the header cell
 ; at xt - 4 (dictionary.md): LEN 31..27, INL 26..23, LINK 22..4, FLAGS 3..0
