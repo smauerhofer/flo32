@@ -5,7 +5,7 @@ forms, closures and tail calls, the first primitives, a REPL.
   make blocks FB=source/scheme.fb FIRST=5000 PORT=COM4
   on the board:  5000 RECEIVE   then  5000 LOAD   (loads it, starts it)
 
-5000 LOAD loads the words once (blocks 5002 .. 5146; again: only
+5000 LOAD loads the words once (blocks 5002 .. 5168; again: only
 started) and starts SCHEME, the REPL: "scheme> " asks for a datum,
 ".. " for the rest of one that goes on over more lines; (exit) goes back
 to FORTH.
@@ -25,18 +25,18 @@ SCHEME is in FORTH.
 These lines, before the first @block, are a comment: they stay on the PC.
 
 @block title="Scheme" type=app next=0
-// Scheme: 5000 LOAD loads it once (5002 .. 5146), then starts the
+// Scheme: 5000 LOAD loads it once (5002 .. 5168), then starts the
 // REPL SCHEME; (exit) goes back to FORTH.
 DECIMAL
 [UNDEFINED] SCHEME [IF] BLK @ 2 + LOAD [THEN]       // the words, once
 SCHEME
 @shadow
 Scheme: the app's block. 5000 LOAD (or BROWSE in LCARS) loads the words
-unless SCHEME is there already (blocks 5002 .. 5146, once), then starts
+unless SCHEME is there already (blocks 5002 .. 5168, once), then starts
 the REPL. This block ends the LOAD (next=0): it loads the others itself.
 
 The heap is set up once, when the words are loaded (SCHEME-INIT, block
-5142): what was read or defined stays from one SCHEME to the next. To
+5164): what was read or defined stays from one SCHEME to the next. To
 LOAD a changed Scheme again: a new boot first, else the old words stay.
 
 @block title="Scheme: primitives" type=part
@@ -74,7 +74,7 @@ $13 CONSTANT UNSPEC       // the value of a form that has none
 $17 CONSTANT EOF-OBJ    $1B CONSTANT UNBOUND
 $1F CONSTANT HDR-MARK     // an object's header word: never a value
 $23 CONSTANT FWD          // the GC: a cell or object copied
-: NO-MORE ;  VARIABLE 'SCAN-MORE  ' NO-MORE 'SCAN-MORE !  // block 5086
+: NO-MORE ;  VARIABLE 'SCAN-MORE  ' NO-MORE 'SCAN-MORE !  // block 5106
 $27 CONSTANT RPAREN     $2B CONSTANT DOT    // the reader's own
 // a character c is c * 256 + $0B
 
@@ -95,7 +95,7 @@ CODE LBUF ( -- a )  DUP, T R31 40 LDR3, END-INLINE   // 'LSTACK @
 PREVIOUS
 UVAR LLEN   UVAR LPOS   UVAR 'LREFILL   UVAR EOF?   UVAR #CTX
 UVAR SRC-BLK   UVAR SRC-LINE   UVAR GUARDS   UVAR TSTATE
-UVAR OUT   UVAR CAP   UVAR CAP0   UVAR HND // 5128, 5134, 5056
+UVAR OUT   UVAR CAP   UVAR CAP0   UVAR HND // 5148, 5154, 5076
 @shadow
 INLINE   ( n -- ) sets the newest word's INL to n (dictionary.md): the
          compiler copies its first n bytes into a caller, instruction
@@ -123,7 +123,7 @@ TRUTH a FORTH flag as #t / #f.
 
 UVAR     ( "name" -- ) a user variable (tasks.md) in 6 bytes of code;
          its offset from r31 (UP) must stay below 128. The reader's are
-         here: each task reads its own text (blocks 5010, 5040). LBUF,
+         here: each task reads its own text (blocks 5010, 5060). LBUF,
          its line, is the start of its Lisp stack's memory (LISP-STACK)
 
 @block title="Scheme: objects, roots" type=part
@@ -389,11 +389,11 @@ S-QUOTE S-QUASI S-UNQUOTE S-SPLICE  quote quasiquote unquote
 // the reader's input: a line in LBUF; at its end PEEKC gives a
 // newline (10), then 'LREFILL brings the next line (the REPL: ACCEPT)
 // (LBUF LLEN LPOS 'LREFILL EOF?: the task's own, block 5002)
-VARIABLE 'CAPTURE   // block 5134
+VARIABLE 'CAPTURE   // block 5154
 : LREFILL ( -- )  CAP @ IF 'CAPTURE @ EXECUTE THEN
     'LREFILL @ EXECUTE  0 LPOS ! ;
 : FLUSH-LINE ( -- )  LLEN @ 1+ LPOS ! ;   // the next PEEKC refills
-VARIABLE JOIN   0 JOIN !   // 1: no newline at its end (block 5130)
+VARIABLE JOIN   0 JOIN !   // 1: no newline at its end (block 5150)
 : PEEKC ( -- c )   // -1: the end of the input (EOF?)
     BEGIN LPOS @ LLEN @ JOIN @ - > WHILE
         EOF? @ IF -1 EXIT THEN  LREFILL REPEAT
@@ -402,7 +402,7 @@ VARIABLE JOIN   0 JOIN !   // 1: no newline at its end (block 5130)
 : NEXTC ( -- c )  PEEKC  1 LPOS +! ;
 : UNREAD ( -- )  -1 LPOS +! ;
 : BLANKS ( -- )  BEGIN PEEKC BL = WHILE NEXTC DROP REPEAT ;
-VARIABLE 'SKIP#                 // #| |# and #; (SKIP#, block 5068)
+VARIABLE 'SKIP#                 // #| |# and #; (SKIP#, block 5088)
 : SKIP ( -- )   // blanks, newlines and ; comments (not the end)
     BEGIN PEEKC DUP 0< IF DROP EXIT THEN
         DUP BL <= IF DROP NEXTC DROP FALSE
@@ -414,32 +414,18 @@ VARIABLE 'SKIP#                 // #| |# and #; (SKIP#, block 5068)
     OVER [CHAR] " = OR SWAP [CHAR] ; = OR ;
 
 // tokens: symbols and numbers, in TOK (in lower case)
-CREATE TOK 128 ALLOT   VARIABLE TLEN
+CREATE TOK 256 ALLOT   VARIABLE TLEN
 : LOWER ( c -- c' )  DUP [CHAR] A [CHAR] Z 1+ WITHIN IF 32 OR THEN ;
-: TOK+ ( c -- )  TLEN @ 127 > IF S" token too long" ERROR THEN
+: TOK+ ( c -- )  TLEN @ 255 > IF S" token too long" ERROR THEN
     TOK TLEN @ + C!  1 TLEN +! ;
 : READ-TOKEN ( -- a n )
     0 TLEN !  BEGIN PEEKC DUP DELIM? 0= WHILE LOWER TOK+ NEXTC DROP
     REPEAT DROP  TOK TLEN @ ;
 
-// a fixnum: [+-]digits, -2^29 .. 2^29 - 1
 : TOO-BIG ( -- )  S" number too big" ERROR ;
-: DIGITS ( a n -- u -1 | 0 )   // n > 0 decimal digits
-    DUP 0= IF 2DROP FALSE EXIT THEN
-    0 -ROT OVER + SWAP ?DO
-        I C@ [CHAR] 0 - DUP 10 U< 0= IF 2DROP FALSE UNLOOP EXIT THEN
-        SWAP DUP 53687091 U> IF TOO-BIG THEN  10 * +
-        DUP $20000000 U> IF TOO-BIG THEN
-    LOOP TRUE ;
-VARIABLE NEG?
-: >NUMBER? ( a n -- x -1 | 0 )
-    FALSE NEG? !  OVER C@ DUP [CHAR] - = IF TRUE NEG? ! THEN
-    DUP [CHAR] - = SWAP [CHAR] + = OR IF 1 /STRING THEN
-    DIGITS 0= IF FALSE EXIT THEN
-    NEG? @ IF NEGATE ELSE DUP $20000000 = IF TOO-BIG THEN THEN
-    TAG TRUE ;
+VARIABLE 'NUMBER   // ( a n -- x -1 | 0 ) (block 5034)
 : ATOM ( a n -- x )   // a number, the dot, or a symbol
-    2DUP >NUMBER? IF NIP NIP EXIT THEN
+    2DUP 'NUMBER @ EXECUTE IF NIP NIP EXIT THEN
     2DUP S" ." S= IF 2DROP DOT EXIT THEN  INTERN ;
 @shadow
 LBUF LLEN LPOS  the line being read, its length, where the reader is
@@ -454,9 +440,6 @@ DELIM?   ( c -- f ) a blank, ( ) " or ; : the end of a token
 
 READ-TOKEN ( -- a n ) the characters up to a delimiter, in lower case
          (Scheme symbols are case-folded here: Define = define), in TOK
-DIGITS   ( a n -- u -1 | 0 ) decimal digits; too big: an error
->NUMBER? ( a n -- x -1 | 0 ) a fixnum, with an optional sign; a lone
-         + or - is a symbol
 ATOM     ( a n -- x ) a token as a number, DOT (a lone .) or a symbol
 
 @block title="Scheme: reader" type=part
@@ -485,7 +468,7 @@ VARIABLE 'READ-ITEM
         OVER 1023 > IF S" string too long" ERROR THEN
         DUP 0< IF DROP ELSE OVER STRBUF + C!  1+ THEN
     REPEAT DROP  STRBUF SWAP MAKE-STRING ;
-VARIABLE '#CHAR  VARIABLE '#TOKEN   // the rest (block 5070)
+VARIABLE '#CHAR  VARIABLE '#TOKEN   // the rest (block 5090)
 : CHAR-NAME ( a n -- c )   // x space newline tab
     DUP 1 = IF DROP C@ EXIT THEN
     2DUP S" space" S= IF 2DROP BL EXIT THEN
@@ -528,7 +511,7 @@ READ-STRING ( -- str ) "...", with \" \\ \n \t; it may go on over more
          lines (the line end is a newline in it); at most 1024 bytes
 READ-CHAR  #\a #\A #\( #\space #\newline #\tab (the case is kept)
 READ-HASH  #( #\ #t #true #f #false; the rest (#x ...) by '#TOKEN, the
-         other names of characters by '#CHAR (blocks 5068, 5070)
+         other names of characters by '#CHAR (blocks 5088, 5090)
 (READ-ITEM) SKIP, then by the first character: ( ) ' ` , ,@ " #,
          else a token (ATOM: a number, a lone ., or a symbol)
 
@@ -570,7 +553,7 @@ VARIABLE 'EVAL
             DUP CAR CAR 3 PICK = IF NIP NIP CAR EXIT THEN  CDR
         REPEAT DROP CDR
     REPEAT DROP ;
-// an alias: a name that a macro's template brought in (block 5074)
+// an alias: a name that a macro's template brought in (block 5094)
 : ALIAS?  ( x -- f )  DUP SYMBOL? IF LEN@ 20 = ELSE DROP FALSE THEN ;
 : UNALIAS ( x -- x' )   // the name it was made of; other x as they are
     BEGIN DUP ALIAS? WHILE PAYLOAD 12 + @ REPEAT ;
@@ -655,7 +638,7 @@ DEFINE-VAR ( v sym env -- ) define: the global value, or a new
 : SPREAD ( list -- n )   // its items on the Lisp stack
     0 SWAP BEGIN DUP PAIR? WHILE DUP CAR >L  CDR SWAP 1+ SWAP REPEAT
     DROP ;
-7 CONSTANT T-COMPILED   // compiled code (block 5082 on)
+7 CONSTANT T-COMPILED   // compiled code (block 5102 on)
 : COMPILED? ( x -- f )  T-COMPILED TYPE? ;
 : APPLY-PROC ( args f -- v )   // f applied (not a tail call)
     DUP PRIM? IF APPLY-PRIM EXIT THEN
@@ -750,7 +733,7 @@ F-LAMBDA (lambda (a b) body ...), (lambda args ...), (lambda (a . r)
          ...): a closure of the environment it is evaluated in
 F-BEGIN  (begin e ...)
 F-LET    (let ((v e) ...) body ...): the e evaluated, then a new frame
-         (named let, let*, do ...: block 5042)
+         (named let, let*, do ...: block 5062)
 LET-FRAME ( xt -- frame ) the frame of x's specs (x's second item): xt
          ( spec -- e ) gives the expression each v gets (INIT-OF: its
          second item); all are evaluated in env, before any is bound
@@ -847,7 +830,7 @@ VARIABLE FORM-LINK  0 FORM-LINK !
 @shadow
 DEFFORM  ( xt "name" -- ) an entry of the special forms' table (FORM-
          LINK, a list in the dictionary: link, xt, the name counted).
-         Block 5042 adds let let* letrec case when unless do.
+         Block 5062 adds let let* letrec case when unless do.
 SPECIAL  ( x -- xt | 0 ) a form whose car is one of the names (a local
          variable of the same name does not hide it)
 APPLICATION ( -- v t | f ) the operator and the arguments evaluated
@@ -865,34 +848,400 @@ EVAL-SYMBOLS ( -- ) once, at SCHEME-INIT: else and =>, and each form's
          xt (16-aligned: a fixnum to the GC) into the SYM-FORM of its
          name's symbol, so SPECIAL is one fetch however many there are
 
+@block title="Numbers: magnitudes" type=part
+// a magnitude ( a n ): n cells at a, the lowest first. The words work
+// on two of them, A and B; the result is outside the heap, in M-R
+17 CONSTANT T-BIG   18 CONSTANT T-FLO    // big integer, decimal number
+1024 CONSTANT #MAG   // the most cells of a big integer: 9864 digits
+CREATE M-R 2100 CELLS ALLOT   VARIABLE R#   // the result, its cells
+VARIABLE AA  VARIABLE AN  VARIABLE AS   // A: address, cells, sign
+VARIABLE BA  VARIABLE BN  VARIABLE BS   // B; a sign: 0 or -1
+: A@ ( i -- u )  CELLS AA @ + @ ;
+: B@ ( i -- u )  DUP BN @ < IF CELLS BA @ + @ ELSE DROP 0 THEN ;
+: R! ( u i -- )  CELLS M-R + ! ;
+: XCHG ( a b -- )  2DUP @ SWAP @ ROT ! SWAP ! ;
+: A<>B ( -- )  AA BA XCHG  AN BN XCHG  AS BS XCHG ;
+: M-TRIM ( a n -- a n' )   // without zeros at the top
+    BEGIN DUP IF 2DUP 1- CELLS + @ 0= ELSE FALSE THEN WHILE 1- REPEAT ;
+: M-CMP ( -- s )   // -1 A < B, 0, 1 A > B; both trimmed
+    AN @ BN @ 2DUP <> IF < IF -1 ELSE 1 THEN EXIT THEN  DROP
+    BEGIN DUP WHILE 1-  DUP A@ OVER B@ 2DUP <> IF
+        U< IF -1 ELSE 1 THEN NIP EXIT THEN  2DROP REPEAT ;
+: M-ADD ( -- )   // A + B
+    AN @ BN @ < IF A<>B THEN
+    0 AN @ 0 ?DO  I A@ 0 ROT 0 D+  I B@ 0 D+  SWAP I R! LOOP
+    AN @ R!  AN @ 1+ R# ! ;
+: M-SUB ( -- )   // A - B, A not the smaller one
+    0 AN @ 0 ?DO  I A@ 0 ROT S>D D+  I B@ 0 D-  SWAP I R! LOOP
+    DROP  AN @ R# ! ;
+ALSO ASSEMBLER
+CODE MAC ( a u n d -- c )   // d = d + a * u, n > 0 cells; c the carry
+    R1 T MOVR, DROP,  R2 T MOVR, DROP,  R3 T MOVR, DROP,  R4 T MOVR,
+    DUP,  R5 0 MOVI2,  R6 0 MOVI2,
+    BEGIN,  T R4 LDR,  S R3 MOV2,  MUL,  T R5 ADDR,  S R6 ADC2,
+        R0 R1 LDR,  T R0 ADDR,  S R6 ADC2,  T R1 STR,  R5 S MOV2,
+        R4 INCWR,  R1 INCWR,  R2 DECR,  EQ UNTIL,
+    DROP,  T R5 MOVR,  RET,  END-CODE
+CODE MULC ( c a u n d -- c' )   // d = a * u + c
+    R1 T MOVR, DROP,  R2 T MOVR, DROP,  R3 T MOVR, DROP,
+    R4 T MOVR, DROP,  R5 T MOVR,  DUP,  R6 0 MOVI2,
+    BEGIN,  T R4 LDR,  S R3 MOV2,  MUL,  T R5 ADDR,  S R6 ADC2,
+        T R1 STR,  R5 S MOV2,
+        R4 INCWR,  R1 INCWR,  R2 DECR,  EQ UNTIL,
+    DROP,  T R5 MOVR,  RET,  END-CODE
+PREVIOUS
+: M-MUL ( -- )   // A * B; the longer one in the inner loop
+    AN @ BN @ < IF A<>B THEN
+    M-R AN @ BN @ + DUP R# ! CELLS 0 FILL  BN @ 0= IF EXIT THEN
+    BN @ 0 DO  AA @ I B@ AN @ I CELLS M-R + MAC  I AN @ + R! LOOP ;
+: M-DIG ( d u -- )   // M-R * u + d in place
+    R# @ IF M-R SWAP R# @ M-R MULC ELSE DROP THEN
+    ?DUP IF  R# @ #MAG = IF TOO-BIG THEN  R# @ R!  1 R# +! THEN ;
+@shadow
+Whole numbers of any size and decimal numbers, in blocks 5024 .. 5036;
+the primitives are in 5038 .. 5042 and 5054 .. 5058. A small integer
+stays a fixnum; only what does not fit in one becomes an object (raw
+bytes for the GC, types 17 and 18).
+
+The words here allocate nothing and do not PAUSE, so A and B may be in
+the heap, and there is one set of buffers for all tasks. M-R has room
+for a product of two of #MAG cells.
+M-SUB    the borrow is 0 or -1: S>D makes a double of it
+MAC MULC the inner loops: 64-bit products (MUL: S the high half)
+M-DIG    reading digits: u the base
+@block title="Numbers: division" type=part
+// A / B with the digits 2^32 (Knuth, 4.3.1 D): the quotient in M-Q,
+// the remainder in M-S, BN cells
+CREATE M-S 2100 CELLS ALLOT   CREATE M-V 1030 CELLS ALLOT
+CREATE M-Q 2100 CELLS ALLOT   VARIABLE Q#
+: M-DIV1 ( -- )   // B is one cell; A may be M-Q itself
+    0 AN @ BEGIN ?DUP WHILE  1- DUP >R A@ SWAP 0 B@ UM/MOD   ( r q )
+        R@ CELLS M-Q + !  R> REPEAT  M-S !  AN @ Q# ! ;
+: MULSUB ( q j -- f )   // M-S - q * M-V from cell j on; f: below 0
+    0 BN @ 0 DO                                     ( q j carry )
+        2 PICK I CELLS M-V + @ UM* ROT 0 D+  SWAP   ( q j hi lo )
+        2 PICK I + CELLS M-S + DUP >R @             ( .. hi lo s )
+        2DUP U> -ROT SWAP - R> !  -  LOOP
+    SWAP BN @ + CELLS M-S + DUP >R @                ( q carry s )
+    2DUP U> -ROT SWAP - R> !  NIP ;
+: ADDBACK ( j -- f )   // + M-V; f: still below 0
+    0 BN @ 0 DO                                     ( j carry )
+        I CELLS M-V + @ 0 ROT 0 D+  2 PICK I + CELLS M-S + DUP >R @
+        0 D+ SWAP R> !  LOOP
+    SWAP BN @ + CELLS M-S + DUP >R @ 0 ROT 0 D+ SWAP R> !  0= ;
+: QHAT ( j -- q )   // the digit by the top cells: right or up to 2 more
+    BN @ + CELLS M-S + DUP 4 - @ SWAP @  BN @ 1- CELLS M-V + @
+    2DUP U< IF UM/MOD NIP ELSE 2DROP DROP -1 THEN ;
+VARIABLE SD   VARIABLE SN
+: SHL ( a n k d -- )   // n cells * 2^k, k < 32, into n + 1 cells at d
+    SD !  1 SWAP LSHIFT  SWAP SN !  0 -ROT                ( 0 a u )
+    SN @ IF SN @ SD @ MULC ELSE 2DROP THEN  SN @ CELLS SD @ + ! ;
+: SHR ( k -- )   // M-S / 2^k
+    ?DUP 0= IF EXIT THEN  BN @ 0 DO
+        DUP I CELLS M-S + DUP @ 2 PICK RSHIFT           ( k k a u )
+        OVER CELL+ @ 32 4 PICK - LSHIFT OR SWAP ! DROP LOOP DROP ;
+: M-DIV ( -- )
+    BN @ 2 < IF M-DIV1 EXIT THEN
+    AN @ BN @ < IF  0 Q# !  M-S BN @ CELLS 0 FILL
+        AA @ M-S AN @ CELLS MOVE EXIT THEN
+    BN @ 1- B@ CLZ >R  BA @ BN @ R@ M-V SHL  AA @ AN @ R@ M-S SHL
+    AN @ BN @ - DUP 1+ Q# !
+    BEGIN  DUP QHAT  2DUP SWAP MULSUB IF              ( j q )
+            BEGIN 1- OVER ADDBACK 0= UNTIL THEN
+        OVER CELLS M-Q + !  1- DUP 0< UNTIL DROP  R> SHR ;
+@shadow
+M-DIV    both shifted so that B's top bit is 1 (M-S, M-V): then QHAT,
+         the digit from two cells by one, is at most 2 too big. MULSUB
+         takes that multiple away; when that was too much ADDBACK
+         repairs it and the digit is one less. SHR: the remainder
+         shifted back
+@block title="Numbers: integers" type=part
+CREATE F1 4 CELLS ALLOT   CREATE F2 4 CELLS ALLOT  // a fixnum's cell
+: NUM? ( x -- f )  DUP FIXNUM? IF DROP TRUE EXIT THEN
+    DUP OBJ? IF TYPE@ T-BIG T-FLO 1+ WITHIN ELSE DROP FALSE THEN ;
+: NUMX ( x -- x )   // any number
+    DUP NUM? 0= IF S" not a number" ERROR-WITH THEN ;
+: NUM ( x -- x )   // a fixnum: indexes, sizes, FORTH's numbers
+    DUP FIXNUM? 0= IF NUMX S" not a small integer" ERROR-WITH THEN ;
+: FLO? ( x -- f )  T-FLO TYPE? ;
+: INT ( x -- x )  NUMX DUP FLO? IF S" not an integer" ERROR-WITH THEN ;
+: MAG> ( x buf -- a n s )   // an integer's magnitude and sign
+    OVER FIXNUM? IF  SWAP UNTAG DUP 0< >R ABS OVER !
+        DUP @ 0<> 1 AND R> EXIT THEN
+    DROP DUP PAYLOAD CELL+  OVER LEN@ 2 RSHIFT 1-  ROT PAYLOAD @ ;
+: OPS ( x y -- )   // A and B
+    F2 MAG> BS ! BN ! BA !  F1 MAG> AS ! AN ! AA ! ;
+: >INT ( a n s -- x )   // the value: a fixnum when it fits
+    >R M-TRIM  DUP 2 < IF  DUP IF OVER @ ELSE 0 THEN       ( a n u )
+        DUP $20000000 U< OVER $20000000 = R@ AND OR IF
+            NIP NIP R> IF NEGATE THEN TAG EXIT THEN  DROP THEN
+    DUP #MAG > IF TOO-BIG THEN
+    DUP 1+ CELLS T-BIG ALLOC  R> OVER PAYLOAD !            ( a n x )
+    DUP >R PAYLOAD CELL+ SWAP CELLS MOVE R> ;
+: U>INT ( u -- x )  F1 !  F1 1 0 >INT ;
+: S>INT ( n -- x )  DUP TAG DUP UNTAG 2 PICK = IF NIP EXIT THEN
+    DROP DUP 0< SWAP ABS F1 !  F1 1 ROT >INT ;
+: U32 ( x -- u )   // a small positive one as a cell
+    DUP FIXNUM? IF UNTAG ELSE PAYLOAD CELL+ @ THEN ;
+: S+ ( -- z )   // A + B with their signs
+    AS @ BS @ = IF M-ADD ELSE
+        M-CMP DUP 0= IF EXIT THEN  0< IF A<>B THEN M-SUB THEN
+    M-R R# @ AS @ >INT ;
+: BIG+ ( x y -- z )  OPS S+ ;
+: BIG- ( x y -- z )  OPS  BS @ 0= BS !  S+ ;
+: BIG* ( x y -- z )  OPS M-MUL  M-R R# @ AS @ BS @ <> >INT ;
+: BIG/ ( x y -- )  OPS  BN @ 0= IF S" division by zero" ERROR THEN
+    M-DIV ;
+: BIGQ ( x y -- q )  BIG/  M-Q Q# @ AS @ BS @ <> >INT ;
+: BIGR ( x y -- r )  BIG/  M-S BN @ AS @ >INT ;
+: BIGM ( x y -- m )   // the remainder with y's sign
+    BIG/  M-S BN @ M-TRIM  DUP 0= IF NIP EXIT THEN
+    AS @ BS @ = IF BS @ >INT EXIT THEN
+    BA @ AA !  BN @ AN !  BN ! BA !  M-SUB  M-R R# @ BS @ >INT ;
+: NSHL ( x k -- x' )   // x * 2^k
+    DUP 32000 > IF TOO-BIG THEN  SWAP F1 MAG> >R         ( k a n )
+    2 PICK 5 RSHIFT  M-R OVER CELLS 0 FILL  2DUP + 1+ R# !
+    CELLS M-R + >R  ROT 31 AND R> SHL  M-R R# @ R> >INT ;
+@shadow
+A big integer: its sign (0, -1), then its magnitude; never one that a
+fixnum could be, so two with the same bytes are the same number.
+MAG>     a fixnum's magnitude goes into buf (n is 0 for 0)
+>INT     the magnitude is outside the heap: ALLOC may move x and y
+@block title="Numbers: decimals" type=part
+// a decimal number: m * 2^e, m a cell with its top bit set (or 0), e,
+// its sign s 0 or -1; on the stack the three
+: FLO ( m e s -- x )   // the object; too small: 0
+    OVER -1055 993 WITHIN 0= IF
+        OVER 0> 3 PICK AND IF TOO-BIG THEN
+        2DROP DROP 0 0 0 THEN
+    2 PICK 0= IF 2DROP 0 0 THEN
+    12 T-FLO ALLOC >R  R@ 10 + !  R@ 6 + !  R@ 2 + !  R> ;
+: FLO> ( x -- m e s )  DUP 2 + @ OVER 6 + @ ROT 10 + @ ;
+: DSHL ( ud k -- ud' )  1 SWAP LSHIFT >R  R@ * SWAP R> UM* ROT OR ;
+: NORM ( ud e s -- m e' s )   // ud * 2^e, rounded to 32 bits
+    >R >R  2DUP OR 0= IF 2DROP 2R> 2DROP 0 0 0 EXIT THEN
+    DUP 0= IF DROP DUP CLZ TUCK LSHIFT SWAP R> SWAP - R> EXIT THEN
+    DUP CLZ DUP R> 32 + SWAP - >R  DSHL                     ( lo hi )
+    SWAP 0< IF 1+ DUP 0= IF DROP $80000000 R> 1+ >R THEN THEN
+    R> R> ;
+: >F ( x -- m e s )   // any number
+    NUMX DUP FLO? IF FLO> EXIT THEN  F1 MAG> >R             ( a n )
+    DUP 2 < IF IF @ ELSE DROP 0 THEN 0 0 ELSE
+        2 - DUP 5 LSHIFT >R CELLS + DUP @ SWAP CELL+ @ R> THEN
+    R> NORM ;
+VARIABLE M1  VARIABLE E1  VARIABLE S1    // the two operands
+VARIABLE M2  VARIABLE E2  VARIABLE S2
+: F! ( f1 f2 -- )  S2 ! E2 ! M2 !  S1 ! E1 ! M1 ! ;
+: F-MAG ( -- s )   // -1 |f1| < |f2|, 0, 1
+    M1 @ 0= M2 @ 0= OR IF M2 @ 0<> M1 @ 0<> - EXIT THEN
+    E1 @ E2 @ 2DUP <> IF > ELSE
+        2DROP M1 @ M2 @ 2DUP = IF 2DROP 0 EXIT THEN  U> THEN
+    IF 1 ELSE -1 THEN ;
+: F-CMP ( f1 f2 -- s )  F!  S1 @ S2 @ <> IF S1 @ 1 OR EXIT THEN
+    F-MAG S1 @ IF NEGATE THEN ;
+: F+ ( f1 f2 -- f )
+    F!  F-MAG 0< IF M1 M2 XCHG E1 E2 XCHG S1 S2 XCHG THEN
+    M2 @ 0= IF M1 @ E1 @ S1 @ EXIT THEN
+    M1 @ 31 LSHIFT  M1 @ 1 RSHIFT                   // f1 in 63 bits
+    E1 @ E2 @ - 1+  DUP 63 > IF DROP 0 0 ELSE       // f2 below it
+        DUP 32 < IF M2 @ 32 2 PICK - LSHIFT M2 @ ROT RSHIFT
+        ELSE M2 @ SWAP 32 - RSHIFT 0 THEN THEN
+    S1 @ S2 @ = IF D+ ELSE D- THEN  E1 @ 31 - S1 @ NORM ;
+: F- ( f1 f2 -- f )  0= F+ ;
+: F* ( f1 f2 -- f )  F!  M1 @ M2 @ UM*  E1 @ E2 @ +
+    S1 @ S2 @ <> NORM ;
+: F/ ( f1 f2 -- f )
+    F!  M2 @ 0= IF S" division by zero" ERROR THEN
+    M1 @ 31 LSHIFT M1 @ 1 RSHIFT M2 @ UM/MOD             ( r q1 )
+    0 ROT M2 @ UM/MOD NIP SWAP  E1 @ E2 @ - 63 - S1 @ S2 @ <> NORM ;
+@shadow
+32 bits are 9.6 decimal digits: 9 are shown. The range is about 1e-308
+to 1e308, as IEEE doubles have it; there are no infinities: beyond it is
+the error "number too big". All allocate only in FLO.
+@block title="Numbers: + - * / compare" type=part
+CODE (T+) ( a b -- c f )  TADD, DUP, VS SET,  END-INLINE
+CODE (T-) ( a b -- c f )  TSUB, DUP, VS SET,  END-INLINE
+: 2NUM ( a b -- a b f )   // both numbers; f: one of them a decimal
+    OVER NUMX DROP NUMX  OVER FLO? OVER FLO? OR ;
+: 3ROLL ( a b c d -- b c d a )  >R ROT R> SWAP ;
+: 2FIX? ( a b -- a b f )  2DUP OR 3 AND 0= ;
+: 2>F ( a b -- f1 f2 )  >R >F R> >F ;
+: N+ ( a b -- c )  2DUP (T+) 0= IF NIP NIP EXIT THEN  DROP
+    2NUM IF 2>F F+ FLO ELSE BIG+ THEN ;
+: N- ( a b -- c )  2DUP (T-) 0= IF NIP NIP EXIT THEN  DROP
+    2NUM IF 2>F F- FLO ELSE BIG- THEN ;
+: N* ( a b -- c )
+    2FIX? IF 2DUP UNTAG M* OVER 0< = IF NIP NIP EXIT THEN DROP THEN
+    2NUM IF 2>F F* FLO ELSE BIG* THEN ;
+: NCMP ( a b -- s )   // -1 a < b, 0, 1 a > b
+    2FIX? IF 2DUP = IF 2DROP 0 ELSE < 1 OR THEN EXIT THEN
+    2NUM IF 2>F F-CMP EXIT THEN
+    OPS  AS @ BS @ <> IF AS @ 1 OR EXIT THEN
+    M-CMP AS @ IF NEGATE THEN ;
+: DIV? ( a b -- n d f )   // two fixnums, b not 0: untagged
+    2FIX? OVER 0<> AND DUP IF >R UNTAG SWAP UNTAG SWAP R> THEN ;
+: 2INT ( a b -- a b )  SWAP INT SWAP INT ;
+: NQUO ( a b -- q )
+    DIV? IF >R S>D R> SM/REM NIP S>INT ELSE 2INT BIGQ THEN ;
+: NREM ( a b -- r )
+    DIV? IF >R S>D R> SM/REM DROP TAG ELSE 2INT BIGR THEN ;
+: NMOD ( a b -- m )
+    DIV? IF >R S>D R> FM/MOD DROP TAG ELSE 2INT BIGM THEN ;
+: N/ ( a b -- c )   // an integer when it comes out even
+    2NUM 0= IF  >L >L  L@ L2@ NREM 0= IF L> L> NQUO EXIT THEN
+        L> L> THEN  2>F F/ FLO ;
+: NEXPT ( b e -- x )   // e a cell, 0 or more
+    >R >L 4 >L  R> BEGIN ?DUP WHILE                      // L: r b
+        DUP >R  1 AND IF L@ L2@ N* L1! THEN
+        R@ 1 > IF L2@ DUP N* L2! THEN  R> 1 RSHIFT
+    REPEAT L> LDROP ;
+: SIGNED ( x s -- x' )  IF 0 SWAP N- THEN ;
+: FSPLIT ( m e -- u r )   // e < 0: the whole part, the fraction * 2^32
+    NEGATE DUP 32 > IF 2DROP 0 1 EXIT THEN
+    DUP 32 = IF DROP 0 SWAP EXIT THEN
+    2DUP RSHIFT -ROT 32 SWAP - LSHIFT ;
+: FLO>INT ( x -- n )   // without its fraction
+    FLO> >R  DUP 0< IF FSPLIT DROP U>INT ELSE SWAP U>INT SWAP NSHL THEN
+    R> SIGNED ;
+: ORD ( x -- n )   // n is to each fixnum as x is
+    DUP FIXNUM? IF EXIT THEN  NUMX DUP FLO? IF FLO> >R
+        OVER 0= IF 2DROP R> EXIT THEN
+        DUP 0< IF FSPLIT 0<> 1 AND SWAP DUP $20000000 U< IF
+            2 LSHIFT OR R> IF NEGATE THEN EXIT THEN THEN  2DROP R>
+        ELSE PAYLOAD @ THEN IF $80000000 ELSE $7FFFFFFF THEN ;
+: CMP2 ( a b -- s 0 )  NCMP 0 ;
+: PARITY ( x -- 0 | 4 )  NUMX DUP FLO? IF FLO>INT THEN
+    DUP FIXNUM? 0= IF PAYLOAD CELL+ @ TAG THEN 4 AND ;
+@shadow
+N+ N- N* try the fixnums first: TADD and TSUB tell by V that an operand
+is no fixnum or the sum does not fit. Compiled code has the TADD in it
+and calls N+ only when V is set (ADD-FIX).
+ORD      compiled comparisons go on with it: an integer between the
+         fixnums' values (n * 4) for a decimal, the outermost cells for
+         what is beyond all fixnums; so (< x 3) stays one compare
+CMP2     in place of a and b: s 0 compares as they do
+A value that waits while something allocates is on the Lisp stack.
+@block title="Numbers: reading" type=part
+: DIGIT-OF ( c -- d )   // 99: not a digit
+    LOWER DUP [CHAR] 0 [CHAR] 9 1+ WITHIN IF [CHAR] 0 - EXIT THEN
+    DUP [CHAR] a [CHAR] z 1+ WITHIN IF 87 - ELSE DROP 99 THEN ;
+VARIABLE T-A   VARIABLE T-N   // the text not read yet
+: T-C ( -- c )  T-N @ IF T-A @ C@ ELSE 0 THEN ;
+: T-NEXT ( -- )  1 T-A +!  -1 T-N +! ;
+: SIGN? ( -- f )   // a sign is taken; f: it is a -
+    T-C [CHAR] - =  DUP T-C [CHAR] + = OR IF T-NEXT THEN ;
+: T-DIGITS ( base -- k )   // k digits go into M-R
+    0 BEGIN T-C DIGIT-OF DUP 3 PICK U< WHILE     ( base k d )
+        2 PICK M-DIG 1+ T-NEXT REPEAT DROP NIP ;
+: T-EXP ( -- k -1 | 0 )   // the exponent after the e
+    SIGN?  T-C DIGIT-OF 9 U> IF DROP FALSE EXIT THEN
+    0 BEGIN T-C DIGIT-OF DUP 10 U< WHILE
+        SWAP 10 * + 100000 MIN T-NEXT REPEAT DROP
+    SWAP IF NEGATE THEN TRUE ;
+: BITS# ( x -- n )   // how many bits its magnitude has
+    F1 MAG> DROP DUP IF 1- TUCK CELLS + @ CLZ 32 SWAP -
+        SWAP 5 LSHIFT + ELSE NIP THEN ;
+: RATIO>F ( num den -- f )   // of two integers, num > 0
+    >L >L  L2@ BITS# L@ BITS# - 64 + 0 MAX  DUP       // L: num den
+    L@ SWAP NSHL L1!  L@ L2@ NQUO >F  >R ROT - R>  LDROP LDROP ;
+: DEC>F ( d k -- f )   // d * 10^k, d an integer, 0 or more
+    OVER 0= OVER -800 < OR IF 2DROP 0 0 0 EXIT THEN
+    DUP 400 > IF TOO-BIG THEN  SWAP >L                          // L: d
+    DUP ABS 40 SWAP NEXPT  L> ROT 0< IF SWAP RATIO>F ELSE N* >F THEN ;
+: >NUMBER? ( a n base -- x -1 | 0 )
+    -ROT T-N ! T-A !  0 R# !  SIGN? >R                    ( base )
+    DUP T-DIGITS  T-N @ 0= IF  NIP 0= IF R> DROP FALSE EXIT THEN
+        M-R R# @ R> >INT TRUE EXIT THEN
+    SWAP 10 <> IF R> 2DROP FALSE EXIT THEN
+    0 T-C [CHAR] . = IF DROP T-NEXT 10 T-DIGITS TUCK + SWAP THEN
+    SWAP 0= IF R> 2DROP FALSE EXIT THEN  NEGATE           ( k )
+    T-C [CHAR] e = IF T-NEXT T-EXP 0= IF R> 2DROP FALSE EXIT THEN
+        + THEN
+    T-N @ IF R> 2DROP FALSE EXIT THEN
+    >R M-R R# @ 0 >INT R> DEC>F  DROP R> FLO TRUE ;
+: ATOM-NUM ( a n -- x -1 | 0 )  10 >NUMBER? ;
+' ATOM-NUM 'NUMBER !
+@shadow
+A number: a sign, digits, for radix 10 also a point and an exponent, as
+in -12.5e-3; at least one digit before the e. Without point and exponent
+it is an integer of any size. A token that is none is a symbol (ATOM).
+DEC>F    exact up to the last step, the rounding to 32 bits: so what is
+         written with 9 digits is read back as the same number
+RATIO>F  num shifted so that the quotient has 64 bits or more
+@block title="Numbers: as text" type=part
+CREATE DBUF 33000 ALLOT   VARIABLE D^   // filled from its end
+: >DBUF ( c -- )  -1 D^ +!  D^ @ C! ;
+VARIABLE RDX
+: DIG ( u -- u' )   // its last digit
+    0 RDX @ UM/MOD SWAP  DUP 9 > IF 55 ELSE 48 THEN + >DBUF ;
+: CHUNK ( radix -- p k )   // the largest radix^k in a cell
+    1 0 BEGIN 2 PICK 2 PICK UM* 0= WHILE ROT DROP SWAP 1+ REPEAT
+    DROP ROT DROP ;
+: INT>TEXT ( x radix -- a n )   // R: k, the sign
+    DUP RDX !  DBUF 33000 + D^ !
+    CHUNK >R F2 !  F2 BA !  1 BN !
+    F1 MAG> >R  DUP AN !  CELLS M-Q SWAP MOVE  M-Q AA !
+    BEGIN M-DIV1  M-Q AN @ M-TRIM AN ! DROP  M-S @  AN @ WHILE
+        R> R> SWAP OVER >R >R 0 DO DIG LOOP DROP
+    REPEAT  BEGIN DIG DUP 0= UNTIL DROP
+    R> IF [CHAR] - >DBUF THEN  R> DROP
+    D^ @ DBUF 33000 + OVER - ;
+
+: SCALED ( m e k -- u )   // m * 2^e * 10^k as an integer, rounded
+    ROT U>INT >L  4 >L                                 // L: den num
+    DUP ABS 40 SWAP NEXPT  SWAP 0< IF L1! ELSE L2@ N* L2! THEN
+    DUP 0< IF NEGATE L@ SWAP NSHL L1! ELSE L2@ SWAP NSHL L2! THEN
+    L2@ 1 NSHL L@ N+ L2!  L@ 1 NSHL L1!
+    L2@ L@ NQUO U32  LDROP LDROP ;
+: DIGITS9 ( m e -- u p )   // u: its first 9 digits; it is d.dd * 10^p
+    DUP 32 + 1233 * 12 ARSHIFT  BEGIN                  ( m e p )
+        2 PICK 2 PICK 2 PICK 8 SWAP - SCALED           ( m e p u )
+        DUP 100000000 U< IF DROP 1- ELSE
+        DUP 999999999 U> IF DROP 1+ ELSE  2SWAP 2DROP SWAP EXIT
+        THEN THEN AGAIN ;
+CREATE DG 12 ALLOT   VARIABLE ND   // the 9 digits; how many count
+: >DG ( u -- )  9 0 DO 0 10 UM/MOD SWAP 48 + DG 8 + I - C! LOOP DROP
+    9 BEGIN DUP 1 > IF DUP 1- DG + C@ 48 = ELSE FALSE THEN
+    WHILE 1- REPEAT ND ! ;
+CREATE TB 64 ALLOT   VARIABLE TB#   // the text
+: T, ( c -- )  TB TB# @ + C!  1 TB# +! ;
+: DGS, ( from to -- )  SWAP ?DO
+    I ND @ < IF DG I + C@ ELSE 48 THEN T, LOOP ;
+: FLO>TEXT ( x -- a n )
+    0 TB# !  FLO> IF [CHAR] - T, THEN  OVER IF DIGITS9 ELSE 2DROP 0 0
+    THEN SWAP >DG  DUP -7 21 WITHIN IF                       ( p )
+        DUP 0< IF 48 T, [CHAR] . T, NEGATE 1- 0 ?DO 48 T, LOOP
+            0 ND @ DGS, ELSE
+        1+ 0 OVER DGS, [CHAR] . T,  DUP 1+ ND @ MAX DGS, THEN
+    ELSE 0 1 DGS,  ND @ 1 > IF [CHAR] . T, 1 ND @ DGS, THEN
+        [CHAR] e T,  TAG 10 INT>TEXT 0 ?DO DUP I + C@ T, LOOP DROP
+    THEN TB TB# @ ;
+: NUM>TEXT ( x radix -- a n )   // a decimal number: always radix 10
+    OVER FLO? IF DROP FLO>TEXT ELSE INT>TEXT THEN ;
+@shadow
+INT>TEXT divides by the largest power of the radix in a cell and makes
+         its k digits of the remainder
+DIGITS9  p first by the exponent (1233 / 4096: log10 2), then corrected:
+         SCALED is exact, so the 9 digits are the right ones
+FLO>TEXT 0.001, 3.14, 100.0; below 1e-7 and from 1e21 on with an e
 @block title="Scheme: primitives 1" type=part
 // a primitive: ( args -- v ), args a fresh list (it may keep it)
 : ARG1 ( args -- x )  CAR ;
 : ARG2 ( args -- x )  CDR CAR ;
-: NUM ( x -- x )  DUP FIXNUM? 0= IF S" not a number" ERROR-WITH THEN ;
-: OVERFLOW ( -- )  S" integer overflow" ERROR ;
-CODE (T+) ( a b -- c f )  TADD, DUP, VS SET,  END-INLINE
-CODE (T-) ( a b -- c f )  TSUB, DUP, VS SET,  END-INLINE
-: P+ ( args -- n )  0 SWAP BEGIN DUP PAIR? WHILE
-        DUP CAR NUM ROT (T+) IF OVERFLOW THEN SWAP CDR REPEAT DROP ;
-: P- ( args -- n )
-    DUP CDR PAIR? 0= IF CAR NUM 0 SWAP (T-) IF OVERFLOW THEN EXIT THEN
-    DUP CAR NUM SWAP CDR BEGIN DUP PAIR? WHILE
-        DUP CAR NUM ROT SWAP (T-) IF OVERFLOW THEN SWAP CDR REPEAT
-    DROP ;
-: FIX* ( a b -- c )  UNTAG SWAP UNTAG M*      ( lo hi )
-    OVER 0< <> IF OVERFLOW THEN
-    DUP $20000000 + $40000000 U< 0= IF OVERFLOW THEN  TAG ;
-: P* ( args -- n )  4 SWAP BEGIN DUP PAIR? WHILE
-        DUP CAR NUM ROT FIX* SWAP CDR REPEAT DROP ;
-: DIV-ARGS ( args -- n d )  DUP ARG1 NUM UNTAG SWAP ARG2 NUM UNTAG
-    DUP 0= IF S" division by zero" ERROR THEN ;
-: P-QUOTIENT  ( args -- q )  DIV-ARGS >R S>D R> SM/REM NIP TAG ;
-: P-REMAINDER ( args -- r )  DIV-ARGS >R S>D R> SM/REM DROP TAG ;
-: P-MODULO    ( args -- r )  DIV-ARGS >R S>D R> FM/MOD DROP TAG ;
-: COMPARE ( args xt -- x )   // xt ( a b -- f ) on each neighbour
-    >R DUP CAR NUM SWAP CDR BEGIN DUP PAIR? WHILE
-        DUP CAR NUM ROT OVER R@ EXECUTE
+: NFOLD ( acc args xt -- acc' )   // xt ( acc x -- acc' ) on each
+    >R >L BEGIN L@ PAIR? WHILE
+        L@ CAR NUMX R@ EXECUTE  L> CDR >L REPEAT LDROP R> DROP ;
+: P+ ( args -- x )  0 SWAP ['] N+ NFOLD ;
+: P* ( args -- x )  4 SWAP ['] N* NFOLD ;
+: P- ( args -- x )
+    DUP CAR NUMX SWAP CDR DUP PAIR? IF ['] N- NFOLD
+    ELSE DROP 0 SWAP N- THEN ;
+: P-QUOTIENT  ( args -- q )  DUP CAR SWAP CDR CAR NQUO ;
+: P-REMAINDER ( args -- r )  DUP CAR SWAP CDR CAR NREM ;
+: P-MODULO    ( args -- r )  DUP CAR SWAP CDR CAR NMOD ;
+: COMPARE ( args xt -- x )   // xt ( s 0 -- f ) on each neighbour
+    >R DUP CAR NUMX SWAP CDR BEGIN DUP PAIR? WHILE
+        DUP CAR NUMX ROT OVER NCMP 0 R@ EXECUTE
         0= IF 2DROP R> DROP #F EXIT THEN  SWAP CDR
     REPEAT 2DROP R> DROP #T ;
 : P=  ( args -- x )  ['] =  COMPARE ;
@@ -900,6 +1249,14 @@ CODE (T-) ( a b -- c f )  TSUB, DUP, VS SET,  END-INLINE
 : P>  ( args -- x )  ['] >  COMPARE ;
 : P<= ( args -- x )  ['] <= COMPARE ;
 : P>= ( args -- x )  ['] >= COMPARE ;
+: RAW ( x -- a n )  DUP PAYLOAD SWAP LEN@ ;
+: BIGNUM? ( x -- f )   // a number that is an object
+    DUP NUM? SWAP FIXNUM? 0= AND ;
+: EQV ( a b -- f )   // the same value, or numbers with the same bytes
+    2DUP = IF 2DROP TRUE EXIT THEN
+    OVER BIGNUM? OVER BIGNUM? AND 0= IF 2DROP FALSE EXIT THEN
+    OVER TYPE@ OVER TYPE@ <> IF 2DROP FALSE EXIT THEN
+    RAW ROT RAW S= ;
 : EQUAL? ( a b -- f )
     2DUP = IF 2DROP TRUE EXIT THEN
     OVER PAIR? OVER PAIR? AND IF
@@ -912,21 +1269,20 @@ CODE (T-) ( a b -- c f )  TSUB, DUP, VS SET,  END-INLINE
             OVER PAYLOAD I CELLS + @  OVER PAYLOAD I CELLS + @
             RECURSE 0= IF 2DROP FALSE UNLOOP EXIT THEN
         LOOP 2DROP TRUE EXIT THEN
-    2DROP FALSE ;
+    EQV ;
 @shadow
 A primitive's word takes the arguments as a list, ( args -- v ); APPLY-
 PRIM has checked their number. When it allocates, args is on the FORTH
 stack: it takes what it needs out of it first (CONS: its operands).
-NUM      ( x -- x ) "not a number" unless x is a fixnum
-(T+) (T-) ( a b -- c f ) TADD / TSUB, then SET VS: f true on overflow
-         (or a tag that is not 00)
-P+ P- P*  + - * of any number of fixnums; "integer overflow" beyond
-         -2^29 .. 2^29 - 1 (FIX*: M*, then the range checked)
-P-QUOTIENT P-REMAINDER P-MODULO  quotient remainder modulo (SM/REM:
-         truncated, FM/MOD: floored); "division by zero"
-COMPARE  ( args xt -- x ) #t when xt holds for each pair of
-         neighbours: = < > <= >= of one or more numbers (fixnums
-         compare as they are)
+NFOLD    ( acc args xt -- acc' ) xt ( acc x -- acc' ) on each number;
+         the rest of args waits on the Lisp stack, xt may allocate
+P+ P- P*  + - * of any number of numbers (N+ N- N*, block 5032)
+P-QUOTIENT P-REMAINDER P-MODULO  quotient remainder modulo of integers:
+         truncated, modulo floored; "division by zero"
+COMPARE  ( args xt -- x ) #t when xt ( s 0 -- f ) holds for each pair of
+         neighbours, s from NCMP: = < > <= >= of one or more numbers
+EQV      ( a b -- f ) eqv?: the same value, or two number objects of one
+         kind with the same bytes (each number has only one form)
 EQUAL?   ( a b -- f ) the same value, or pairs with equal cars and
          cdrs, strings with the same characters, vectors of the same
          length with equal elements
@@ -948,13 +1304,14 @@ EQUAL?   ( a b -- f ) the same value, or pairs with equal cars and
 : P-NULL?   ( args -- x )  ARG1 NIL = TRUTH ;
 : P-PAIR?   ( args -- x )  ARG1 PAIR? TRUTH ;
 : P-NOT     ( args -- x )  ARG1 #F = TRUTH ;
-: P-NUMBER? ( args -- x )  ARG1 FIXNUM? TRUTH ;
+: P-NUMBER? ( args -- x )  ARG1 NUM? TRUTH ;
 : P-SYMBOL? ( args -- x )  ARG1 SYMBOL? TRUTH ;
 : P-STRING? ( args -- x )  ARG1 STRING? TRUTH ;
 : P-BOOLEAN? ( args -- x )  ARG1 DUP #T = SWAP #F = OR TRUTH ;
 : P-PROCEDURE? ( args -- x )  ARG1 DUP PRIM? OVER CLOSURE? OR
     SWAP COMPILED? OR TRUTH ;
 : P-EQ?    ( args -- x )  DUP ARG1 SWAP ARG2 = TRUTH ;
+: P-EQV? ( args -- x )  DUP ARG1 SWAP ARG2 EQV TRUTH ;
 : P-EQUAL? ( args -- x )  DUP ARG1 SWAP ARG2 EQUAL? TRUTH ;
 : P-VECTOR-LENGTH ( args -- n )  ARG1 DUP VECTOR? 0= IF
         S" not a vector" ERROR-WITH THEN  LEN@ 2 RSHIFT TAG ;
@@ -981,7 +1338,7 @@ VARIABLE PRIM-LINK  0 PRIM-LINK !
 ' P-NUMBER? 1 1 DEFPRIM number?   ' P-SYMBOL? 1 1 DEFPRIM symbol?
 ' P-STRING? 1 1 DEFPRIM string?   ' P-BOOLEAN? 1 1 DEFPRIM boolean?
 ' P-PROCEDURE? 1 1 DEFPRIM procedure?   ' P-EQ? 2 2 DEFPRIM eq?
-' P-EQ? 2 2 DEFPRIM eqv?   ' P-EQUAL? 2 2 DEFPRIM equal?
+' P-EQV? 2 2 DEFPRIM eqv?   ' P-EQUAL? 2 2 DEFPRIM equal?
 ' P-VECTOR-LENGTH 1 1 DEFPRIM vector-length
 ' P-VECTOR-REF 2 2 DEFPRIM vector-ref
 ' P-GC 0 0 DEFPRIM gc
@@ -990,76 +1347,69 @@ P-CAR ... P-GC  car cdr cons set-car! set-cdr! list length null? pair?
          not number? symbol? string? boolean? procedure? eq? eqv?
          equal? vector-length vector-ref exit apply gc
          eqv? is eq? (fixnums and characters are immediate values);
-         (apply: block 5058); (gc) collects and gives the bytes free;
-         (exit: block 5116)
+         (apply: block 5078); (gc) collects and gives the bytes free;
+         (exit: block 5136)
 CHECK-PROPER ( x -- x ) "not a list" unless x is a proper list
 DEFPRIM  ( xt min max "name" -- ) an entry of the table (PRIM-LINK, a
          list in the dictionary: link, xt, min, max, the name counted).
-         max -1: any number. INIT-PRIMS (block 5120) makes a primitive
+         max -1: any number. INIT-PRIMS (block 5140) makes a primitive
          object of each and binds it to the symbol of its name.
 
 A new primitive: a word ( args -- v ), then  ' word min max DEFPRIM
 name  here, before SCHEME-INIT runs (it is not in the heap yet).
 
 @block title="Scheme: primitives 3" type=part
-// numbers: abs min max zero? ... gcd lcm expt
+// numbers: abs min max zero? ... gcd lcm; the bits' FOLD
 : FOLD ( acc args xt -- acc' )   // xt ( n acc -- acc' ) on each
     >R BEGIN DUP PAIR? WHILE DUP CAR NUM ROT R@ EXECUTE SWAP CDR
     REPEAT DROP R> DROP ;
-: FOLD1 ( args xt -- x )  >R DUP CAR NUM SWAP CDR R> FOLD ;
-: ABS-T ( x -- x' )  DUP $80000000 = IF OVERFLOW THEN ABS ;
-: P-ABS ( args -- n )  ARG1 NUM ABS-T ;
-: P-MIN ( args -- n )  ['] MIN FOLD1 ;
-: P-MAX ( args -- n )  ['] MAX FOLD1 ;
-: P-ZERO?     ( args -- x )  ARG1 NUM 0= TRUTH ;
-: P-POSITIVE? ( args -- x )  ARG1 NUM 0> TRUTH ;
-: P-NEGATIVE? ( args -- x )  ARG1 NUM 0< TRUTH ;
-: P-ODD?      ( args -- x )  ARG1 NUM 4 AND 0<> TRUTH ;
-: P-EVEN?     ( args -- x )  ARG1 NUM 4 AND 0= TRUTH ;
-: P-SQUARE ( args -- n )  ARG1 NUM DUP FIX* ;
-: GCD-T ( n acc -- g )  UNTAG ABS SWAP UNTAG ABS
-    BEGIN ?DUP WHILE TUCK MOD REPEAT
-    DUP $20000000 = IF OVERFLOW THEN TAG ;
-: LCM-T ( n acc -- l )  2DUP GCD-T ?DUP 0= IF 2DROP 0 EXIT THEN
-    UNTAG SWAP UNTAG SWAP / TAG FIX* ABS-T ;
-: P-GCD ( args -- n )  0 SWAP ['] GCD-T FOLD ;
-: P-LCM ( args -- n )  4 SWAP ['] LCM-T FOLD ;
-: P-EXPT ( args -- n )  DUP ARG1 NUM SWAP ARG2 NUM UNTAG  ( b e )
-    DUP 0< IF S" expt: negative exponent" ERROR THEN  4 -ROT
-    BEGIN ?DUP WHILE                                   ( r b e )
-        DUP 1 AND IF >R TUCK FIX* SWAP R> THEN
-        2/ DUP IF >R DUP FIX* R> THEN
-    REPEAT DROP ;
+: NABS ( x -- x' )  DUP ORD 0< SIGNED ;
+: NMIN ( a b -- x )  2DUP NCMP 0> IF NIP ELSE DROP THEN ;
+: NMAX ( a b -- x )  2DUP NCMP 0< IF NIP ELSE DROP THEN ;
+: FOLD1 ( args xt -- x )  >R DUP CAR NUMX SWAP CDR R> NFOLD ;
+: P-ABS ( args -- n )  ARG1 NABS ;
+: P-MIN ( args -- n )  ['] NMIN FOLD1 ;
+: P-MAX ( args -- n )  ['] NMAX FOLD1 ;
+: P-ZERO?     ( args -- x )  ARG1 ORD 0= TRUTH ;
+: P-POSITIVE? ( args -- x )  ARG1 ORD 0> TRUTH ;
+: P-NEGATIVE? ( args -- x )  ARG1 ORD 0< TRUTH ;
+: P-ODD?      ( args -- x )  ARG1 PARITY 0<> TRUTH ;
+: P-EVEN?     ( args -- x )  ARG1 PARITY 0= TRUTH ;
+: P-SQUARE ( args -- n )  ARG1 DUP N* ;
+: NGCD ( a b -- g )
+    BEGIN DUP WHILE DUP >L NREM L> SWAP REPEAT DROP NABS ;
+: NLCM ( a b -- l )   // |a / gcd * b|, 0 if one is 0
+    OVER 0= OVER 0= OR IF 2DROP 0 EXIT THEN
+    >L >L  L@ L2@ NGCD  L> SWAP NQUO  L> N* NABS ;
+: P-GCD ( args -- n )  0 SWAP ['] NGCD NFOLD ;
+: P-LCM ( args -- n )  4 SWAP ['] NLCM NFOLD ;
 ' P-ABS 1 1 DEFPRIM abs    ' P-MIN 1 -1 DEFPRIM min
 ' P-MAX 1 -1 DEFPRIM max   ' P-ZERO? 1 1 DEFPRIM zero?
 ' P-POSITIVE? 1 1 DEFPRIM positive?
 ' P-NEGATIVE? 1 1 DEFPRIM negative?
 ' P-ODD? 1 1 DEFPRIM odd?  ' P-EVEN? 1 1 DEFPRIM even?
 ' P-SQUARE 1 1 DEFPRIM square   ' P-GCD 0 -1 DEFPRIM gcd
-' P-LCM 0 -1 DEFPRIM lcm   ' P-EXPT 2 2 DEFPRIM expt
+' P-LCM 0 -1 DEFPRIM lcm
 @shadow
-abs min max zero? positive? negative? odd? even? square gcd lcm expt
-         of fixnums. min and max compare n * 4 as it is; odd? even?
-         test its bit 2. Beyond -2^29 .. 2^29 - 1: "integer overflow"
-         ((abs -536870912), a large square, gcd, lcm or expt).
-         (expt b e): e >= 0, by squaring (FIX*: the range checked)
-FOLD     ( acc args xt -- acc' ) xt ( n acc -- acc' ) on each number
-         of the list (NUM: "not a number" else)
-FOLD1    ( args xt -- x ) FOLD from the first one (min, max: at least
+abs min max zero? positive? negative? odd? even? square gcd lcm of any
+         numbers; zero? .. by ORD, odd? even? by PARITY (block 5032)
+FOLD     ( acc args xt -- acc' ) xt ( n acc -- acc' ) on each fixnum of
+         the list, for the bit operations: xt allocates nothing
+FOLD1    ( args xt -- x ) NFOLD from the first one (min, max: at least
          one argument)
-ABS-T    ( x -- x' ) ABS of a fixnum; -2^29 has no positive fixnum
-GCD-T    ( n acc -- g ) Euclid on the values; (gcd) is 0
-LCM-T    ( n acc -- l ) |n * acc / gcd|, 0 if one is 0; (lcm) is 1
+NGCD     ( a b -- g ) Euclid; (gcd) is 0
+NLCM     ( a b -- l ) |a / gcd * b|, 0 if one is 0; (lcm) is 1
 @block title="Scheme: primitives 4" type=part
 // the bits of fixnums (SRFI 151): AND OR XOR work on n * 4 as it is
 : P-BIT-AND ( args -- n )  -4 SWAP ['] AND FOLD ;
 : P-BIT-IOR ( args -- n )  0 SWAP ['] OR FOLD ;
 : P-BIT-XOR ( args -- n )  0 SWAP ['] XOR FOLD ;
 : P-BIT-NOT ( args -- n )  ARG1 NUM INVERT -4 AND ;
-: P-ASH ( args -- n )  DUP ARG1 NUM SWAP ARG2 NUM UNTAG  ( x k )
-    DUP 0< IF NEGATE 31 MIN ARSHIFT -4 AND EXIT THEN
-    DUP 31 > IF DROP DUP IF OVERFLOW THEN EXIT THEN
-    2DUP LSHIFT DUP ROT ARSHIFT ROT <> IF OVERFLOW THEN ;
+: P-ASH ( args -- n )   // to the right: floor (x / 2^-k)
+    DUP ARG1 INT SWAP ARG2 NUM UNTAG  DUP 0< 0= IF NSHL EXIT THEN
+    OVER FIXNUM? IF NEGATE 31 MIN ARSHIFT -4 AND EXIT THEN
+    SWAP >L  4 SWAP NEGATE NSHL >L                     // L: 2^k x
+    L2@ L@ NMOD L2@ SWAP N-  L> NQUO LDROP ;
 : BITS ( args -- n )  ARG1 NUM UNTAG DUP 0< IF INVERT THEN ;
 : P-BIT-COUNT ( args -- n )  BITS PCNT TAG ;
 : P-INTEGER-LENGTH ( args -- n )  BITS CLZ 32 SWAP - TAG ;
@@ -1127,8 +1477,10 @@ refuses it.
         ELSE DROP THEN  CDR
     REPEAT 2DROP R> DROP #F ;
 : P-MEMQ ( args -- x )  ['] = MEM ;
+: P-MEMV ( args -- x )  ['] EQV MEM ;
 : P-MEMBER ( args -- x )  ['] EQUAL? MEM ;
 : P-ASSQ ( args -- x )  ['] = ASS ;
+: P-ASSV ( args -- x )  ['] EQV ASS ;
 : P-ASSOC ( args -- x )  ['] EQUAL? ASS ;
 : P-LIST? ( args -- x )
     ARG1 BEGIN DUP PAIR? WHILE CDR REPEAT NIL = TRUTH ;
@@ -1145,14 +1497,14 @@ refuses it.
 ' P-APPEND 0 -1 DEFPRIM append   ' P-REVERSE 1 1 DEFPRIM reverse
 ' P-LIST-TAIL 2 2 DEFPRIM list-tail
 ' P-LIST-REF 2 2 DEFPRIM list-ref   ' P-LIST? 1 1 DEFPRIM list?
-' P-MEMQ 2 2 DEFPRIM memq   ' P-MEMQ 2 2 DEFPRIM memv
+' P-MEMQ 2 2 DEFPRIM memq   ' P-MEMV 2 2 DEFPRIM memv
 ' P-MEMBER 2 2 DEFPRIM member   ' P-ASSQ 2 2 DEFPRIM assq
-' P-ASSQ 2 2 DEFPRIM assv   ' P-ASSOC 2 2 DEFPRIM assoc
+' P-ASSV 2 2 DEFPRIM assv   ' P-ASSOC 2 2 DEFPRIM assoc
 @shadow
 append reverse list-tail list-ref list? memq memv member assq assv
          assoc map for-each. memv assv are memq assq (as eqv? is
          eq?); member assoc compare with equal?. map and for-each
-         of several lists: block 5058
+         of several lists: block 5078
 CHECK-LIST ( x -- ) x must be () (the end of a proper list)
 LIST-REVERSE ( list -- list' ) a reversed copy (the list on the value
          stack while it CONSes; the new one is a CONS operand)
@@ -1207,13 +1559,13 @@ MAP1 EACH1  f, the list and the results on the value stack;
 ' P-STRING-REF 2 2 DEFPRIM string-ref
 @shadow
 vector? make-vector vector-set! vector->list list->vector vector
-         (vector-ref, vector-length: block 5026). (make-vector k x):
+         (vector-ref, vector-length: block 5040). (make-vector k x):
          k cells of x (0 without it); the fill waits on the value
          stack while ALLOC runs. vector is LIST>VECTOR of the args
 char? char->integer integer->char  a character is c * 256 + $0B;
          codes 0 .. 255 (the strings' bytes)
 string-length string-ref  (substring and the other strings that are
-         made: block 5038; the comparisons: block 5064)
+         made: block 5052; the comparisons: block 5084)
 CHECK-VEC CHECK-STR ( x -- x ) "not a vector" / "not a string"
 CHECK-INDEX ( obj i n -- obj i ) "index out of range" unless 0 <= i < n
          (unsigned: a negative i is too large)
@@ -1240,8 +1592,7 @@ VARIABLE 'PRINT
 : .IMM ( x -- )
     DUP CHAR? IF .CHAR EXIT THEN
     DUP NIL = IF DROP ." ()" EXIT THEN
-    DUP #T = IF DROP ." #t" EXIT THEN
-    DUP #F = IF DROP ." #f" EXIT THEN
+    DUP #T = IF DROP ." #t" EXIT THEN  DUP #F = IF DROP ." #f" EXIT THEN
     DUP UNSPEC = IF DROP ." #<unspecified>" EXIT THEN
     DUP EOF-OBJ = IF DROP ." #<eof>" EXIT THEN
     DUP UNBOUND = IF DROP ." #<unbound>" EXIT THEN
@@ -1256,6 +1607,7 @@ VARIABLE 'PRINT
     DUP CLOSURE? OVER COMPILED? OR IF DROP ." #<procedure>" EXIT THEN
     DUP PRIM? IF >L ." #<primitive " L> PAYLOAD 12 + @ SYM-NAME .RAW
         ." >" EXIT THEN
+    DUP NUM? IF 10 NUM>TEXT MAKE-STRING .RAW EXIT THEN
     TYPE@ ." #<object " U. ." >" ;
 : ABBREV ( sym -- a n -1 | 0 )   // 'x `x ,x ,@x
     DUP S-QUOTE @ = IF DROP S" '" TRUE EXIT THEN
@@ -1329,10 +1681,9 @@ VARIABLE APPEND-P   // string-append: where the next text ends
     2DUP HASH >R  0 SWAP MAKE-STRING3 MAKE-SYMBOL  R> SWAP
     OVER BUCKET @ CONS  DUP CAR -ROT SWAP BUCKET ! ;
 : P-NUMBER->STRING ( args -- s )   // (number->string n [radix])
-    DUP ARG1 NUM UNTAG SWAP CDR DUP PAIR? IF CAR NUM UNTAG ELSE DROP
-    10 THEN  DUP 2 37 WITHIN 0= IF S" bad radix" ERROR THEN
-    BASE @ >R BASE !  DUP ABS 0 <# #S ROT SIGN #>  R> BASE !
-    MAKE-STRING ;
+    DUP CAR NUMX SWAP CDR DUP PAIR? IF CAR NUM UNTAG ELSE DROP 10 THEN
+    DUP 2 37 WITHIN 0= IF S" bad radix" ERROR THEN
+    NUM>TEXT MAKE-STRING ;
 ' P-SUBSTRING 3 3 DEFPRIM substring
 ' P-SUBSTRING 1 3 DEFPRIM string-copy
 ' P-STRING-APPEND 0 -1 DEFPRIM string-append
@@ -1360,6 +1711,173 @@ number->string  (number->string n [radix]): radix 2 .. 36, 10 without
 display write newline  (display x) (write x) as the REPL shows them;
          (newline) a CR. They give no value: the REPL shows nothing
          more, and starts its next line itself (?CR)
+@block title="Numbers: primitives" type=part
+: P-INTEGER? ( args -- x )  CAR DUP NUM? 0= IF DROP #F EXIT THEN
+    DUP FLO? IF FLO> DROP DUP 0< IF FSPLIT NIP 0= ELSE 2DROP TRUE THEN
+    ELSE DROP TRUE THEN TRUTH ;
+: P-EXACT? ( args -- x )  CAR NUMX FLO? 0= TRUTH ;
+: P-INEXACT? ( args -- x )  CAR NUMX FLO? TRUTH ;
+: P-EXACT ( args -- x )  DUP P-INTEGER? #F = IF
+        CAR NUMX S" no exact value (round it)" ERROR-WITH THEN
+    CAR DUP FLO? IF FLO>INT THEN ;
+: P-INEXACT ( args -- x )  CAR NUMX DUP FLO? 0= IF >F FLO THEN ;
+// rounding: ( u r s -- u' ) u the whole part, r * 2^-32 the rest
+: R-TRUNC  2DROP ;
+: R-FLOOR  SWAP 0<> AND IF 1+ THEN ;
+: R-CEIL   0= SWAP 0<> AND IF 1+ THEN ;
+: R-NEAR   DROP DUP $80000000 = IF DROP DUP 1 AND   // half: to even
+    ELSE $80000000 U> 1 AND THEN + ;
+: ROUNDED ( args xt -- x )
+    >R CAR NUMX DUP FLO? 0= IF R> DROP EXIT THEN  FLO>
+    OVER 0< 0= IF R> DROP FLO EXIT THEN
+    >R FSPLIT  R> R> OVER >R EXECUTE  0 0 R> NORM FLO ;
+: P-FLOOR ( args -- x )  ['] R-FLOOR ROUNDED ;
+: P-CEILING ( args -- x )  ['] R-CEIL ROUNDED ;
+: P-TRUNCATE ( args -- x )  ['] R-TRUNC ROUNDED ;
+: P-ROUND ( args -- x )  ['] R-NEAR ROUNDED ;
+: P-/ ( args -- x )   // (/ x): 1 / x
+    DUP CDR PAIR? IF DUP CAR SWAP CDR ELSE 4 SWAP THEN
+    ['] N/ NFOLD ;
+
+: ISQRT ( ud -- u )   // the root of 64 bits
+    0 $80000000 BEGIN  2DUP OR DUP UM*                ( ud r b t t )
+        5 PICK 5 PICK 2SWAP DU< 0= IF TUCK OR SWAP THEN
+    1 RSHIFT DUP 0= UNTIL DROP NIP NIP ;
+: F-SQRT ( f -- f )
+    IF S" no real square root" ERROR THEN  OVER 0= IF 0 EXIT THEN
+    DUP 1 AND IF 31 - SWAP DUP 31 LSHIFT SWAP 1 RSHIFT
+    ELSE 32 - SWAP 0 SWAP THEN  ISQRT SWAP 2/ 0 ;
+: NISQRT ( x -- r )   // the root of an integer above 0, rounded down
+    >L  4 L@ BITS# 1+ 2/ NSHL >L                          // L: r x
+    BEGIN L2@ L@ NQUO L@ N+ 8 NQUO  DUP L@ NCMP 0< WHILE L1! REPEAT
+    DROP L> LDROP ;
+: P-SQRT ( args -- x )   // an integer when there is an exact one
+    CAR NUMX DUP FLO? 0= IF DUP ORD 0> IF
+        DUP >L NISQRT >L  L@ DUP N* L2@ NCMP 0= IF L> LDROP EXIT
+        THEN LDROP L> ELSE DUP 0= IF EXIT THEN THEN THEN
+    >F F-SQRT FLO ;
+' P-INTEGER? 1 1 DEFPRIM integer?   ' P-EXACT? 1 1 DEFPRIM exact?
+' P-INEXACT? 1 1 DEFPRIM inexact?   ' P-EXACT 1 1 DEFPRIM exact
+' P-EXACT 1 1 DEFPRIM inexact->exact
+' P-INEXACT 1 1 DEFPRIM inexact     ' P-SQRT 1 1 DEFPRIM sqrt
+' P-INEXACT 1 1 DEFPRIM exact->inexact
+' P-FLOOR 1 1 DEFPRIM floor         ' P-CEILING 1 1 DEFPRIM ceiling
+' P-TRUNCATE 1 1 DEFPRIM truncate   ' P-ROUND 1 1 DEFPRIM round
+' P-/ 1 -1 DEFPRIM /
+@shadow
+floor ceiling truncate round give a number of the same kind:
+(floor 2.5) is 2.0, (exact (floor 2.5)) 2.
+@block title="Numbers: functions" type=part
+// fixed point: doubles with 60 bits behind the point (-8 .. 8)
+VARIABLE X0  VARIABLE X1  VARIABLE Y0  VARIABLE Y1
+: FX* ( d1 d2 -- d )
+    DUP 3 PICK XOR >R  DABS Y1 ! Y0 !  DABS X1 ! X0 !
+    X1 @ Y1 @ UM*  X1 @ Y0 @ UM* NIP 0 D+  X0 @ Y1 @ UM* NIP 0 D+
+    4 DSHL  R> 0< IF DNEGATE THEN ;
+: FX/N ( d n -- d' )  OVER 0< >R >R DABS
+    0 R@ UM/MOD R> SWAP >R UM/MOD NIP R>  R> IF DNEGATE THEN ;
+: FX>F ( d -- f )  DUP 0< >R DABS -60 R> NORM ;
+: F>FX ( f -- d )   // below 8
+    >R 60 + DUP 0< IF NEGATE DUP 31 > IF 2DROP 0 ELSE RSHIFT THEN 0
+    ELSE DUP 32 < IF 0 SWAP DSHL ELSE 32 - LSHIFT 0 SWAP THEN THEN
+    R> IF DNEGATE THEN ;
+: ONE ( -- d )  0 $10000000 ;
+: 1F ( -- f )  $80000000 -31 0 ;
+: 1/F ( f -- f )  >R >R >R 1F R> R> R> F/ ;
+CREATE PI/2C  $9898CC51 , $442D1846 , $1921FB54 ,  // pi/2 * 2^92
+CREATE LN2C   $BC9E3B3A , $7D1CF79A , $0B17217F ,  // log 2 * 2^92
+: REDUCE ( m e c -- r q )   // x / c: the rest (a double), q's low cell
+    BA !  3 BN !  92 +  DUP 5 RSHIFT                       ( m p i )
+    M-R OVER 2 + DUP AN ! CELLS 0 FILL  CELLS M-R + >R
+    31 AND 1 SWAP LSHIFT UM* R@ CELL+ ! R> !
+    M-R DUP AA ! AN @ M-TRIM AN ! DROP  M-DIV
+    M-S CELL+ @ M-S 8 + @  Q# @ IF M-Q @ ELSE 0 THEN ;
+
+CREATE X2 8 ALLOT   CREATE SUM 8 ALLOT
+: SUM+ ( d -- )  SUM 2@ D+ SUM 2! ;
+: SMALL ( d -- d f )  2DUP DABS 4 0 DU< ;
+: SERIES ( d k -- d' )   // the terms * -x^2 / k (k + 1), added up
+    >R 2DUP SUM 2!  BEGIN  X2 2@ FX* R@ R@ 1+ * FX/N DNEGATE
+        2DUP SUM+  R> 2 + >R SMALL UNTIL 2DROP R> DROP SUM 2@ ;
+: ODDS ( x2 -- d )   // 1 + x2 / 3 + x2^2 / 5 ...
+    X2 2!  ONE 2DUP SUM 2!  3 >R BEGIN  X2 2@ FX* 2DUP R@ FX/N SUM+
+        R> 2 + >R SMALL UNTIL 2DROP R> DROP SUM 2@ ;
+: EXPS ( r -- d )   // 1 + r + r^2 / 2 ...
+    X2 2!  ONE 2DUP SUM 2!  1 >R BEGIN  X2 2@ FX* R@ FX/N 2DUP SUM+
+        R> 1+ >R SMALL UNTIL 2DROP R> DROP SUM 2@ ;
+: TINY? ( m e s n -- m e s f )   // e below n, or 0
+    2 PICK > 3 PICK 0= OR ;
+: F-SIN ( f c -- f )   // c 0: sin, 1: cos
+    >R -48 TINY? IF R> IF 2DROP DROP 1F THEN EXIT THEN
+    R@ IF DROP 0 THEN  R> SWAP >R >R  PI/2C REDUCE R> +    ( r q )
+    -ROT 2DUP 2DUP FX* X2 2!  2 PICK 1 AND IF 2DROP ONE 1 ELSE 2 THEN
+    SERIES  ROT 2 AND IF DNEGATE THEN  FX>F R> XOR ;
+@shadow
+F-SIN    x = q * pi/2 + r: a sine or a cosine of r, with its sign by q.
+         pi/2 has 92 bits here: above some 1e15 the digits get lost
+SMALL    a term of less than 2^-58 ends a series
+@block title="Numbers: functions 2" type=part
+: F-EXP ( f -- f )
+    -65 TINY? IF 2DROP DROP 1F EXIT THEN
+    OVER -21 > IF NIP NIP IF 0 0 0 ELSE TOO-BIG THEN EXIT THEN
+    >R LN2C REDUCE -ROT EXPS FX>F  >R ROT + R>  R> IF 1/F THEN ;
+: N>F ( n -- f )  DUP 0< >R ABS 0 0 R> NORM ;
+: Z2 ( f -- d )  F>FX 2DUP FX* ;
+CREATE FT 12 ALLOT
+: FT! ( f -- )  FT 8 + !  FT 4 + !  FT ! ;
+: FT@ ( -- f )  FT @  FT 4 + @  FT 8 + @ ;
+: F-LOG ( f -- f )   // x = 2^k * y, y 0.7 .. 1.4: k log 2 + log y
+    2 PICK 0= OR IF S" no real logarithm" ERROR THEN
+    31 + SWAP  DUP $B504F333 U> IF SWAP 1+ SWAP 28 ELSE 29 THEN
+    0 SWAP DSHL ROT >R                               ( y  R: k )
+    2DUP ONE D+ 2>R  ONE D- FX>F  2R> FX>F F/ FT!    // (y-1)/(y+1)
+    FT@ Z2 ODDS FX>F FT@ F*  SWAP 1+ SWAP
+    R> N>F $B17217F8 -32 0 F* F+ ;
+: SQRT3 ( -- f )  $DDB3D743 -31 0 ;
+: PI/2F ( -- f )  $C90FDAA2 -31 0 ;
+: ATAN01 ( f -- f )   // of 0 .. 1; from tan(pi/12) on pi/6 less
+    FT!  FT@ F>FX $A7B35585 $04498517 DU< 0= DUP >R IF
+        FT@ SQRT3 F* 1F F-  FT@ SQRT3 F+  F/ FT! THEN
+    FT@ Z2 DNEGATE ODDS FX>F FT@ F*
+    R> IF $860A91C1 -32 0 F+ THEN ;
+: F-ATAN2 ( y x -- f )
+    F!  S1 @ S2 @ 2>R  0 S1 ! 0 S2 !
+    F-MAG 0> DUP >R IF M1 M2 XCHG E1 E2 XCHG THEN
+    M2 @ 0= IF R> 2R> 2DROP DROP 0 0 0 EXIT THEN
+    M1 @ E1 @ 0 M2 @ E2 @ 0 F/ ATAN01
+    R> IF 0= PI/2F F+ THEN
+    2R> SWAP >R IF 0= $C90FDAA2 -30 0 F+ THEN  R> XOR ;
+: P-EXP ( args -- x )  CAR >F F-EXP FLO ;
+: P-LOG ( args -- x )   // (log x [base])
+    DUP CAR >F F-LOG  3 PICK CDR DUP PAIR? IF
+        CAR >F F-LOG F/ ELSE DROP THEN  FLO NIP ;
+: P-SIN ( args -- x )  CAR >F 0 F-SIN FLO ;
+: P-COS ( args -- x )  CAR >F 1 F-SIN FLO ;
+: P-TAN ( args -- x )  CAR >F FT!  FT@ 0 F-SIN FT@ 1 F-SIN F/ FLO ;
+: P-ATAN ( args -- x )   // (atan y [x])
+    DUP CAR >F  3ROLL CDR DUP PAIR? IF CAR >F ELSE DROP 1F THEN
+    F-ATAN2 FLO ;
+: ROOT1- ( x -- f )   // the root of 1 - x^2
+    DUP >R >F 1F F+  R> 1F 3ROLL >F F- F* F-SQRT ;
+: P-ASIN ( args -- x )  CAR DUP >R >F R> ROOT1- F-ATAN2 FLO ;
+: P-ACOS ( args -- x )  CAR DUP >R ROOT1- R> >F F-ATAN2 FLO ;
+: P-EXPT ( args -- x )
+    DUP CDR CAR NUMX FLO? IF  DUP CAR >F 2 PICK 0= IF
+            FLO NIP EXIT THEN
+        F-LOG  3ROLL CDR CAR >F F* F-EXP FLO EXIT THEN
+    DUP CAR NUMX SWAP CDR CAR NUM UNTAG
+    DUP 0< IF NEGATE NEXPT 4 SWAP N/ ELSE NEXPT THEN ;
+' P-EXP 1 1 DEFPRIM exp    ' P-LOG 1 2 DEFPRIM log
+' P-SIN 1 1 DEFPRIM sin    ' P-COS 1 1 DEFPRIM cos
+' P-TAN 1 1 DEFPRIM tan    ' P-ATAN 1 2 DEFPRIM atan
+' P-ASIN 1 1 DEFPRIM asin  ' P-ACOS 1 1 DEFPRIM acos
+' P-EXPT 2 2 DEFPRIM expt
+@shadow
+F-LOG    z = (y - 1) / (y + 1): log y = 2 z (1 + z^2/3 + z^4/5 ...)
+F-ATAN2  the angle of the point (x, y): the smaller by the larger one is
+         0 .. 1 (ATAN01), then the octant
+P-EXPT   an integer exponent: by squaring, exact for integers; a decimal
+         one: exp (e log b)
 @block title="Scheme: load" type=part
 // (load u): Scheme text from source block u (format 1, Scheme) and
 // the blocks it CHAINs to; the input before it is kept (CTX)
@@ -1390,12 +1908,14 @@ $770018 CONSTANT G-COL   // the cursor's column (memory.md: COL)
     DUP @ LLEN !  DUP 4 + @ LPOS !  DUP 8 + @ 'LREFILL !
     DUP 12 + @ SRC-BLK !  16 + @ SRC-LINE !  FALSE EOF? !
     0 CAP ! ;
-VARIABLE 'TOP   // EVAL-TOP (block 5112)
-VARIABLE 'LOADER   // LOADER (block 5138)
+VARIABLE 'TOP   // EVAL-TOP (block 5132)
+VARIABLE 'LOADER   // LOADER (block 5158)
 : LOAD-LOOP ( -- )   // each datum evaluated, to the end
     BEGIN SKIP PEEKC 0< 0= WHILE READ 'TOP @ EXECUTE DROP REPEAT ;
 ' LOAD-LOOP 'LOADER !
-: .WHERE ( -- )  BASE @ DECIMAL  ?CR ." in block " SRC-BLK @ .
+: .WHERE ( -- )  ?CR
+    SRC-BLK @ 0= IF ." at the end of the text" CR EXIT THEN
+    BASE @ DECIMAL  ." in block " SRC-BLK @ .
     ." line " SRC-LINE @ 1- . CR  BASE ! ;
 : SCM-BLOCKS ( u -- )   // Scheme text from block u on
     DUP SCHEME-BLOCK DROP  SAVE-SRC
@@ -1467,7 +1987,7 @@ P-LOAD   (load u): SCM-BLOCKS; P-DEFINED? (defined? 'x): x has a
     BEGIN L@ PAIR? WHILE
         L@ CAR CAR DUP S-ELSE @ =
         SWAP BEGIN DUP PAIR? WHILE       ( f ds )
-            DUP CAR UNALIAS L2@ = IF 2DROP TRUE NIL ELSE CDR THEN
+            DUP CAR UNALIAS L2@ EQV IF 2DROP TRUE NIL ELSE CDR THEN
         REPEAT DROP
         IF L> CAR CDR LDROP TAIL-SEQ FALSE EXIT THEN  L@ CDR L1!
     REPEAT LDROP LDROP UNSPEC TRUE ;
@@ -1483,7 +2003,7 @@ P-LOAD   (load u): SCM-BLOCKS; P-DEFINED? (defined? 'x): x has a
 @shadow
 More special forms, each as in block 5018: EVAL's x and env on the Lisp
 stack; TRUE and a value, or FALSE: go on with the x and env set here.
-Here, not there: they use LIST-REVERSE (block 5032). do: block 5044.
+Here, not there: they use LIST-REVERSE (block 5046). do: block 5064.
 
 ITEMS    ( specs xt -- list ) xt ( spec -- x ) of each spec, in order:
          NAME-OF the v of (v e), INIT-OF (block 5018) the e
@@ -1663,7 +2183,7 @@ VARIABLE SEED   CYCLES 1 OR SEED !
 ' P-DATE 0 0 DEFPRIM date    ' BUTTON? 1 HW? button?
 ' RND 1 HW@ random    ' SEED! 1 HW! random-seed!
 @shadow
-The hardware's primitives go on (HW! HW? HW@: block 5046).
+The hardware's primitives go on (HW! HW? HW@: block 5066).
 sprite-hits  (sprite-hits): COLLISIONS as a list of two, the sprites
          that touched a sprite, and those that touched the background,
          since it was last asked: ((0 3) (5)). MASK>LIST ( u -- list )
@@ -1748,7 +2268,7 @@ read-line  a line typed (255 characters at most), with echo, a string
 read       a datum typed, over more lines if it needs them; the rest of
          its last line is dropped. The reader's input until now (the
          typed line, or a load's block) is kept in CTX (SAVE-SRC, block
-         5040), so a program in blocks can read, too
+         5060), so a program in blocks can read, too
 
 KEYED    KEY wakes one waiting task only: the others wait in GET
 ACCEPT and KEY PAUSE: no Lisp value waits on the FORTH stack then.
@@ -1764,6 +2284,8 @@ OPERATOR 76 - CONSTANT DP       // OPERATOR's H: the dictionary's end
     FBUF FBUF# @ + SWAP  2DUP 2>R MOVE  2R> DUP FBUF# +! ;
 : >ARG ( x -- n | a n )
     DUP FIXNUM? IF UNTAG EXIT THEN
+    DUP BIGNUM? IF INT DUP LEN@ 8 = IF  DUP U32 SWAP PAYLOAD @
+        IF NEGATE THEN EXIT THEN THEN      // a cell: -2^32 .. 2^32
     DUP STRING? IF FBUF+ EXIT THEN
     DUP CHAR? IF CHAR> EXIT THEN
     DUP #T = IF DROP TRUE EXIT THEN
@@ -1775,26 +2297,26 @@ OPERATOR 76 - CONSTANT DP       // OPERATOR's H: the dictionary's end
     DUP SYMBOL? IF SYM-NAME THEN CHECK-STR
     DUP STR (FIND) 0= IF 2DROP S" not a FORTH word" ERROR-WITH THEN
     DROP NIP ;
-: >FIX ( n -- x )  DUP TAG DUP UNTAG ROT <> IF OVERFLOW THEN ;
 : P-FORTH ( args -- v )
     0 FBUF# !  DUP CAR >WORD >R CDR  DEPTH 1- >R  ( list  R: xt d )
     >ARGS  R> R> SWAP >R  D-IN HERE >R EXECUTE
     R> HERE <> IF D-OUT THEN  DEPTH R> -      ( results k )
     DUP 0< IF S" forth: the word took too many" ERROR THEN
     DUP 0= IF DROP UNSPEC EXIT THEN
-    DUP 1 = IF DROP >FIX EXIT THEN
-    NIL SWAP 0 DO SWAP >FIX SWAP CONS LOOP ;
+    DUP 1 = IF DROP S>INT EXIT THEN
+    NIL >L 0 DO S>INT L> CONS >L LOOP L> ;
 ' P-FORTH 1 -1 DEFPRIM forth
 @shadow
 (forth name x ...)  the FORTH word name (a string or a symbol, in any
          case, found in the search order: FORTH and COMPUTER) runs with
          the x on the FORTH stack, the first deepest: a fixnum as a
-         number, a character as its code, #t #f as -1 0, a string as a n
+         number, an integer of 32 bits, too, a character as its code,
+         #t #f as -1 0, a string as a n
          (a copy in FBUF, there until the next forth).
          Its value: none for no result, a number for one, a list for
          more, the deepest (the first in the stack comment) first; a
-         flag is -1 or 0, both true in Scheme. "integer overflow" when a
-         result needs more than 30 bits
+         flag is -1 or 0, both true in Scheme. A cell that is no
+         fixnum becomes a large integer (S>INT)
    (forth "G-RECT" 10 20 30 40 5)      (forth 'time@)  -> (sec min hour)
    (forth "EVALUATE" ": SQ DUP * ;")   (forth "SQ" 7)  -> 49
 
@@ -1806,7 +2328,7 @@ D-IN D-OUT  a task has no dictionary of its own (its H is 0): before
          a word that compiles it takes OPERATOR's, and gives it back
 FBUF+    ( str -- a n ) the string behind the others in FBUF: in the
          heap a GC (in a PAUSE) would move it
->ARG >ARGS  one x, all of them; >WORD the xt; >FIX a fixnum, checked
+>ARG >ARGS  one x, all of them; >WORD the xt
 P-FORTH  the depth before the arguments is kept: what is above it after
          the word are its results. A CONS's operands are the only Lisp
          values on the FORTH stack; the results under them are numbers
@@ -1840,7 +2362,7 @@ P-FORTH  the depth before the arguments is kept: what is above it after
 : THROUGH? ( n -- f )   // not for guard: Ctrl-C, call/cc's jump
     DUP -28 = SWAP K-THROW = OR ;
 LVAR V-RAISE   // the primitive raise (SCHEME-INIT)
-: GCATCH ( xt -- v 0 | n )   // CATCH; no handler inside (block 5056)
+: GCATCH ( xt -- v 0 | n )   // CATCH; no handler inside (block 5076)
     HND @ >R  0 HND !  CATCH  R> HND ! ;
 : GUARD-BODY ( -- v )  L2@ NEW-ENV  L@ CDR CDR  SWAP EVAL-SEQ ;
 : F-GUARD ( -- v t | f )   // (guard (e clause ..) body ..)
@@ -1879,7 +2401,7 @@ F-GUARD  (guard (e clause ...) body ...): the body (GUARD-BODY: in a
          a cond's (F-COND: => and else too), the tail in EVAL's loop,
          with (else (raise 'err)) behind them: no clause, raised again.
          V-RAISE is the primitive itself, whatever raise is defined as
-GUARDS   (block 5040) how many guards run: a load inside one does not
+GUARDS   (block 5060) how many guards run: a load inside one does not
          say where the error was
 P-WIND   (dynamic-wind before thunk after): after runs when thunk ends,
          and when an error ends it (which is then raised again)
@@ -2001,7 +2523,7 @@ error-object? error-object-message error-object-irritants  the message
 NEXT-ARGS ( ls -- ls' args -1 | 0 ) of a list of lists: the list of
          their cars (an argument list) and of their cdrs; 0 when one of
          them is at its end. So map and for-each end with the shortest
-P-MAP P-FOR-EACH  (map f l ...): one list by MAP1, EACH1 (block 5032)
+P-MAP P-FOR-EACH  (map f l ...): one list by MAP1, EACH1 (block 5046)
 P-APPLY  (apply f a ... l): the a in front of the list l
 FOLDL    ( args f -- v ) (p init l), acc on the Lisp stack: with f true
          (p x acc), else (p acc x)
@@ -2038,11 +2560,11 @@ block.
 : OPTN ( rest d -- rest' n )   // an argument that may be missing
     OVER PAIR? IF DROP DUP CDR SWAP CAR NUM UNTAG THEN ;
 : P-IOTA ( args -- l )   // (iota n [start [step]])
-    DUP CDR SWAP CAR NUM UNTAG SWAP  0 OPTN SWAP 1 OPTN NIP  NIL
-    BEGIN 3 PICK 0> WHILE                        ( n start step l )
-        3 PICK 1- 2 PICK * 3 PICK + >FIX SWAP CONS
-        >R ROT 1- -ROT R>
-    REPEAT NIP NIP NIP ;
+    DUP CAR NUM UNTAG >R  CDR DUP PAIR? 0= IF DROP 0 NIL CONS THEN
+    DUP CAR NUMX >L  CDR DUP PAIR? IF CAR NUMX ELSE DROP 4 THEN >L
+    NIL >L  R> BEGIN DUP 0> WHILE 1-                // L: l step start
+        DUP TAG L2@ N* L3@ N+ L@ CONS L1! REPEAT DROP
+    L> LDROP LDROP ;
 : P-MAKE-LIST ( args -- l )   // (make-list n [x])
     DUP CAR NUM UNTAG SWAP CDR DUP PAIR? IF CAR ELSE DROP 0 THEN >L
     NIL BEGIN OVER 0> WHILE L@ SWAP CONS SWAP 1- SWAP REPEAT
@@ -2069,7 +2591,7 @@ list-copy last make-list list-set!  (make-list n [x]), x 0 without it;
 iota     (iota n [start [step]]): n numbers from start (0) by step (1)
 OPTN     ( rest d -- rest' n ) the next argument as a number, or d
 
-The table has the primitives of block 5058, too.
+The table has the primitives of block 5078, too.
 @block title="Scheme: library, sort, vectors" type=part
 : MERGE ( a b p -- list )   // two sorted lists
     >L >L >L NIL >L                       // L: acc a b p
@@ -2263,38 +2785,19 @@ Texts in the heap are read here only where nothing allocates.
 ' SKIP# 'SKIP# !
 
 // numbers in another base
-: DIGIT-OF ( c -- d )   // 99: not a digit
-    LOWER DUP [CHAR] 0 [CHAR] 9 1+ WITHIN IF [CHAR] 0 - EXIT THEN
-    DUP [CHAR] a [CHAR] z 1+ WITHIN IF 87 - ELSE DROP 99 THEN ;
-: UBASED ( a n base -- u -1 | 0 )
-    OVER 0= IF 2DROP DROP FALSE EXIT THEN
-    0 2SWAP OVER + SWAP ?DO                      ( base u )
-        I C@ DIGIT-OF DUP 3 PICK U< 0= IF
-            2DROP DROP FALSE UNLOOP EXIT THEN    ( base u d )
-        OVER $20000000 4 PICK / U> IF TOO-BIG THEN
-        SWAP 2 PICK * +  DUP $20000000 U> IF TOO-BIG THEN
-    LOOP NIP TRUE ;
-: BASED ( a n base -- x -1 | 0 )   // with a sign
-    >R  DUP 0= IF 2DROP R> DROP FALSE EXIT THEN
-    OVER C@ [CHAR] - = DUP >R  2 PICK C@ [CHAR] + = OR
-    IF 1 /STRING THEN  R> R> SWAP >R UBASED
-    0= IF R> DROP FALSE EXIT THEN
-    R> IF NEGATE ELSE DUP $20000000 = IF TOO-BIG THEN THEN TAG TRUE ;
 : BASE-OF ( c -- base | 0 )
     DUP [CHAR] x = IF DROP 16 EXIT THEN
     DUP [CHAR] b = IF DROP 2 EXIT THEN
     DUP [CHAR] o = IF DROP 8 EXIT THEN  [CHAR] d = 10 AND ;
 : #TOKEN ( a n -- x )   // what follows the #
     DUP 0= IF 2DROP 0 0 0 ELSE OVER C@ BASE-OF >R 1 /STRING R> THEN
-    DUP IF BASED IF EXIT THEN ELSE DROP 2DROP THEN
+    DUP IF >NUMBER? IF EXIT THEN ELSE DROP 2DROP THEN
     S" bad # syntax" ERROR ;
 ' #TOKEN '#TOKEN !
 @shadow
 SKIP#    ( -- f ) at a #: a comment #| ... |# (over lines, they nest)
          or #; and the datum after it are left out, FALSE; else TRUE:
          SKIP ends there. SKIP calls it through 'SKIP# (block 5010)
-BASED    ( a n base -- x -1 | 0 ) a fixnum in base 2 .. 36, with a sign;
-         too big (beyond 2^29): an error
 #TOKEN   ( a n -- x ) #xFF #b101 #o17 #d10, through '#TOKEN (block 5012)
 @block title="Scheme: character names" type=part
 : #CHAR ( a n -- c )   // the other names, and xHH
@@ -2304,14 +2807,14 @@ BASED    ( a n base -- x -1 | 0 ) a fixnum in base 2 .. 36, with a sign;
     2DUP S" backspace" S= IF 2DROP 8 EXIT THEN
     2DUP S" alarm" S= IF 2DROP 7 EXIT THEN
     2DUP S" null" S= IF 2DROP 0 EXIT THEN
-    OVER C@ [CHAR] x = IF 1 /STRING 16 UBASED IF
-        DUP 256 U< IF EXIT THEN THEN THEN
+    OVER C@ [CHAR] x = IF 1 /STRING 16 >NUMBER? IF
+        DUP 1024 U< IF UNTAG EXIT THEN THEN THEN
     S" unknown character name" ERROR ;
 ' #CHAR '#CHAR !
 : P-STRING->NUMBER ( args -- x )   // (string->number s [radix])
     DUP CDR 10 OPTN NIP  DUP 2 37 WITHIN 0= IF
         S" bad radix" ERROR THEN
-    SWAP CAR CHECK-STR STR ROT BASED 0= IF #F THEN ;
+    SWAP CAR CHECK-STR STR ROT >NUMBER? 0= IF #F THEN ;
 ' P-STRING->NUMBER 1 2 DEFPRIM string->number
 @shadow
 #CHAR    ( a n -- c ) #\return #\escape #\delete #\backspace #\alarm
@@ -2608,12 +3111,10 @@ CODE TAILN ( n d -- v )   // L: d cells, f a1 .. an: over the d cells
     LSP LSP R1 ADD3,  ' CALLN GOTO,
 END-CODE
 : PAIR-ERR ( x -- )  CHECK-PAIR DROP ;
-: NUM2-ERR ( a b -- )  NUM DROP NUM DROP ;
-: ADD-ERR ( a b -- )  NUM2-ERR OVERFLOW ;
-CODE ADD-FIX ( c -- )   // r13 = b, c = a + b
-    DUP, T R13 SUBR,  DUP, T R13 MOVR,  ' ADD-ERR GOTO, END-CODE
-CODE SUB-FIX ( c -- )   // c = a - b
-    DUP, T R13 ADDR,  DUP, T R13 MOVR,  ' ADD-ERR GOTO, END-CODE
+CODE ADD-FIX ( c -- v )   // r13 = b, c = a + b
+    T R13 SUBR,  DUP, T R13 MOVR,  ' N+ GOTO, END-CODE
+CODE SUB-FIX ( c -- v )   // c = a - b
+    T R13 ADDR,  DUP, T R13 MOVR,  ' N- GOTO, END-CODE
 CODE @SYM ( a -- v )   // the global value of the symbol in the cell a
     T T LDR,  T T 6 LDR3,  END-INLINE
 : VEC-ERR ( v i -- )
@@ -2639,11 +3140,11 @@ CALLN    ( n -- v ) calls what is under the n arguments: compiled code
 TAILN    ( n d -- v ) a tail call: the procedure and the arguments are
          moved over the caller's d cells first, so a loop of tail calls
          needs no stack
-PAIR-ERR NUM2-ERR ADD-ERR VEC-ERR  the slow way out of the checks, they
+PAIR-ERR VEC-ERR  the slow way out of the checks, they
          throw the interpreter's own errors. ADD-FIX SUB-FIX work the
          first operand out again: TADD / TSUB have written the result
          (r13 keeps the second one)
-@SYM     ( a -- v ) a: a cell of the constants (block 5086)
+@SYM     ( a -- v ) a: a cell of the constants (block 5106)
 VSLOT    ( v i -- a ) i is a fixnum, 4 times the index: the offset in
          bytes; compared without a sign with the vector's length
 @block title="Compiler: code words" type=part
@@ -2657,9 +3158,10 @@ ALSO ASSEMBLER
     >R POSTPONE ;  R> INLINE ;
 : ,CAR ( -- )  3 1 TTAG, NE IF, ['] PAIR-ERR CALL, THEN, CAR, ;
 : ,CDR ( -- )  3 1 TTAG, NE IF, ['] PAIR-ERR CALL, THEN, CDR, ;
-: ,CK1 ( -- )  3 0 TTAG, NE IF, ['] NUM CALL, THEN, ;
+: ,CK1 ( -- )  3 0 TTAG, NE IF, ['] ORD CALL, THEN, ;
+: ,PAR ( -- )  3 0 TTAG, NE IF, ['] PARITY CALL, THEN, ;
 : ,CK2 ( -- )  R0 S T OR3,  R1 3 MOVI2,  R0 R1 AND2,
-    NE IF, ['] NUM2-ERR CALL, THEN, ;
+    NE IF, ['] CMP2 CALL, THEN, ;
 : ,ADD ( -- )  R13 T MOVR,  TADD, VS IF, ['] ADD-FIX CALL, THEN, ;
 : ,SUB ( -- )  R13 T MOVR,  TSUB, VS IF, ['] SUB-FIX CALL, THEN, ;
 PREVIOUS
@@ -2721,12 +3223,6 @@ L-WORD   ( kind k -- xt ) a nameless inlined word: DUP LDR3 T, LSP, 4k /
 : G-CHECK ( sym -- v )  NIL VAR-VALUE ;
 : G-SET ( v sym -- u )  NIL VAR-SET UNSPEC ;
 : G-DEF ( v sym -- sym )  TUCK SYM-VALUE ! ;
-: DIV2 ( a b -- a b )  2DUP NUM2-ERR
-    DUP 0= IF S" division by zero" ERROR THEN  UNTAG SWAP UNTAG SWAP ;
-: S-QUOT ( a b -- q )  DIV2 >R S>D R> SM/REM NIP TAG ;
-: S-REM  ( a b -- r )  DIV2 >R S>D R> SM/REM DROP TAG ;
-: S-MOD  ( a b -- r )  DIV2 >R S>D R> FM/MOD DROP TAG ;
-: S-MUL  ( a b -- c )  2DUP NUM2-ERR FIX* ;
 : S-SETA ( p x -- u )  SWAP CHECK-PAIR SET-CAR! UNSPEC ;
 : S-SETD ( p x -- u )  SWAP CHECK-PAIR SET-CDR! UNSPEC ;
 : S-VSET ( v i x -- u )  >R VSLOT R> SWAP ! UNSPEC ;
@@ -2755,7 +3251,7 @@ S-...    the primitives of two or three arguments without a list
 LVAR C-SCOPE  LVAR C-LAM  LVAR C-LOOPS  LVAR C-ALL  LVAR C-DEFS
 LVAR C-SELF
 LVAR S-LET  LVAR S-LET*  LVAR S-DEFINE  LVAR S-LAMBDA  LVAR S-IF
-LVAR S-COND  LVAR S-OR  LVAR S-AND  LVAR V-EQ  LVAR V-CONS
+LVAR S-COND  LVAR S-OR  LVAR S-AND  LVAR V-EQ  LVAR V-EQV  LVAR V-CONS
 LVAR V-APPEND  LVAR V-CAR  LVAR V-CDR  LVAR V-GUARD
 : NODE ( x op -- node )  TAG SWAP CONS ;
 VARIABLE 'AN   : AN ( x -- node )  'AN @ EXECUTE ;
@@ -2803,7 +3299,7 @@ VARIABLE 'AN   : AN ( x -- node )  'AN @ EXECUTE ;
 @shadow
 The compiler works in two steps. The analysis (AN) turns a form into a
 tree of nodes (op . operands) with the variables resolved; the code is
-made from the tree (block 5102 on), when all is known about them.
+made from the tree (block 5122 on), when all is known about them.
 
 C-NO     ( -- ) something the compiler does not know (a local macro, a
          define in an odd place): THROW, and the whole top-level form is
@@ -2910,7 +3406,7 @@ VARIABLE INL-LINK   0 INL-LINK !   // link xt n flags emitter
     DUP 2 > IF OVER ['] P+ = 2 PICK ['] P* = OR IF
         DROP 2 FIND-INL AN-FOLD EXIT THEN THEN
     FIND-INL DUP IF >R L@ CDR AN-LIST R> PRIM-NODE THEN ;
-LVAR V-INL   // ((primitive arguments . macro) ..): block 5140
+LVAR V-INL   // ((primitive arguments . macro) ..): block 5160
 : FIND-RULE ( prim n -- macro | 0 )
     TAG  V-INL @ BEGIN DUP PAIR? WHILE               ( prim n l )
         DUP CAR CAR 3 PICK =  OVER CAR CDR CAR 3 PICK = AND
@@ -2933,13 +3429,13 @@ LVAR S-OP   // the name %op
 @shadow
 AN-LAMBDA  a procedure's record; it goes into C-ALL when it is complete,
          so the inner ones come before the outer ones
-AN-APP   first the rules of block 5144 (FIND-RULE: for this primitive
+AN-APP   first the rules of block 5166 (FIND-RULE: for this primitive
          and so many arguments): the call as a loop
 AN-GOTO  (loop a ...): a jump, when it is in a tail position of the loop
          in the same procedure, with the right number of arguments; else
          the loop becomes a procedure (BAD-LOOP)
 DEFINL   the table of the primitives that get code of their own, for n
-         arguments (block 5104): flags 1 it allocates nothing, 2 it
+         arguments (block 5124): flags 1 it allocates nothing, 2 it
          gives a FORTH flag; the emitter ( args -- ) makes the code
 
 A name whose value is one of these primitives while the call is compiled
@@ -2994,7 +3490,7 @@ code runs.
     REPEAT LDROP L> BODY ;
 @shadow
 Each word ( -- node ) takes the form from L@, as the interpreter's words
-(blocks 5018, 5042) do.
+(blocks 5018, 5062) do.
 
 C-DEFINE a global define; the name of a procedure goes into C-SELF: its
          own calls are not a primitive's of that name, and need no check
@@ -3071,7 +3567,8 @@ C-OR     (or a . rest) needs a's value twice: a let with a variable that
     >L LIST-REVERSE >L NIL >L                       // L: acc ds t
     BEGIN L2@ PAIR? WHILE
         S-QUOTE @ L2@ CAR UNALIAS LIST2  L3@ SWAP LIST2
-        V-EQ @ SWAP CONS  L@ CONS L1!  L2@ CDR L2!
+        L2@ CAR UNALIAS BIGNUM? IF V-EQV ELSE V-EQ THEN @ SWAP CONS
+        L@ CONS L1!  L2@ CDR L2!
     REPEAT  S-OR @ L@ CONS  LDROP LDROP LDROP ;
 : C-CASE ( -- node )
     TMP >L  L2@ CDR CDR LIST-REVERSE >L  NIL >L     // L: acc cls t x
@@ -3113,7 +3610,7 @@ C-GUARD  (let ((t (%guard (lambda () body ...))))
          The body is a procedure, the clauses are not: they are in the
          tail position of the guard, so a loop through them stays a loop
 P-GUARD  ( args -- p ) %guard: calls the procedure under CATCH, as
-         F-GUARD (block 5054) does
+         F-GUARD (block 5074) does
 @block title="Compiler: quasiquote, main" type=part
 : QUOTED ( x -- 'x )  S-QUOTE @ SWAP LIST2 ;
 : CONS-X ( a b -- x )  LIST2 V-CONS @ SWAP CONS ;   // (cons a b)
@@ -3204,7 +3701,8 @@ VARIABLE 'GEN  VARIABLE 'GEN-T
     DUP CAR GEN ,PUSH CDR DUP CAR GEN ,PUSH CDR CAR GEN
     ,POP ,POP POSTPONE SWAP POSTPONE ROT ;
 : SMALL? ( node -- f )
-    DUP CAR 0= IF CDR FIXNUM? ELSE DROP FALSE THEN ;
+    DUP CAR 0= IF CDR DUP FIXNUM? SWAP $80000000 <> AND
+    ELSE DROP FALSE THEN ;
 : GEN-CMP ( args -- )   // two fixnums, checked
     DUP CDR CAR SMALL? IF DUP CAR GEN ,CK1  CDR CAR GEN
     ELSE GEN2 ,CK2 THEN ;
@@ -3232,38 +3730,40 @@ room first, so nothing in this step collects.
 : G-CONS GEN2 POSTPONE CONS ;
 : G-ADD  GEN2 ,ADD ;           : G-SUB  GEN2 ,SUB ;
 : G-NEG  0 POSTPONE LITERAL CAR GEN ,SUB ;
-: G-MUL  GEN2 POSTPONE S-MUL ; : G-QUOT GEN2 POSTPONE S-QUOT ;
-: G-REM  GEN2 POSTPONE S-REM ; : G-MOD  GEN2 POSTPONE S-MOD ;
+: G-MUL  GEN2 POSTPONE N* ; : G-QUOT GEN2 POSTPONE NQUO ;
+: G-REM  GEN2 POSTPONE NREM ; : G-MOD  GEN2 POSTPONE NMOD ;
 : G-SETA GEN2 POSTPONE S-SETA ;  : G-SETD GEN2 POSTPONE S-SETD ;
 : G-VREF GEN2 POSTPONE VSLOT POSTPONE @ ;
 : G-VSET GEN3 POSTPONE S-VSET ;
 : G-LT GEN-CMP POSTPONE < ;    : G-GT GEN-CMP POSTPONE > ;
 : G-LE GEN-CMP POSTPONE <= ;   : G-GE GEN-CMP POSTPONE >= ;
 : G-NE GEN-CMP POSTPONE = ;    : G-EQ GEN2 POSTPONE = ;
+: G-EQV GEN2 POSTPONE EQV ;
 : G-NULL CAR GEN NIL POSTPONE LITERAL POSTPONE = ;
 : G-NOT  CAR GEN #F POSTPONE LITERAL POSTPONE = ;
 : G-PAIR CAR GEN 3 POSTPONE LITERAL POSTPONE AND
     1 POSTPONE LITERAL POSTPONE = ;
-: G-FIX? CAR GEN 3 POSTPONE LITERAL POSTPONE AND POSTPONE 0= ;
+: G-FIX? CAR GEN POSTPONE NUM? ;
 : G-ZERO CAR GEN ,CK1 POSTPONE 0= ;
 : G-POS  CAR GEN ,CK1 0 POSTPONE LITERAL POSTPONE > ;
 : G-MINUS CAR GEN ,CK1 POSTPONE 0< ;
-: G-ODD  CAR GEN ,CK1 4 POSTPONE LITERAL POSTPONE AND POSTPONE 0<> ;
-: G-EVEN CAR GEN ,CK1 4 POSTPONE LITERAL POSTPONE AND POSTPONE 0= ;
+: G-ODD  CAR GEN ,PAR 4 POSTPONE LITERAL POSTPONE AND POSTPONE 0<> ;
+: G-EVEN CAR GEN ,PAR 4 POSTPONE LITERAL POSTPONE AND POSTPONE 0= ;
 : G-CADR  CAR GEN ,CDR ,CAR ;  : G-CDDR CAR GEN ,CDR ,CDR ;
 : G-CAAR  CAR GEN ,CAR ,CAR ;  : G-CDAR CAR GEN ,CAR ,CDR ;
 : G-CADDR CAR GEN ,CDR ,CDR ,CAR ;
 ' P-CAR 1 1 ' G-CAR DEFINL     ' P-CDR 1 1 ' G-CDR DEFINL
-' P-CONS 2 0 ' G-CONS DEFINL   ' P+ 2 1 ' G-ADD DEFINL
-' P- 2 1 ' G-SUB DEFINL        ' P- 1 1 ' G-NEG DEFINL
-' P* 2 1 ' G-MUL DEFINL        ' P-QUOTIENT 2 1 ' G-QUOT DEFINL
-' P-REMAINDER 2 1 ' G-REM DEFINL   ' P-MODULO 2 1 ' G-MOD DEFINL
+' P-CONS 2 0 ' G-CONS DEFINL   ' P+ 2 0 ' G-ADD DEFINL
+' P- 2 0 ' G-SUB DEFINL        ' P- 1 0 ' G-NEG DEFINL
+' P* 2 0 ' G-MUL DEFINL        ' P-QUOTIENT 2 0 ' G-QUOT DEFINL
+' P-REMAINDER 2 0 ' G-REM DEFINL   ' P-MODULO 2 0 ' G-MOD DEFINL
 ' P-SET-CAR! 2 1 ' G-SETA DEFINL   ' P-SET-CDR! 2 1 ' G-SETD DEFINL
 ' P-VECTOR-REF 2 1 ' G-VREF DEFINL
 ' P-VECTOR-SET! 3 1 ' G-VSET DEFINL
 ' P< 2 3 ' G-LT DEFINL  ' P> 2 3 ' G-GT DEFINL  ' P= 2 3 ' G-NE DEFINL
 ' P<= 2 3 ' G-LE DEFINL  ' P>= 2 3 ' G-GE DEFINL
-' P-EQ? 2 3 ' G-EQ DEFINL      ' P-NULL? 1 3 ' G-NULL DEFINL
+' P-EQ? 2 3 ' G-EQ DEFINL  ' P-EQV? 2 3 ' G-EQV DEFINL
+' P-NULL? 1 3 ' G-NULL DEFINL
 ' P-NOT 1 3 ' G-NOT DEFINL     ' P-PAIR? 1 3 ' G-PAIR DEFINL
 ' P-NUMBER? 1 3 ' G-FIX? DEFINL    ' P-ZERO? 1 3 ' G-ZERO DEFINL
 ' P-POSITIVE? 1 3 ' G-POS DEFINL   ' P-NEGATIVE? 1 3 ' G-MINUS DEFINL
@@ -3279,7 +3779,7 @@ word that makes the code.
 
 The tests end with a FORTH comparison: when an if follows, the kernel's
 peephole makes one compare and branch of the two, and no #t or #f is
-made (GEN-TEST, block 5106).
+made (GEN-TEST, block 5126).
 
 A primitive with another number of arguments, and all the others, are
 called as any procedure is (CALLN), with a list of the arguments.
@@ -3437,7 +3937,7 @@ GEN-LAM  the code of one procedure, a nameless FORTH word: the number of
 COMPILE-TOP ( -- xt ) a top-level form becomes a procedure, called
          once. The inner procedures are laid down first, it comes last:
          TOP-HERE TOP-POOL is where it begins, so its room can be given
-         back after it ran (block 5112)
+         back after it ran (block 5132)
 @block title="Compiler: top level" type=part
 : ANY-FORM? ( x -- f )   // worth compiling? it has a special form
     DUP PAIR? 0= IF DROP FALSE EXIT THEN
@@ -3484,6 +3984,7 @@ VARIABLE COMPILE?   TRUE COMPILE? !
     S" if" INTERN S-IF !  S" cond" INTERN S-COND !
     S" or" INTERN S-OR !  S" and" INTERN S-AND !
     S" eq?" INTERN SYM-VALUE @ V-EQ !
+    S" eqv?" INTERN SYM-VALUE @ V-EQV !
     S" cons" INTERN SYM-VALUE @ V-CONS !
     S" append" INTERN SYM-VALUE @ V-APPEND !
     S" car" INTERN SYM-VALUE @ V-CAR !
@@ -3501,7 +4002,7 @@ TRY-COMPILE  what the compiler refused (C-NO), or any error in a macro,
 eval     interprets (a form is mostly evaluated once), but a define
 One task compiles at a time (C-BUSY: a macro's procedure may PAUSE);
 meanwhile the others interpret. All lay code into OPERATOR's dictionary
-(D-IN D-OUT, block 5052).
+(D-IN D-OUT, block 5072).
 (compile-code #f)  no more compiling, (compile-code #t) again;
          (compiled? f) is f compiled code?
 @block title="Scheme: tasks" type=part
@@ -3683,7 +4184,7 @@ VALUES>LIST ( v -- list )  any value: a list of one
 P-CHECKED (%values v n) the values of v as a list, their number checked:
          n of them, or (n < 0) at least -n - 1: the rest is a list
 The forms receive, let-values, let*-values, define-values are macros
-whose procedure is a primitive (block 5120: DEFEXP), so they work in
+whose procedure is a primitive (block 5140: DEFEXP), so they work in
 the interpreter and in the compiler, and their bodies are in a tail
 position:
   (receive (a . r) e body ..)  ->
@@ -3754,10 +4255,10 @@ INIT-PRIMS ( -- ) every primitive bound to its name: (car x) finds it
 // a bucket: a list of the pairs (key . value)
 10 CONSTANT T-HASH
 VARIABLE BY-ADR   // a hash was made of an address: a GC changes it
-: SHASH ( str -- h )  STR 0 -ROT OVER + SWAP ?DO 31 * I C@ + LOOP ;
+: SHASH ( str -- h )  RAW 0 -ROT OVER + SWAP ?DO 31 * I C@ + LOOP ;
 : KHASH ( x n -- h )   // for equal?: of the first n parts at most
     OVER PTR? 0= IF DROP EXIT THEN
-    OVER STRING? IF DROP SHASH EXIT THEN
+    OVER STRING? 2 PICK BIGNUM? OR IF DROP SHASH EXIT THEN
     OVER SYMBOL? IF DROP SYM-NAME SHASH EXIT THEN
     OVER PAIR? IF  0 ROT                                 ( n h x )
         BEGIN DUP PAIR? 3 PICK 0> AND WHILE
@@ -3769,7 +4270,8 @@ VARIABLE BY-ADR   // a hash was made of an address: a GC changes it
     DROP TRUE BY-ADR ! ;
 : SLOT ( key t -- a )   // the cell of the key's bucket
     >R  FALSE BY-ADR !  R@ 2 FLD@
-    IF DUP PTR? BY-ADR ! ELSE 8 KHASH THEN
+    IF DUP BIGNUM? IF 8 KHASH ELSE DUP PTR? BY-ADR ! THEN
+    ELSE 8 KHASH THEN
     BY-ADR @ IF 4 R@ 4 FLD! THEN
     $9E3779B1 * DUP 15 RSHIFT XOR
     R> 0 FLD@ DUP LEN@ 2 RSHIFT 1- ROT AND CELLS + 2 + ;
@@ -3792,7 +4294,7 @@ VARIABLE BY-ADR   // a hash was made of an address: a GC changes it
 : FIND-KEY ( key t -- entry | 0 )   // entry: (key . value)
     SYNC 2DUP SLOT @  SWAP 2 FLD@ >R                     ( key list )
     BEGIN DUP PAIR? WHILE
-        2DUP CAR CAR  R@ IF = ELSE EQUAL? THEN
+        2DUP CAR CAR  R@ IF EQV ELSE EQUAL? THEN
         IF NIP CAR R> DROP EXIT THEN  CDR
     REPEAT 2DROP R> DROP 0 ;
 : NEW-TABLE ( eq? -- t )
@@ -3825,7 +4327,7 @@ SLOT ( key t -- a ) valid until the next GC, as every address
 : KEY-TABLE ( args -- key t )  DUP ARG2 SWAP CAR CHECK-HT ;
 : KIND ( proc -- 0 | 4 )   // the equivalence
     DUP PRIM? IF DUP PAYLOAD @
-        DUP ['] P-EQ? = IF 2DROP 4 EXIT THEN
+        DUP ['] P-EQ? = OVER ['] P-EQV? = OR IF 2DROP 4 EXIT THEN
         DUP ['] P-EQUAL? =  OVER ['] P-S= = OR  OVER ['] P= = OR
         SWAP ['] P-C= = OR IF DROP 0 EXIT THEN THEN
     S" not eq? eqv? equal? string=? = char=?" ERROR-WITH ;
@@ -4256,10 +4758,11 @@ VARIABLE S-POS   VARIABLE OLD-NEXT   // in the text; the old chain
     WHILE OVER C@ OVER C!  1+ SWAP 1+ SWAP  1 S-POS +! REPEAT
     2DROP  1 S-POS +! ;
 CREATE S-TITLE 32 ALLOT
+: EDIT-BLK ( -- u )  BLOCKS 64 - -2 AND ;   // edit's text goes there
 : TITLE! ( u -- )   // S-TITLE: the save's there now, else the usual one
-    DUP SAVED? IF BLOCK 4 + S-TITLE 32 MOVE EXIT THEN  DROP
-    S-TITLE 32 0 FILL
-    S" Scheme: saved definitions" S-TITLE SWAP MOVE ;
+    DUP SAVED? IF BLOCK 4 + S-TITLE 32 MOVE EXIT THEN
+    S-TITLE 32 0 FILL  EDIT-BLK = IF S" Scheme: edit"
+    ELSE S" Scheme: saved definitions" THEN S-TITLE SWAP MOVE ;
 : SAVE-BLOCK ( u next type -- )
     2>R  DUP SAVED? IF DUP BLOCK DUP 36 + @ OLD-NEXT !  44 + @
     ELSE 0 OLD-NEXT ! 0 THEN                             ( u version )
@@ -4285,29 +4788,32 @@ SAVE-BLOCK OLD-NEXT: where the block went on before; what a longer old
          save leaves behind is made empty (WRITE-BLOCKS). Ctrl-C waits
          until all is written
 @block title="Scheme: save, inline" type=part
-: SAVE-TEXT ( u -- )   // L: the port
-    0 S-POS !  WLINES @ 55 + 56 /  2DUP CHECK-BLOCKS     ( u n )
-    BREAK-OFF  2DUP ['] WRITE-BLOCKS CATCH  BREAK-ON  THROW
+: WRITE-TEXT ( u -- u n )   // L: the port: its text into n blocks
+    0 S-POS !  WLINES @ 55 + 56 /  2DUP CHECK-BLOCKS
+    BREAK-OFF  2DUP ['] WRITE-BLOCKS CATCH  BREAK-ON  THROW ;
+: SAVE-TEXT ( u -- )  WRITE-TEXT
     ." saved in block " 2* OVER + 2 - SWAP DUP .
     2DUP <> IF ." to " OVER . THEN CR 2DROP ;
 : WRITE-DEF ( entry -- )   // L: the port: the text as lines
     CDR L> SWAP >L >L  0 WN ! 0 WS ! 0 WE ! 0 BP !       // L: port text
     L2@ LEN@ 0 ?DO L2@ PAYLOAD I + C@ WC LOOP
     10 WC 10 WC  L> LDROP >L ;   // and an empty line
+: NAMED ( -- )   // L: port names: the definitions of these names
+    BEGIN L2@ PAIR? WHILE  L2@ CAR THE-DEF WRITE-DEF
+        L2@ CDR L2! REPEAT ;
 : P-SAVE ( args -- u )   // (save u [name ..])
     DUP CDR >L  CAR NUM UNTAG  DUP 1 AND OVER 1 < OR IF
         S" save: not an even block number" NUM-ERR THEN
+    DUP EDIT-BLK 1- > IF S" save: edit's blocks" NUM-ERR THEN
     >R  0 P-OPEN-OUT >L  0 WLINES !               // L: port names
-    L2@ PAIR? IF
-        BEGIN L2@ PAIR? WHILE  L2@ CAR THE-DEF WRITE-DEF
-            L2@ CDR L2! REPEAT
+    L2@ PAIR? IF NAMED
     ELSE V-DEFS @ LIST-REVERSE L2!
         BEGIN L2@ PAIR? WHILE  L2@ CAR WRITE-DEF  L2@ CDR L2! REPEAT
     THEN  WLINES @ 0= IF S" save: nothing is defined" ERROR THEN
     R@ SAVE-TEXT  R> LOADED  LDROP LDROP UNSPEC ;
 ' P-SAVE 1 -1 DEFPRIM save
 
-// the rules for calls that the compiler replaces (block 5144): a list
+// the rules for calls that the compiler replaces (block 5166): a list
 // of (primitive arguments . macro); AN-APP looks them up
 : PRIMS! ( x -- )   // each name of a primitive in it: the primitive
     BEGIN DUP PAIR? WHILE
@@ -4329,6 +4835,33 @@ SAVE-BLOCK OLD-NEXT: where the block went on before; what a longer old
 P-SAVE   with names only those definitions, in the order given
 PRIMS!   so the rules mean the primitives, whatever a program defines
          under the names car, cons ...
+@block title="Scheme: edit" type=part
+// (edit 'name ..): the kept text of the definitions in the block
+// editor; what F2 has written there is evaluated afterwards
+: VERSIONS ( u -- n )   // of the text's blocks: each F2 adds 1
+    0 SWAP BEGIN DUP IF DUP BLOCK SOURCE-BLOCK? ELSE FALSE THEN WHILE
+        BLOCK DUP 44 + @ ROT + SWAP 36 + @ REPEAT DROP ;
+: EDITED ( u -- )   // the editor, then the new text if there is one
+    DUP VERSIONS >R
+    SCREEN GET  DUP ['] EDIT KEYED  SCREEN RELEASE
+    DUP VERSIONS R> = IF DROP ?CR ." not changed" CR ELSE
+        SCM-BLOCKS THEN ;
+: P-EDIT ( args -- u )   // without a name: the last text again
+    >L  0 P-OPEN-OUT >L  EDIT-BLK                 // L: port names
+    DUP SAVED? IF DUP LOADED ELSE L2@ PAIR? 0= IF
+        S" edit: there is no text yet" ERROR THEN THEN
+    L2@ PAIR? IF  0 WLINES !  NAMED  DUP WRITE-TEXT 2DROP THEN
+    LDROP LDROP  EDITED UNSPEC ;
+' P-EDIT 0 -1 DEFPRIM edit
+@shadow
+The text goes into blocks near the card's end (EDIT-BLK), which save
+does not use: written as save does it, with the title "Scheme: edit".
+The editor is FORTH's EDIT: F2 writes the block, F12 leaves. Then the
+blocks are loaded, so each definition in them takes the place of the
+old one, its kept text, too. After an error in the text (edit) opens
+it again; (edit 'name) writes a new one over it.
+VERSIONS the kernel counts how often a block was written (offset 44);
+         not written: nothing is evaluated
 @block title="Scheme: REPL" type=part next=0
 BLK @ 2 + CONSTANT PRELUDE   // the next block is a Scheme block
 VARIABLE CONT?
@@ -4388,7 +4921,7 @@ REPL-ONE ( -- ) reads a datum, EVALs it in the global environment and
          writes its value (nothing for an unspecified one)
 .ERROR   ( n -- ) a Scheme error: "error: " the message (and the value);
          the value stack full / empty (-276, -277), too deep (-5);
-         else the FORTH error's number (ERR-TEXT, block 5054). ERR-A 0:
+         else the FORTH error's number (ERR-TEXT, block 5074). ERR-A 0:
          a value raised (.RAISED)
 REPL     ( -- ) REPL-ONE under CATCH until (exit) sets DONE?: the value
          stack emptied (L-EMPTY) before each datum, the rest of the
@@ -4456,7 +4989,7 @@ SCHEME-INIT ( -- ) OPERATOR's value stack (L-STACK), the heap, the
 Not a FORTH block: SCHEME-INIT reads it (PRELUDE SCM-BLOCKS). The first
 rule is for a (lambda ..) with the right number of plain parameters:
 its body becomes a let in the loop. The second is for the name of a
-primitive (OP-FORM, block 5092), the last for any other procedure: it
+primitive (OP-FORM, block 5112), the last for any other procedure: it
 is called.
 %reverse! turns the new list round in place, %list checks a list.
 A lambda with other parameters is a call that finds its error itself.
@@ -4475,4 +5008,4 @@ A lambda with other parameters is a call that finds its error itself.
   ((_ (%op f) l) (vector-for-each (lambda (x) (f x)) l))
   ((_ f l) (let ((p f)) (vector-for-each (lambda (x) (p x)) l)))))
 @shadow
-As block 5144. A call of map with more lists is the primitive's.
+As block 5166. A call of map with more lists is the primitive's.
