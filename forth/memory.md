@@ -416,7 +416,7 @@ The blitter (`../display/blitter.v`; `BFILL BLIT BLIT-KEY` in COMPUTER) works on
 
 ## The SD card
 
-FORTH's own: raw blocks of 512 bytes, no file system, never in a PC. FORTH's blocks
+FORTH's own: raw blocks of 512 bytes, its own files, never in a PC. FORTH's blocks
 are 4 KB (`BLK_SIZE`): block u is the card's sectors 8u .. 8u + 7 (`BLK_LBA` 0), up to
 the card's capacity (its CSD: `BLOCKS`). FORTH puts everything on the card itself,
 the boot image and the fonts too (over the serial port: `INSTALL`, `RECEIVE`).
@@ -429,8 +429,8 @@ the boot image and the fonts too (over the serial port: `INSTALL`, `RECEIVE`).
 | 256 .. 511 | `FONTS` | the fonts (`RECEIVE`): font n in card sectors 8 * 256 + 4n .. + 3, two to a block |
 | 512 .. 1023 | `SYSTEM` | the system's source blocks: COLD loads the first (512) at every start, when it is a source block (S2 held: not); `source/file.fb`, the vocabulary FILE, is there (`make system`) |
 | 1024 .. 1048575 | `SOURCE` | the user's source blocks: 1047552 blocks, 4 GB (a card below 8 GB: 1024 .. 65535) |
-| 1048576 .. | `DIR` | the directory blocks (FILE: `MKDIR`, ...), 63 entries each: 1/16 (6.25 %) of the rest of the card, in whole 4 MB (1024 blocks); below 8 GB from 65536 |
-| after `DIR` .. | `DATA` | data: the rest of the card; 4 MB = 1024 blocks is the card's erase unit: data rewritten often is best kept in whole 4 MB pieces, 1024-aligned |
+| 1048576 .. | `DIR` | the log of the files and directories (below; FILE, `source/file.fb`), from its second 4 MB on; the first 4 MB: directory blocks of the older kind: 1/16 (6.25 %) of the rest of the card, in whole 4 MB (1024 blocks); below 8 GB from 65536 |
+| after `DIR` .. | `DATA` | the files' bytes: the rest of the card; 4 MB = 1024 blocks is the card's erase unit: a file of 4 MB or more begins at a whole one, smaller ones share one |
 
 The **volume block** (block 0):
 
@@ -439,8 +439,9 @@ The **volume block** (block 0):
 | 0 .. 3 | `VOL_MAGIC` = `$900DCA4D` |
 | 4 .. 7 | the layout's version (2; 1: no `DIR`, no root) |
 | 8 .. 11 | the startup block: `COLD` loads it (0: none; `STARTUP`) |
-| 12 .. 15 | `VOL_ROOT`: the root directory's block (0: none yet; the first directory word makes it in `DIR`) |
+| 12 .. 15 | `VOL_ROOT`: the root directory's block, older kind (0: none): its entries are taken into the log when that is made |
 | 16 .. 47 | the card's name (32 characters) |
+| 48 .. 51 | the log's number (0: no log yet), written when the log's first checkpoint is complete |
 | 64 .. | the ranges, 16 bytes each, up to the first that begins with 0: the name (8 capitals, spaces after), the first block, how many blocks |
 
 `RANGE name` ( -- u n ) gives a range, `SET-RANGE` ( u n "name" -- ) changes one or
@@ -502,7 +503,50 @@ A source block read with a CRC that does not match (version not 0) is **damaged*
 `LIST` and `LOAD` refuse it (`source block damaged (its CRC)`, -261) until it is
 read again (`EMPTY-BUFFERS`).
 
-A **directory block** (the vocabulary FILE, in the range `DIR`) has the same header with the
+**The log** (the vocabulary FILE): `DIR` from its second 4 MB on, N blocks. Block number q
+is at place q mod N; a round later q + N takes its place (the 4 MB ahead are erased
+first). No block says where the log ends: the numbers go up from place 0 to the last one
+written, which is found by halving. A block:
+
+| bytes | what |
+|---|---|
+| 0 .. 3 | `$900D106B` |
+| 4 .. 7 | the log's number, as in block 0: another's blocks do not count |
+| 8 .. 11 | q, its own number |
+| 12 .. 15 | 1 changes, 2 a part of a checkpoint, 3 its last block, 4 `CLEAN` was here |
+| 16 .. 19 | the number of the last complete checkpoint's first block: reading begins there |
+| 20 .. 23 | how many records |
+| 24 .. 27 | when: the seconds since 2020-01-01 |
+| 28 .. 31 | the CRC-32 of the 4,096 bytes with 0 here: a block half written does not count |
+| 32 .. 35 | DATA is given out up to here |
+| 64 .. | up to 31 records of 128 bytes |
+
+A record is a file, a directory or a further piece of a file; it is the same in the
+table in memory (row 0 the root). The last one for a row counts:
+
+| bytes | what |
+|---|---|
+| 0 .. 3 | a serial number, never used again |
+| 4 .. 7 | the row of the directory it is in (a piece: of its file) |
+| 8 .. 11 | the first block |
+| 12 .. 15 | how many blocks, in a row |
+| 16 .. 19 | the length in bytes |
+| 20 .. 23 | when it was written |
+| 24 | the kind: as `SRC_KIND`; 16 text, 17 image, 18 sound, 19 video, 20 font, 21 binary; 255 a piece |
+| 25 | the format within the kind: 0 not known, 1 the flo32's own (PIX, PCM, VID, FNT, IMG), then the PC's (MP3, WAV, PNG, TXT, DOC, ...: `.FORMATS`) |
+| 26 | 0 |
+| 27 | 1 there, 0 deleted (in memory: free), 2 being written (in memory only) |
+| 28 .. 35 | two cells for the kind: an image's width and height, a sound's samples a second and channels (`SET-SIZE`) |
+| 36 .. 39 | a piece: the file's block it begins with |
+| 40 .. 43 | how many further pieces the file has |
+| 44 .. 47 | the row in the table |
+| 64 .. 127 | the name: its length, then up to 63 characters |
+
+A change is one block, so it is there or it is not; a file that takes another's place is
+one block too (the new one and the old one deleted). The files' blocks hold only the
+file's bytes (no header), so they stream straight to the hardware.
+
+A **directory block** of the older kind (only read, once, when the log is made) has a source block's header with the
 magic `DIR_MAGIC` = `$900DF11E`: 4 .. 35 the directory's name (the root: `/`), 36 .. 39
 the directory's next block (more than 63 entries), 40 .. 43 the directory above (0: the
 root), 44 .. 55 version, CRC and time as a source block's (the kernel writes and checks
@@ -520,14 +564,14 @@ entries of 64 bytes (`DIR_ENTRY`), a free one beginning with 0:
 | 49 | the format within the kind: 0 not known, 1 the flo32's own (PIX, PCM, VID, FNT, IMG), then the PC's (MP3, WAV, PNG, TXT, DOC, ...: `.FORMATS`) |
 | 50 | the flags (as `SRC_FLAGS`) |
 | 51 | 0 |
-| 52 .. 59 | two cells for the kind: an image's width and height, a sound's samples a second (`SET-SIZE`) |
-| 60 .. 63 | 0, not defined yet |
+| 52 .. 59 | two cells for the kind |
+| 60 .. 63 | 0 |
 
-A directory's entry (kind 3) has the directory's block as its first block. The files'
-blocks are anywhere on the card, data files only the file's bytes (no header), so they
-stream straight to the hardware.
+A directory's entry (kind 3) has the directory's block as its first block.
 
-`SD-READ` / `SD-WRITE` ( addr lba -- ior ) are the card's blocks themselves; `BLOCK`,
+`SD-READ` / `SD-WRITE` ( addr lba -- ior ) are the card's blocks themselves, `SD-READS` /
+`SD-WRITES` ( addr lba n -- ior ) n of them in one command (CMD18 and CMD12; ACMD23,
+CMD25 and CMD13), `SD-ERASE` ( lba n -- ior ) erases (CMD32, CMD33, CMD38); `BLOCK`,
 `BUFFER`, `UPDATE`, `SAVE-BUFFERS`, `EMPTY-BUFFERS`, `FLUSH`, `LOAD`, `THRU`, `LIST`
 the standard words on FORTH's blocks, with the four buffers (`BUFS`, `BTAB`): a buffer
 that is needed for another block is written back first if it was changed. `LOAD` pins

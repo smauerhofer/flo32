@@ -1,15 +1,15 @@
-file.fb: the vocabulary FILE, the directories. Source blocks for the
+file.fb: the vocabulary FILE, the file system. Source blocks for the
 range SYSTEM: make system PORT=COM4, then 512 RECEIVE on the board. COLD
 loads the first block of SYSTEM at every start (S2 held: not), so the
 words are there after a reset. tools/reference.py reads it for
 reference.md: every word has its "// NAME ( stack ) what" line.
 
-@block title="FILE: directories" type=app
-// FILE: the directories. A directory is a catalogue of block ranges
-// with names; the blocks stay as they are, LOAD and BLOCK take them by
-// number. The words for the user go into FORTH, the helpers into FILE
-// (ALSO FILE finds them). The layout: the shadow block, memory.md.
-[DEFINED] FILE [IF] \\S [THEN]            // loaded already: nothing
+@block title="FILE: the file system" type=app
+// FILE: files and directories, made for an SD card: nothing that is
+// alive is ever written over. The words for the user go into FORTH,
+// the helpers into FILE (ALSO FILE finds them). How it works: the
+// shadow block; README.md, Files; memory.md, the SD card.
+[DEFINED] FILE [IF] \S [THEN]            // loaded already: nothing
 DECIMAL
 // -TRAILING ( a n -- a n' ) the string without the spaces (and
 // control characters) at its end
@@ -17,63 +17,72 @@ DECIMAL
     BEGIN DUP IF 2DUP + 1- C@ BL > 0= ELSE FALSE THEN WHILE
         1-
     REPEAT ;
-// FILE ( -- ) the vocabulary of the directories' helpers
+// FILE ( -- ) the vocabulary of the file system's helpers
 VOCABULARY FILE
 ALSO FILE DEFINITIONS
-// DIR-MAGIC ( -- x ) the first cell of a directory block
-$900DF11E CONSTANT DIR-MAGIC
-// DIR-ENTRIES ( -- n ) the entries of a directory block: 63 of 64
-// bytes, from byte 64
-63 CONSTANT DIR-ENTRIES
-// E-FIRST ( e -- a ) an entry's first block
-: E-FIRST ( e -- a )  32 + ;
-// E-COUNT ( e -- a ) an entry's number of blocks
-: E-COUNT ( e -- a )  36 + ;
-// E-LEN ( e -- a ) an entry's length in bytes
-: E-LEN ( e -- a )  40 + ;
-// E-TIME ( e -- a ) when an entry was added: seconds since 2020-01-01
-: E-TIME ( e -- a )  44 + ;
-// E-KIND ( e -- a ) an entry's kind (a byte)
-: E-KIND ( e -- a )  48 + ;
-// E-FORMAT ( e -- a ) an entry's format (a byte)
-: E-FORMAT ( e -- a )  49 + ;
-// E-W ( e -- a ) an entry's first cell for its kind: a picture's
-// width, a sound's samples a second
-: E-W ( e -- a )  52 + ;
-// E-H ( e -- a ) an entry's second cell for its kind: a picture's
-// height, a sound's channels (2 stereo, else mono)
-: E-H ( e -- a )  56 + ;
-// UPC ( c -- c' ) a small letter a .. z as a capital
-: UPC ( c -- c' )  DUP [CHAR] a [CHAR] z 1+ WITHIN IF 32 - THEN ;
-// NAME= ( a1 n1 a2 n2 -- f ) the two names are the same
-// (case-insensitive)
-: NAME= ( a1 n1 a2 n2 -- f )
-    ROT OVER <> IF DROP 2DROP FALSE EXIT THEN
-    0 ?DO
-        OVER I + C@ UPC  OVER I + C@ UPC  <> IF
-            2DROP FALSE UNLOOP EXIT
-        THEN
-    LOOP 2DROP TRUE ;
-@shadow title="FILE: the layout"
-The first line guards it: when FILE is there already (COLD loaded
-it), a second LOAD does nothing (\\S: no more of the LOAD).
+// /REC ( -- n ) a file's record: 128 bytes, in memory and in the log
+128 CONSTANT /REC
+// E-SER ( e -- a ) a record's serial number: no other file ever has it
+: E-SER ( e -- a )  ;
+// E-UP ( e -- a ) the directory it is in (its row; a piece: its file)
+: E-UP ( e -- a )  4 + ;
+// E-FIRST ( e -- a ) its first block
+: E-FIRST ( e -- a )  8 + ;
+// E-COUNT ( e -- a ) how many blocks in a row
+: E-COUNT ( e -- a )  12 + ;
+// E-LEN ( e -- a ) its length in bytes
+: E-LEN ( e -- a )  16 + ;
+// E-TIME ( e -- a ) when it was written: seconds since 2020-01-01
+: E-TIME ( e -- a )  20 + ;
+// E-KIND ( e -- a ) its kind (a byte; 255: a piece of a file)
+: E-KIND ( e -- a )  24 + ;
+// E-FORMAT ( e -- a ) its format (a byte)
+: E-FORMAT ( e -- a )  25 + ;
+// E-STATE ( e -- a ) a byte: 0 free (in the log: deleted), 1 a file or
+// a directory, 2 being written, not in the log yet
+: E-STATE ( e -- a )  27 + ;
+// E-W ( e -- a ) the first cell for its kind: a picture's width, a
+// sound's samples a second
+: E-W ( e -- a )  28 + ;
+// E-H ( e -- a ) the second one: a picture's height, a sound's
+// channels: 2 stereo, else mono
+: E-H ( e -- a )  32 + ;
+// E-OFF ( e -- a ) a piece: the block of the file it begins with
+: E-OFF ( e -- a )  36 + ;
+// E-MORE ( e -- a ) how many pieces the file has besides the first
+: E-MORE ( e -- a )  40 + ;
+// E-ROW ( e -- a ) in the log: the row it has in memory
+: E-ROW ( e -- a )  44 + ;
+// E-NAME ( e -- a n ) its name, up to 63 characters
+: E-NAME ( e -- a n )  64 + COUNT ;
+@shadow title="FILE: how it works"
+DATA holds the files' bytes, nothing else. A file whose size is known
+when it is made (NEW-FILE, SAVE-FILE, RECEIVE-FILE) gets its blocks in
+one row at once. Files of 4 MB (1024 blocks) or more begin at a whole
+4 MB, smaller ones lie side by side in a 4 MB piece of their own. The
+room is given out upwards, always behind the last file, so the card
+sees long writes in rising order and its old blocks stay (UNDELETE)
+until CLEAN. A file of unknown size (CREATE-FILE) grows by 4 MB at a
+time, in the same row while nothing else comes behind it, and is cut
+to its length when it is closed; only when something was in the way
+does it get another piece (a record of kind 255).
 
-A directory block (the range DIR, at the start of DATA) has the header
-of a source block with the magic $900DF11E: +4 the directory's name (32
-characters), +36 the next block of the same directory (more than 63
-entries), +40 the directory above (0: the root), +44 .. +55 version,
-CRC and time as a source block's, +56 the kind 3. Then 63 entries of 64
-bytes: +0 the name (32 characters, spaces after; first byte 0: free),
-+32 the first block, +36 how many blocks, +40 the length in bytes, +44
-when it was added (seconds since 2020-01-01), +48 the kind, +49 the
-format, +50 the flags, +52 and +56 two cells for the kind (a picture's
-width and height, a sound's samples a second and channels), +60 free.
-The volume block's +12 is the root directory's block (0: none yet; the
-first word that needs it makes it).
+DIR holds a log: blocks of 31 records, one written after the other. A
+change (a file closed, a directory made, a name changed, a file
+deleted) is one more block; power lost in the middle of it leaves the
+state before. The block with number q is at place q modulo the log's
+size, so no block says where the log ends: the numbers do (LOG-HEAD
+finds the last in some 25 reads). From time to time all the records are
+written again (CHECKPOINT); MOUNT reads from the last checkpoint on
+into the table in memory. All searching is done there.
 
-Paths: names with / between them, from the current directory or,
-starting with /, from the root; .. is the directory above. Names are
-case-insensitive, up to 32 characters.
+The log is in DIR from its second 4 MB on. The first 4 MB is left to
+the directory blocks of the older kind: a card that has them and no log
+yet gets their entries (IMPORT), they themselves stay. Block 0 has the
+log's number at +48 (0: no log), written when the first checkpoint is
+complete.
+
+The rows of the table are the files' numbers; row 0 is the root.
 
 @block title="FILE: kinds and formats" type=part
 // .L ( a n w -- ) a string in a field of w characters: cut, or spaces
@@ -118,6 +127,17 @@ CREATE FORMATS
     21 1 FMT, IMG   21 2 FMT, BIN
     255 C,  ALIGN
 @block title="FILE: names" type=part
+// UPC ( c -- c' ) a small letter a .. z as a capital
+: UPC ( c -- c' )  DUP [CHAR] a [CHAR] z 1+ WITHIN IF 32 - THEN ;
+// NAME= ( a1 n1 a2 n2 -- f ) the two names are the same
+// (case-insensitive)
+: NAME= ( a1 n1 a2 n2 -- f )
+    ROT OVER <> IF DROP 2DROP FALSE EXIT THEN
+    0 ?DO
+        OVER I + C@ UPC  OVER I + C@ UPC  <> IF
+            2DROP FALSE UNLOOP EXIT
+        THEN
+    LOOP 2DROP TRUE ;
 // FORMAT-NAME ( kind format -- a n ) the name of a format: - for 0, ?
 // for one that is not in FORMATS
 : FORMAT-NAME ( kind format -- a n )
@@ -157,110 +177,581 @@ CREATE S-NAME  32 ALLOT
     LOOP DROP ;
 // VOL ( -- a ) the volume block, block 0 (not a volume: -262)
 : VOL ( -- a )  0 BLOCK DUP @ $900DCA4D <> IF -262 THROW THEN ;
-// DIR-RANGE ( -- u n ) the range DIR: its first block and how many
-// (-260 without)
-: DIR-RANGE ( -- u n )  S" RANGE DIR" EVALUATE ;
-// ENTRY ( u i -- e ) entry i of directory block u, its address in the
-// block's buffer until the next BLOCK; a damaged block: -261
-: ENTRY ( u i -- e )
-    SWAP BLOCK  DAMAGED? IF -261 THROW THEN  SWAP 64 * 64 + + ;
-// DIR-NEXT ( u -- u' ) the next block of a directory (0: none)
-: DIR-NEXT ( u -- u' )  BLOCK 36 + @ ;
-@block title="FILE: directory blocks" type=part
-// DIR-HINT ( -- a ) FREE-DIR: where to look for a free block first
-VARIABLE DIR-HINT  0 DIR-HINT !
-// (FREE-DIR) ( hi lo -- u | 0 ) the first block of lo .. hi - 1 that
-// is not a directory block (0: none)
-: (FREE-DIR) ( hi lo -- u | 0 )
-    ?DO I BLOCK @ DIR-MAGIC <> IF I UNLOOP EXIT THEN LOOP 0 ;
-// FREE-DIR ( -- u ) a block of the range DIR that is not a directory
-// block: from DIR-HINT on, then from the start (all taken: -267)
-: FREE-DIR ( -- u )
-    DIR-RANGE OVER + SWAP                     ( hi lo )
-    DIR-HINT @ OVER MAX 2 PICK MIN            ( hi lo h )
-    2 PICK OVER (FREE-DIR) ?DUP IF
-        >R 2DROP DROP R> DUP 1+ DIR-HINT ! EXIT
+@block title="FILE: the table" type=part
+// FS-TAB ( -- a ) the table's address (0: not mounted)
+VARIABLE FS-TAB  0 FS-TAB !
+// FS-MAX ( -- a ) how many rows there is room for
+VARIABLE FS-MAX
+// FS-ROWS ( -- a ) the rows in use: 0 .. FS-ROWS - 1 (some are free)
+VARIABLE FS-ROWS
+// FS-FREE ( -- a ) NEW-ROW: no free row before this one
+VARIABLE FS-FREE
+// FS-SER ( -- a ) the highest serial number so far
+VARIABLE FS-SER
+// CWD ( -- a ) the current directory's row
+VARIABLE CWD
+// E ( row -- e ) a row's record; its address until the next NEW-ROW
+: E ( row -- e )  7 LSHIFT FS-TAB @ + ;
+// LIVE? ( row -- f ) a file or a directory, or a piece of a file
+: LIVE? ( row -- f )  E E-STATE C@ 1 = ;
+// ROOM-FOR ( n -- ) the table at least n rows (free ones all 0)
+: ROOM-FOR ( n -- )
+    DUP FS-MAX @ > 0= IF DROP EXIT THEN
+    FS-MAX @ 2* MAX  FS-TAB @ OVER /REC * RESIZE THROW FS-TAB !
+    FS-MAX @ E  OVER FS-MAX @ - /REC * 0 FILL  FS-MAX ! ;
+// NEW-ROW ( -- row ) a free row, all 0; it is in use when its state is
+// not 0
+: NEW-ROW ( -- row )
+    FS-FREE @
+    BEGIN DUP FS-ROWS @ < WHILE DUP E E-STATE C@ WHILE 1+ REPEAT THEN
+    DUP 1+ DUP ROOM-FOR  DUP FS-FREE !  FS-ROWS @ MAX FS-ROWS !
+    DUP E /REC 0 FILL ;
+// FREE-ROW ( row -- ) the row is free
+: FREE-ROW ( row -- )
+    DUP E /REC 0 FILL  FS-FREE @ MIN FS-FREE ! ;
+// NEW-SER ( -- u ) a new serial number
+: NEW-SER ( -- u )  1 FS-SER +!  FS-SER @ ;
+// E-NAME! ( a n e -- ) the name of record e
+: E-NAME! ( a n e -- )
+    64 + SWAP 63 MIN 2DUP SWAP C!  SWAP 1+ SWAP MOVE ;
+// PIECE? ( row file -- f ) the row is a piece of that file
+: PIECE? ( row file -- f )
+    OVER E E-STATE C@ 0= IF 2DROP FALSE EXIT THEN
+    SWAP E DUP E-KIND C@ 255 = 0= IF 2DROP FALSE EXIT THEN
+    2DUP E-UP @ = 0= IF 2DROP FALSE EXIT THEN
+    E-SER @ SWAP E E-SER @ = ;
+// FREE-PIECES ( file -- ) the rows of a file's pieces free
+: FREE-PIECES ( file -- )
+    DUP E E-MORE @ 0= IF DROP EXIT THEN
+    FS-ROWS @ 1 ?DO I OVER PIECE? IF I FREE-ROW THEN LOOP DROP ;
+@block title="FILE: the open files" type=part
+// #H ( -- n ) how many files can be open at once
+8 CONSTANT #H
+// /H ( -- n ) the bytes for each: its address is the fileid
+40 CONSTANT /H
+// H-TAB ( -- a ) the open files
+CREATE H-TAB  #H /H * ALLOT  H-TAB #H /H * 0 FILL
+// H-MODE ( h -- a ) 0 free, 1 read, 2 write, 3 both
+: H-MODE ( h -- a )  ;
+// H-ROW ( h -- a ) its row in the table
+: H-ROW ( h -- a )  4 + ;
+// H-POS ( h -- a ) where the next byte is read or written
+: H-POS ( h -- a )  8 + ;
+// H-BUF ( h -- a ) its buffer of 32 KB (the FORTH heap)
+: H-BUF ( h -- a )  12 + ;
+// H-WIN ( h -- a ) which 32 KB of the file are in it (-1: none)
+: H-WIN ( h -- a )  16 + ;
+// H-DIRTY ( h -- a ) they were changed
+: H-DIRTY ( h -- a )  20 + ;
+// H-LEN ( h -- a ) the file's length now
+: H-LEN ( h -- a )  24 + ;
+// H-OLD ( h -- a ) the row of the file it takes the place of when it
+// is closed (-1: none)
+: H-OLD ( h -- a )  28 + ;
+// H-NEW ( h -- a ) CLOSE-FILE has something to write into the log
+: H-NEW ( h -- a )  32 + ;
+// H-IN ( h -- a ) IN-PLACE: written over where it is
+: H-IN ( h -- a )  36 + ;
+// H-FREE ( h -- ) no longer open, its buffer free
+: H-FREE ( h -- )
+    DUP H-MODE @ IF DUP H-BUF @ FREE DROP THEN  /H 0 FILL ;
+// IN-USE? ( row m -- f ) an open file has it, one whose H-MODE has
+// a bit of m
+: IN-USE? ( row m -- f )
+    SWAP
+    #H 0 DO
+        H-TAB I /H * + DUP H-MODE @ 3 PICK AND IF
+            2DUP H-ROW @ =  2 PICK 2 PICK H-OLD @ = OR
+            IF 2DROP DROP TRUE UNLOOP EXIT THEN
+        THEN DROP
+    LOOP 2DROP FALSE ;
+// ANY-OPEN? ( -- f ) some file is open
+: ANY-OPEN? ( -- f )
+    FALSE #H 0 DO H-TAB I /H * + H-MODE @ IF DROP TRUE THEN LOOP ;
+@block title="FILE: the log" type=part
+// LOG-LO ( -- a ) the log's first block
+VARIABLE LOG-LO
+// LOG-N ( -- a ) how many blocks it has
+VARIABLE LOG-N
+// LOG-SEQ ( -- a ) the number of the last block written (-1: none)
+VARIABLE LOG-SEQ
+// LOG-CK ( -- a ) the number of the last checkpoint's first block
+VARIABLE LOG-CK
+// LOG-ID ( -- a ) the log's number, as in block 0
+VARIABLE LOG-ID
+// LOG# ( -- a ) the records in LOG-BUF
+VARIABLE LOG#
+// HI-AT ( -- a ) DATA: behind the last block given out
+VARIABLE HI-AT
+// LOG-BUF ( -- a ) a block of the log: +0 its magic number, +4 LOG-ID,
+// +8 its number, +12 its type (1 changes, 2 a checkpoint goes on, 3
+// its last block, 4 CLEAN was here), +16 LOG-CK, +20 the records in
+// it, +24 the time, +28 the CRC (0 while it is made), +32 HI-AT; from
+// +64 on 31 records
+CREATE LOG-BUF  4096 ALLOT
+// LOG-MAGIC ( -- x ) a log block's first cell
+$900D106B CONSTANT LOG-MAGIC
+// LOG-LBA ( q -- lba ) where block q is on the card
+: LOG-LBA ( q -- lba )  LOG-N @ MOD LOG-LO @ + 8 * ;
+// LOG-CRC ( -- u ) the CRC of LOG-BUF
+: LOG-CRC ( -- u )  0 LOG-BUF 28 + !  LOG-BUF 4096 CRC32 ;
+// UNMOUNT ( -- ) the table's memory free; the next file word reads the
+// log again (also after an error of the card). Open files are lost
+: UNMOUNT ( -- )
+    #H 0 DO H-TAB I /H * + H-FREE LOOP
+    FS-TAB @ ?DUP IF 0 FS-TAB ! FREE THROW THEN ;
+// LOG-WRITE ( type -- ) LOG-BUF, the next block of the log. An error:
+// UNMOUNT, so the table is again what the card has
+: LOG-WRITE ( type -- )
+    LOG-BUF 12 + !  LOG-MAGIC LOG-BUF !  LOG-ID @ LOG-BUF 4 + !
+    LOG-SEQ @ 1+  DUP LOG-BUF 8 + !  LOG-CK @ LOG-BUF 16 + !
+    LOG# @ LOG-BUF 20 + !  NOW LOG-BUF 24 + !  HI-AT @ LOG-BUF 32 + !
+    LOG-CRC LOG-BUF 28 + !                               ( q )
+    DUP LOG-N @ < 0=  OVER 1023 AND 0= AND IF   // round again: the
+        DUP LOG-LBA 8192 SD-ERASE DROP THEN     // next 4 MB erased
+    LOG-BUF OVER LOG-LBA 8 SD-WRITES IF UNMOUNT -34 THROW THEN
+    LOG-SEQ !  0 LOG# !  LOG-BUF 4096 0 FILL ;
+// LOG-REC ( row state -- ) the row's record into LOG-BUF
+: LOG-REC ( row state -- )
+    LOG# @ /REC * 64 + LOG-BUF + >R
+    OVER E R@ /REC MOVE  R@ E-STATE C!  R> E-ROW !  1 LOG# +! ;
+@block title="FILE: changes, checkpoints" type=part
+// CHECKPOINT ( -- ) all records again, so MOUNT begins here. Until its
+// last block is written the one before counts
+: CHECKPOINT ( -- )
+    LOG-SEQ @ 1+  FS-ROWS @ 0 DO
+        I LIVE? IF
+            LOG# @ 31 = IF 2 LOG-WRITE THEN  I 1 LOG-REC THEN
+    LOOP  LOG-CK !  3 LOG-WRITE ;
+// COMMIT ( -- ) the records in LOG-BUF onto the card: from now on it
+// is so; a checkpoint when the log since the last has grown long
+: COMMIT ( -- )
+    LOG# @ IF 1 LOG-WRITE THEN
+    LOG-SEQ @ LOG-CK @ -  FS-ROWS @ 16 / 64 + > IF CHECKPOINT THEN ;
+// LOG-GET ( q -- f ) block q into LOG-BUF; f: it is there, undamaged
+: LOG-GET ( q -- f )
+    LOG-BUF OVER LOG-LBA 8 SD-READS IF -33 THROW THEN
+    LOG-BUF @ LOG-MAGIC =  LOG-BUF 4 + @ LOG-ID @ = AND
+    LOG-BUF 8 + @ ROT = AND
+    IF LOG-BUF 28 + @ LOG-CRC = ELSE FALSE THEN ;
+// LOG-AT ( i -- q ) the number of the block at place i (-1: none)
+: LOG-AT ( i -- q )
+    DUP LOG-BUF SWAP LOG-LBA 8 SD-READS IF -33 THROW THEN
+    LOG-BUF 8 + @  DUP 0< IF 2DROP -1 EXIT THEN
+    DUP LOG-N @ MOD ROT = IF DUP LOG-GET IF EXIT THEN THEN DROP -1 ;
+// (IN-LOG) ( q -- f ) block q is there, or one of the two behind it (a
+// single damaged block does not end the log)
+: (IN-LOG) ( q -- f )
+    3 0 DO DUP I + LOG-GET IF DROP TRUE UNLOOP EXIT THEN LOOP
+    DROP FALSE ;
+// LOG-HEAD ( -- q ) the number of the last block (-1: no log). In this
+// round of the log the numbers go up from place 0; behind the last are
+// older ones or none: half the distance each time
+: LOG-HEAD ( -- q )
+    -1 3 0 DO                       // place 0 damaged: 1 or 2 will do
+        I LOG-AT DUP 0< IF DROP ELSE I - NIP LEAVE THEN LOOP
+    DUP 0< IF DROP LOG-N @ 1- LOG-AT EXIT THEN
+    0 LOG-N @                                      ( q0 lo hi )
+    BEGIN 2DUP 1- < WHILE
+        2DUP + 2/                                  ( q0 lo hi m )
+        3 PICK OVER + (IN-LOG) IF ROT DROP SWAP ELSE NIP THEN
+    REPEAT DROP + ;
+@block title="FILE: the log read" type=part
+// FS-BAD ( -- a ) MOUNT: the damaged blocks it left out
+VARIABLE FS-BAD
+// REPLAY-REC ( r -- ) a record of the log into the table
+: REPLAY-REC ( r -- )
+    DUP E-ROW @  DUP 1+ DUP ROOM-FOR FS-ROWS @ MAX FS-ROWS !
+    OVER E-SER @ FS-SER @ MAX FS-SER !
+    E OVER E-STATE C@ IF /REC MOVE ELSE NIP /REC 0 FILL THEN ;
+// REPLAY ( q1 q2 -- ) the log's blocks q1 .. q2 into the table
+: REPLAY ( q1 q2 -- )
+    1+ SWAP ?DO
+        I LOG-GET IF
+            LOG-BUF 32 + @ HI-AT @ MAX HI-AT !
+            LOG-BUF 20 + @ 0 ?DO
+                I /REC * 64 + LOG-BUF + REPLAY-REC LOOP
+            LOG-BUF 12 + @ 4 = IF 0 HI-AT ! THEN      // CLEAN
+        ELSE 1 FS-BAD +! THEN
+    LOOP ;
+// PRUNE ( -- ) pieces without their file away (power was lost while it
+// was closed)
+: PRUNE ( -- )
+    FS-ROWS @ 1 ?DO
+        I E DUP E-STATE C@ SWAP E-KIND C@ 255 = AND IF
+            I DUP E E-UP @ DUP LIVE? IF PIECE? ELSE 2DROP FALSE THEN
+            0= IF I FREE-ROW THEN
+        THEN
+    LOOP ;
+// SM-AT ( -- a ) small files: the next free block of their 4 MB
+VARIABLE SM-AT
+// SM-END ( -- a ) and its end
+VARIABLE SM-END
+// UP4M ( u -- u' ) up to a whole 4 MB (1024 blocks)
+: UP4M ( u -- u' )  1023 + -1024 AND ;
+// SM-REST ( -- ) what is free of the last 4 MB is for small files
+: SM-REST ( -- )
+    HI-AT @ DUP UP4M  2DUP SWAP - SM-END @ SM-AT @ - >
+    IF SM-END ! SM-AT ! ELSE 2DROP THEN ;
+// FIT-AT ( -- a ) GAP: where the last search ended
+VARIABLE FIT-AT
+// D-LO ( -- a ) the range DATA: its first block
+VARIABLE D-LO
+// D-HI ( -- a ) the block behind it
+VARIABLE D-HI
+// IN-DATA? ( e -- f ) its blocks are in DATA
+: IN-DATA? ( e -- f )
+    DUP E-COUNT @ 0= IF DROP FALSE EXIT THEN
+    E-FIRST @ D-LO @ D-HI @ WITHIN ;
+// TOP-FILE ( -- u ) behind the last block of a file in DATA
+: TOP-FILE ( -- u )
+    D-LO @  FS-ROWS @ 1 ?DO
+        I E DUP E-STATE C@ IF DUP IN-DATA? IF
+            DUP E-FIRST @ SWAP E-COUNT @ + MAX ELSE DROP THEN
+        ELSE DROP THEN
+    LOOP ;
+@block title="FILE: mount" type=part
+// ROOT-ROW ( -- ) row 0: the root directory
+: ROOT-ROW ( -- )
+    0 E DUP /REC 0 FILL  1 OVER E-STATE C!  3 OVER E-KIND C!
+    S" /" ROT E-NAME! ;
+// (IMPORT) ( row old up -- ) one entry of an old directory block into
+// a row of the table, in directory up; old: its address
+: (IMPORT) ( row old up -- )
+    ROT E >R  R@ E-UP !                                   ( old )
+    DUP 32 + @ R@ E-FIRST !   DUP 36 + @ R@ E-COUNT !
+    DUP 40 + @ R@ E-LEN !     DUP 44 + @ R@ E-TIME !
+    DUP 48 + C@ R@ E-KIND C!  DUP 49 + C@ R@ E-FORMAT C!
+    DUP 52 + @ R@ E-W !       DUP 56 + @ R@ E-H !
+    32 -TRAILING R@ E-NAME!  NEW-SER R@ E-SER !  1 R> E-STATE C! ;
+// IMPORT ( u up -- ) the entries of the old directory block u, and of
+// the directories below it, into the table, in directory up
+: IMPORT ( u up -- )
+    BEGIN OVER WHILE
+        OVER BLOCK @ $900DF11E <> IF 2DROP EXIT THEN
+        63 0 DO
+            OVER BLOCK I 64 * 64 + + C@ IF
+                NEW-ROW                                ( u up row )
+                2 PICK BLOCK I 64 * 64 + +
+                2DUP 4 PICK (IMPORT) DROP              ( u up row )
+                DUP E E-KIND C@ 3 = IF
+                    DUP E E-FIRST @  0 2 PICK E E-FIRST !
+                    0 2 PICK E E-COUNT !  SWAP RECURSE
+                ELSE DROP THEN
+            THEN
+        LOOP
+        SWAP BLOCK 36 + @ SWAP
+    REPEAT 2DROP ;
+// (MOUNT) ( -- ) the table from the log; the first time a new log
+: (MOUNT) ( -- )
+    S" RANGE DATA" EVALUATE OVER + D-HI ! D-LO !
+    S" RANGE DIR" EVALUATE 1024 - LOG-N !  1024 + LOG-LO !
+    256 FS-MAX !  FS-MAX @ /REC * DUP ALLOCATE THROW DUP FS-TAB !
+    SWAP 0 FILL
+    1 FS-ROWS !  1 FS-FREE !  0 FS-SER !  0 LOG# !  0 FS-BAD !
+    0 HI-AT !  0 SM-AT !  0 SM-END !  ROOT-ROW  LOG-BUF 4096 0 FILL
+    VOL 48 + @ ?DUP IF
+        LOG-ID !  LOG-HEAD DUP LOG-SEQ !
+        DUP 0< IF -284 THROW THEN
+        DUP LOG-GET 0= IF -284 THROW THEN
+        LOG-BUF 16 + @ DUP LOG-CK !  SWAP REPLAY  PRUNE
+        TOP-FILE HI-AT @ MAX HI-AT !  LOG-BUF 4096 0 FILL
+    ELSE                                  // no log yet
+        NOW MILLIS @ XOR 1 OR LOG-ID !  -1 LOG-SEQ !
+        VOL 12 + @ 0 IMPORT  TOP-FILE HI-AT !  CHECKPOINT
+        LOG-ID @ VOL 48 + ! UPDATE SAVE-BUFFERS
+    THEN  SM-REST  D-LO @ FIT-AT !
+    CWD @ DUP FS-ROWS @ < IF LIVE? ELSE DROP FALSE THEN
+    0= IF 0 CWD ! THEN ;
+@block title="FILE: mount 2" type=part
+// MOUNT ( -- ) the table from the card, if it is not there yet: every
+// word for files begins with it
+: MOUNT ( -- )
+    FS-TAB @ IF EXIT THEN
+    ['] (MOUNT) CATCH ?DUP IF UNMOUNT THROW THEN ;
+@block title="FILE: room" type=part
+// CLASH ( u n -- u' ) of the files with blocks in u .. u + n - 1 one:
+// the block behind it (0: they are free)
+: CLASH ( u n -- u' )
+    OVER +  FS-ROWS @ 1 ?DO                       ( u hi )
+        I E DUP E-STATE C@ IF
+            DUP E-FIRST @ SWAP E-COUNT @ OVER +   ( u hi f end )
+            2DUP = 0=  4 PICK 2 PICK < AND
+            2 PICK 4 PICK < AND
+            IF NIP NIP NIP UNLOOP EXIT THEN  2DROP
+        ELSE DROP THEN
+    LOOP 2DROP 0 ;
+// FIRST-FIT ( n lo hi -- u ) the first n free blocks in a row in lo ..
+// hi - 1 (none: -271)
+: FIRST-FIT ( n lo hi -- u )
+    >R BEGIN
+        2DUP + R@ > IF -271 THROW THEN
+        2DUP SWAP CLASH ?DUP WHILE NIP
+    REPEAT NIP R> DROP ;
+// SEG-T ( -- a ) a cell for each 4 MB of DATA, the blocks in
+// use
+VARIABLE SEG-T
+// SEG-N ( -- a ) how many cells it has
+VARIABLE SEG-N
+// SEGS ( -- n ) how many 4 MB of DATA were given out so far
+: SEGS ( -- n )  HI-AT @ UP4M D-LO @ - 10 RSHIFT ;
+// SEG+ ( e -- ) a file's blocks counted in SEG-T
+: SEG+ ( e -- )
+    DUP IN-DATA? 0= IF DROP EXIT THEN
+    DUP E-FIRST @ D-LO @ -  SWAP E-COUNT @             ( o n )
+    BEGIN DUP 0> WHILE
+        1024 2 PICK 1023 AND -  OVER MIN               ( o n k )
+        DUP 3 PICK 10 RSHIFT CELLS SEG-T @ + +!
+        ROT OVER +  -ROT -
+    REPEAT 2DROP ;
+// SEG-COUNT ( -- ) SEG-T made: SEGS cells (FREE it)
+: SEG-COUNT ( -- )
+    SEGS SEG-N !
+    SEGS 1+ CELLS DUP ALLOCATE THROW DUP SEG-T !  SWAP 0 FILL
+    FS-ROWS @ 1 ?DO I E DUP E-STATE C@ IF SEG+ ELSE DROP THEN LOOP ;
+// EMPTY-RUN ( k -- s ) k empty 4 MB in a row, by SEG-T: the first
+// one's number (-1: none)
+: EMPTY-RUN ( k -- s )
+    0 SEG-N @ 0 ?DO                                    ( k run )
+        SEG-T @ I CELLS + @ IF DROP 0 ELSE 1+ THEN
+        2DUP = IF DROP I 1+ SWAP - UNLOOP EXIT THEN
+    LOOP 2DROP -1 ;
+// GAP ( n -- u ) the first gap of n blocks from FIT-AT on, then from
+// the start of DATA on (none: -271)
+: GAP ( n -- u )
+    DUP FIT-AT @ D-HI @ ['] FIRST-FIT CATCH
+    IF 2DROP DROP DUP D-LO @ D-HI @ FIRST-FIT THEN
+    TUCK + DUP FIT-AT !  HI-AT @ MAX HI-AT ! ;
+// NO-GAP ( -- a ) CLEAN: FIT gives no gaps (-271)
+VARIABLE NO-GAP  FALSE NO-GAP !
+@block title="FILE: room 2" type=part
+// FIT ( n -- u ) DATA was given out up to its end: 4 MB without a file
+// (more in a row for a large one), the rest for small files; if there
+// are none, a gap
+: FIT ( n -- u )
+    0 SM-AT !  0 SM-END !
+    SEG-T @ SEG-N @ 2>R                        // CLEAN's stays
+    SEG-COUNT  DUP UP4M 10 RSHIFT 1 MAX EMPTY-RUN  SEG-T @ FREE THROW
+    2R> SEG-N ! SEG-T !
+    DUP 0< IF DROP NO-GAP @ IF -271 THROW THEN GAP EXIT THEN
+    10 LSHIFT D-LO @ +  2DUP +                         ( n u end )
+    DUP UP4M SM-END !  DUP SM-AT !  HI-AT @ MAX HI-AT !  NIP ;
+// ALLOC ( n -- u ) n blocks in a row in DATA, behind all that was
+// given out; at the end of DATA the first gap that is large enough
+: ALLOC ( n -- u )
+    DUP 1024 < IF
+        DUP SM-END @ SM-AT @ - > IF            // a new 4 MB for them
+            HI-AT @ UP4M DUP 1024 + D-HI @ > IF
+                DROP FIT EXIT THEN
+            DUP SM-AT ! 1024 + SM-END !
+        THEN
+        SM-AT @ SWAP SM-AT +!
+        SM-AT @ HI-AT @ MAX HI-AT ! EXIT
     THEN
-    SWAP (FREE-DIR) NIP ?DUP IF DUP 1+ DIR-HINT ! EXIT THEN
-    -267 THROW ;
-// NEW-DIR ( parent a n -- u ) a new directory block, empty, named a n,
-// below the directory parent (0: none, the root); changed, not written
-: NEW-DIR ( parent a n -- u )
-    FREE-DIR >R  R@ BUFFER  DUP 4096 0 FILL
-    DIR-MAGIC OVER !  3 OVER 56 + C!  DUP 4 + 32 BL FILL
-    >R 32 MIN R@ 4 + SWAP MOVE  R> 40 + !  UPDATE  R> ;
-// ROOT-DIR ( -- u ) the root directory: the volume's (+12), made when
-// there is none
-: ROOT-DIR ( -- u )
-    VOL 12 + @ ?DUP IF DUP BLOCK @ DIR-MAGIC = IF EXIT THEN DROP THEN
-    0 S" /" NEW-DIR  DUP VOL 12 + ! UPDATE  SAVE-BUFFERS ;
-// CWD ( -- a ) the current directory's block (0: the root)
-VARIABLE CWD  0 CWD !
-// HERE-DIR ( -- u ) the current directory (the root when CWD is not a
-// directory)
-: HERE-DIR ( -- u )
-    CWD @ ?DUP IF DUP BLOCK @ DIR-MAGIC = IF EXIT THEN DROP THEN
-    ROOT-DIR DUP CWD ! ;
-// DIR-UP ( u -- u' ) the directory above directory u (the root: the
-// root)
-: DIR-UP ( u -- u' )  BLOCK 40 + @ ?DUP 0= IF ROOT-DIR THEN ;
-// D-TITLE ( -- a ) EXTEND-DIR: a directory's name, 32 characters
-CREATE D-TITLE  32 ALLOT
-// EXTEND-DIR ( u -- u' ) a new block for the directory whose last
-// block is u: the same name, the same directory above; u goes on with
-// it
-: EXTEND-DIR ( u -- u' )
-    DUP BLOCK DUP 40 + @ SWAP 4 + D-TITLE 32 MOVE
-    D-TITLE 32 NEW-DIR  TUCK SWAP BLOCK 36 + ! UPDATE ;
-@block title="FILE: entries" type=part
-// F-A ( -- a ) FIND-ENTRY: the name looked for, its address
-VARIABLE F-A
-// F-N ( -- a ) FIND-ENTRY: the name looked for, its length
-VARIABLE F-N
-// NAME-IS ( e -- f ) entry e has the name F-A F-N
-: NAME-IS ( e -- f )  F-A @ F-N @ ROT 32 -TRAILING NAME= ;
-// FIND-ENTRY ( a n d -- u i -1 | 0 ) the entry named a n in directory
-// d: entry i of its block u
-: FIND-ENTRY ( a n d -- u i -1 | 0 )
-    >R F-N ! F-A ! R>
-    BEGIN ?DUP WHILE
-        DIR-ENTRIES 0 DO
-            DUP I ENTRY DUP C@ IF NAME-IS ELSE DROP FALSE THEN
-            IF I TRUE UNLOOP EXIT THEN
-        LOOP
-        DIR-NEXT
-    REPEAT FALSE ;
-// FREE-ENTRY ( d -- u i ) a free entry of directory d: entry i of its
-// block u (a new block for the directory when all are taken)
-: FREE-ENTRY ( d -- u i )
-    BEGIN
-        DIR-ENTRIES 0 DO
-            DUP I ENTRY C@ 0= IF I UNLOOP EXIT THEN
-        LOOP
-        DUP DIR-NEXT ?DUP 0= IF DUP EXTEND-DIR THEN NIP
-    AGAIN ;
-// DIR-EMPTY? ( d -- f ) directory d has no entries
-: DIR-EMPTY? ( d -- f )
-    BEGIN ?DUP WHILE
-        DIR-ENTRIES 0 DO
-            DUP I ENTRY C@ IF DROP FALSE UNLOOP EXIT THEN
-        LOOP
-        DIR-NEXT
-    REPEAT TRUE ;
-// FREE-CHAIN ( d -- ) the blocks of directory d free: no longer
-// directory blocks
-: FREE-CHAIN ( d -- )
-    BEGIN ?DUP WHILE  DUP DIR-NEXT SWAP BLOCK 0 SWAP ! UPDATE  REPEAT ;
-// (ADD) ( u n len kind format a n d -- ) a new entry named a n in
-// directory d: blocks u .. u + n - 1, len bytes, that kind and format,
-// added now (the name there already: -268); changed, not written
-: (ADD) ( u n len kind format a n d -- )
-    >R 2DUP R@ FIND-ENTRY IF -268 THROW THEN
-    R> FREE-ENTRY ENTRY >R
-    R@ 64 0 FILL  R@ 32 BL FILL  32 MIN R@ SWAP MOVE
-    R@ E-FORMAT C!  R@ E-KIND C!  R@ E-LEN !  R@ E-COUNT !
-    R@ E-FIRST !  NOW R> E-TIME !  UPDATE ;
-@block title="FILE: paths" type=part
+    HI-AT @ UP4M 2DUP + D-HI @ > IF
+        DROP FIT EXIT THEN
+    TUCK + HI-AT !  SM-REST ;
+// GIVE-BACK ( end end' -- ) blocks given out up to end are needed only
+// up to end': they are free again when nothing came behind them
+: GIVE-BACK ( end end' -- )
+    2DUP = IF 2DROP EXIT THEN
+    OVER HI-AT @ = 0= IF 2DROP EXIT THEN
+    DUP HI-AT !  SWAP SM-AT @ = IF SM-AT ! ELSE DROP SM-REST THEN ;
+// NBLK ( len -- n ) the blocks for so many bytes
+: NBLK ( len -- n )  4095 + 12 RSHIFT ;
+@block title="FILE: growing files" type=part
+// LAST-PIECE ( row -- row' ) the file's last piece (one piece: itself)
+: LAST-PIECE ( row -- row' )
+    DUP E E-MORE @ 0= IF EXIT THEN
+    DUP FS-ROWS @ 1 ?DO                            ( row best )
+        I 2 PICK PIECE? IF
+            I E E-OFF @ OVER E E-OFF @ > IF DROP I THEN
+        THEN
+    LOOP NIP ;
+// ROOM ( row -- n ) how many blocks the file has
+: ROOM ( row -- n )  LAST-PIECE E DUP E-OFF @ SWAP E-COUNT @ + ;
+// NEW-PIECE ( row off -- ) one more piece for the file, from its block
+// off on: 4 MB
+: NEW-PIECE ( row off -- )
+    NEW-ROW >R  R@ E E-OFF !                       ( row )
+    DUP R@ E E-UP !  DUP E E-SER @ R@ E E-SER !
+    255 R@ E E-KIND C!  2 R@ E E-STATE C!  1 SWAP E E-MORE +!
+    1024 ALLOC R@ E E-FIRST !  1024 R> E E-COUNT ! ;
+// GROW ( row -- ) 4 MB more for the file: right behind it if nothing
+// is there, else a new piece
+: GROW ( row -- )
+    DUP LAST-PIECE E                               ( row e )
+    DUP E-COUNT @ 0= IF
+        1024 ALLOC OVER E-FIRST !  1024 SWAP E-COUNT !  DROP EXIT
+    THEN
+    DUP E-FIRST @ OVER E-COUNT @ + HI-AT @ =
+    HI-AT @ 1024 + D-HI @ > 0= AND IF
+        SM-AT @ HI-AT @ = IF 0 SM-AT !  0 SM-END ! THEN
+        1024 SWAP E-COUNT +!  1024 HI-AT +!  DROP EXIT
+    THEN
+    DUP E-OFF @ SWAP E-COUNT @ +  NEW-PIECE ;
+// CAPACITY ( n row -- ) the file has room for n blocks
+: CAPACITY ( n row -- )
+    BEGIN 2DUP ROOM > WHILE DUP GROW REPEAT 2DROP ;
+// TRIM ( row n -- ) the file needs only n blocks
+: TRIM ( row n -- )
+    SWAP LAST-PIECE E >R  R@ E-OFF @ - 0 MAX        ( count )
+    R@ E-COUNT @ MIN
+    R@ E-FIRST @ DUP R@ E-COUNT @ +  SWAP 2 PICK + GIVE-BACK
+    R> E-COUNT ! ;
+// (MAP) ( fb e -- u n ) the file's block fb is in the piece e: block u
+// of the card, n in a row from there on
+: (MAP) ( fb e -- u n )
+    TUCK E-OFF @ -  OVER E-FIRST @ OVER +
+    -ROT SWAP E-COUNT @ SWAP - ;
+// MAP ( fb row -- u n ) where block fb of the file is (n 0: nowhere)
+: MAP ( fb row -- u n )
+    DUP E E-COUNT @ 2 PICK > IF E (MAP) EXIT THEN
+    DUP E E-MORE @ IF FS-ROWS @ 1 ?DO
+        I OVER PIECE? IF
+            OVER I E DUP E-OFF @ SWAP E-COUNT @ OVER + WITHIN
+            IF DROP I E (MAP) UNLOOP EXIT THEN
+        THEN
+    LOOP THEN 2DROP 0 0 ;
+@block title="FILE: moving the bytes" type=part
+// X-ROW ( -- a ) XFER: the file's row
+VARIABLE X-ROW
+// X-WR ( -- a ) XFER: writing
+VARIABLE X-WR
+// SD-IO! ( a u n -- ) n blocks from u on, read or written (X-WR)
+: SD-IO! ( a u n -- )
+    8 * SWAP 8 * SWAP  X-WR @ IF SD-WRITES IF -34 THROW THEN
+    ELSE SD-READS IF -33 THROW THEN THEN ;
+// XFER ( a fb n row wr -- ) n blocks of a file from its block fb on,
+// to a or (wr) from a: as few and as long commands as there are
+// pieces, up to 1 MB each
+: XFER ( a fb n row wr -- )
+    X-WR ! X-ROW !
+    BEGIN DUP 0> WHILE
+        OVER X-ROW @ MAP  DUP 0= IF -33 THROW THEN
+        2 PICK MIN 256 MIN >R                      ( a fb n u )
+        3 PICK SWAP R@ SD-IO!
+        R@ -  SWAP R@ +  SWAP  ROT R> 12 LSHIFT +  -ROT
+    REPEAT 2DROP DROP ;
+// ?H ( h -- h ) an open file (else -281)
+: ?H ( h -- h )
+    DUP H-TAB - DUP 0 #H /H * WITHIN SWAP /H MOD 0= AND
+    IF DUP H-MODE @ IF EXIT THEN THEN  -281 THROW ;
+// H-FLUSH ( h -- ) its buffer to the card, if it was changed
+: H-FLUSH ( h -- )
+    DUP H-DIRTY @ 0= IF DROP EXIT THEN  >R
+    R@ H-WIN @ 8 *  R@ H-LEN @ NBLK OVER - 8 MIN    ( fb n )
+    2DUP + R@ H-ROW @ CAPACITY
+    R@ H-BUF @ -ROT R@ H-ROW @ TRUE XFER  FALSE R> H-DIRTY ! ;
+// H-LOAD ( w h -- ) the file's 32 KB number w in its buffer
+: H-LOAD ( w h -- )
+    2DUP H-WIN @ = IF 2DROP EXIT THEN
+    DUP H-FLUSH  >R  -1 R@ H-WIN !
+    DUP 8 *  R@ H-LEN @ NBLK OVER - 0 MAX 8 MIN     ( w fb n )
+    DUP 8 < IF R@ H-BUF @ 32768 0 FILL THEN
+    R@ H-BUF @ -ROT R@ H-ROW @ FALSE XFER  R> H-WIN ! ;
+// WHOLE ( a u h -- a u n ) n blocks can go straight from the card to a
+// or back, not through the buffer: 32 KB or more, from a whole block
+: WHOLE ( a u h -- a u n )
+    H-POS @ 4095 AND  2 PICK 3 AND OR IF 0 EXIT THEN
+    DUP 12 RSHIFT DUP 8 < IF DROP 0 THEN ;
+// IN-BUF ( u h -- off k ) k of u bytes from the position on are in the
+// buffer, from its byte off (it is loaded)
+: IN-BUF ( u h -- off k )
+    DUP H-POS @ 15 RSHIFT OVER H-LOAD
+    H-POS @ 32767 AND  32768 OVER -  ROT MIN ;
+@block title="FILE: moving the bytes 2" type=part
+// (READ) ( a u h -- u2 ) READ-FILE's work
+: (READ) ( a u h -- u2 )
+    ?H >R  R@ H-LEN @ R@ H-POS @ - 0 MAX MIN  DUP -ROT  ( u2 a u )
+    BEGIN DUP WHILE
+        R@ WHOLE ?DUP IF
+            R@ H-FLUSH  2 PICK R@ H-POS @ 12 RSHIFT 2 PICK
+            R@ H-ROW @ FALSE XFER  12 LSHIFT
+        ELSE
+            DUP R@ IN-BUF SWAP R@ H-BUF @ +         ( .. a u k src )
+            3 PICK 2 PICK MOVE
+        THEN
+        DUP R@ H-POS +!  /STRING
+    REPEAT 2DROP R> DROP ;
+@block title="FILE: writing" type=part
+// C-H ( -- a ) COW: the open file
+VARIABLE C-H
+// COW ( h -- ) before the first change of a file that is there: its
+// bytes into a new row of blocks; the old ones are the file until the
+// new ones are complete (CLOSE-FILE)
+: COW ( h -- )
+    DUP H-NEW @ OVER H-IN @ OR IF DROP EXIT THEN  C-H !
+    NEW-ROW  C-H @ H-ROW @ E OVER E /REC MOVE
+    2 OVER E E-STATE C!  NEW-SER OVER E E-SER !
+    0 OVER E E-MORE !  0 OVER E E-COUNT !            ( row )
+    C-H @ H-LEN @ NBLK
+    DUP ALLOC 2 PICK E E-FIRST !  OVER E E-COUNT !
+    -1 C-H @ H-WIN !
+    C-H @ H-LEN @ NBLK 0 ?DO
+        C-H @ H-BUF @ I  C-H @ H-LEN @ NBLK I - 8 MIN
+        2 PICK 2 PICK 2 PICK C-H @ H-ROW @ FALSE XFER  ( r a fb n )
+        3 PICK TRUE XFER
+    8 +LOOP
+    C-H @ H-ROW @ C-H @ H-OLD !  C-H @ H-ROW !  TRUE C-H @ H-NEW ! ;
+// (WRITE) ( a u h -- ) WRITE-FILE's work
+: (WRITE) ( a u h -- )
+    ?H >R  R@ H-MODE @ 2 AND 0= IF -283 THROW THEN
+    R@ H-POS @ R@ H-LEN @ > IF -36 THROW THEN  R@ COW
+    BEGIN DUP WHILE
+        R@ WHOLE ?DUP IF
+            R@ H-FLUSH  -1 R@ H-WIN !
+            R@ H-POS @ 12 RSHIFT  2DUP + R@ H-ROW @ CAPACITY
+            3 PICK SWAP 2 PICK  R@ H-ROW @ TRUE XFER  12 LSHIFT
+        ELSE
+            DUP R@ IN-BUF SWAP R@ H-BUF @ +          ( a u k to )
+            3 PICK SWAP 2 PICK MOVE  TRUE R@ H-DIRTY !
+        THEN
+        DUP R@ H-POS +!  R@ H-POS @ R@ H-LEN @ MAX R@ H-LEN !
+        /STRING
+    REPEAT 2DROP  TRUE R> H-NEW ! ;
+// DEL-ROW ( row -- ) the file away: into LOG-BUF, with its pieces if
+// they fit (UNDELETE needs them all in one block); its rows free
+: DEL-ROW ( row -- )
+    DUP E E-MORE @ DUP LOG# @ + 30 < AND IF
+        FS-ROWS @ 1 ?DO I OVER PIECE? IF I 0 LOG-REC THEN LOOP THEN
+    DUP 0 LOG-REC  DUP FREE-PIECES FREE-ROW ;
+// H-COMMIT ( h -- ) what was written is the file from now on
+: H-COMMIT ( h -- )
+    DUP H-NEW @ 0= IF DROP EXIT THEN  >R
+    R@ H-FLUSH  R@ H-ROW @                           ( row )
+    DUP R@ H-LEN @ NBLK TRIM
+    R@ H-LEN @ OVER E E-LEN !  NOW OVER E E-TIME !
+    DUP E E-MORE @ IF FS-ROWS @ 1 ?DO
+        I OVER PIECE? IF
+            1 I E E-STATE C!  LOG# @ 28 > IF 1 LOG-WRITE THEN
+            I 1 LOG-REC THEN
+    LOOP LOG# @ 28 > IF 1 LOG-WRITE THEN THEN
+    1 OVER E E-STATE C!  1 LOG-REC
+    R@ H-OLD @ DUP 0< IF DROP ELSE DEL-ROW THEN  -1 R@ H-OLD !
+    COMMIT  FALSE R> H-NEW ! ;
+@block title="FILE: directories, paths" type=part
+// NEXT-IN ( row d -- row' ) the next entry of directory d behind row
+// (0: from the first on; row' 0: no more)
+: NEXT-IN ( row d -- row' )
+    FS-ROWS @ ROT 1+ ?DO
+        I E DUP E-STATE C@ 1 =  OVER E-KIND C@ 255 = 0= AND
+        SWAP E-UP @ 2 PICK = AND IF DROP I UNLOOP EXIT THEN
+    LOOP DROP 0 ;
+// FIND-NAME ( a n d -- row | 0 ) the entry named a n in directory d
+: FIND-NAME ( a n d -- row | 0 )
+    0 BEGIN OVER NEXT-IN DUP WHILE                ( a n d row )
+        3 PICK 3 PICK 2 PICK E E-NAME NAME= IF
+            NIP NIP NIP EXIT THEN
+    REPEAT NIP NIP NIP ;
+// ROOT-DIR ( -- d ) the root directory
+: ROOT-DIR ( -- d )  MOUNT 0 ;
+// HERE-DIR ( -- d ) the current directory
+: HERE-DIR ( -- d )  MOUNT CWD @ ;
+// DIR-UP ( d -- d' ) the directory above (the root: the root)
+: DIR-UP ( d -- d' )  E E-UP @ ;
+// DIR? ( row -- f ) a directory
+: DIR? ( row -- f )  E E-KIND C@ 3 = ;
 // P-DIR ( -- a ) PATH: the directory reached so far
 VARIABLE P-DIR
 // SLASH ( a n -- i ) where the first / is in a n (-1: none)
@@ -275,86 +766,377 @@ VARIABLE P-DIR
     2DUP S" .." NAME= IF 2DROP R> DIR-UP EXIT THEN
     DUP 0= IF 2DROP R> EXIT THEN
     2DUP S" ." NAME= IF 2DROP R> EXIT THEN
-    R> FIND-ENTRY 0= IF -266 THROW THEN  ENTRY
-    DUP E-KIND C@ 3 <> IF -266 THROW THEN  E-FIRST @ ;
+    R> FIND-NAME DUP 0= IF -266 THROW THEN
+    DUP DIR? 0= IF -266 THROW THEN ;
 // PATH ( a n -- d a' n' ) a path: the directory its last name is in,
 // and that name (no path: -16)
 : PATH ( a n -- d a' n' )
     DUP 0= IF -16 THROW THEN
     OVER C@ [CHAR] / = IF 1 /STRING ROOT-DIR ELSE HERE-DIR THEN
     P-DIR !
-    BEGIN 2DUP SLASH DUP 0>= WHILE
+    BEGIN 2DUP SLASH DUP 0< 0= WHILE
         >R OVER R@ P-DIR @ STEP P-DIR !
         R> 1+ /STRING
     REPEAT DROP  P-DIR @ -ROT ;
+@block title="FILE: entries" type=part
 // ?NAME ( a n -- a n ) a name for a new entry: not empty, not . or ..
-// (-16), up to 32 characters, else -19
+// (-16), up to 63 characters, else -19
 : ?NAME ( a n -- a n )
-    DUP 0= IF -16 THROW THEN  DUP 32 > IF -19 THROW THEN
+    DUP 0= IF -16 THROW THEN  DUP 63 > IF -19 THROW THEN
     2DUP S" ." NAME= >R 2DUP S" .." NAME= R> OR IF -16 THROW THEN ;
-// (OPEN) ( a n -- e ) the entry of a path (none: -266); its address
-// until the next BLOCK
-: (OPEN) ( a n -- e ) PATH ROT FIND-ENTRY 0= IF -266 THROW THEN ENTRY ;
-// (EACH) ( xt d -- ) xt ( e -- ) for every entry of directory d and of
-// the directories below it
-: (EACH) ( xt d -- )
-    BEGIN ?DUP WHILE
-        DIR-ENTRIES 0 DO
-            DUP I ENTRY DUP C@ IF
-                2 PICK EXECUTE
-                DUP I ENTRY DUP E-KIND C@ 3 = IF
-                    E-FIRST @ 2 PICK SWAP RECURSE
-                ELSE DROP THEN
-            ELSE DROP THEN
+// FIND ( a n -- row ) the entry of a path (none: -266)
+: FIND ( a n -- row )
+    PATH ROT FIND-NAME DUP 0= IF -266 THROW THEN ;
+// ?FREE ( a n -- d a' n' ) a path for a new entry: the name is good
+// and not there yet (-268)
+: ?FREE ( a n -- d a' n' )
+    PATH ?NAME  2DUP 4 PICK FIND-NAME IF -268 THROW THEN ;
+// ?CLOSED ( row -- row ) no open file has it (else -280)
+: ?CLOSED ( row -- row )  DUP 3 IN-USE? IF -280 THROW THEN ;
+// ENTER ( d a n -- row ) a new row for an entry named a n in directory
+// d, its serial number, the time; state 0 still
+: ENTER ( d a n -- row )
+    NEW-ROW >R  R@ E E-NAME!  R@ E E-UP !
+    NEW-SER R@ E E-SER !  NOW R@ E E-TIME !  R> ;
+// (ADD) ( u n len kind format d a n' -- ) a new entry named a n' in
+// directory d: blocks u .. u + n - 1, len bytes, that kind and format
+: (ADD) ( u n len kind format d a n' -- )
+    ENTER >R  R@ E E-FORMAT C!  R@ E E-KIND C!  R@ E E-LEN !
+    R@ E E-COUNT !  R@ E E-FIRST !  1 R@ E E-STATE C!
+    R> 1 LOG-REC COMMIT ;
+// (MKDIR) ( a n -- ) MKDIR, the path at a n
+: (MKDIR) ( a n -- )  ?FREE 2>R >R  0 0 0 3 0 R> 2R> (ADD) ;
+// EMPTY? ( d -- f ) the directory has no entries
+: EMPTY? ( d -- f )  0 SWAP NEXT-IN 0= ;
+// (RM) ( row -- ) an entry away: a file, or an empty directory (-270)
+: (RM) ( row -- )
+    ?CLOSED DUP DIR? IF
+        DUP EMPTY? 0= IF -270 THROW THEN
+        DUP CWD @ = IF DUP DIR-UP CWD ! THEN
+    THEN DEL-ROW COMMIT ;
+// ?NOT-DIR ( row -- row ) not a directory (else -269)
+: ?NOT-DIR ( row -- row )  DUP DIR? IF -269 THROW THEN ;
+// (MV) ( a1 n1 a2 n2 -- ) the entry of path 1 gets path 2; a directory
+// cannot go into itself (-266)
+: (MV) ( a1 n1 a2 n2 -- )
+    2SWAP FIND ?CLOSED >R  ?FREE                    ( d a n )
+    2 PICK BEGIN DUP R@ = IF -266 THROW THEN DUP WHILE DIR-UP
+    REPEAT DROP
+    R@ E 64 + 64 0 FILL  R@ E E-NAME!  R@ E E-UP !
+    R> 1 LOG-REC COMMIT ;
+@block title="FILE: open, create" type=part
+// NEW-H ( mode -- h ) an open file more, not of any row yet (all in
+// use: -281)
+: NEW-H ( mode -- h )
+    #H 0 DO H-TAB I /H * + DUP H-MODE @ 0= IF
+        32768 ALLOCATE THROW OVER H-BUF !
+        TUCK H-MODE !  -1 OVER H-WIN !  -1 OVER H-OLD !
+        UNLOOP EXIT THEN DROP
+    LOOP -281 THROW ;
+// ABANDON ( h -- ) an open file closed, what was written forgotten
+: ABANDON ( h -- )
+    DUP H-MODE @ 0= IF DROP EXIT THEN
+    DUP H-NEW @ OVER H-IN @ 0= AND IF
+        DUP H-ROW @ DUP E E-STATE C@ 2 =
+        IF DUP FREE-PIECES FREE-ROW ELSE DROP THEN THEN
+    H-FREE ;
+// (OPEN-FILE) ( a n mode -- h ) OPEN-FILE's work
+: (OPEN-FILE) ( a n mode -- h )
+    >R FIND ?NOT-DIR  DUP R@ 2 AND IF 3 ELSE 2 THEN IN-USE?
+    IF -280 THROW THEN
+    R@ 3 AND NEW-H                                   ( row h )
+    OVER E E-LEN @ OVER H-LEN !  R> 4 AND OVER H-IN !
+    TUCK H-ROW ! ;
+// (CREATE) ( size a n mode -- h ) a new file; size -1: not known. One
+// that has the name already stays until this one is closed
+: (CREATE) ( size a n mode -- h )
+    >R PATH ?NAME                                ( size d a n )
+    2DUP 4 PICK FIND-NAME ?DUP
+    IF ?NOT-DIR ?CLOSED ELSE -1 THEN             ( size d a n old )
+    R> 3 AND NEW-H >R  R@ H-OLD !
+    2DUP EXT>KIND 2>R  ENTER 2R>                 ( size row k f )
+    2 PICK E E-FORMAT C!  OVER E E-KIND C!
+    2 OVER E E-STATE C!  DUP R@ H-ROW !  TRUE R@ H-NEW !
+    OVER 0> IF
+        OVER NBLK ['] ALLOC CATCH ?DUP
+        IF R> ABANDON THROW THEN                   ( size row u )
+        OVER E E-FIRST !  OVER NBLK OVER E E-COUNT !
+    THEN 2DROP R> ;
+// (CLOSE) ( h -- ) CLOSE-FILE's work
+: (CLOSE) ( h -- )
+    ?H DUP ['] H-COMMIT CATCH DUP IF NIP THEN
+    SWAP ABANDON THROW ;
+// (FLUSH) ( h -- ) FLUSH-FILE's work
+: (FLUSH) ( h -- )  ?H H-COMMIT ;
+// (POS) ( h -- u ) FILE-POSITION's
+: (POS) ( h -- u )  ?H H-POS @ ;
+// (SIZE) ( h -- u ) FILE-SIZE's
+: (SIZE) ( h -- u )  ?H H-LEN @ ;
+// (SEEK) ( ud h -- ) REPOSITION-FILE's: up to the file's end (-36)
+: (SEEK) ( ud h -- )
+    ?H >R IF -36 THROW THEN
+    DUP R@ H-LEN @ U> IF -36 THROW THEN  R> H-POS ! ;
+// (DEL) ( a n -- ) DELETE-FILE's
+: (DEL) ( a n -- )  FIND ?NOT-DIR (RM) ;
+// NL ( -- a ) a LF
+CREATE NL  10 C,  ALIGN
+@block title="FILE: open, create 2" type=part
+// GETC ( h -- c ) the next byte (-1: the end)
+: GETC ( h -- c )
+    DUP H-POS @ OVER H-LEN @ < 0= IF DROP -1 EXIT THEN
+    1 OVER IN-BUF DROP OVER H-BUF @ + C@  1 ROT H-POS +! ;
+// (LINE) ( a u h -- u2 f ) READ-LINE's work
+: (LINE) ( a u h -- u2 f )
+    ?H >R 0 BEGIN 2DUP > WHILE                          ( a u k )
+        R@ GETC DUP 0< IF
+            DROP NIP NIP R> DROP DUP 0= 0= EXIT THEN
+        DUP 10 = IF DROP
+            DUP IF 2 PICK OVER + 1- C@ 13 = IF 1- THEN THEN
+            NIP NIP R> DROP TRUE EXIT THEN
+        3 PICK 2 PICK + C! 1+
+    REPEAT NIP NIP R> DROP TRUE ;
+@block title="FILE: the standard's words" type=part
+FORTH-WORDLIST SET-CURRENT   // the words for the user into FORTH
+// R/O ( -- fam ) OPEN-FILE: only to read
+1 CONSTANT R/O
+// W/O ( -- fam ) OPEN-FILE: only to write
+2 CONSTANT W/O
+// R/W ( -- fam ) OPEN-FILE: to read and to write
+3 CONSTANT R/W
+// BIN ( fam -- fam ) the standard's: all files are bytes here
+: BIN ( fam -- fam )  ;
+// IN-PLACE ( fam -- fam' ) OPEN-FILE: what is written goes over the
+// old bytes at once, not into a new copy that counts when the file is
+// closed: for large files of which little changes
+: IN-PLACE ( fam -- fam' )  4 OR ;
+// NEW-FILE ( size a n -- fileid ior ) a new file of a known size: all
+// its blocks in one row at once, open to write (and read). A file with
+// that path stays as it is until CLOSE-FILE, then this one is the file
+: NEW-FILE ( size a n -- fileid ior )
+    R/W ['] (CREATE) CATCH DUP IF >R 2DROP 2DROP 0 R> THEN ;
+// CREATE-FILE ( a n fam -- fileid ior ) a new file whose size is not
+// known: it grows by 4 MB, what is too much is free when it is closed
+: CREATE-FILE ( a n fam -- fileid ior )
+    >R -1 -ROT R> ['] (CREATE) CATCH DUP IF >R 2DROP 2DROP 0 R> THEN ;
+// OPEN-FILE ( a n fam -- fileid ior ) a file that is there
+: OPEN-FILE ( a n fam -- fileid ior )
+    ['] (OPEN-FILE) CATCH DUP IF >R 2DROP DROP 0 R> THEN ;
+// CLOSE-FILE ( fileid -- ior ) what was written counts from now on
+: CLOSE-FILE ( fileid -- ior )
+    ['] (CLOSE) CATCH DUP IF NIP THEN ;
+// FLUSH-FILE ( fileid -- ior ) as CLOSE-FILE, but it stays open
+: FLUSH-FILE ( fileid -- ior )
+    ['] (FLUSH) CATCH DUP IF NIP THEN ;
+// READ-FILE ( a u fileid -- u2 ior ) up to u bytes to a, u2 there were
+: READ-FILE ( a u fileid -- u2 ior )
+    ['] (READ) CATCH DUP IF >R 2DROP DROP 0 R> THEN ;
+// WRITE-FILE ( a u fileid -- ior ) u bytes from a into the file
+: WRITE-FILE ( a u fileid -- ior )
+    ['] (WRITE) CATCH DUP IF >R 2DROP DROP R> THEN ;
+// READ-LINE ( a u fileid -- u2 f ior ) a line of up to u characters,
+// without its end (LF or CR LF); f FALSE: the file's end
+: READ-LINE ( a u fileid -- u2 f ior )
+    ['] (LINE) CATCH DUP IF >R 2DROP DROP 0 FALSE R> THEN ;
+// WRITE-LINE ( a u fileid -- ior ) u characters and a LF
+: WRITE-LINE ( a u fileid -- ior )
+    DUP >R WRITE-FILE ?DUP IF R> DROP EXIT THEN
+    NL 1 R> WRITE-FILE ;
+// FILE-POSITION ( fileid -- ud ior ) where the next byte is read
+: FILE-POSITION ( fileid -- ud ior )
+    ['] (POS) CATCH 0 SWAP ;
+// FILE-SIZE ( fileid -- ud ior ) the length in bytes
+: FILE-SIZE ( fileid -- ud ior )  ['] (SIZE) CATCH 0 SWAP ;
+// REPOSITION-FILE ( ud fileid -- ior ) the next byte is byte ud
+: REPOSITION-FILE ( ud fileid -- ior )
+    ['] (SEEK) CATCH DUP IF >R 2DROP DROP R> THEN ;
+// DELETE-FILE ( a n -- ior ) a file away (UNDELETE brings it back)
+: DELETE-FILE ( a n -- ior )
+    ['] (DEL) CATCH DUP IF >R 2DROP R> THEN ;
+@block title="FILE: the standard's words 2" type=part
+// RENAME-FILE ( a1 n1 a2 n2 -- ior ) the entry of path 1 gets path 2
+: RENAME-FILE ( a1 n1 a2 n2 -- ior )
+    ['] (MV) CATCH DUP IF >R 2DROP 2DROP R> THEN ;
+// SAVE-FILE ( a u "path" -- ) u bytes from a as a file, in one go
+: SAVE-FILE ( a u "path" -- )
+    DUP PARSE-NAME NEW-FILE THROW >R
+    R@ WRITE-FILE ?DUP IF R> ABANDON THROW THEN
+    R> CLOSE-FILE THROW ;
+// LOAD-FILE ( "path" -- a u ) a whole file into memory (ALLOCATE; FREE
+// the address after it)
+: LOAD-FILE ( "path" -- a u )
+    PARSE-NAME R/O OPEN-FILE THROW >R
+    R@ H-LEN @ DUP 1 MAX ALLOCATE THROW SWAP      ( a u )
+    2DUP R@ READ-FILE THROW DROP  R> CLOSE-FILE THROW ;
+FILE DEFINITIONS
+// (INC) ( buf -- ) INCLUDED: the lines of the file whose fileid is at
+// buf; an error in one closes it
+: (INC) ( buf -- )
+    >R BEGIN R@ 4 + 255 R@ @ READ-LINE THROW WHILE
+        R@ 4 + SWAP ['] EVALUATE CATCH ?DUP IF
+            R@ @ CLOSE-FILE DROP  R> FREE DROP  THROW THEN
+    REPEAT DROP  R@ @ CLOSE-FILE  R> FREE THROW THROW ;
+FORTH-WORDLIST SET-CURRENT
+// INCLUDED ( a n -- ) FORTH text in a file: each line interpreted (up
+// to 255 characters)
+: INCLUDED ( a n -- )
+    R/O OPEN-FILE THROW  260 ALLOCATE THROW TUCK ! (INC) ;
+// INCLUDE ( "path" -- ) INCLUDED, the path after it
+: INCLUDE ( "path" -- )  PARSE-NAME INCLUDED ;
+@block title="FILE: UNDELETE, CLEAN" type=part
+FILE DEFINITIONS
+// (CP) ( buf from to -- ) all bytes of an open file into another one,
+// through a buffer of 128 KB; its kind, format and two cells
+: (CP) ( buf from to -- )
+    2DUP H-ROW @ E SWAP H-ROW @ E SWAP                ( .. e e' )
+    OVER E-KIND C@ OVER E-KIND C!
+    OVER E-FORMAT C@ OVER E-FORMAT C!
+    OVER E-W @ OVER E-W !  SWAP E-H @ SWAP E-H !  >R
+    BEGIN 2DUP 131072 SWAP READ-FILE THROW DUP WHILE
+        2 PICK SWAP R@ WRITE-FILE THROW
+    REPEAT 2DROP DROP  R> DROP ;
+// (COPY) ( a1 n1 a2 n2 -- ) the file of path 1 also under path 2
+: (COPY) ( a1 n1 a2 n2 -- )
+    2SWAP R/O OPEN-FILE THROW >R
+    R@ H-LEN @ -ROT NEW-FILE ?DUP IF R> ABANDON THROW THEN
+    131072 ALLOCATE ?DUP IF
+        NIP SWAP ABANDON R> ABANDON THROW THEN        ( to buf )
+    2DUP SWAP R@ SWAP ['] (CP) CATCH ?DUP IF
+        >R 2DROP DROP FREE DROP ABANDON 2R> ABANDON THROW THEN
+    FREE THROW  CLOSE-FILE  R> CLOSE-FILE THROW THROW ;
+// U-REC ( -- a ) UNDELETE: the record found
+CREATE U-REC  /REC ALLOT
+// U-Q ( -- a ) UNDELETE: the log's block it is in
+VARIABLE U-Q
+// LOG-R ( i -- r ) record i of LOG-BUF
+: LOG-R ( i -- r )  /REC * 64 + LOG-BUF + ;
+// U-FIND ( d a n -- f ) the last deleted file named a n in directory d
+// into U-REC: back through the log, as far as the last CLEAN, 4096
+// blocks at most
+: U-FIND ( d a n -- f )
+    LOG-SEQ @ 1+ DUP LOG-N @ - 0 MAX OVER 4096 - MAX SWAP  ( lo hi )
+    BEGIN 1- 2DUP > 0= WHILE
+        DUP LOG-GET IF
+            LOG-BUF 12 + @ 4 = IF 2DROP 2DROP DROP FALSE EXIT THEN
+            LOG-BUF 20 + @ 0 ?DO
+                I LOG-R  DUP E-STATE C@ 0=  OVER E-KIND C@ 255 < AND
+                OVER E-UP @ 7 PICK = AND IF
+                    4 PICK 4 PICK 2 PICK E-NAME NAME= IF
+                        U-REC /REC MOVE  U-Q !  2DROP 2DROP
+                        TRUE UNLOOP EXIT THEN
+                THEN DROP
+            LOOP
+        THEN
+    REPEAT 2DROP 2DROP DROP FALSE ;
+// OVERLAP? ( r -- f ) a record of the log has blocks of U-REC's, and
+// is not itself
+: OVERLAP? ( r -- f )
+    DUP E-SER @ U-REC E-SER @ =  OVER E-COUNT @ 0= OR
+    IF DROP FALSE EXIT THEN
+    DUP E-FIRST @ DUP ROT E-COUNT @ +                  ( lo hi )
+    U-REC E-FIRST @ >  SWAP
+    U-REC E-FIRST @ U-REC E-COUNT @ + < AND ;
+@block title="FILE: UNDELETE, CLEAN 2" type=part
+// U-WHOLE? ( -- f ) no file has been written over its blocks since
+: U-WHOLE? ( -- f )
+    U-REC E-COUNT @ 0= IF TRUE EXIT THEN
+    U-REC E-FIRST @ U-REC E-COUNT @ CLASH IF FALSE EXIT THEN
+    LOG-SEQ @ 1+ U-Q @ ?DO
+        I LOG-GET IF LOG-BUF 20 + @ 0 ?DO
+            I LOG-R DUP E-STATE C@ IF OVERLAP? ELSE DROP FALSE THEN
+            IF FALSE UNLOOP UNLOOP EXIT THEN
+        LOOP THEN
+    LOOP TRUE ;
+// U-ROW ( -- a ) UNDELETE: the file's new row
+VARIABLE U-ROW
+// (UNDEL) ( d a n -- ) UNDELETE's work (not there, or its blocks were
+// used again: -266)
+: (UNDEL) ( d a n -- )
+    U-FIND 0= IF -266 THROW THEN
+    U-WHOLE? 0= IF -266 THROW THEN
+    NEW-ROW U-ROW !  U-REC U-ROW @ E /REC MOVE
+    1 U-ROW @ E E-STATE C!
+    U-REC E-MORE @ IF                    // its pieces: the same block
+        U-Q @ LOG-GET DROP  0
+        LOG-BUF 20 + @ 0 ?DO
+            I LOG-R DUP E-KIND C@ 255 =
+            SWAP E-SER @ U-REC E-SER @ = AND IF
+                NEW-ROW  I LOG-R OVER E /REC MOVE
+                U-ROW @ OVER E E-UP !  1 SWAP E E-STATE C!  1+ THEN
         LOOP
-        DIR-NEXT
-    REPEAT DROP ;
-// EACH-ENTRY ( xt -- ) xt ( e -- ) for every entry of every directory,
-// from the root down
-: EACH-ENTRY ( xt -- )  ROOT-DIR (EACH) ;
-@block title="FILE: room for a file" type=part
-// ALLOC-AT ( -- a ) FREE-RANGE, USED-END: the room found so far
-VARIABLE ALLOC-AT
-// ALLOC-N ( -- a ) FREE-RANGE: the blocks wanted
-VARIABLE ALLOC-N
-// ALLOC-LO ( -- a ) USED-END: the range's first block
-VARIABLE ALLOC-LO
-// ALLOC-HI ( -- a ) FREE-RANGE, USED-END: the block after the range
-VARIABLE ALLOC-HI
-// ALLOC-MOVED ( -- a ) FREE-RANGE: ALLOC-AT moved on in this round
-VARIABLE ALLOC-MOVED
-// (USED) ( e -- ) USED-END: ALLOC-AT past the file of entry e, when it
-// begins in ALLOC-LO .. ALLOC-HI - 1
-: (USED) ( e -- )
+        U-REC E-MORE @ = 0= IF UNMOUNT -266 THROW THEN
+    THEN CHECKPOINT ;
+// SPARSE? ( row -- f ) a small file in 4 MB that are less than half in
+// use; the last 4 MB: never
+: SPARSE? ( row -- f )
+    DUP LIVE? 0= IF DROP FALSE EXIT THEN
+    E DUP IN-DATA? OVER E-COUNT @ 1024 < AND 0= IF DROP FALSE EXIT THEN
+    E-FIRST @ D-LO @ - 10 RSHIFT
+    DUP SEG-N @ 1- < 0= IF DROP FALSE EXIT THEN
+    CELLS SEG-T @ + @ 512 < ;
+// MOVE-FILE ( buf row -- ) the file's blocks to a new place, through a
+// buffer of 256 KB; the old ones count until all are there
+: MOVE-FILE ( buf row -- )
+    DUP E E-COUNT @ DUP ALLOC                         ( b r n u )
+    OVER 0 ?DO
+        3 PICK  3 PICK E E-FIRST @ I +                ( .. a from )
+        3 PICK I - 64 MIN
+        2 PICK 2 PICK 2 PICK FALSE X-WR ! SD-IO!
+        NIP 2DUP 4 PICK I + SWAP TRUE X-WR ! SD-IO!  2DROP
+    64 +LOOP
+    NIP OVER E E-FIRST !  1 LOG-REC COMMIT DROP ;
+// (TIDY) ( buf -- ) the small files of hardly used 4 MB moved, by
+// SEG-T
+: (TIDY) ( buf -- )
+    FS-ROWS @ 1 ?DO I SPARSE? IF DUP I MOVE-FILE THEN LOOP DROP ;
+@block title="FILE: UNDELETE, CLEAN 3" type=part
+// TIDY ( -- ) (TIDY) with its table and buffer; it ends without an
+// error when there is no empty 4 MB to move files to
+: TIDY ( -- )
+    SEG-COUNT  262144 ALLOCATE THROW
+    TRUE NO-GAP !  DUP ['] (TIDY) CATCH DUP IF NIP THEN
+    FALSE NO-GAP !  SWAP FREE THROW  SEG-T @ FREE THROW
+    DUP -271 = IF DROP 0 THEN THROW ;
+// (UNDELETE) ( a n -- ) UNDELETE, the path at a n
+: (UNDELETE) ( a n -- )  ?FREE (UNDEL) ;
+// ERASE-FREE ( n -- ) of the first n 4 MB of DATA those without a file
+// erased: the card can prepare them for the next write
+: ERASE-FREE ( n -- )
+    0 ?DO
+        SEG-T @ I CELLS + @ 0= IF
+            I 1024 * D-LO @ + 8 * 8192 SD-ERASE DROP THEN
+    LOOP ;
+@block title="FILE: the user's words" type=part
+// ?FORMAT ( e kind format -- e ) record e is of that kind and format
+// (else -273)
+: ?FORMAT ( e kind format -- e )
+    2 PICK E-FORMAT C@ = >R  OVER E-KIND C@ = R> AND
+    0= IF -273 THROW THEN ;
+// .ENTRY ( e -- ) a line of DIR: name, kind, format, first block,
+// blocks, bytes, when it was written
+: .ENTRY ( e -- )
+    DUP E-NAME 22 .L
+    DUP E-KIND C@ KIND-NAME 7 .L
     DUP E-KIND C@ 3 = IF DROP EXIT THEN
-    DUP E-FIRST @ ALLOC-LO @ ALLOC-HI @ WITHIN 0= IF DROP EXIT THEN
-    DUP E-FIRST @ SWAP E-COUNT @ +  ALLOC-AT @ MAX ALLOC-AT ! ;
-// USED-END ( lo hi -- u ) the first block after every file that
-// begins in lo .. hi - 1 (lo: none)
-: USED-END ( lo hi -- u )
-    ALLOC-HI !  DUP ALLOC-LO ! ALLOC-AT !
-    ['] (USED) EACH-ENTRY  ALLOC-AT @ ;
-// (CLASH) ( e -- ) FREE-RANGE: ALLOC-AT past the file of entry e when
-// it overlaps ALLOC-AT .. ALLOC-AT + ALLOC-N - 1
-: (CLASH) ( e -- )
-    DUP E-KIND C@ 3 = IF DROP EXIT THEN
-    DUP E-COUNT @ 0= IF DROP EXIT THEN
-    DUP E-FIRST @ SWAP E-COUNT @ OVER + SWAP
-    ALLOC-AT @ ALLOC-N @ + <  OVER ALLOC-AT @ > AND
-    IF ALLOC-AT ! TRUE ALLOC-MOVED ! ELSE DROP THEN ;
-// (FREE) ( n lo hi -- u ) the first n blocks in a row in lo .. hi - 1
-// that no file has; none: -271
-: (FREE) ( n lo hi -- u )
-    ALLOC-HI ! ALLOC-AT ! ALLOC-N !
-    BEGIN
-        FALSE ALLOC-MOVED !  ['] (CLASH) EACH-ENTRY
-    ALLOC-MOVED @ 0= UNTIL
-    ALLOC-AT @ ALLOC-N @ + ALLOC-HI @ U> IF -271 THROW THEN
-    ALLOC-AT @ ;
-// KIND-RANGE ( kind -- lo hi ) where files of a kind go: SOURCE for
-// kinds below 16, DATA for the others
-: KIND-RANGE ( kind -- lo hi )
-    16 < IF S" RANGE SOURCE" ELSE S" RANGE DATA" THEN EVALUATE OVER + ;
+    DUP E-KIND C@ OVER E-FORMAT C@ FORMAT-NAME 5 .L
+    DUP E-FIRST @ 10 U.R
+    DUP E-LEN @ NBLK OVER E-COUNT @ MAX 6 U.R
+    DUP E-LEN @ 11 U.R  SPACE E-TIME @ .STAMP ;
+// (PWD) ( d -- ) the path of directory d below the root: /name/name
+: (PWD) ( d -- )
+    ?DUP IF DUP DIR-UP RECURSE  [CHAR] / EMIT  E E-NAME TYPE THEN ;
+// LS-COL ( -- a ) LS: the column the next name begins at
+VARIABLE LS-COL
+// (LS) ( e -- ) LS: an entry's name, / after a directory's, in
+// columns of 16; a new line when it would go past column 79
+: (LS) ( e -- )
+    DUP E-NAME  ROT E-KIND C@ 3 = >R              ( a n )
+    DUP R@ IF 1+ THEN                              ( a n w )
+    DUP LS-COL @ + 79 >  LS-COL @ AND IF CR 0 LS-COL ! THEN
+    >R TYPE R> R> IF [CHAR] / EMIT THEN            ( w )
+    LS-COL @ +  DUP 16 + -16 AND                   ( end next )
+    DUP 80 < IF TUCK SWAP - SPACES ELSE 2DROP CR 0 THEN LS-COL ! ;
+// S16 ( x -- n ) the low 16 bits of x, signed
+: S16 ( x -- n )  $FFFF AND  DUP $8000 AND IF $FFFF0000 OR THEN ;
 // S-LAST ( u -- u' ) the last block of the program from source block
 // u: the chain of its next blocks (forward only), their shadow blocks
 // counted; one that is not a source block: -259
@@ -366,74 +1148,25 @@ VARIABLE ALLOC-MOVED
         >R ROT MAX OVER MAX SWAP R>            ( last' u nx )
         2DUP < WHILE NIP
     REPEAT 2DROP ;
-@block title="FILE: showing them" type=part
-// .ENTRY ( e -- ) a line of DIR: name, kind, format, first block,
-// blocks, bytes, when it was added
-: .ENTRY ( e -- )
-    DUP 32 -TRAILING 22 .L
-    DUP E-KIND C@ KIND-NAME 7 .L
-    DUP E-KIND C@ OVER E-FORMAT C@ FORMAT-NAME 5 .L
-    DUP E-FIRST @ 8 U.R
-    DUP E-KIND C@ 3 = IF DROP EXIT THEN
-    DUP E-COUNT @ 6 U.R  DUP E-LEN @ 10 U.R  SPACE E-TIME @ .STAMP ;
-// (PWD) ( d -- ) the path of directory d below the root: /name/name
-: (PWD) ( d -- )
-    DUP BLOCK 40 + @ ?DUP IF
-        RECURSE  [CHAR] / EMIT  BLOCK 4 + 32 -TRAILING TYPE
-    ELSE DROP THEN ;
-// F-KIND ( -- a ) RECEIVE-FILE: the file's kind
-VARIABLE F-KIND
-// F-FMT ( -- a ) RECEIVE-FILE: the file's format
-VARIABLE F-FMT
-// F-BLK ( -- a ) (READ): the file's first block
-VARIABLE F-BLK
-// F-CELL ( -- a ) SHOW: a colour of the palette, read from the file
-VARIABLE F-CELL
-// (READ) ( a off n -- ) n bytes of the file at F-BLK from its byte off
-// on, to a
-: (READ) ( a off n -- )
-    BEGIN DUP 0> WHILE
-        OVER 12 RSHIFT F-BLK @ + BLOCK  2 PICK 4095 AND +
-        4096 3 PICK 4095 AND -  2 PICK MIN
-        >R 3 PICK R@ MOVE
-        R@ -  ROT R@ +  ROT R> +  ROT
-    REPEAT DROP 2DROP ;
-// S16 ( x -- n ) the low 16 bits of x, signed
-: S16 ( x -- n )  $FFFF AND  DUP $8000 AND IF $FFFF0000 OR THEN ;
-// ?FORMAT ( e kind format -- e ) entry e is of that kind and format
-// (else -273)
-: ?FORMAT ( e kind format -- e )
-    2 PICK E-FORMAT C@ = >R  OVER E-KIND C@ = R> AND
-    0= IF -273 THROW THEN ;
-// LS-COL ( -- a ) LS: the column the next name begins at
-VARIABLE LS-COL
-// (LS) ( e -- ) LS: an entry's name, / after a directory's, in
-// columns of 16; a new line when it would go past column 79
-: (LS) ( e -- )
-    DUP 32 -TRAILING  ROT E-KIND C@ 3 = >R        ( a n )
-    DUP R@ IF 1+ THEN                              ( a n w )
-    DUP LS-COL @ + 79 >  LS-COL @ AND IF CR 0 LS-COL ! THEN
-    >R TYPE R> R> IF [CHAR] / EMIT THEN            ( w )
-    LS-COL @ +  DUP 16 + -16 AND                   ( end next )
-    DUP 80 < IF TUCK SWAP - SPACES ELSE 2DROP CR 0 THEN LS-COL ! ;
-@block title="FILE: the words 1" type=part
-FORTH-WORDLIST SET-CURRENT   // the words for the user into FORTH
+FORTH-WORDLIST SET-CURRENT
 // PWD ( -- ) the current directory's path
-: PWD ( -- )
-    HERE-DIR DUP BLOCK 40 + @ IF (PWD) ELSE DROP [CHAR] / EMIT THEN ;
+: PWD ( -- )  HERE-DIR ?DUP IF (PWD) ELSE [CHAR] / EMIT THEN ;
 // DIR ( -- ) the current directory: its path, then a line for each
-// entry: name, kind, format, first block, blocks, bytes, when added;
+// entry: name, kind, format, first block, blocks, bytes, when written;
 // a new line at the end
 : DIR ( -- )
-    BASE @ >R DECIMAL
-    CR PWD
-    HERE-DIR BEGIN ?DUP WHILE
-        DIR-ENTRIES 0 DO
-            DUP I ENTRY DUP C@ IF CR .ENTRY ELSE DROP THEN
-        LOOP
-        DIR-NEXT
-    REPEAT  CR
+    BASE @ >R DECIMAL  CR PWD
+    0 BEGIN HERE-DIR NEXT-IN ?DUP WHILE DUP E CR .ENTRY REPEAT CR
     R> BASE ! ;
+@block title="FILE: the user's words 2" type=part
+// LS ( "path" -- ) the names in a directory, in columns, a directory's
+// with / after it, then a new line (no path: the current directory;
+// not a directory: -266)
+: LS ( "path" -- )
+    PARSE-NAME DUP IF PATH ROT STEP ELSE 2DROP HERE-DIR THEN
+    0 LS-COL !  CR
+    0 BEGIN OVER NEXT-IN DUP WHILE DUP E (LS) REPEAT 2DROP
+    LS-COL @ IF CR THEN ;
 // CD ( "path" -- ) the current directory the one of the path (CD /
 // the root, CD .. the one above)
 : CD ( "path" -- )  PARSE-NAME PATH ROT STEP CWD ! ;
@@ -441,129 +1174,138 @@ FORTH-WORDLIST SET-CURRENT   // the words for the user into FORTH
 : CD.. ( -- )  HERE-DIR DIR-UP CWD ! ;
 // MKDIR ( "path" -- ) a new directory, empty (there already: -268)
 : MKDIR ( "path" -- )
-    PARSE-NAME PATH ?NAME
-    ROT >R  2DUP R@ FIND-ENTRY IF -268 THROW THEN
-    R@ -ROT 2DUP 2>R NEW-DIR
-    0 0 3 0 2R> R> (ADD)  SAVE-BUFFERS ;
-// RMDIR ( "path" -- ) a directory away: only an empty one (-270); not
-// a directory: -266
+    PARSE-NAME (MKDIR) ;
+// RM ( "path" -- ) an entry away: a file's (UNDELETE brings it back)
+// or an empty directory's (not empty: -270); none: -266
+: RM ( "path" -- )  PARSE-NAME FIND (RM) ;
+// RMDIR ( "path" -- ) an empty directory away; not a directory: -266
 : RMDIR ( "path" -- )
-    PARSE-NAME PATH ROT FIND-ENTRY 0= IF -266 THROW THEN
-    2DUP ENTRY DUP E-KIND C@ 3 <> IF -266 THROW THEN  E-FIRST @
-    DUP DIR-EMPTY? 0= IF -270 THROW THEN
-    DUP CWD @ = IF DUP BLOCK 40 + @ CWD ! THEN
-    FREE-CHAIN  ENTRY 64 0 FILL UPDATE  SAVE-BUFFERS ;
+    PARSE-NAME FIND DUP DIR? 0= IF -266 THROW THEN (RM) ;
+// DELETE ( "path" -- ) a file away; a directory: -269 (RMDIR)
+: DELETE ( "path" -- )  PARSE-NAME (DEL) ;
+// UNDELETE ( "path" -- ) the last file deleted under that path, or
+// that SAVE-FILE and the like replaced, back again: possible until
+// CLEAN (or, DATA once full, until its blocks were used again: -266)
+: UNDELETE ( "path" -- )  PARSE-NAME (UNDELETE) ;
+// MV ( "from" "to" -- ) an entry gets another path
+: MV ( "from" "to" -- )
+    PARSE-NAME PARSE-NAME (MV) ;
+// CP ( "from" "to" -- ) a file's copy
+: CP ( "from" "to" -- )
+    PARSE-NAME PARSE-NAME (COPY) ;
+// CAT ( "path" -- ) a text file on the screen
+: CAT ( "path" -- )
+    PARSE-NAME R/O OPEN-FILE THROW >R  CR
+    BEGIN R@ GETC DUP 0< 0= WHILE
+        DUP 10 = IF DROP CR ELSE DUP 13 = IF DROP ELSE EMIT THEN THEN
+    REPEAT DROP  R> CLOSE-FILE THROW ;
 // ADD-FILE ( u n len kind format "path" -- ) a new entry: blocks u ..
 // u + n - 1 that are on the card already, len bytes; kind -1: kind and
 // format by the name's extension, .MP3: sound, MP3
 : ADD-FILE ( u n len kind format "path" -- )
-    PARSE-NAME PATH ?NAME  ROT >R
-    3 PICK -1 = IF 2SWAP 2DROP 2DUP EXT>KIND 2SWAP THEN
-    R> (ADD)  SAVE-BUFFERS ;
-// OPEN ( "path" -- u n len kind format ) a file's entry: its first
-// block, how many blocks, its length in bytes, kind, format (none:
-// -266)
+    PARSE-NAME ?FREE 2>R >R
+    OVER -1 = IF 2DROP R> 2R> 2DUP 2>R EXT>KIND ROT >R THEN
+    R> 2R> (ADD) ;
+// OPEN ( "path" -- u n len kind format ) a file's first block, how
+// many blocks, its length in bytes, kind, format (none: -266; in
+// several pieces: -282)
 : OPEN ( "path" -- u n len kind format )
-    PARSE-NAME (OPEN) >R
+    PARSE-NAME FIND E >R  R@ E-MORE @ IF -282 THROW THEN
     R@ E-FIRST @  R@ E-COUNT @  R@ E-LEN @
     R@ E-KIND C@  R> E-FORMAT C@ ;
-@block title="FILE: the words 2" type=part
+@block title="FILE: the user's words 3" type=part
 // ADD-SOURCE ( u -- ) a new entry in the current directory for the
 // program from source block u: its title the name (spaces and / as -),
 // its type the kind, its language the format, blocks u .. S-LAST,
 // shadow blocks counted (not a source block: -259, no title: -16, the
 // name there already: -268)
-// S-FORMAT ( -- a ) ADD-SOURCE: the block's format, its language
-VARIABLE S-FORMAT
 : ADD-SOURCE ( u -- )
-    DUP BLOCK DUP SOURCE-BLOCK? 0= IF -259 THROW THEN
-    DUP 57 + C@ S-FORMAT !
-    DUP 56 + C@ >R  4 + >S-NAME ?NAME  R> -ROT     ( u kind a n )
-    2>R >R  DUP S-LAST OVER - 1+                   ( u n )
-    DUP 4096 *  R> S-FORMAT @ 2R> HERE-DIR (ADD)  SAVE-BUFFERS ;
+    MOUNT DUP BLOCK DUP SOURCE-BLOCK? 0= IF -259 THROW THEN
+    DUP 56 + C@ SWAP DUP 57 + C@ SWAP                 ( u k f b )
+    4 + >S-NAME ?FREE 2>R >R                          ( u k f )
+    ROT DUP S-LAST OVER - 1+ DUP 4096 *               ( k f u n len )
+    4 PICK 4 PICK  R> 2R> (ADD) 2DROP ;
 // SET-SIZE ( w h "path" -- ) a file's two cells for its kind: a
 // picture's width, height (SHOW); a sound's rate, channels (2 stereo)
 : SET-SIZE ( w h "path" -- )
-    PARSE-NAME (OPEN) TUCK E-H ! E-W ! UPDATE  SAVE-BUFFERS ;
-// DELETE ( "path" -- ) a file's entry away (its blocks stay as they
-// are, free for another file); a directory: -269 (RMDIR)
-: DELETE ( "path" -- )
-    PARSE-NAME (OPEN) DUP E-KIND C@ 3 = IF -269 THROW THEN
-    64 0 FILL UPDATE  SAVE-BUFFERS ;
+    PARSE-NAME FIND ?CLOSED >R  R@ E E-H !  R@ E E-W !
+    R> 1 LOG-REC COMMIT ;
 // RUN ( "path" -- ) LOAD a program's first block (kind 0 .. 2; else
 // -272); a Scheme program (format 1): SCM-LOAD (Scheme loaded first)
 : RUN ( "path" -- )
-    PARSE-NAME (OPEN) DUP E-KIND C@ 3 < 0= IF -272 THROW THEN
+    PARSE-NAME FIND E DUP E-KIND C@ 3 < 0= IF -272 THROW THEN
     DUP E-FORMAT C@ 1 = IF E-FIRST @ S" SCM-LOAD" EVALUATE EXIT THEN
     E-FIRST @ LOAD ;
-// FREE-RANGE ( n kind -- u ) the first n blocks in a row that no file
-// has, in SOURCE for kinds below 16, else in DATA (none: -271)
-: FREE-RANGE ( n kind -- u )  KIND-RANGE (FREE) ;
+// FREE-RANGE ( n kind -- u ) n blocks in a row that no file has, in
+// SOURCE for kinds below 16, else in DATA (none: -271); ADD-FILE makes
+// them a file
+: FREE-RANGE ( n kind -- u )
+    MOUNT 16 < IF S" RANGE SOURCE" EVALUATE OVER + FIRST-FIT
+    ELSE ALLOC THEN ;
 // RECEIVE-FILE ( u "path" -- ) a file from the PC (an image of it, as
-// RECEIVE) into blocks u, u + 1, ... (u 0: in DATA, after the last
-// file there), and a new entry for it; kind and format by extension
+// RECEIVE) into blocks u, u + 1, ... (u 0: in DATA), and a new entry
+// for it; kind and format by its extension
 : RECEIVE-FILE ( u "path" -- )
-    PARSE-NAME PATH ?NAME
-    2DUP 4 PICK FIND-ENTRY IF -268 THROW THEN
-    2DUP EXT>KIND F-FMT ! F-KIND !
-    ROT >R 2>R
-    ?DUP 0= IF 21 KIND-RANGE USED-END THEN
-    DUP RECEIVE
-    RECEIVED @ DUP 4095 + 12 RSHIFT SWAP
-    F-KIND @ F-FMT @ 2R> R> (ADD)  SAVE-BUFFERS ;
+    PARSE-NAME ?FREE 2>R >R                           ( R: a n d )
+    ?DUP 0= IF 1024 ALLOC DUP RECEIVE
+        DUP 1024 + OVER RECEIVED @ NBLK + GIVE-BACK
+    ELSE DUP RECEIVE THEN
+    RECEIVED @ NBLK RECEIVED @
+    R> 2R> 2DUP 2>R EXT>KIND ROT 2R> (ADD) ;
 // SHOW ( "path" -- ) a picture of the flo32's own format (image, PIX:
 // 1,024 bytes of PALETTE, then width x height pixels, a byte each;
 // SET-SIZE) from the top left corner, cut at 640 x 480; it shows where
 // the screen shows graphics (GRAPHIC)
 : SHOW ( "path" -- )
-    PARSE-NAME (OPEN) 17 1 ?FORMAT
-    DUP E-FIRST @ F-BLK !  DUP E-W @ SWAP E-H @   ( w h )
-    256 0 DO
-        F-CELL I 4 * 4 (READ)  F-CELL @ I PAL!
-    LOOP
-    480 MIN 0 ?DO
-        PIXEL-RAM I 640 * +  OVER I * 1024 +  2 PICK 640 MIN (READ)
-    LOOP DROP ;
-@block title="FILE: the words 3" type=part
+    PARSE-NAME 2DUP FIND E 17 1 ?FORMAT DUP E-W @ SWAP E-H @ 2SWAP
+    R/O OPEN-FILE THROW >R                            ( w h )
+    1024 ALLOCATE THROW  DUP 1024 R@ READ-FILE THROW DROP
+    256 0 DO DUP I CELLS + @ I PAL! LOOP  FREE THROW
+    480 MIN 0 ?DO                                     ( w )
+        DUP I * 1024 + 0 J REPOSITION-FILE THROW
+        PIXEL-RAM I 640 * +  OVER 640 MIN  J READ-FILE THROW DROP
+    LOOP DROP  R> CLOSE-FILE THROW ;
+@block title="FILE: the user's words 4" type=part
 // PLAY ( "path" -- ) a sound of the flo32's own format (sound, PCM:
 // 16-bit samples, signed, the low byte first, at SAMPLE-RATE; stereo
 // when its second cell is 2 (SET-SIZE): left, right, left, ...),
 // through a ring of 64 KB and the banks (SND-START): no gaps between
 // the card's blocks; a key stops it
 : PLAY ( "path" -- )
-    PARSE-NAME (OPEN) 18 1 ?FORMAT
-    DUP E-H @ 2 = >R  DUP E-FIRST @ SWAP E-LEN @   ( u len )
-    65536 ALLOCATE THROW  DUP 65536 SND-START  -ROT  ( a u len )
-    BEGIN DUP 0> KEY? 0= AND WHILE
-        OVER BLOCK OVER 4096 MIN
-        R@ IF 0 ?DO DUP I + @ SND-PUT 4 +LOOP ELSE
+    PARSE-NAME 2DUP FIND E 18 1 ?FORMAT E-H @ 2 = -ROT
+    R/O OPEN-FILE THROW                               ( st h )
+    69632 ALLOCATE THROW  DUP 65536 SND-START         ( st h a )
+    BEGIN DUP 65536 + 4096 3 PICK READ-FILE THROW
+        DUP KEY? 0= AND WHILE                         ( st h a n )
+        OVER 65536 + SWAP 4 PICK
+        IF 0 ?DO DUP I + @ SND-PUT 4 +LOOP ELSE
         0 ?DO DUP I + DUP C@ SWAP 1+ C@ 8 LSHIFT OR S16
             DUP SND-PUT2 2 +LOOP THEN DROP
-        4096 - SWAP 1+ SWAP
-    REPEAT 2DROP  R> DROP
-    KEY? 0= IF SND-WAIT THEN  SND-STOP  FREE THROW ;
-// LS ( "path" -- ) the names in a directory, in columns, a directory's
-// with / after it, then a new line (no path: the current directory;
-// not a directory: -266)
-: LS ( "path" -- )
-    PARSE-NAME DUP IF PATH ROT STEP ELSE 2DROP HERE-DIR THEN
-    0 LS-COL !  CR
-    BEGIN ?DUP WHILE
-        DIR-ENTRIES 0 DO
-            DUP I ENTRY DUP C@ IF (LS) ELSE DROP THEN
-        LOOP
-        DIR-NEXT
-    REPEAT  LS-COL @ IF CR THEN ;
-// RM ( "path" -- ) an entry away: a file's (its blocks stay as they
-// are, free for another file) or an empty directory's (not empty:
-// -270); none: -266
-: RM ( "path" -- )
-    PARSE-NAME PATH ROT FIND-ENTRY 0= IF -266 THROW THEN    ( u i )
-    2DUP ENTRY DUP E-KIND C@ 3 = IF
-        E-FIRST @  DUP DIR-EMPTY? 0= IF -270 THROW THEN
-        DUP CWD @ = IF DUP BLOCK 40 + @ CWD ! THEN  FREE-CHAIN
-    ELSE DROP THEN
-    ENTRY 64 0 FILL UPDATE  SAVE-BUFFERS ;
+    REPEAT DROP
+    KEY? 0= IF SND-WAIT THEN  SND-STOP  FREE THROW
+    CLOSE-FILE THROW DROP ;
+// CLEAN ( -- ) DATA tidied up: small files out of 4 MB that are hardly
+// used, then the free 4 MB erased for good, as far as files ever were
+// (no UNDELETE of what was deleted before). Not while a file is open
+// (-280)
+: CLEAN ( -- )
+    MOUNT ANY-OPEN? IF -280 THROW THEN
+    0 SM-AT !  0 SM-END !  SM-REST  TIDY
+    4 LOG-WRITE  SEG-COUNT  SEGS ERASE-FREE  SEG-T @ FREE THROW
+    TOP-FILE HI-AT !  0 SM-AT !  0 SM-END !  SM-REST  CHECKPOINT ;
+// DF ( -- ) the files and directories, what they take of DATA, what is
+// free behind them, the log
+: DF ( -- )
+    MOUNT BASE @ >R DECIMAL  0 0
+    FS-ROWS @ 1 ?DO I LIVE? IF
+        I E E-KIND C@ 255 = 0= IF SWAP 1+ SWAP THEN
+        I E DUP IN-DATA? IF E-COUNT @ + ELSE DROP THEN
+    THEN LOOP
+    CR SWAP U. ." files and directories, " 256 / U. ." MB in DATA"
+    CR D-HI @ HI-AT @ - 256 / U. ." MB free behind them"
+    CR ." log " LOG-SEQ @ U. ." , checkpoint " LOG-CK @ U.
+    FS-BAD @ IF FS-BAD @ U. ." blocks damaged" THEN  CR
+    R> BASE ! ;
 // .FORMATS ( -- ) the kinds and the formats: the kind, its name, the
 // format, its name (the extension EXT>KIND takes)
 : .FORMATS ( -- )

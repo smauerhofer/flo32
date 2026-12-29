@@ -208,7 +208,9 @@ The places it looks in phase 2, in this order:
 2. **the microSD card**, from its block 8 (`SD_LBA`: FORTH's block 1, the range
    `BOOT`; FORTH's volume block is the card's blocks 0 .. 7): the raw card, no file
    system. SDHC, SDXC and SDSC cards; it starts the card at 396 kHz, then reads at
-   21 MHz
+   21 MHz. It repeats CMD0 up to 50 times, 600
+   bytes of clocks after each (0.6 s when there is no card): a card that a reset (S1) left
+   in the middle of a read or a write must get to the end of its block first
 3. **the serial port**: it says `serial port: send the image` and waits as long as it
    takes; whatever comes before the image's first word is skipped
 
@@ -678,8 +680,7 @@ second and at each write. All the registers are described in `keyboard.v`;
 
 - a garbage collector in the kernel (a CONS on a full heap throws -257; the Scheme
   app has its own: `../forth/lisp.md`), a monitor
-- a file system on the card: the loader reads the raw card, FORTH uses it as raw
-  blocks (`../forth/memory.md`, the SD card; `FONT` loads a font from it)
+- the loader reads the raw card; files are FORTH's (`../forth/README.md`, Files)
 - the flash is only read: writing it (erase, page program) is up to a program
 - the flash's pins on the board: tried in simulation only. If the loader always says
   `flash: no image` with an image at `$400000`, check `--mspi_as_gpio` and the pins

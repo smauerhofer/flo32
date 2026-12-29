@@ -55,7 +55,7 @@ The main menu starts the programs:
 | program | layout | what |
 |---|---|---|
 | **SYSTEM** | delta | the processor, the memory, the date and time, how long it runs, the temperature of the RTC board's DS3231 in degrees Celsius, the card (time, seconds up and temperature new each second); the helpers TASKS and MEMORY |
-| **BROWSE** | stacked | the directories, the entry selected below |
+| **BROWSE** | stacked | the files and directories, the entry selected below; new directory, rename, copy, delete, undelete |
 | **FILES** | single | `DIR` |
 | **FORTH** | open | the console |
 | **LAYOUTS** | each | shows the 20 layouts with their panes' sizes, for who writes a program: NEXT, PREV, LIST (a pop-up menu), MENUS (a menu at the other elbows too, or none). It changes no other program |
@@ -75,8 +75,11 @@ Down, Home, End and a letter select; Enter or a click opens: `..` goes up (Backs
 too), a directory goes in, an **app** (kind 2) is loaded: the GUI ends and the app's
 first block is `LOAD`ed. An app that says `GUI-AGAIN` while it is loaded gets LCARS
 back when it ends (Rim Patrol does: `[DEFINED] GUI-AGAIN [IF] GUI-AGAIN [THEN]` is its
-first line); after the others FORTH's prompt comes. Another file gives a status message. Its menu: OPEN, UP,
-ROOT, BACK. The current directory changes with it (`DIR`, `CD` see it). Pane
+first line); after the others FORTH's prompt comes. A **text** (TXT, UTF8, MD, DOC) shows its first lines in
+pane 1; another file gives a status message. Its menu: OPEN, UP, ROOT, BACK. The second
+menu, F5 .. F9, changes things: NEW DIR (the key Insert too), RENAME, COPY, DELETE (the key
+Delete too; it asks first) and UNDELETE, which offers the name deleted last. A name is
+typed into a pop-up (`ASK$`): Enter takes it, ESC does not. The current directory changes with it (`DIR`, `CD` see it). Pane
 1 shows the selected entry: kind, format, first
 block, blocks, bytes; the status the number of entries. In a pane of 32 columns or
 less a row is only the name.

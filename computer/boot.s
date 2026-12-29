@@ -578,14 +578,25 @@ sd_init:
         MOVR    r1, T
         STR3    r1, r21, 8
 
-        MOVI2   r1, 0                   ; CMD0: go idle (SPI mode)
-        MOVI2   r2, 0
-        LIT     $95
-        MOVR    r3, T
-        CALL    sd_cmd
+        MOVI2   r23, 50                 ; CMD0 until it says idle. A card that a reset
+@cmd0:  MOVI2   r1, 0                   ; left in the middle of a read sends the rest
+        MOVI2   r2, 0                   ; first; in the middle of a write it takes all
+        LIT     $95                     ; that comes for its data, a CMD0 too: so 600
+        MOVR    r3, T                   ; bytes of $FF between two tries, more than a
+        CALL    sd_cmd                  ; block, and it is no longer busy (12 ms each)
         MOVI2   r2, 1
         CMP2    r1, r2
-        B       NE, @fail               ; no card
+        B       EQ, @idle
+        LIT     600
+        MOVR    r6, T
+@skip:  MOVI2   r1, -1
+        CALL    spi_byte
+        DECR    r6
+        B       NE, @skip
+        DECR    r23
+        B       NE, @cmd0
+        B       A, @fail                ; no card
+@idle:
 
         MOVI2   r1, 8                   ; CMD8: 2.7 .. 3.6 V, pattern $AA
         LIT     $1AA

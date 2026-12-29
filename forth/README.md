@@ -63,7 +63,7 @@ pins are the interrupt inputs).
 | `tools/reference.py` | makes `reference.md` from `forth.s`, `wordlists.fs`, `asm.fs`, `editor.fs` and `source/file.fb` |
 | `tools/card.py` | a new board and a new card in one go: the bitstream into the flash, then over the serial port the kernel, NEW-VOLUME, INSTALL, every app and the LCARS GUI (`make card PORT=COM4`; `../docs/boot-images.md`) |
 | `tools/blocks.py` | makes source blocks of a text file (`.fb`) for `RECEIVE` (`make blocks`) |
-| `source/` | FORTH source for the card, as `.fb` files: `file.fb`, the vocabulary FILE, the directories (blocks 512 .., the range SYSTEM: COLD loads it; `make system`); `demo.fb`, the flo32 demo (blocks 1024 .., `1024 LOAD` runs it); `scheme.fb`, the Scheme (blocks 5000 .., `5000 LOAD` starts it: `lisp.md`); `firefly.fb`, Firefly, a maze chase whose maze mixes text and graphics block by block (blocks 1400 .., `1400 LOAD` starts it; `preview-firefly.png`); `lander.fb`, Lunar Lander: the instruments, the pads' numbers and the messages are text cells over the graphics moonscape, the lander and its flame turned sprites (blocks 1500 .., `1500 LOAD` starts it; `preview-lander.png`); `brickfall.fb`, Brickfall, falling bricks: the well is text cells (a square is 2 x 2 cells of font 5), over a graphics background, with the tune Korobeiniki (blocks 1600 .., `1600 LOAD` starts it); `defense.fb`, City Defense, missiles over six cities: aimed with the mouse (its pointer a cross hair), the trails drawn in pixels, each ball of fire 4 sprites of a quarter disc flipped, its colour a flashing palette entry (blocks 1700 .., `1700 LOAD` starts it); `swarm.fb`, Star Swarm, an insect swarm that flies in, sways and dives: 20 sprites steered along loops by a sine table, falling stars in pixels, the panel text; the ship follows the keys or the mouse, Space or the left button fire (blocks 1800 .., `1800 LOAD` starts it); `pwm.fb`, the PCA9685 module's 16 PWM outputs on the I2C bus, servos and LEDs: `PCA-INIT PCA-HZ PWM! DUTY! SERVO SERVO-US SWEEP .PCA PCA-OFF`, the helpers in the vocabulary PCA (blocks 1900 .., `1900 LOAD` loads it and starts the module at 50 Hz; `../computer/README.md`, the PWM module); `patrol.fb`, Rim Patrol, a shooter over a blue planet: eight kinds of enemies, asteroids and a dreadnought of 6 sprites whose reactor must be open to be hit, fuel from supply beams, a gun that overheats, a drag field that slows the enemies; near stars that pass over the moons (each keeps the pixel under it), the messages in LAYER 3 cells; started from LCARS (BROWSE) it goes back there after ESC (blocks 2000 .., `2000 LOAD` starts it; `preview-patrol.png`) |
+| `source/` | FORTH source for the card, as `.fb` files: `file.fb`, the vocabulary FILE, the files and directories (blocks 512 .., the range SYSTEM: COLD loads it; `make system`); `demo.fb`, the flo32 demo (blocks 1024 .., `1024 LOAD` runs it); `scheme.fb`, the Scheme (blocks 5000 .., `5000 LOAD` starts it: `lisp.md`); `firefly.fb`, Firefly, a maze chase whose maze mixes text and graphics block by block (blocks 1400 .., `1400 LOAD` starts it; `preview-firefly.png`); `lander.fb`, Lunar Lander: the instruments, the pads' numbers and the messages are text cells over the graphics moonscape, the lander and its flame turned sprites (blocks 1500 .., `1500 LOAD` starts it; `preview-lander.png`); `brickfall.fb`, Brickfall, falling bricks: the well is text cells (a square is 2 x 2 cells of font 5), over a graphics background, with the tune Korobeiniki (blocks 1600 .., `1600 LOAD` starts it); `defense.fb`, City Defense, missiles over six cities: aimed with the mouse (its pointer a cross hair), the trails drawn in pixels, each ball of fire 4 sprites of a quarter disc flipped, its colour a flashing palette entry (blocks 1700 .., `1700 LOAD` starts it); `swarm.fb`, Star Swarm, an insect swarm that flies in, sways and dives: 20 sprites steered along loops by a sine table, falling stars in pixels, the panel text; the ship follows the keys or the mouse, Space or the left button fire (blocks 1800 .., `1800 LOAD` starts it); `pwm.fb`, the PCA9685 module's 16 PWM outputs on the I2C bus, servos and LEDs: `PCA-INIT PCA-HZ PWM! DUTY! SERVO SERVO-US SWEEP .PCA PCA-OFF`, the helpers in the vocabulary PCA (blocks 1900 .., `1900 LOAD` loads it and starts the module at 50 Hz; `../computer/README.md`, the PWM module); `patrol.fb`, Rim Patrol, a shooter over a blue planet: eight kinds of enemies, asteroids and a dreadnought of 6 sprites whose reactor must be open to be hit, fuel from supply beams, a gun that overheats, a drag field that slows the enemies; near stars that pass over the moons (each keeps the pixel under it), the messages in LAYER 3 cells; started from LCARS (BROWSE) it goes back there after ESC (blocks 2000 .., `2000 LOAD` starts it; `preview-patrol.png`) |
 | `tools/heads.py` | fills in and checks the headers' links and lengths in `forth.s` |
 
 ## The kernel
@@ -134,7 +134,7 @@ pins are the interrupt inputs).
   empties the stack, and FORTH goes on. An undefined opcode, a full CONS heap or an
   unexpected interrupt is a `THROW` too, with the address where it happened.
 - **The SD card** is FORTH's own, and never goes into a PC: the card's 512-byte
-  blocks with `SD-READ` / `SD-WRITE`, and FORTH's blocks on it, of **4 KB** each (not
+  blocks with `SD-READ` / `SD-WRITE` (many in one go: `SD-READS`, `SD-WRITES`), and FORTH's blocks on it, of **4 KB** each (not
   the traditional 1 KB): block u is the card's blocks 8u .. 8u + 7, as many as the
   card holds (`BLOCKS`). Four buffers. Block 0 is the **volume block**, with the
   ranges (below): the boot image, the fonts, the source blocks, data. The card is
@@ -241,12 +241,13 @@ killed. A hardware reset always starts from scratch: the loader reads the kernel
 | compiling | `[ ] COMPILE, LITERAL RECURSE ['] [CHAR] POSTPONE EXIT` |
 | control | `IF ELSE THEN BEGIN UNTIL AGAIN WHILE REPEAT DO ?DO LEAVE LOOP +LOOP UNLOOP I J FOR NEXT CASE OF ENDOF ENDCASE` |
 | strings | `S" ." ABORT"` |
-| the SD card (COMPUTER) | `SD-INIT SD-INFO SD-BLOCKS SD-CSD SD-CID SD-READ SD-WRITE FONT` |
+| the SD card (COMPUTER) | `SD-INIT SD-INFO SD-BLOCKS SD-CSD SD-CID SD-READ SD-WRITE SD-READS SD-WRITES SD-ERASE CRC32 FONT` |
 | blocks | `BLOCKS BLOCK BUFFER UPDATE SAVE-BUFFERS EMPTY-BUFFERS FLUSH BLK SCR NEW-SOURCE LINE LOAD THRU \S ?\S \\S ?\\S LIST` |
 | conditional text | `[IF] [ELSE] [THEN] [DEFINED] [UNDEFINED]` (and their helpers `(SKIP) SAME-NAME? C-UPPER`) |
 | source blocks | `TITLE CHAIN SHADOW DOC INDEX EDIT BLOCK-TYPE BLOCK-TYPE@ BLOCK-FORMAT BLOCK-FORMAT@ MODIFIED@ TYPE-INDEX APPS SOURCE-BLOCK?` |
 | the volume | `NEW-VOLUME VOLUME RANGE SET-RANGE STARTUP RECEIVE RECEIVED INSTALL` |
-| directories | `DIR LS PWD CD CD.. MKDIR RMDIR RM ADD-FILE ADD-SOURCE OPEN SET-SIZE DELETE RUN FREE-RANGE RECEIVE-FILE SHOW PLAY .FORMATS` (the vocabulary FILE, from the card: `source/file.fb`; its helpers: `ALSO FILE`) |
+| files | `OPEN-FILE CREATE-FILE NEW-FILE CLOSE-FILE FLUSH-FILE READ-FILE WRITE-FILE READ-LINE WRITE-LINE FILE-SIZE FILE-POSITION REPOSITION-FILE DELETE-FILE RENAME-FILE R/O W/O R/W BIN IN-PLACE SAVE-FILE LOAD-FILE INCLUDED INCLUDE CAT` (the vocabulary FILE, from the card: `source/file.fb`; its helpers: `ALSO FILE`) |
+| directories | `DIR LS PWD CD CD.. MKDIR RMDIR RM MV CP UNDELETE CLEAN DF ADD-FILE ADD-SOURCE OPEN SET-SIZE DELETE RUN FREE-RANGE RECEIVE-FILE SHOW PLAY .FORMATS` (from there too) |
 
 **Text and graphics.** They are two layers. Each 8 x 8 block of the screen has a
 character and 64 pixels, and the character's cell says what shows, its LAYER (bits
@@ -350,7 +351,11 @@ registers (16 bytes each, as the card sends them, the highest bits first), `SD-I
 ( -- ior ) starts the card again (after it was changed).
 
 `SD-READ` and `SD-WRITE` ( addr lba -- ior ) move one 512-byte block of the card;
-ior is 0 when it went well. `FONT` ( n f -- ) puts the card's font n (from the range
+ior is 0 when it went well. `SD-READS` and `SD-WRITES` ( addr lba n -- ior ) move n of
+them in one command (CMD18, CMD25), much faster: 1 MB is read in 0.5 s and written in
+0.45 s, instead of 0.8 s and 6 s. `BLOCK` and `SAVE-BUFFERS` use them too. `SD-ERASE`
+( lba n -- ior ) erases n blocks (4 MB in 20 ms; they read as 0 after it). `CRC32`
+( a n -- u ) is zlib's. `FONT` ( n f -- ) puts the card's font n (from the range
 `FONTS`) into font f (0 .. 7) of the font RAM: `1 1 FONT`, then a cell with 1 in its
 byte 1 shows bold. `FONT-ADDR` ( f -- a ) is where font f is ($FFFF8000 + 2048 f).
 
@@ -475,7 +480,7 @@ DATA`.
 
 **The system's blocks.** At every start COLD loads the first block of the range
 SYSTEM (512), when it is a source block, before the startup block: `system block 512`.
-`source/file.fb`, the vocabulary FILE (the directories), goes there once: `make system
+`source/file.fb`, the vocabulary FILE (files and directories), goes there once: `make system
 PORT=COM4`, then `512 RECEIVE` on the board. An error in it is shown and the startup
 block still comes; S2 held at reset skips both.
 
@@ -575,49 +580,83 @@ calendar, leap years as they are). `NOW` ( -- secs ) is a time stamp, the second
 
 `FOR ... NEXT` runs its body n + 1 times, with `R@` the count going down to 0, as the processor's `NEXT` does.
 
-## Directories
+## Files
 
-FORTH has no file system; the vocabulary FILE (`source/file.fb`, loaded from the
-range SYSTEM at every start) gives it directories. A directory is a catalogue:
-entries with a name, each pointing at a range of blocks in a row (first block, how
-many) with its length in bytes, its **kind** and its **format**. The blocks themselves
-do not change: `LOAD`, `BLOCK` and `LIST` take them by number as before. Data files
-are only the file's bytes, no header in the blocks, so a sound or a picture streams
-straight from the card. The directory blocks are in the range `DIR` (at the start of
-DATA):
-the header of a source block with the magic `$900DF11E`, then 63 entries of 64 bytes
-(`memory.md`, the SD card); the kernel writes and checks their CRC as a source
-block's. The root is in the volume block (+12), made by the first word that needs it;
-a directory with more than 63 entries gets another block.
+FORTH's kernel knows only blocks; the vocabulary FILE (`source/file.fb`, loaded from the
+range SYSTEM at every start) makes files and directories of them. It is made for an SD
+card, and for files whose size is known when they are made:
+
+- **DATA** holds the files' bytes and nothing else. A file of a known size gets its
+  blocks in one row at once, so it is written and read in a few long commands and
+  streams straight to the hardware. Files of 4 MB (the card's erase unit) and more begin
+  at a whole 4 MB; smaller ones lie side by side in 4 MB of their own.
+- **Nothing that is alive is written over.** Room is given out upwards, behind the last
+  file; a file that is changed gets new blocks, and the old ones are the file until the
+  new ones are complete (`CLOSE-FILE`). So power lost at any moment leaves the file as it
+  was, or as it is new, never something between. (`IN-PLACE` is the exception.)
+- **DIR** holds a log. Each change (a file closed, deleted, renamed, a directory made) is
+  one block of 4 KB, written behind the last one, round and round through 30 GB: no place
+  of the card is written again and again. The table of all files is in memory: the first
+  word that needs a file reads the log from its last checkpoint on (0.1 .. 0.4 s).
+
+        > S" some text" SAVE-FILE note.txt       // a new file from memory, in one go
+        > CAT note.txt
+        some text ok
+        > MKDIR docs  MV note.txt docs/note.txt  CP docs/note.txt copy.txt
+        > LOAD-FILE copy.txt                     // ( -- a u ) into memory; FREE it
+        > RM copy.txt  UNDELETE copy.txt
+        > CD docs  DIR
 
 Paths are names with `/` between them, from the current directory or, starting with
-`/`, from the root; `..` is the directory above. Names: up to 32 characters,
+`/`, from the root; `..` is the directory above. Names: up to 63 characters,
 case-insensitive.
 
-    > MKDIR music  MKDIR apps  MKDIR music/rock
-    > 1024 4 0 2 0 ADD-FILE apps/demo      // the demo's blocks: kind 2 (app), format 0
-    > CD music
-    > 0 RECEIVE-FILE song.mp3               // the PC: make file FILE=song.mp3 PORT=COM4
-    > DIR
-    /music
-    rock                     dir    -    1048578
-    song.mp3                 sound  MP3  1470464    94    384000 2026-11-29 18:20
-    > CD /  RUN apps/demo                   // LOADs block 1024
+**The standard's words** (FORTH 2012, the File Access words) work as in the standard,
+with an ior that is 0 or the code `THROW` knows. Up to 8 files can be open; each has a
+buffer of 32 KB on the FORTH heap, transfers of 32 KB and more from a whole block of the
+file go straight to the card. Files are up to 2 GB.
 
-`DIR` shows the current directory: name, kind, format, first block, blocks, bytes,
-when it was added. `LS path` only the names of a directory, in columns, a
-directory's with `/` after it (`LS` alone: the current directory). `PWD` its path,
-`CD path` (`CD /`, `CD ..`) and `CD..` change it.
-`MKDIR path` makes a directory, `RMDIR path` takes an empty one away, `RM path` a file
-or an empty directory. `u n len kind
-format ADD-FILE path` puts blocks that are on the card already into a directory (kind
--1: the kind and the format by the name's extension); `u ADD-SOURCE` does it for
-the program from source block u: its title the name (spaces and `/` as `-`), its type
-the kind, the blocks from u to the last of its chain with the shadow blocks;
-`OPEN path` ( -- u n len kind format ) gives an entry; `DELETE path` takes an entry away (the blocks stay, free for
-another file); `RUN path` LOADs a program's first block. `n kind FREE-RANGE` ( -- u )
-finds n free blocks in a row: in SOURCE for the kinds below 16, in DATA for the others
-(free: no entry of any directory has them).
+| word | |
+|---|---|
+| `NEW-FILE` ( size a n -- fileid ior ) | **a new file of a known size: the way to make one** |
+| `CREATE-FILE` ( a n fam -- fileid ior ) | a new file of an unknown size: it grows by 4 MB at a time, what is too much is free again when it is closed. When another file was put behind it meanwhile it gets a further piece (`OPEN` then says so: -282; `READ-FILE` reads it all the same) |
+| `OPEN-FILE` ( a n fam -- fileid ior ) | `R/O` `W/O` `R/W`; a file being written cannot be opened again (-280) |
+| `IN-PLACE` ( fam -- fam' ) | `R/W IN-PLACE OPEN-FILE`: writes go over the old bytes at once, without a copy: for a large file of which little changes |
+| `FLUSH-FILE` ( fileid -- ior ) | what was written counts from now on; the next write makes a new copy |
+
+A new file with the name of one that is there takes its place when it is closed.
+`INCLUDED` ( a n -- ) and `INCLUDE path` interpret a text file, `CAT path` shows it.
+
+**Directories.** `DIR` shows the current directory: name, kind, format, first block,
+blocks, bytes, when it was written. `LS path` only the names of a directory, in columns,
+a directory's with `/` after it (`LS` alone: the current directory). `PWD` its path,
+`CD path` (`CD /`, `CD ..`) and `CD..` change it. `MKDIR path` makes a directory, `RMDIR
+path` takes an empty one away, `RM path` a file or an empty directory, `DELETE path` a
+file. `MV from to` gives an entry another name or another directory, `CP from to` copies a
+file. `DF` says how many files there are and how much room.
+
+**Back again, and tidy.** `UNDELETE path` brings back the file deleted last under that
+path (or replaced: `MV` the new one away first), as long as its blocks were not used
+again: while DATA is not full they are not, so until `CLEAN`. `CLEAN` moves small files
+out of 4 MB pieces that are hardly used and erases the free pieces, which makes the card
+ready for fast writes; after it there is no `UNDELETE` of what was deleted before. It is
+never needed for room: when DATA has been given out up to its end, empty 4 MB pieces are
+used again, then gaps.
+
+**Programs in source blocks** stay where they are, with their numbers for `LOAD`,
+`BLOCK` and `LIST`; the directory only points at them: `u ADD-SOURCE` makes an entry for
+the program from source block u: its title the name (spaces and `/` as `-`), its type the
+kind, the blocks from u to the last of its chain with the shadow blocks. `RUN path` LOADs
+a program's first block. `u n len kind format ADD-FILE path` does it for any blocks (kind
+-1: the kind and the format by the name's extension); `OPEN path` ( -- u n len kind
+format ) gives an entry. `n kind FREE-RANGE` ( -- u ) finds n free blocks in a row: in
+SOURCE for the kinds below 16, in DATA for the others.
+
+**A card with the older directories** (before the log) keeps its entries: the first file
+word takes them into the log. The old directory blocks stay as they are, not used any
+more. After `NEW-VOLUME` type `COLD`, so that the new, empty volume is read. The table
+is on the FORTH heap (32 KB and more): words that want that heap empty (`DICT-LIMIT!`,
+`LISP-LIMIT!`, `NO-SCHEME`) want `ALSO FILE UNMOUNT PREVIOUS` first when files were used.
 
 **Kinds and formats** (`.FORMATS` lists them; the extension in brackets):
 
@@ -641,11 +680,11 @@ corner, where the screen shows graphics (`GRAPHIC`). `PLAY path` plays a PCM sou
 16-bit samples, signed, the low byte first, at `SAMPLE-RATE`, stereo (left, right,
 left, ...) when the entry's second cell is 2 (`48000 2 SET-SIZE song.pcm`); a key
 stops it. It goes through a ring of 64 KB and the banks (`SND-START`), so there is no
-gap between the card's blocks.
+gap between the card's reads.
 
 **Files from the PC.** `make file FILE=song.mp3 PORT=COM4` makes an image of any file
 (`build/song.mp3.img`) and starts the terminal; type `0 RECEIVE-FILE song.mp3` and the
-file goes into DATA right after the last file there (`u RECEIVE-FILE name`: into
+file goes into DATA behind the last file there (`u RECEIVE-FILE name`: into
 blocks u, u + 1, ...), with a new entry in the directory, its kind and format by the
 extension. The length is the image's payload, a multiple of 4 (`RECEIVED`); the file
 goes through memory first, so it can be a few MB at most.
@@ -671,7 +710,7 @@ vocabulary goes in front, `PREVIOUS` takes the first out again (not the last one
 | **SYSTEM** | the system's own variables: `CONTEXT #ORDER CURRENT VOC-LINK` (its word list: `SYSTEM-WORDLIST`, a chain of its own in `forth.s`) |
 | **EDITOR** | the block editor's own words, `ED-...` (`EDIT` itself is in FORTH) |
 | **ASSEMBLER** | the assembler (`asm.fs`, `assembler.md`): the registers, the conditions, the instructions (`DUP, MOVR, LDR3, CBR, ...`); `CODE` and `[ASM` put it first in the search order, `END-CODE` and `ASM]` take it out again (`CODE` itself is in FORTH) |
-| **FILE** | the directories' helpers (`PATH FIND-ENTRY ENTRY EXT>KIND FORMATS ...`; `DIR`, `CD`, ... themselves are in FORTH); loaded from the card at every start (`source/file.fb`), not in the kernel |
+| **FILE** | the file system's helpers (`MOUNT UNMOUNT PATH FIND E EXT>KIND ...`; `DIR`, `OPEN-FILE`, ... themselves are in FORTH); loaded from the card at every start (`source/file.fb`), not in the kernel |
 
 COLD compiles `wordlists.fs`, `asm.fs` (which puts ASSEMBLER in front while it defines
 it) and `editor.fs` with the search order SYSTEM FORTH COMPUTER, then makes it FORTH
@@ -790,5 +829,7 @@ spot; `MOUSE-HIDE`, `MOUSE-SHOW`, `MOUSE-OFF`.
 - a second terminal (a `TERMINAL` with its own `'KEY` / `'EMIT`, its own dictionary)
 - the card's waits (a write can take up to a second) do not `PAUSE` yet
 - other keyboard layouts (the table `kbd_table` at the end of `forth.s`)
-- directories: renaming, moving an entry, `PLAY` through the sample banks (no gaps),
-  `SHOW` at a place other than the top left corner; decoders for the PC's formats
+- a tool on the PC that reads the files of a card (`memory.md`: the log)
+- the simulation's card (`../sdcard/sd_model.v`) does not know the commands for many
+  blocks yet (CMD12, 13, 18, 23, 25, 32, 33, 38): `BLOCK` fails there
+- `SHOW` at a place other than the top left corner; decoders for the PC's formats
