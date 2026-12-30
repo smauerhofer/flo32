@@ -34,7 +34,8 @@ there is a new file, made by the first SAVE.
 
 F1 undo, F2 save, F3 the file again as it is on the card, F4 find,
 F5 find the next, F6 mark, F7 copy, F8 cut, F9 paste, F10 to a line,
-F11 save under another name, F12 (ESC, an elbow) exit. The arrows,
+F11 save under another name, F12 (ESC, an elbow) exit, Ctrl-R replace,
+Ctrl-W word wrap on and off. The arrows,
 Home, End, Page Up, Page Down, Insert (insert / overwrite), Delete,
 Backspace, Tab, Enter (the new line starts below the text of the one
 before). A click puts the cursor there, dragging marks, the wheel and
@@ -51,7 +52,7 @@ VARIABLE TB   0 TB !                 // the text: where, its bytes, the
 VARIABLE TN   VARIABLE TC            // room for it
 VARIABLE TP   VARIABLE TL            // the cursor: byte, line (0 ..)
 VARIABLE T#                          // the LFs in the text
-VARIABLE TT   VARIABLE TTL           // the first line shown: its byte
+VARIABLE TT   VARIABLE TTL           // the first row shown: its byte
 VARIABLE TX                          // (-1: not known), line; column
 VARIABLE TG                          // the column Up, Down keep, or -1
 VARIABLE TM                          // the mark, -1: none
@@ -66,35 +67,19 @@ VARIABLE TFREE                       // the cursor may be out of sight
 : BOL ( p -- p' )   // the start of p's line
     BEGIN DUP IF DUP 1- T@ 10 <> ELSE FALSE THEN WHILE 1- REPEAT ;
 : EOL ( p -- p' )  BEGIN DUP IN-LINE? WHILE 1+ REPEAT ;
-: DOWN1 ( bol -- bol' )   // the next line (the last one: the same)
-    DUP EOL DUP TN @ < IF NIP 1+ ELSE DROP THEN ;
-: UP1 ( bol -- bol' )  DUP IF 1- BOL THEN ;
 : ADV ( col c -- col' )  9 = IF 8 + -8 AND ELSE 1+ THEN ;
-: VCOL ( p -- col )   // its column on the screen (tabs: to 8)
-    0 SWAP DUP BOL ?DO I T@ ADV LOOP ;
-: AT-COL ( bol col -- p )   // the character at a column of a line
-    >R 0 SWAP                                     ( col p  R: want )
-    BEGIN DUP IN-LINE? WHILE
-        2DUP T@ ADV DUP R@ > IF DROP NIP R> DROP EXIT THEN
-        ROT DROP SWAP 1+
-    REPEAT NIP R> DROP ;
 : LFS ( p1 p2 -- k )   // the LFs from p1 to before p2
     0 -ROT SWAP ?DO I T@ 10 = IF 1+ THEN LOOP ;
 : TP! ( p -- )   // the cursor to byte p, its line with it
     0 MAX TN @ MIN
     DUP TP @ < IF DUP TP @ LFS NEGATE ELSE TP @ OVER LFS THEN TL +!
     TP !  TM @ 0< 0= IF TRUE TALL ! THEN ;
-: LINES ( n -- )   // the cursor n lines down (up: -), in its column
-    TG @ 0< IF TP @ VCOL TG ! THEN
-    TP @ BOL  OVER ABS 0 ?DO
-        OVER 0< IF UP1 ELSE DOWN1 THEN
-    LOOP NIP  TG @ AT-COL TP! ;
 @shadow
 TEDITOR  the vocabulary; TEDIT and EDIT-FILE are in FORTH
 The text is one row of bytes at TB (TN of them, room for TC), the
 lines end with 10 (LF). A place in it is a byte's number p, 0 .. TN.
 TP the cursor, TL its line; T# the LFs (lines less one). TT TTL the
-first line shown (its byte, its number), TX the first column.
+first row shown (its byte, its line), TX the first column.
 TG the column Up and Down go for through shorter lines (-1: take the
 cursor's). TM the other end of the marked text; TMM: made by dragging.
 TFREE: the scroll bar has moved the text, the cursor stays where it is
@@ -102,22 +87,86 @@ TFREE: the scroll bar has moved the text, the cursor stays where it is
 
 T@       ( p -- c ) byte p
 BOL EOL  ( p -- p' ) the start, the end of p's line (its LF, or TN)
-DOWN1 UP1 ( bol -- bol' ) the next line, the one before
 ADV      ( col c -- col' ) the column after character c (a tab goes to
          the next multiple of 8)
-VCOL     ( p -- col ) the column of byte p
-AT-COL   ( bol col -- p ) the byte at column col of the line at bol
-         (inside a tab: the tab; behind the end: the end)
 TP!      ( p -- ) the cursor there; TL by the LFs in between
-LINES    ( n -- ) n lines down or up
 
-@block title="TEDIT: changes, undo" type=part
+@block title="TEDIT: rows, word wrap" type=part
+VARIABLE WRAP   0 WRAP !             // long lines in several rows
+COLS 1- CONSTANT WIDE                // (the cursor behind the last)
+VARIABLE W0   VARIABLE WB            // the row; where it may end
+: WSCAN ( rs -- p f )   // the row's end; f: the line goes on there
+    DUP W0 !  DUP WB !  0 SWAP
+    BEGIN DUP IN-LINE? WHILE                             ( col p )
+        2DUP T@ ADV  DUP WIDE > IF
+            DROP NIP  DUP T@ BL = IF 1+ ELSE
+                WB @ W0 @ <> IF DROP WB @ THEN THEN TRUE EXIT
+        THEN ROT DROP SWAP                               ( col' p )
+        DUP T@ DUP BL = SWAP 9 = OR IF DUP 1+ WB ! THEN  1+
+    REPEAT NIP FALSE ;
+: ROW-END ( rs -- p f )  WRAP @ IF WSCAN ELSE EOL FALSE THEN ;
+: NEXT-ROW ( rs -- rs' f )   // f: there is one
+    ROW-END IF TRUE ELSE DUP TN @ < DUP IF SWAP 1+ SWAP THEN THEN ;
+: VBOL ( p -- rs )   // the start of p's row
+    WRAP @ 0= IF BOL EXIT THEN  >R R@ BOL
+    BEGIN DUP WSCAN IF DUP R@ > 0= ELSE FALSE THEN WHILE NIP REPEAT
+    DROP R> DROP ;
+: DOWN1 ( rs -- rs' )  DUP NEXT-ROW IF NIP ELSE DROP THEN ;
+: UP1 ( rs -- rs' )  DUP IF 1- VBOL THEN ;
+: ROW-LAST ( rs -- p )  ROW-END IF 1- THEN ;   // the cursor's last p
+: COL-FROM ( p p0 -- col )  0 -ROT ?DO I T@ ADV LOOP ;
+: VCOL ( p -- col )  DUP VBOL COL-FROM ;   // its column in its row
+VARIABLE LIM
+: AT-COL ( rs col -- p )   // the character at a column of a row
+    OVER ROW-LAST LIM !  >R 0 SWAP                ( col p  R: want )
+    BEGIN DUP LIM @ < WHILE
+        2DUP T@ ADV DUP R@ > IF DROP NIP R> DROP EXIT THEN
+        ROT DROP SWAP 1+
+    REPEAT NIP R> DROP ;
+: COL>TG ( -- )  TG @ 0< IF TP @ VCOL TG ! THEN ;
+: LINES ( n -- )   // the cursor n rows down (up: -), in its column
+    COL>TG  TP @ VBOL  OVER ABS 0 ?DO
+        OVER 0< IF UP1 ELSE DOWN1 THEN
+    LOOP NIP  TG @ AT-COL TP! ;
+: TO-ROW ( r -- )   // the cursor to row r of those shown
+    COL>TG  TT @ SWAP 0 ?DO DOWN1 LOOP  TG @ AT-COL TP! ;
+: GO-LINE ( l -- )   // to the start of line l
+    0 MAX T# @ MIN  0 SWAP 0 ?DO EOL 1+ LOOP TP! ;
+: TT! ( rs -- )   // the first row shown, its line with it
+    DUP TT @ = IF DROP EXIT THEN
+    DUP TT @ < IF DUP TT @ LFS NEGATE ELSE TT @ OVER LFS THEN
+    TTL +!  TT !  TRUE TALL ! ;
+@shadow
+What is shown is rows. WRAP off: a row is a line. WRAP on: a line of
+more than 69 columns takes several; only the drawing knows, nothing is
+put into the text. A row is known by its first byte rs; a tab counts
+from the row's start.
+
+WSCAN    ( rs -- p f ) a row ends behind the last blank or tab that
+         fits, a word too long for a row where the row is full. A blank
+         may stand in column 70, all else ends in 69: so the cursor
+         behind a line's last character is in sight
+ROW-END  ( rs -- p f ) p the next row's start (f), or the line's end
+NEXT-ROW ( rs -- rs' f ) also into the next line; f 0: the last row
+VBOL     ( p -- rs ) counted from the line's start on
+DOWN1 UP1 ( rs -- rs' ) the next row, the one before
+ROW-LAST ( rs -- p ) the last place of the cursor in it (End)
+COL-FROM ( p p0 -- col ) the column of p when p0 has column 0
+VCOL     ( p -- col ) the column of byte p
+AT-COL   ( rs col -- p ) the byte at column col of the row (inside a
+         tab: the tab; behind the end: the end)
+LINES    ( n -- ) n rows down or up     TO-ROW ( r -- ) to row r shown
+GO-LINE  ( l -- ) to a line of the text, wrapped or not
+TT!      ( rs -- ) the first row shown; TTL is the line it is in
+
+@block title="TEDIT: changes" type=part
 : ROOM ( n -- )   // room for n more bytes
     TN @ + DUP TC @ > IF
         65536 + DUP TB @ SWAP RESIZE THROW TB ! TC !
     ELSE DROP THEN ;
 : BEFORE? ( -- )  TP @ TT @ < IF -1 TT ! THEN ;
-: LF-DRAW ( k -- )  IF TRUE TALL ! THEN  TRUE TROW !  TRUE TCHG ! ;
+: LF-DRAW ( k -- )
+    WRAP @ OR IF TRUE TALL ! THEN  TRUE TROW !  TRUE TCHG ! ;
 : INS-RAW ( a n p -- )   // n bytes in at p, the cursor behind them
     TP!  DUP ROOM  BEFORE?                               ( a n )
     TB @ TP @ +  DUP 2 PICK +  TN @ TP @ - MOVE
@@ -130,23 +179,57 @@ LINES    ( n -- ) n lines down or up
     TB @ TP @ +  2DUP + SWAP  TN @ TP @ - 3 PICK - MOVE
     DUP NEGATE TN +!
     TM @ TP @ > IF TM @ OVER - TP @ MAX TM ! THEN DROP ;
+: T-WHOLE ( p -- )   // TB, TN: another text; the cursor to p
+    0 TN @ LFS T# !  0 OVER LFS TL !  TP !  -1 TT !  -1 TG !
+    -1 TM !  FALSE TMM !  TRUE TCHG !  TRUE TALL ! ;
+@shadow
+Every change goes through INS and DEL: they write the undo log, then
+INS-RAW and DEL-RAW change the text and all that depends on it.
+
+ROOM     ( n -- ) the buffer larger when needed (64 KB more than that;
+         no memory: THROW -61, nothing changed)
+BEFORE?  ( -- ) a change before the first line shown: VIEW must look
+         for it again (TT -1)
+LF-DRAW  ( k -- ) k LFs in or out: all to draw, 0: only the row (word
+         wrap: always all)
+INS-RAW  ( a n p -- )    DEL-RAW ( p n -- )
+
+T-WHOLE  ( p -- ) TB has another text: what is known of it counted
+         again, the cursor to p
+
+@block title="TEDIT: undo" type=part
 // the undo log: for text taken out its bytes, then n, p, 2; for text
-// put in n, p, 1
+// put in n, p, 1; a whole text before REPLACE: its TN, TC, then its
+// address, p, 3. With 256: it goes with the record before it
 65536 CONSTANT U-SIZE   CREATE TU  U-SIZE ALLOT
 VARIABLE UT   VARIABLE UBRK          // bytes used; a new record next
+0 UT !   VARIABLE UJ   0 UJ !        // 256: the next one goes with it
 : U-TOP ( -- a )  TU UT @ + 12 - ;
 : U-REC ( k -- k' )   // where the record that ends at k starts
-    DUP TU + 12 -  DUP 8 + @ 2 = IF @ 3 + -4 AND ELSE DROP 0 THEN
-    12 + - ;
+    DUP TU + 12 -  DUP 8 + @ 255 AND
+    DUP 3 = IF 2DROP 8 ELSE
+        2 = IF @ 3 + -4 AND ELSE DROP 0 THEN THEN  12 + - ;
+: U-FREE ( k -- )   // the whole texts in the log's first k bytes
+    BEGIN DUP WHILE
+        DUP TU + 12 -  DUP 8 + @ 255 AND 3 =
+        IF @ FREE THEN DROP  U-REC
+    REPEAT DROP ;
+: U-NONE ( -- )  UT @ U-FREE  0 UT ! ;
+: U-OLD ( -- k )   // the older half: up to a whole step of UNDO
+    UT @ DUP BEGIN                                       ( k e )
+        DUP IF DUP U-REC UT @ SWAP - U-SIZE 2/ < ELSE FALSE THEN
+    WHILE
+        DUP TU + 4 - @ 256 AND  SWAP U-REC SWAP
+        0= IF NIP DUP THEN
+    REPEAT DROP ;
 : U-ROOM ( n -- f )   // for n bytes and 12: old records out
-    16 + DUP U-SIZE 2/ > IF DROP 0 UT ! FALSE EXIT THEN
+    16 + DUP U-SIZE 2/ > IF DROP U-NONE FALSE EXIT THEN
     UT @ + U-SIZE > IF
-        UT @ BEGIN DUP IF DUP U-REC UT @ SWAP - U-SIZE 2/ <
-            ELSE FALSE THEN WHILE U-REC REPEAT           ( k )
+        U-OLD DUP U-FREE
         DUP TU + TU UT @ 3 PICK - MOVE  NEGATE UT +!
     THEN TRUE ;
 : U-PUSH ( n p t -- )
-    TU UT @ + >R  R@ 8 + !  R@ 4 + !  R> !  12 UT +! ;
+    UJ @ OR  0 UJ !  TU UT @ + >R  R@ 8 + !  R@ 4 + !  R> !  12 UT +! ;
 : U-INS ( p n -- )   // typing goes on: into the last record
     UBRK @ 0= UT @ 0<> AND IF
         U-TOP 8 + @ 1 =  U-TOP @ U-TOP 4 + @ +  3 PICK =  AND
@@ -160,19 +243,18 @@ VARIABLE UT   VARIABLE UBRK          // bytes used; a new record next
 : DEL ( p n -- )
     OVER TN @ SWAP - MIN  DUP 1 < IF 2DROP EXIT THEN
     2DUP U-DEL DEL-RAW ;
+: U-SNAP ( -- )   // TB is given to the log (another one comes)
+    8 U-ROOM DROP  TN @ TU UT @ + !  TC @ TU UT @ + 4 + !  8 UT +!
+    TB @ TP @ 3 U-PUSH ;
+: U-BACK ( a p -- )   // the text at a again; TN, TC in the log
+    TB @ FREE DROP  SWAP TB !
+    TU UT @ + DUP @ TN !  4 + @ TC !  T-WHOLE ;
 @shadow
-Every change goes through INS and DEL: they write the undo log, then
-INS-RAW and DEL-RAW change the text and all that depends on it.
-
-ROOM     ( n -- ) the buffer larger when needed (64 KB more than that;
-         no memory: THROW -61, nothing changed)
-BEFORE?  ( -- ) a change before the first line shown: VIEW must look
-         for it again (TT -1)
-LF-DRAW  ( k -- ) k LFs in or out: all to draw, 0: only the row
-INS-RAW  ( a n p -- )    DEL-RAW ( p n -- )
-
 The undo log TU, 64 KB: a record is n, p and what was done (1 text in,
 2 text out: its bytes are before the record, up to a multiple of 4).
+A record with 256 in its last cell is undone together with the one
+before it (UJ, for REPLACE: out and in). 3: a whole text, kept in the
+heap as it was (U-SNAP); U-FREE gives it back when it leaves the log.
 A full log loses its older half; text of more than 32 KB taken out
 cannot be put back (the log is empty then; CUT keeps it for PASTE).
 U-INS    ( p n -- ) characters typed one after the other are one
@@ -254,7 +336,7 @@ TF$      the file's path (counted, 255 at most)
 @block title="TEDIT: open, save" type=part
 VARIABLE TMSG   VARIABLE TMSG#
 : SAY ( a n -- )  TMSG# ! TMSG ! ;    // a message, after drawing
-: T-FREE ( -- )  TB @ ?DUP IF FREE DROP  0 TB ! THEN ;
+: T-FREE ( -- )  TB @ ?DUP IF FREE DROP  0 TB ! THEN  U-NONE ;
 : T-NEW ( n -- )   // a buffer for n bytes and more, nothing in it
     T-FREE  65536 + DUP ALLOCATE THROW TB ! TC !
     0 TN ! 0 TP ! 0 TL ! 0 T# ! 0 TT ! 0 TTL ! 0 TX ! -1 TG ! -1 TM !
@@ -289,7 +371,8 @@ VARIABLE TMSG   VARIABLE TMSG#
 @shadow
 SAY      ( a n -- ) a status message: DRAW shows it, last of all
 T-NEW    ( n -- ) an empty text with room for n bytes and 64 KB, all
-         variables as at the start; the text before is freed
+         variables as at the start; the text before is freed, and what
+         the undo log keeps
 T-READ   ( h -- ) the open file read
 OPEN     ( -- ) the file TF$ read and decoded; not there (-266): an
          empty text, the file is made by SAVE. A byte 0 in it: THROW
@@ -304,17 +387,27 @@ SAVE     ( -- ) F2, with a message   TF! ( a n -- ) the path set
 @block title="TEDIT: drawing" type=part
 VARIABLE TINS                        // insert (else overwrite)
 VARIABLE DA   VARIABLE DC            // a row's cells; the column
-: TOP! ( l -- )   // line l (not below the cursor's) the first shown
-    0 MAX DUP TTL !  TP @ BOL  TL @ ROT - 0 ?DO UP1 LOOP TT !
-    TRUE TALL ! ;
-: VIEW ( -- )   // the cursor's line and column among those shown
-    TFREE @ TT @ 0< 0= AND IF EXIT THEN
-    TL @ TTL @ -                                          ( d )
-    TT @ 0< IF DROP TL @ ROWS 2/ - TOP! ELSE
-    DUP 0 ROWS WITHIN IF DROP ELSE
-        DUP ROWS NEGATE ROWS 2* WITHIN IF
-            0< IF TL @ ELSE TL @ ROWS - 1+ THEN
-        ELSE DROP TL @ ROWS 2/ - THEN TOP! THEN THEN
+VARIABLE RL   VARIABLE BELOW         // its end; bytes below the pane
+: ROW# ( -- r )   // the cursor's row in the pane (far away: 56 or
+    WRAP @ 0= IF TL @ TTL @ - EXIT THEN    // more above, 112 below)
+    TP @ VBOL  DUP TT @ < IF  0 SWAP                       ( r p )
+        BEGIN DUP TT @ <  2 PICK ROWS NEGATE > AND WHILE
+            DOWN1 SWAP 1- SWAP REPEAT DROP EXIT THEN
+    0 TT @                                            ( rs r p )
+    BEGIN DUP 3 PICK <  2 PICK ROWS 2* < AND WHILE
+        DOWN1 SWAP 1+ SWAP REPEAT DROP NIP ;
+: TOP-UP ( k -- )   // the first row shown: k above the cursor's
+    TP @ VBOL SWAP 0 ?DO UP1 LOOP TT !
+    TL @  TT @ TP @ LFS -  TTL !  TRUE TALL ! ;
+: VIEW ( -- )   // the cursor's row and column among those shown
+    TT @ 0< IF ROWS 2/ TOP-UP ELSE
+        TFREE @ IF EXIT THEN
+        WRAP @ IF TT @ VBOL TT! THEN
+        ROW#  DUP 0 ROWS WITHIN IF DROP ELSE
+            DUP ROWS NEGATE ROWS 2* WITHIN
+            IF 0< IF 0 ELSE ROWS 1- THEN ELSE DROP ROWS 2/ THEN
+            TOP-UP THEN THEN
+    WRAP @ IF 0 TX ! EXIT THEN
     TP @ VCOL  DUP TX @ DUP COLS + WITHIN IF DROP ELSE
         DUP COLS < IF DROP 0 ELSE COLS - 17 + -8 AND THEN
         TX !  TRUE TALL ! THEN ;
@@ -326,10 +419,10 @@ VARIABLE DA   VARIABLE DC            // a row's cells; the column
     DUP BL < OVER 127 160 WITHIN OR IF DROP $B7 THEN ;
 : PUTC ( x col -- )
     TX @ - DUP 0 COLS WITHIN IF CELLS DA @ + ! ELSE 2DROP THEN ;
-: DRAW-ROW ( r p -- )   // the line at p in row r (p -1: blank)
+: DRAW-ROW ( r p -- )   // from p to RL in row r (p -1: blank)
     SWAP 0 SWAP P-CELL DA !  0 DC !
     DUP 0< IF DROP ELSE
-        BEGIN DUP IN-LINE?  DC @ TX @ COLS + < AND WHILE
+        BEGIN DUP RL @ <  DC @ TX @ COLS + < AND WHILE
             DUP T@  OVER ATTR                         ( p c attr )
             OVER 9 = IF BL OR ELSE OVER SHOWN OR THEN
             DC @ ROT ADV  DC @ OVER DC !        ( p x new old )
@@ -340,28 +433,31 @@ VARIABLE DA   VARIABLE DC            // a row's cells; the column
     TX @ COLS +  DC @ TX @ MAX  2DUP > IF DO DUP I PUTC LOOP
     ELSE 2DROP THEN DROP ;
 : FLASH ( f -- )   // the cursor's cell flashing (bit 14)
-    TP @ VCOL TX @ -  TL @ TTL @ -
+    TP @ VCOL TX @ -  ROW#
     OVER 0 COLS WITHIN  OVER 0 ROWS WITHIN AND 0=
     IF 2DROP DROP EXIT THEN
     P-CELL  DUP @ $4000 INVERT AND
     ROT IF $4000 OR THEN SWAP ! ;
 @shadow
 TINS     insert (TRUE) or overwrite
-TOP!     ( l -- ) the first line shown, looked for from the cursor up
+ROW#     ( -- r ) TL - TTL, with word wrap counted from the nearer one
+         of the two on; -56 and 112 stand for all that is farther
+TOP-UP   ( k -- ) the first row shown, looked for from the cursor up
 VIEW     ( -- ) the cursor out of what is shown: by a row, or with its
-         line in the middle when it is more than a page away; a long
-         line moves all lines to the left
+         row in the middle when it is more than a page away; a long
+         line moves all lines to the left (not with word wrap). A
+         change may move where TT's row starts: VBOL
 MARKED   ( -- p1 p2 ) the marked bytes, p1 .. p2 - 1
 ATTR     ( p -- x ) a cell's colours for byte p
 SHOWN    ( c -- c' ) a control character is shown as a dot in the
          middle of its cell
 PUTC     ( x col -- ) a cell of the row DA, when the column is shown
-DRAW-ROW ( r p -- ) a row of the pane, from the line that starts at p
+DRAW-ROW ( r p -- ) a row of the pane, the bytes p .. RL - 1
 FLASH    ( f -- ) the cursor on or off (as LEDIT's), when in sight
 
 @block title="TEDIT: the bars" type=part
 VARIABLE BT-CHG   VARIABLE BB-MODE   VARIABLE BB-L   VARIABLE BB-#
-VARIABLE BB-C     VARIABLE BB-CHG
+VARIABLE BB-C     VARIABLE BB-CHG   VARIABLE BB-WR
 : NAME-END ( a n u -- a' n' )   // its last u characters
     2DUP > IF OVER SWAP - 0 MAX /STRING ELSE DROP THEN ;
 : BAR-TOP ( -- )   // the file; red with changes not saved
@@ -373,41 +469,52 @@ VARIABLE BB-C     VARIABLE BB-CHG
     S" OF" 238 FIELD  306 LINE|  S" COLUMN" 312 FIELD  402 LINE|
     TENC @ 5 * S" LATINUTF-8RAW  " DROP + 5 408 FIELD  452 LINE|
     TCR @ IF S" CRLF" ELSE S" LF" THEN 458 FIELD  494 LINE|
-    1 BB-MODE !  -1 BB-L !  -1 BB-# !  -1 BB-C !  1 BB-CHG ! ;
+    1 BB-MODE !  -1 BB-L !  -1 BB-# !  -1 BB-C !  1 BB-CHG !
+    1 BB-WR ! ;
 : BAR-LOW ( -- )   // the fields that changed
     TINS @ BB-MODE NEW? IF
         IF S" INSERT   " ELSE S" OVERWRITE" THEN 70 FIELD
     ELSE DROP THEN
     TL @ 1+ BB-L NEW? IF 190 5 FIELD#W ELSE DROP THEN
     T# @ 1+ BB-# NEW? IF 260 5 FIELD#W ELSE DROP THEN
-    TP @ VCOL 1+ BB-C NEW? IF 366 4 FIELD#W ELSE DROP THEN
+    TP @ DUP BOL COL-FROM 1+ BB-C NEW? IF 366 4 FIELD#W ELSE DROP THEN
     TCHG @ BB-CHG NEW? IF
         IF S" CHANGED" 500 FIELD 560 LINE|
         ELSE 500 466 62 H-H ORANGE RECT THEN
-    ELSE DROP THEN ;
+    ELSE DROP THEN
+    WRAP @ BB-WR NEW? IF
+        IF S" WRAP" ELSE S"     " THEN 570 FIELD ELSE DROP THEN ;
 : ALL-ROWS ( -- )
     TT @ ROWS 0 DO                                        ( p )
-        I OVER DRAW-ROW
-        DUP 0< 0= IF
-            EOL DUP TN @ < IF 1+ ELSE DROP -1 THEN
+        DUP 0< IF I OVER DRAW-ROW ELSE
+            DUP ROW-END SWAP DUP RL !                 ( p f e )
+            ROT I SWAP DRAW-ROW  SWAP                     ( e f )
+            0= IF DUP TN @ < IF 1+ ELSE DROP -1 THEN THEN
         THEN
-    LOOP DROP ;
+    LOOP  DUP 0< IF DROP 0 ELSE TN @ 1+ SWAP - THEN BELOW ! ;
+: BAR-SHOW ( -- )   // the scroll bar: lines, with word wrap bytes
+    WRAP @ IF TT @  TN @ 1+ BELOW @ - OVER -  TN @ 1+
+    ELSE TTL @ ROWS T# @ 1+ THEN SB-SHOW ;
 : DRAW ( -- )   // what changed, the cursor, the message
     0 PANE  VIEW  BAR-TOP BAR-LOW
     TALL @ IF ALL-ROWS ELSE
-        TROW @ IF TL @ TTL @ - TP @ BOL DRAW-ROW THEN THEN
+        TROW @ IF ROW#  TP @ VBOL DUP ROW-END DROP RL !
+            DRAW-ROW THEN THEN
     FALSE TALL !  FALSE TROW !  TRUE FLASH
-    TTL @ ROWS T# @ 1+ SB-SHOW
+    BAR-SHOW
     TMSG# @ IF TMSG @ TMSG# @ 0 0 SAY MESSAGE THEN ;
 @shadow
 The top bar shows the path (its last 66 characters), RED while there
 are changes not saved. The bottom bar: INSERT / OVERWRITE, LINE n OF
 n, COLUMN n (both from 1), how the file has its characters (LATIN,
 UTF-8, RAW: UTF-8 with characters the font does not have) and its
-ends of lines (LF, CRLF), CHANGED. BT-..., BB-... hold what is shown:
-a field is drawn when it is another one.
+ends of lines (LF, CRLF), CHANGED, WRAP. BT-..., BB-... hold what is
+shown: a field is drawn when it is another one.
 BAR-LOW-ALL ( -- ) the bar and its fixed words, all fields to be drawn
-ALL-ROWS ( -- ) the 56 rows
+ALL-ROWS ( -- ) the 56 rows; BELOW: what is behind them, in bytes (0:
+         the last row is shown)
+BAR-SHOW ( -- ) how many rows a text has with word wrap would be long
+         to count: the bar shows bytes then
 DRAW     ( -- ) after every key: VIEW, the bars, all rows (TALL) or
          the cursor's (TROW), the cursor, SAY's message on top
 
@@ -425,11 +532,13 @@ CREATE FS$ 64 ALLOT   VARIABLE FS#   0 FS# !
     DUP 0< IF DROP 0 TP @ 1+ SEEK
         DUP 0< 0= IF S" FROM THE START AGAIN" SAY THEN THEN
     DUP 0< IF DROP S" NOT FOUND" SAY ELSE TP! THEN ;
+: FIND$ ( -- f )   // asked for, there is something to look for
+    TRUE IN-FRESH !  S" FIND:" FS$ FS# @ ASK$
+    0= IF 2DROP FALSE EXIT THEN
+    DUP FS# !  0 ?DO DUP I + C@ UPC FS$ I + C! LOOP DROP
+    FS# @ 0<> ;
 : FIND-ASK ( -- )
-    S" FIND:" FS$ FS# @ ASK$ IF
-        DUP FS# !  0 ?DO DUP I + C@ UPC FS$ I + C! LOOP DROP
-        FS# @ IF FIND-NEXT THEN
-    ELSE 2DROP THEN ;
+    FIND$ IF FIND-NEXT THEN ;
 VARIABLE CB   VARIABLE CB#   VARIABLE CB-L     // the copy; whole lines
 0 CB !  0 CB# !
 : LINE-SEL ( -- p n )   // the cursor's line with its LF
@@ -452,11 +561,16 @@ VARIABLE CB   VARIABLE CB#   VARIABLE CB-L     // the copy; whole lines
     CB-L @ IF TP @ BOL TP! THEN  CB @ CB# @ INS ;
 : MARK ( -- )   // F6: on, off
     TM @ 0< IF TP @ TM ! S" MARK SET" SAY ELSE UNMARK THEN ;
+: UNDO1 ( -- f )   // a record; f: the one before goes with it
+    U-TOP 8 + @ 256 AND >R
+    U-TOP @  U-TOP 4 + @  U-TOP 8 + @ 255 AND             ( n p t )
+    UT @ U-REC UT !
+    DUP 3 = IF DROP U-BACK ELSE
+    1 = IF SWAP DEL-RAW ELSE TU UT @ + -ROT INS-RAW THEN THEN
+    R> 0<> ;
 : UNDO ( -- )
     UT @ 0= IF S" NOTHING TO UNDO" SAY EXIT THEN
-    U-TOP @  U-TOP 4 + @  U-TOP 8 + @                     ( n p t )
-    UT @ U-REC UT !
-    1 = IF SWAP DEL-RAW ELSE TU UT @ + -ROT INS-RAW THEN ;
+    BEGIN UNDO1 UT @ 0<> AND WHILE REPEAT ;
 @shadow
 FIND-ASK ( -- ) F4: a pop-up asks what (the last one is in it)
 FIND-NEXT ( -- ) F5: the next one after the cursor, then from the
@@ -471,6 +585,95 @@ MARK     ( -- ) F6: the mark at the cursor, then all that moves the
 COPY CUT PASTE ( -- ) F7 F8 F9
 UNDO     ( -- ) F1: the last change back (its record taken from the
          log); again: the one before
+
+@block title="TEDIT: replace" type=part
+CREATE RS$ 64 ALLOT   VARIABLE RS#   0 RS# !   // what comes there
+VARIABLE R-LO   VARIABLE R-HI        // where: LO .. HI - 1, or (OUT)
+VARIABLE R-OUT  VARIABLE R#          // all but that; how many
+: R-IN? ( p -- f )  R-LO @ R-HI @ WITHIN  R-OUT @ IF 0= THEN ;
+: R-HERE? ( p -- f )
+    DUP HERE? IF DUP R-IN? SWAP FS# @ + 1- R-IN? AND
+    ELSE DROP FALSE THEN ;
+: R-COUNT ( -- k )
+    0 0 BEGIN DUP TN @ < WHILE
+        DUP R-HERE? IF SWAP 1+ SWAP FS# @ ELSE 1 THEN +
+    REPEAT DROP ;
+VARIABLE R-A   VARIABLE R-D   VARIABLE R-P   // the new text, its
+: R-FILL ( -- )                              // bytes, the cursor
+    0 R-D !  0 BEGIN DUP TN @ < WHILE
+        DUP TP @ > 0= IF R-D @ R-P ! THEN
+        DUP R-HERE? IF
+            RS$ R-A @ R-D @ + RS# @ MOVE  RS# @ R-D +!  FS# @
+        ELSE DUP T@ R-A @ R-D @ + C!  1 R-D +!  1 THEN +
+    REPEAT DROP  TP @ TN @ = IF R-D @ R-P ! THEN ;
+: R-ALL ( -- k )   // all at once, one step of UNDO
+    R-COUNT DUP 0= IF EXIT THEN
+    RS# @ FS# @ - OVER *  TN @ + 65536 +
+    DUP ALLOCATE THROW R-A !                          ( k room )
+    R-FILL  U-SNAP  TC !  R-A @ TB !  R-D @ TN !  R-P @ T-WHOLE ;
+: R-ONE ( p -- )
+    DUP TP!  FS# @ DEL  RS# @ IF
+        RS# @ ROOM  256 UJ !  RS$ RS# @ INS THEN ;
+: R-SEEK ( -- p|-1 )   // behind LO .. HI - 1, then before it
+    R-OUT @ IF
+        R-HI @ TN @ SEEK  DUP 0< 0= IF EXIT THEN DROP
+        FALSE R-OUT !  R-LO @ R-HI !  0 R-LO ! THEN
+    R-LO @  R-HI @ FS# @ - 1+  2DUP < IF SEEK ELSE 2DROP -1 THEN ;
+: R-DONE ( p k d -- )   // k bytes there now, d more than before
+    R-OUT @ IF DROP + R-HI ! ELSE R-HI +! + R-LO ! THEN ;
+@shadow
+Ctrl-R. The places are those of FIND (FS$, small and capital letters
+alike); what comes there is put in as it was typed. Where to look:
+with a mark in the marked text; else from the cursor to the end, then
+from the start to where the cursor was (R-OUT: all but LO .. HI - 1,
+which is done or has been passed over).
+
+R-HERE?  ( p -- f ) a place, all of it where to look
+R-ALL    ( -- k ) all of them: a new text is made beside the old one in
+         one go, so many places take no longer than one. The old text
+         goes into the undo log (U-SNAP). No memory: THROW, nothing is
+         changed
+R-FILL   ( -- ) the new text, and R-P: where the cursor is in it
+R-ONE    ( p -- ) one: out and in, one step of UNDO (UJ)
+R-SEEK   ( -- p|-1 ) the next one to ask for
+R-DONE   ( p k d -- ) that one is done, or left as it is (d 0)
+
+@block title="TEDIT: replace 2" type=part
+MENU M-REPL
+' DROP ITEM" YES"  ' DROP ITEM" NO"  ' DROP ITEM" ALL"  END-MENU
+: R-ASK ( p -- i )   // the place marked; 0 yes, 1 no, 2 all, -1 stop
+    DUP FS# @ + TP!  TM !  TRUE TALL !  DRAW
+    M-REPL 536  ROW# 28 < IF 392 ELSE 32 THEN  POPUP  UNMARK ;
+: R-STEP ( -- f )   // f: go on
+    R-SEEK DUP 0< IF DROP FALSE EXIT THEN
+    DUP R-ASK                                             ( p i )
+    DUP 0= IF DROP DUP R-ONE  1 R# +!
+        RS# @ DUP FS# @ - R-DONE TRUE EXIT THEN
+    DUP 1 = IF DROP FS# @ 0 R-DONE TRUE EXIT THEN
+    NIP 2 = IF R-ALL R# +! THEN FALSE ;
+: (R#) ( -- )  R# @ . ." REPLACED" ;
+: REPL ( -- )
+    FIND$ 0= IF EXIT THEN
+    TRUE IN-FRESH !  S" REPLACE WITH:" RS$ RS# @ ASK$
+    0= IF 2DROP EXIT THEN
+    DUP RS# !  RS$ SWAP MOVE  0 R# !
+    TM @ 0< IF
+        TP @ DUP R-LO ! R-HI !  TRUE R-OUT !
+        BEGIN R-STEP WHILE REPEAT
+    ELSE
+        MARKED R-HI ! R-LO !  FALSE R-OUT !  UNMARK  R-ALL R# !
+    THEN ['] (R#) CAPTURE$ SAY ;
+: T-WRAP ( -- )   // word wrap on, off
+    WRAP @ 0= WRAP !  0 TX !  TRUE TALL !
+    TT @ 0< 0= IF TT @ VBOL TT! THEN ;
+@shadow
+REPL     ( -- ) Ctrl-R: what to find, what to put there (nothing: the
+         places are taken out). With a mark all in the marked text at
+         once; else each is shown marked and a pop-up asks: YES, NO,
+         ALL (this one and all that follow), ESC: enough
+R-ASK    ( p -- i ) the pop-up is in the other half of the screen
+T-WRAP   ( -- ) Ctrl-W; it stays for the next file, until LCARS is
+         loaded again
 
 @block title="TEDIT: the other keys" type=part
 CREATE IND 80 ALLOT                  // Enter: LF, then the indent
@@ -491,18 +694,15 @@ VARIABLE CH
 : DELETE ( -- )  DEL-SEL? 0= IF TP @ 1 DEL THEN ;
 : RUBOUT ( -- )
     DEL-SEL? 0= TP @ 0<> AND IF TP @ 1- 1 DEL THEN ;
-: TOP+ ( n -- )   // the first line shown n lines on
-    DUP ABS 0 ?DO                                          ( n )
-        DUP 0< IF TTL @ IF -1 TTL +! TT @ UP1 TT ! THEN
-        ELSE TTL @ T# @ < IF 1 TTL +! TT @ DOWN1 TT ! THEN THEN
-    LOOP DROP  TRUE TALL ! ;
-: SCROLL ( n -- )   // the wheel: n lines, the cursor stays in sight
-    DUP 0> TTL @ ROWS + T# @ > AND IF DROP EXIT THEN  TOP+
+: TOP+ ( n -- )   // the first row shown n rows on
+    TT @ OVER ABS 0 ?DO OVER 0< IF UP1 ELSE DOWN1 THEN LOOP
+    NIP TT! ;
+: SCROLL ( n -- )   // the wheel: n rows, the cursor stays in sight
+    DUP 0> BELOW @ 0= AND IF DROP EXIT THEN  TOP+
     TMM @ DUP TFREE ! IF EXIT THEN   // (not what the mouse marked)
-    TL @ TTL @ < IF TTL @ TL @ - LINES THEN
-    TL @ TTL @ ROWS + 1- > IF TTL @ ROWS + 1- TL @ - LINES THEN ;
-: TO-LINE ( -- )
-    S" LINE:" TL @ 1+ ASK# IF 1- TL @ - 0 TG ! LINES THEN ;
+    ROW#  DUP 0< IF DROP 0 TO-ROW ELSE
+        ROWS < 0= IF ROWS 1- TO-ROW THEN THEN ;
+: TO-LINE ( -- )  S" LINE:" TL @ 1+ ASK# IF 1- GO-LINE THEN ;
 CREATE OLD$ 256 ALLOT                // the path before SAVE-AS
 : OTHER? ( a n -- f )   // another file has that path
     2DUP TF$ COUNT NAME= IF 2DROP FALSE EXIT THEN
@@ -519,7 +719,7 @@ CREATE OLD$ 256 ALLOT                // the path before SAVE-AS
 : AGAIN-READ ( -- )   // F3
     S" LOSE THE CHANGES?" SURE? IF
         TL @  ['] OPEN CATCH ?DUP IF ERR$ MESSAGE DROP BACK EXIT THEN
-        0 TG ! LINES  1 BT-CHG !  BAR-LOW-ALL THEN ;
+        GO-LINE  1 BT-CHG !  BAR-LOW-ALL THEN ;
 : LEAVE-IT ( -- )   // F12, ESC, an elbow
     S" NOT SAVED: LEAVE ANYWAY?" SURE? IF BACK THEN ;
 @shadow
@@ -528,7 +728,8 @@ ENTER    ( -- ) LF and the blanks and tabs the line starts with (78 at
 TYPED    ( c -- ) a character put in, or over the one there
 DEL-SEL? ( -- f ) marked text goes out (not into the copy)
 DELETE RUBOUT ( -- ) the keys Delete and Backspace
-SCROLL   ( n -- ) the lines shown n on; the last line stays in the pane.
+SCROLL   ( n -- ) the rows shown n on; the last row stays in the
+         pane.
          The cursor moves with them at the edge, but not when the mouse
          has marked: the mark's end would move
 TO-LINE  ( -- ) F10    SAVE-AS ( -- ) F11: another path, which is the
@@ -553,8 +754,8 @@ VARIABLE TA                          // where the button went down
     TM @ 0< IF
         TP @ TA @ <> IF TA @ TM !  TRUE TMM !  TRUE TALL ! THEN
     ELSE TMM @ TM @ TP @ = AND IF UNMARK THEN THEN ;
-: T-BAR ( l -- )   // the scroll bar: from line l on
-    TTL @ - ?DUP IF TOP+ TRUE TFREE ! THEN ;
+: T-BAR ( u -- )   // the scroll bar: from line (byte) u on
+    WRAP @ IF VBOL TT! ELSE TTL @ - TOP+ THEN  TRUE TFREE ! ;
 : CHAR? ( x -- f )   // a key that is a character
     DUP 32 127 WITHIN OVER 160 256 WITHIN OR SWAP 9 = OR ;
 : MOVES? ( x -- f )   // a key that moves the cursor
@@ -563,17 +764,6 @@ VARIABLE TA                          // where the button went down
     TMM @ 0= IF EXIT THEN
     DUP CHAR? OVER ENTER? OR  OVER K-F1 8 + = CB# @ 0<> AND OR
     IF DEL-SEL? DROP EXIT THEN  DUP MOVES? IF UNMARK THEN ;
-@shadow
-T-CLICK  ( -- ) the button down on the text: the cursor there, no mark
-         of the mouse any more (F6's stays: marked up to there)
-T-DRAG   ( -- ) the pointer moved, the button down: from the click to
-         the pointer marked (TMM). Above or below the text it scrolls
-T-BAR    ( l -- ) the scroll bar moved: the text from line l on
-MARK-KEY ( x -- x ) text the mouse has marked: a character, Enter or
-         PASTE takes its place, a key that moves the cursor ends the
-         mark. COPY, CUT, Delete and Backspace take it as F6's
-
-@block title="TEDIT: TEDIT" type=part
 CREATE T-LABELS
 16 ," UNDO"  16 ," SAVE"  16 ," READ"  16 ," FIND"  16 ," AGAIN"
 16 ," MARK"  16 ," COPY"  16 ," CUT"  16 ," PASTE"  16 ," LINE"
@@ -581,9 +771,38 @@ CREATE T-LABELS
 CREATE T-DO  ' UNDO , ' SAVE , ' AGAIN-READ , ' FIND-ASK ,
 ' FIND-NEXT , ' MARK , ' COPY , ' CUT , ' PASTE , ' TO-LINE ,
 ' SAVE-AS , ' LEAVE-IT ,
+VARIABLE TY
+: T-BUTTON ( a n a2 n2 i -- )   // one more, i the 13th ..: a n above
+    DUP 24 * 34 + TY !  >R  8 TY @ EF-W 22 100 R> + HOT+
+    8 TY @ EF-W 22 LAVENDER RECT  8 TY @ 22 + EF-W 2 SEG
+    TY @ 12 + EF-RIGHT  TY @ 2 + EF-RIGHT ;
+18 CONSTANT ^R   23 CONSTANT ^W
+: T-BUTTONS ( -- )
+    T-LABELS 12 EF-KEYS  S" CTL R" S" REPL" 12 T-BUTTON
+    S" CTL W" S" WRAP" 13 T-BUTTON ;
+: T-HOT ( x -- x' )   // a click on a button: its key
+    DUP CLICK 100 + - DUP 0 12 WITHIN IF NIP K-F1 + EXIT THEN
+    DUP 12 = IF 2DROP ^R EXIT THEN  13 = IF DROP ^W THEN ;
+@shadow
+T-CLICK  ( -- ) the button down on the text: the cursor there, no mark
+         of the mouse any more (F6's stays: marked up to there)
+T-DRAG   ( -- ) the pointer moved, the button down: from the click to
+         the pointer marked (TMM). Above or below the text it scrolls
+T-BAR    ( u -- ) the scroll bar moved: the text from line u on, with
+         word wrap from the row that has byte u
+MARK-KEY ( x -- x ) text the mouse has marked: a character, Enter or
+         PASTE takes its place, a key that moves the cursor ends the
+         mark. COPY, CUT, Delete and Backspace take it as F6's
+T-LABELS T-DO  the keys F1 .. F12: their labels in the left bar, their
+         words
+T-BUTTON ( a n a2 n2 i -- ) a button below them for a key without a
+         number: its name and what it does; code 100 + i
+T-HOT    ( x -- x' ) a click on a button is its key
+
+@block title="TEDIT: TEDIT" type=part
 : T-KEY ( x -- )
     SB-EVENT IF T-BAR EXIT THEN
-    DUP CLICK 100 + - DUP 0 12 WITHIN IF NIP K-F1 + ELSE DROP THEN
+    T-HOT
     DUP K-WHEEL-UP = IF DROP -3 SCROLL EXIT THEN
     DUP K-WHEEL-DOWN = IF DROP 3 SCROLL EXIT THEN
     FALSE TFREE !  MARK-KEY
@@ -595,10 +814,12 @@ CREATE T-DO  ' UNDO , ' SAVE , ' AGAIN-READ , ' FIND-ASK ,
     DUP CHAR? IF TYPED EXIT THEN
     DUP K-F1 - DUP 0 12 WITHIN IF
         CELLS T-DO + @ NIP EXECUTE EXIT THEN DROP
+    DUP ^R = IF DROP REPL EXIT THEN
+    DUP ^W = IF DROP T-WRAP EXIT THEN
     DUP K-LEFT = IF DROP TP @ 1- TP! EXIT THEN
     DUP K-RIGHT = IF DROP TP @ 1+ TP! EXIT THEN
-    DUP K-HOME = IF DROP TP @ BOL TP! EXIT THEN
-    DUP K-END = IF DROP TP @ EOL TP! EXIT THEN
+    DUP K-HOME = IF DROP TP @ VBOL TP! EXIT THEN
+    DUP K-END = IF DROP TP @ VBOL ROW-LAST TP! EXIT THEN
     DUP ENTER? IF DROP ENTER EXIT THEN
     DUP K-DELETE = IF DROP DELETE EXIT THEN
     DUP 8 = OVER 127 = OR IF DROP RUBOUT EXIT THEN
@@ -613,7 +834,7 @@ CREATE T-DO  ' UNDO , ' SAVE , ' AGAIN-READ , ' FIND-ASK ,
 : TE-INIT ( -- )
     ['] LEAVE-IT G-BACK !  0 PANE  64 16 560 448 240 HOT+
     79 2 ROWS 241 SCROLLBAR
-    T-LABELS 12 EF-KEYS  1 BT-CHG !  BAR-LOW-ALL
+    T-BUTTONS  1 BT-CHG !  BAR-LOW-ALL
     TRUE TALL !  DRAW ;
 0 0 ' TE-KEY ' TE-INIT ' L-EDIT SCREEN S-TEDIT  TEXT" TEDIT"  TEXT" "
 : (EDIT) ( -- )   // as the top screen, or over LCARS when it runs
@@ -630,8 +851,6 @@ TEDITOR DEFINITIONS
 (SAID)
 PREVIOUS PREVIOUS PREVIOUS DEFINITIONS
 @shadow
-T-LABELS T-DO  the keys F1 .. F12: their labels in the left bar, their
-         words
 T-KEY    ( x -- ) a key or a click; Up, Down, the pages and the wheel
          keep the column (TG), all others forget it
 TE-KEY   ( x -- ) S-TEDIT's handler: the cursor off, T-KEY (an error is

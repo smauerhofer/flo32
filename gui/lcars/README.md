@@ -18,7 +18,7 @@ make send PORT=COM4        build/lcars.blk then the terminal
 
 The blocks 10000 .. 19999 are reserved for LCARS and the programs that belong to it:
 LCARS itself 10000 .. 10083, LEDIT (source blocks) 11000 .. 11011, TEDIT (text files)
-12000 .. 12021. **`10000 LOAD` loads all three** (about a second, 136 KB of the dictionary),
+12000 .. 12029. **`10000 LOAD` loads all three** (about a second, 136 KB of the dictionary),
 then starts LCARS; `11000 LOAD` and `12000 LOAD` without LCARS load all three too. So
 after `make send` the card needs the blocks of LEDIT and TEDIT of the same version
 (`make send-ledit`, `make send-tedit`); when one of them has no source blocks there,
@@ -367,12 +367,12 @@ goes back to the console. Its words are in the vocabulary `LEDITOR`, `LEDIT` in 
 
 ## TEDIT: the text file editor
 
-`tedit.fb`, blocks 12000 .. 12021: a text file of the card's file system
+`tedit.fb`, blocks 12000 .. 12029: a text file of the card's file system
 (`../../forth/README.md`), whole in memory, in the frame of LEDIT.
 
 ```
 make send-tedit PORT=COM4       build/tedit.blk, then the terminal
-> 12000 RECEIVE                 on the board: the blocks 12000 .. 12021
+> 12000 RECEIVE                 on the board: the blocks 12000 .. 12029
 > 12000 LOAD                    loads it (LCARS and LEDIT too, not started, when not
                                 loaded); not needed after 10000 LOAD
 > TEDIT notes.txt               edits a file; a new one when it is not there
@@ -392,6 +392,8 @@ console.
 | F10 | go to a line |
 | F11 | save under another name, which is the file from then on |
 | F12, ESC, an elbow | exit; with changes not saved a confirmation first |
+| Ctrl-R | replace (below) |
+| Ctrl-W | word wrap, on and off (below) |
 | Delete, Backspace | a character, or the marked text |
 | Enter | a new line; it starts below the text of the line before |
 | Insert | insert / overwrite |
@@ -404,8 +406,22 @@ character, Enter or PASTE takes its place, and an arrow or a click ends the mark
 
 The top bar shows the path, red while there are changes not saved. The bottom bar: the
 mode, the line and how many there are, the column, the characters, the ends of lines,
-CHANGED. A long line is not wrapped: the text moves to the left with the cursor. A tab goes to
-the next multiple of 8.
+CHANGED, WRAP. A tab goes to the next multiple of 8.
+
+**Replace**, Ctrl-R, asks what to find (small and capital letters alike) and what to put
+there, as it is typed; nothing: the places are taken out. Then it shows each place, from
+the cursor to the end and on from the start, and asks: YES, NO, ALL (this one and all that
+follow), ESC stops. With text marked (F6 or the mouse) it replaces all in the marked text at
+once. ALL is one step of undo, however many there are; 7000 places in 217 KB take 2 seconds.
+In the fields of FIND and REPLACE the first character typed replaces what was there.
+
+**Word wrap**, Ctrl-W: off, a long line goes out of sight on the right and the text moves to
+the left with the cursor. On, a line of more than 69 columns is shown in several rows, broken
+behind a blank (a longer word where the row is full). Only the display changes, nothing is
+put into the file. The arrows, Home, End, the pages, the mouse and the wheel go by rows then;
+LINE and COLUMN in the bottom bar, F10 and F7 .. F9 without a mark still by the lines of the
+file. The scroll bar counts bytes, not lines. It stays as it is for the next file, until
+LCARS is loaded again.
 
 **The file keeps its form.** In memory a character is one byte of Latin-1 and a line ends
 with LF; SAVE writes what the file had:
@@ -430,7 +446,6 @@ the words `L-EDIT EF-KEYS BAR-AT PART SEP FIELD FIELD#W LINE| NEW? ASK#` of LCAR
 
 ## Not yet
 
-- TEDIT: long lines wrapped, replace
 
 - SYSTEM and FORTH's output with whole words in the narrow panes (only `P-WORDS`
   wraps at the words' ends)

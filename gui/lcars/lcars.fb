@@ -1182,6 +1182,7 @@ The question: 60 characters at most.
 @block title="LCARS: a name asked for" type=part
 // ASK$: a line of text in a pop-up, for a file's name
 CREATE IN$ 64 ALLOT  VARIABLE IN#
+VARIABLE IN-FRESH   FALSE IN-FRESH !   // (the next is a new text)
 : IN-DRAW ( -- )   // the field, the cursor at its end
     C-X @ 16 + C-Y @ 70 + C-W @ 32 - 20 LAVENDER 4 SHADE G-RECT
     IN$ IN# @  C-X @ 24 + C-Y @ 76 +
@@ -1192,19 +1193,22 @@ CREATE IN$ 64 ALLOT  VARIABLE IN#
     DUP ENTER? IF DROP 1 EXIT THEN
     DUP 8 = OVER 127 = OR IF
         DROP IN# @ 1- 0 MAX IN# !  IN-DRAW -1 EXIT THEN
+    DUP BL 127 WITHIN IF IN-FRESH @ IF 0 IN# ! THEN THEN
     DUP BL 127 WITHIN IN# @ 63 < AND IF
         DUP IN$ IN# @ + C!  1 IN# +!  IN-DRAW THEN
     DROP -1 ;
 : ASK$ ( a n a0 n0 -- a n f )   // a0 n0: what is in the field first
     63 MIN DUP IN# ! IN$ SWAP MOVE  60 MIN 560 C-OPEN  IN-DRAW
-    BEGIN EVENT IN-KEY DUP 0< WHILE DROP REPEAT  UNDER-RESTORE
-    IN$ IN# @ ROT ;
+    BEGIN EVENT IN-KEY DUP 0< WHILE DROP FALSE IN-FRESH ! REPEAT
+    FALSE IN-FRESH !  UNDER-RESTORE  IN$ IN# @ ROT ;
 @shadow
 ASK$     ( a n a0 n0 -- a n f ) CONFIRM?'s frame with the text a n and
          a field under it, a0 n0 in it at first: characters go to its
          end, Backspace takes the last away. Enter: TRUE and what is
          in the field (at IN$, until the next ASK$), up to 63
          characters; ESC: FALSE
+IN-FRESH set before ASK$: the first character typed takes the place of
+         what is in the field (as in ASK#), Backspace edits it
 IN-DRAW  ( -- ) the field   IN-KEY ( x -- r ) what an event does
 
 @block title="LCARS: pop-up menu" type=part
