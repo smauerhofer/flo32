@@ -466,7 +466,8 @@ with the time, the volume, and the spectrum of what is heard, in 16 bars.
 
 | | |
 |---|---|
-| PLAY, Space | plays the selected file; while one plays: pause, and on again |
+| PLAY, Space | plays the selected file; while one plays the button is PAUSE, then RESUME: the file goes on where it was |
+| Enter, a double-click | plays that file; on the one playing: pause, and on again |
 | STOP, NEXT, PREV | |
 | a click on the bar | goes on there |
 | -10 S, +10 S, Left, Right | 10 seconds back, on |

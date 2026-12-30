@@ -30,7 +30,9 @@ Below: title, performer, album (the ID3 tag; without one the file's
 name), the rate, the bits; the bar: a click on it goes on there; the
 spectrum of what is heard.
 
-PLAY     plays the selected file; while one plays: pause, and on again
+PLAY     plays the selected file; while one plays the button is PAUSE,
+         then RESUME: it goes on where it was. The same with Space,
+         and with Enter or a double-click on the file playing
 STOP NEXT PREV
 LOUDER SOFTER  the volume (GAIN), 100 % as at COLD
 -10 S +10 S    back, on
@@ -305,11 +307,16 @@ J-NOW    ( -- ) title; performer, album; rate, channels, bits a second;
     J-STATE @ 1 = IF J-POS J-SPEC ELSE 0 THEN              ( a|0 )
     16 0 DO  DUP IF DUP I + C@ ELSE 0 THEN
         J-HIGH I + C@ 1- MAX  I J-BAR LOOP DROP ;
+VARIABLE J-MENU                         // M-PLAYER: its first label
+: J-LABEL ( a n -- )   // the button PLAY says what it does now
+    J-MENU @ 0 M-ITEM CELL+  2DUP C!  1+ SWAP MOVE
+    0 0 DRAW-BUTTON ;
 : J-STATUS ( -- )
-    J-STATE @ DUP 0= IF DROP S" STOPPED" ELSE
-    1 = IF S" PLAYING" ELSE S" PAUSE" THEN THEN STATUS! ;
-: J-ALL ( -- )   // another file, or none: list, pane 1, status
-    J-LINES J-NOW J-STATUS ;
+    J-STATE @ DUP 0= IF DROP S" PLAY" S" STOPPED" ELSE
+    1 = IF S" PAUSE" S" PLAYING" ELSE S" RESUME" S" PAUSED" THEN THEN
+    STATUS! J-LABEL ;
+: J-ALL ( -- )   // another file, or none: status, pane 1, list
+    J-STATUS J-NOW J-LINES ;
 : J-START ( k -- )   // play entry k; an error: stopped, its text
     BR-U @ ['] J-OPEN CATCH DUP IF NIP J-CLOSE THEN
     J-ALL  ?DUP IF ERR$ MESSAGE THEN ;
@@ -321,7 +328,8 @@ J-NOW    ( -- ) title; performer, album; rate, channels, bits a second;
     IF DUP J-SEL! J-START ELSE DROP J-STOP THEN ;
 : J-NEXT ( -- )  1 J-GO ;
 : J-PREV ( -- )   // after 3 seconds: the same from its begin
-    J-STATE @ IF J-POS M-RATE @ 3 * > IF 0 J-SEEK EXIT THEN THEN
+    J-STATE @ IF J-POS M-RATE @ 3 * > IF
+        0 J-SEEK J-STATUS EXIT THEN THEN
     -1 J-GO ;
 : J-TICK ( -- )   // G-TICK: 14 times a second
     MILLIS @ J-TIME @ - 70 < IF EXIT THEN  MILLIS @ J-TIME !
@@ -330,6 +338,7 @@ J-NOW    ( -- ) title; performer, album; rate, channels, bits a second;
     PANE# @ 1 PANE  J-TIMES J-SPECTRUM  PANE ;
 @shadow
 J-SPECTRUM ( -- ) a bar goes up at once and falls a row each 70 ms
+J-LABEL  ( a n -- ) at most 6 characters: the bar is LOUDER's width
 J-BAR    ( h i -- ) draws only the rows between its old and new height
 J-GO     ( d -- ) the next (1) or the one before (-1) in the list; at
          its end, or when the list does not have the one playing (in
@@ -344,7 +353,9 @@ J-TICK   the page while it waits: bar, time, spectrum, the next file
 : J-ENTER ( -- )   // the selected entry: in, up, or play it
     BR# @ 0= IF EXIT THEN  BR-SEL @ BR-U @
     DUP 0< IF DROP J-UP EXIT THEN
-    DUP DIR? IF J-DIR ELSE DROP BR-SEL @ J-START THEN ;
+    DUP DIR? IF J-DIR EXIT THEN
+    J-FILE @ = J-STATE @ AND IF J-PAUSE J-STATUS   // the one playing
+    ELSE BR-SEL @ J-START THEN ;
 : J-BUTTON ( -- )   // PLAY: the selected one; pause; on again
     J-STATE @ IF J-PAUSE J-STATUS ELSE J-ENTER THEN ;
 : J-VOL ( d -- )   // d percent more
@@ -397,7 +408,7 @@ MENU M-VOLUME
 ' J-BACK10 ITEM" -10 S"  ' J-ON10 ITEM" +10 S"
 END-MENU
 : J-INIT ( -- )   // the list and the bar hot; MUSIC-ROW: play it
-    0 PANE  -1 LC-K !  -2 P-COLS +!
+    M-PLAYER J-MENU !  0 PANE  -1 LC-K !  -2 P-COLS +!
     0 PF @ P-COLS @ 1+ +  1 PF @ 2 +  BR-ROWS 251 SCROLLBAR
     P-PX0 16 + P-PW BR-ROWS 8 * 250 HOT+
     1 PANE  P-PX0 Y-BAR 8 * + P-PW 16 240 HOT+
