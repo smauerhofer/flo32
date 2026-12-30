@@ -691,15 +691,26 @@ is on the FORTH heap (32 KB and more): words that want that heap empty (`DICT-LI
 | 21 | binary | 1 IMG (an flo32 image), 2 BIN; and every extension not in the table, format 0 |
 
 Format 0 is always "not known". The flo32's own formats are what the hardware shows or
-plays as they are; the others are for keeping the PC's files on the card (nothing
-decodes an MP3 or a PNG yet). `SHOW path` shows a PIX picture: 1,024 bytes of palette
+plays as they are. Of the PC's formats, `SHOW` and `PLAY` read BMP and WAV; the others are
+for keeping the files on the card (nothing decodes an MP3 or a PNG yet). `SHOW path` shows a PIX picture: 1,024 bytes of palette
 (256 colours, as `PALETTE`), then the pixels, a byte each, row after row; its width and
 height are the entry's (`320 200 SET-SIZE pic.pix`), the pixels go to the top left
 corner, where the screen shows graphics (`GRAPHIC`). `PLAY path` plays a PCM sound:
 16-bit samples, signed, the low byte first, at `SAMPLE-RATE`, stereo (left, right,
 left, ...) when the entry's second cell is 2 (`48000 2 SET-SIZE song.pcm`); a key
-stops it. It goes through a ring of 64 KB and the banks (`SND-START`), so there is no
-gap between the card's reads.
+or a click stops it. It goes through a ring of 64 KB and the banks (`SND-START`), so there
+is no gap between the card's reads.
+
+**BMP.** `SHOW` reads 1, 4 and 8 bits a pixel (with the file's palette) and 16, 24 and 32
+bits, for which it makes a palette of 255 colours for the picture (median cut, with a
+4 x 4 dither). A picture larger than 640 x 480 is made smaller to fit; packed ones (RLE)
+are refused (-273). A picture of 320 x 240 with 24 bits takes 1.5 s, one of 2000 x 1500
+(9 MB) 8 s, most of it reading the card. `SHOW-FIRST` (FILE) holds an xt that runs when the
+picture has been read, before it is drawn, which is then in the middle of the screen.
+
+**WAV.** `PLAY` reads samples of 8, 16, 24 and 32 bits, not packed, with 1 to 8 channels
+(the first two are heard), at 1,000 to 200,000 a second: they are brought to `SAMPLE-RATE`
+while it plays, on the straight line between two samples.
 
 **Files from the PC.** `make file FILE=song.mp3 PORT=COM4` makes an image of any file
 (`build/song.mp3.img`) and starts the terminal; type `0 RECEIVE-FILE song.mp3` and the
@@ -859,4 +870,4 @@ spot; `MOUSE-HIDE`, `MOUSE-SHOW`, `MOUSE-OFF`.
   onto a card, a backup back onto a card
 - the simulation's card (`../sdcard/sd_model.v`) does not know the commands for many
   blocks yet (CMD12, 13, 18, 23, 25, 32, 33, 38): `BLOCK` fails there
-- `SHOW` at a place other than the top left corner; decoders for the PC's formats
+- `SHOW` at a place other than the top left corner; decoders for PNG, JPEG, GIF and MP3

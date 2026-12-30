@@ -89,8 +89,8 @@ first, then the directories, then the files, in BROWSE's colours.
 | app (FB, SCM) | `RUN`: source blocks or a text file, FORTH or Scheme (which is loaded when needed) |
 | text (all but DOCX, PDF) | TEDIT |
 | source, part, doc (blocks) | LEDIT, at the first block |
-| image PIX | shown on the whole screen (`SHOW`), until a key or a click |
-| sound PCM | played (`PLAY`); a key stops it |
+| image PIX, BMP | shown on the whole screen (`SHOW`), in the middle, until a key or a click |
+| sound PCM, WAV | played (`PLAY`); a key or a click stops it |
 | others | the message NO PROGRAM FOR THIS KIND |
 
 **The scroll bar** at the right side of the list (FILES and BROWSE) shows when there are
@@ -100,7 +100,7 @@ brings the list back to it.
 
 After a program that runs inside the GUI the list is there again with the same entry
 selected. A program of your own takes a kind with `OPENS` ( xt kind format -- ), xt ( e -- )
-with the entry's record: `ALSO GUI  ' MY-VIEWER 17 2 OPENS  PREVIOUS` for BMP; format -1 is
+with the entry's record: `ALSO GUI  ' MY-VIEWER 17 3 OPENS  PREVIOUS` for PNG; format -1 is
 any, and the last one counts. The menu: OPEN, UP, ROOT, RENEW, BACK.
 
 BROWSE shows the current directory: its path, then `..` (the directory above; not in

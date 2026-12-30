@@ -1,6 +1,6 @@
 # flo32 FORTH word reference
 
-Every word, 1336 in all, by vocabulary: FORTH (406), ASSEMBLER (316), COMPUTER (275), EDITOR (102), FILE (196), ROOT (11), SYSTEM (30).
+Every word, 1409 in all, by vocabulary: FORTH (406), ASSEMBLER (316), COMPUTER (275), EDITOR (102), FILE (269), ROOT (11), SYSTEM (30).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `wordlists.fs`, `asm.fs`, `editor.fs` and `source/file.fb`
@@ -313,7 +313,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `PAUSE` | `( -- )` |  | Let the other tasks run (round robin); returns when this task's turn comes again. With no task awake the CPU WAITs for an interrupt. |
 | `PCNT` | `( x -- n )` |  | The number of 1 bits in x, 0 .. 32 (population count). |
 | `PICK` | `( xu .. x0 u -- xu .. x0 xu )` |  | Copy the u-th item (0 PICK = DUP). |
-| `PLAY` | `( "path" -- )` | F | a sound of the flo32's own format (sound, PCM: 16-bit samples, signed, the low byte first, at SAMPLE-RATE; stereo when its second cell is 2 (SET-SIZE): left, right, left, ...), through a ring of 64 KB and the banks (SND-START): no gaps between the card's blocks; a key stops it |
+| `PLAY` | `( "path" -- )` | F | a sound, through a ring of 64 KB and the banks (SND-START), so without gaps; a key or a click stops it. PCM, the flo32's own format: 16-bit samples, signed, the low byte first, at SAMPLE-RATE; stereo when its second cell is 2 (SET-SIZE): left, right, left, ... WAV: 8 to 32 bits, not packed, at any rate |
 | `POSTPONE` | `( "name" -- )` | I C | Compile the compilation behaviour of name. |
 | `PWD` | `( -- )` | F | the current directory's path |
 | `QUIT` | `( -- )` |  | The interpreter loop: empty the return stack, prompt '> ', read a line, interpret it under CATCH, ' ok'. |
@@ -356,7 +356,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `SET-RANGE` | `( u n "name" -- )` |  | Add or change a range of the volume. |
 | `SET-SIZE` | `( w h "path" -- )` | F | a file's two cells for its kind: a picture's width, height (SHOW); a sound's rate, channels (2 stereo) |
 | `SHADOW` | `( u -- )` |  | Block u documents block SCR (0: none). |
-| `SHOW` | `( "path" -- )` | F | a picture of the flo32's own format (image, PIX: 1,024 bytes of PALETTE, then width x height pixels, a byte each; SET-SIZE) from the top left corner, cut at 640 x 480; it shows where the screen shows graphics (GRAPHIC) |
+| `SHOW` | `( "path" -- )` | F | a picture at the top left corner, where the screen shows graphics (GRAPHIC); its colours go into the palette (0 256 PAL-START: the start's again). PIX, the flo32's own format: 1,024 bytes of PALETTE, then width x height pixels, a byte each (SET-SIZE), cut at 640 x 480. BMP: 1 to 32 bits a pixel, not packed; a larger one is made smaller to fit |
 | `SIGN` | `( n -- )` |  | Add a '-' if n is negative. |
 | `SLEEP` | `( task -- )` |  | Put a task to sleep, until WAKE; a wait in MS is over then. |
 | `SM/REM` | `( d n -- rem quot )` |  | Signed divide, symmetric (rounded toward 0). |
@@ -1146,7 +1146,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## FILE
 
-196 words.
+269 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -1193,12 +1193,40 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `ABANDON` | `( h -- )` | F | an open file closed, what was written forgotten |
 | `ALLOC` | `( n -- u )` | F | n blocks in a row in DATA, behind all that was given out; at the end of DATA the first gap that is large enough |
 | `ANY-OPEN?` | `( -- f )` | F | some file is open |
+| `BAYER` | `( -- a )` | F | 4 x 4 bytes, 0 .. 7 |
+| `BEST-BOX` | `( n -- b\|0 )` | F | which of n boxes is to be cut |
+| `BETWEEN` | `( a -- n )` | F | of the two samples at a, by W-POS |
+| `BM-BITS` | `( -- a )` | F | BMP-HEAD: the bits of a pixel |
+| `BM-DARK` | `( a n -- i )` | F | the darkest of the n colours at a |
+| `BM-FILE` | `( -- a )` | F | BMP-HEAD: the open file |
+| `BM-FIT` | `( -- )` | F | BM-SW, BM-SH: as it is, or made smaller to 640 x 480 |
+| `BM-H` | `( -- a )` | F | BMP-HEAD: its height |
+| `BM-HDR` | `( -- a )` | F | the first bytes of a BMP or WAV file |
+| `BM-INDEX` | `( x -- i )` | F | pixel x of the row at BM-MEM: its number |
+| `BM-LUT` | `( -- a )` | F | a pixel's number in the file: its colour's number |
+| `BM-MEM` | `( -- a )` | F | the memory for a picture: a row, then the rest |
+| `BM-N` | `( -- a )` | F | BM-PAL: how many colours it has |
+| `BM-PAL` | `( -- )` | F | the file's palette, and BM-LUT |
+| `BM-READ` | `( y -- )` | F | the file's row for row y of the screen, to BM-MEM |
+| `BM-RGB` | `( a -- x )` | F | blue, green, red at a as a colour of PAL! |
+| `BM-ROW` | `( -- a )` | F | BMP-HEAD: the bytes of a row |
+| `BM-SH` | `( -- a )` | F | the height it is shown with |
+| `BM-SW` | `( -- a )` | F | the width it is shown with |
+| `BM-W` | `( -- a )` | F | BMP-HEAD: the picture's width |
+| `BM-Y` | `( i -- y )` | F | the rows of the screen in the order of the file: the one read i-th (backwards, each buffer of the file is read twice) |
+| `BMP-HEAD` | `( h -- )` | F | an open BMP file: BM-W, BM-H, ... from its header; one that SHOW cannot read (packed, no BMP): THROW -273 |
+| `BOX` | `( n -- a )` | F | box n |
+| `BOX-COLOUR` | `( n -- )` | F | box n: colour n + 1 of the palette, and T-LUT |
+| `BOXES` | `( -- a )` | F | MAKE-PAL: 28 bytes a box: from and to (red, green, blue), how many pixels |
+| `BY-MASK` | `( x m -- u )` | F | the bits of m of x, the highest one bit 7 |
 | `C-H` | `( -- a )` | F | COW: the open file |
 | `CAPACITY` | `( n row -- )` | F | the file has room for n blocks |
 | `CHECKPOINT` | `( -- )` | F | all records again, so MOUNT begins here. Until its last block is written the one before counts |
 | `CLASH` | `( u n -- u' )` | F | of the files with blocks in u .. u + n - 1 one: the block behind it (0: they are free) |
 | `COMMIT` | `( -- )` | F | the records in LOG-BUF onto the card: from now on it is so; a checkpoint when the log since the last has grown long |
 | `COW` | `( h -- )` | F | before the first change of a file that is there: its bytes into a new row of blocks; the old ones are the file until the new ones are complete (CLOSE-FILE) |
+| `CUT-BOX` | `( b b' -- )` | F | box b in two, the upper part is b' |
+| `CUT5` | `( u -- u' )` | F | 8 bits to 5 |
 | `CWD` | `( -- a )` | F | the current directory's row |
 | `D-HI` | `( -- a )` | F | the block behind it |
 | `D-LO` | `( -- a )` | F | the range DATA: its first block |
@@ -1245,6 +1273,8 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `FS-SER` | `( -- a )` | F | the highest serial number so far |
 | `FS-TAB` | `( -- a )` | F | the table's address (0: not mounted) |
 | `GAP` | `( n -- u )` | F | the first gap of n blocks from FIT-AT on, then from the start of DATA on (none: -271) |
+| `GET-BYTES` | `( a -- r g b )` | F | 24 bits, or 32 without masks |
+| `GET-MASKS` | `( a -- r g b )` | F | any other pixel |
 | `GETC` | `( h -- c )` | F | the next byte (-1: the end) |
 | `GIVE-BACK` | `( end end' -- )` | F | blocks given out up to end are needed only up to end': they are free again when nothing came behind them |
 | `GROW` | `( row -- )` | F | 4 MB more for the file: right behind it if nothing is there, else a new piece |
@@ -1272,6 +1302,8 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `IN-USE?` | `( row m -- f )` | F | an open file has it, one whose H-MODE has a bit of m |
 | `KIND-NAME` | `( kind -- a n )` | F | the name of a kind |
 | `LAST-PIECE` | `( row -- row' )` | F | the file's last piece (one piece: itself) |
+| `LE16` | `( a -- u )` | F | two bytes, the low one first, at any address |
+| `LE32` | `( a -- x )` | F | four bytes, the low one first, at any address |
 | `LIVE?` | `( row -- f )` | F | a file or a directory, or a piece of a file |
 | `LOG#` | `( -- a )` | F | the records in LOG-BUF |
 | `LOG-AT` | `( i -- q )` | F | the number of the block at place i (-1: none) |
@@ -1290,7 +1322,10 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `LOG-SEQ` | `( -- a )` | F | the number of the last block written (-1: none) |
 | `LOG-WRITE` | `( type -- )` | F | LOG-BUF, the next block of the log. An error: UNMOUNT, so the table is again what the card has |
 | `LS-COL` | `( -- a )` | F | LS: the column the next name begins at |
+| `MAKE-BOXES` | `( -- n )` | F | the boxes for the colours in T-HIST |
 | `MAP` | `( fb row -- u n )` | F | where block fb of the file is (n 0: nowhere) |
+| `MARG` | `( -- a )` | F | SCAN-BOX: the pixels by their red, green, blue |
+| `MEAN` | `( c -- u )` | F | after SCAN-BOX: the mean of red, green, blue (c 0 .. 2), 0 .. 255 |
 | `MOUNT` | `( -- )` | F | the table from the card, if it is not there yet: every word for files begins with it |
 | `MOVE-FILE` | `( buf row -- )` | F | the file's blocks to a new place, through a buffer of 256 KB; the old ones count until all are there |
 | `NAME=` | `( a1 n1 a2 n2 -- f )` | F | the two names are the same (case-insensitive) |
@@ -1307,7 +1342,10 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `OVERLAP?` | `( r -- f )` | F | a record of the log has blocks of U-REC's, and is not itself |
 | `P-DIR` | `( -- a )` | F | PATH: the directory reached so far |
 | `PATH` | `( a n -- d a' n' )` | F | a path: the directory its last name is in, and that name (no path: -16) |
+| `PIC-A` | `( w h -- a )` | F | where the picture's first pixel goes |
 | `PIECE?` | `( row file -- f )` | F | the row is a piece of that file |
+| `PLAY-PCM` | `( st h -- )` | F | a sound of the flo32's own format; st: stereo |
+| `PLAY-WAV` | `( h -- )` | F | the sound of an open WAV file into the ring |
 | `PRUNE` | `( -- )` | F | pieces without their file away (power was lost while it was closed) |
 | `REPLAY` | `( q1 q2 -- )` | F | the log's blocks q1 .. q2 into the table |
 | `REPLAY-REC` | `( r -- )` | F | a record of the log into the table |
@@ -1318,19 +1356,39 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `S-LAST` | `( u -- u' )` | F | the last block of the program from source block u: the chain of its next blocks (forward only), their shadow blocks counted; one that is not a source block: -259 |
 | `S-NAME` | `( -- a )` | F | ADD-SOURCE: the entry's name, from the title |
 | `S16` | `( x -- n )` | F | the low 16 bits of x, signed |
+| `SCAN-BOX` | `( b -- )` | F | MARG for box b |
 | `SD-IO!` | `( a u n -- )` | F | n blocks from u on, read or written (X-WR) |
 | `SEG+` | `( e -- )` | F | a file's blocks counted in SEG-T |
 | `SEG-COUNT` | `( -- )` | F | SEG-T made: SEGS cells (FREE it) |
 | `SEG-N` | `( -- a )` | F | how many cells it has |
 | `SEG-T` | `( -- a )` | F | a cell for each 4 MB of DATA, the blocks in use |
 | `SEGS` | `( -- n )` | F | how many 4 MB of DATA were given out so far |
+| `SHOW-BMP` | `( h -- )` | F | the picture of an open BMP file |
+| `SHOW-FIRST` | `( -- a )` | F | an xt that SHOW runs before it draws, the picture in the middle of the screen; 0: at the top left |
+| `SHOW-INDEX` | `( -- )` | F | a picture with a palette |
+| `SHOW-PIX` | `( w h fileid -- )` | F | a picture of the flo32's own format |
+| `SHOW-TRUE` | `( -- )` | F | a picture of 16 bits a pixel or more |
+| `SIDE` | `( b -- n c )` | F | its longest side (0: one colour), which (0 .. 2) |
 | `SLASH` | `( a n -- i )` | F | where the first / is in a n (-1: none) |
 | `SM-AT` | `( -- a )` | F | small files: the next free block of their 4 MB |
 | `SM-END` | `( -- a )` | F | and its end |
 | `SM-REST` | `( -- )` | F | what is free of the last 4 MB is for small files |
 | `SPARSE?` | `( row -- f )` | F | a small file in 4 MB that are less than half in use; the last 4 MB: never |
 | `STEP` | `( a n d -- d' )` | F | from directory d to the one named a n in it: .. the one above, . or nothing d itself (no such directory: -266) |
+| `STOP?` | `( -- f )` | F | a key or a click ends the sound |
+| `STOPPED` | `( -- a )` | F | STOP?: it was TRUE |
+| `T-ADD` | `( -- a )` | F | CUT5: what is added |
+| `T-FORM` | `( -- )` | F | T-GET, T-MASKS from the header |
+| `T-GET` | `( -- a )` | F | an xt ( a -- r g b ), 0 .. 255 each |
+| `T-HIST` | `( -- a )` | F | how many pixels each of the 32768 colours has |
+| `T-I` | `( -- a )` | F | SCAN-BOX, BOX-COLOUR: the colour's red and green |
+| `T-LUT` | `( -- a )` | F | a byte for each of them: the number in the palette |
+| `T-MASKS` | `( -- a )` | F | 16, 32 bits: the masks of red, green, blue |
+| `T-PIX` | `( -- a )` | F | the pixels shown, a cell each: such a colour |
+| `T-ROW` | `( y -- )` | F | a row: into T-PIX, counted in T-HIST |
+| `T-XS` | `( -- a )` | F | for each column shown: where its pixel is in the row |
 | `TIDY` | `( -- )` | F | (TIDY) with its table and buffer; it ends without an error when there is no empty 4 MB to move files to |
+| `TIGHT` | `( b -- )` | F | its limits up to its outer pixels, their number |
 | `TOP-FILE` | `( -- u )` | F | behind the last block of a file in DATA |
 | `TRIM` | `( row n -- )` | F | the file needs only n blocks |
 | `U-FIND` | `( d a n -- f )` | F | the last deleted file named a n in directory d into U-REC: back through the log, as far as the last CLEAN, 4096 blocks at most |
@@ -1342,6 +1400,21 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `UP4M` | `( u -- u' )` | F | up to a whole 4 MB (1024 blocks) |
 | `UPC` | `( c -- c' )` | F | a small letter a .. z as a capital |
 | `VOL` | `( -- a )` | F | the volume block, block 0 (not a volume: -262) |
+| `W-AT` | `( -- a )` | F | W-NEXT: the next sample in them |
+| `W-BITS` | `( -- a )` | F | WAV-HEAD: the bits of a sample |
+| `W-CH` | `( -- a )` | F | WAV-HEAD: the channels |
+| `W-END` | `( -- a )` | F | and behind the last |
+| `W-FMT` | `( -- )` | F | the chunk "fmt " at BM-HDR + 8 |
+| `W-FRAME` | `( -- a )` | F | WAV-HEAD: the bytes of a sample of all channels |
+| `W-L` | `( -- a )` | F | the left sample before, this one; the right ones |
+| `W-LEFT` | `( -- a )` | F | WAV-HEAD: the bytes of the sound (PLAY: still to come) |
+| `W-MEM` | `( -- a )` | F | the ring (64 KB), then the file's bytes (16 KB) |
+| `W-NEXT` | `( h -- f )` | F | the next sample into W-L; 0: the end |
+| `W-POS` | `( -- a )` | F | between the two samples, 0 .. 65535 |
+| `W-RATE` | `( -- a )` | F | WAV-HEAD: the samples a second |
+| `W-SAMPLE` | `( a -- n )` | F | a sample, as 16 bits |
+| `W-STEP` | `( -- a )` | F | how far on for each sample played |
+| `WAV-HEAD` | `( h -- )` | F | an open WAV file: W-CH, W-RATE, ... and the file at the sound's first byte; one that PLAY cannot play: THROW -273 |
 | `WHOLE` | `( a u h -- a u n )` | F | n blocks can go straight from the card to a or back, not through the buffer: 32 KB or more, from a whole block |
 | `X-ROW` | `( -- a )` | F | XFER: the file's row |
 | `X-WR` | `( -- a )` | F | XFER: writing |

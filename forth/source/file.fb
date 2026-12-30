@@ -1259,19 +1259,312 @@ FORTH-WORDLIST SET-CURRENT
     ELSE DUP RECEIVE THEN
     RECEIVED @ NBLK RECEIVED @
     R> 2R> 2DUP 2>R EXT>KIND ROT 2R> (ADD) ;
-// SHOW ( "path" -- ) a picture of the flo32's own format (image, PIX:
-// 1,024 bytes of PALETTE, then width x height pixels, a byte each;
-// SET-SIZE) from the top left corner, cut at 640 x 480; it shows where
-// the screen shows graphics (GRAPHIC)
-: SHOW ( "path" -- )
-    PARSE-NAME 2DUP FIND E 17 1 ?FORMAT DUP E-W @ SWAP E-H @ 2SWAP
-    R/O OPEN-FILE THROW >R                            ( w h )
+@block title="FILE: BMP pictures" type=part
+FILE DEFINITIONS
+// LE16 ( a -- u ) two bytes, the low one first, at any address
+: LE16 ( a -- u )  DUP C@ SWAP 1+ C@ 8 LSHIFT OR ;
+// LE32 ( a -- x ) four bytes, the low one first, at any address
+: LE32 ( a -- x )  DUP LE16 SWAP 2 + LE16 16 LSHIFT OR ;
+// BM-HDR ( -- a ) the first bytes of a BMP or WAV file
+CREATE BM-HDR  72 ALLOT
+// BM-FILE ( -- a ) BMP-HEAD: the open file
+VARIABLE BM-FILE
+// BM-W ( -- a ) BMP-HEAD: the picture's width
+VARIABLE BM-W
+// BM-H ( -- a ) BMP-HEAD: its height
+VARIABLE BM-H
+// BM-BITS ( -- a ) BMP-HEAD: the bits of a pixel
+VARIABLE BM-BITS
+// BM-ROW ( -- a ) BMP-HEAD: the bytes of a row
+VARIABLE BM-ROW
+// BMP-HEAD ( h -- ) an open BMP file: BM-W, BM-H, ... from its header;
+// one that SHOW cannot read (packed, no BMP): THROW -273
+: BMP-HEAD ( h -- )
+    DUP BM-FILE !  BM-HDR 72 0 FILL  BM-HDR 72 ROT READ-FILE THROW DROP
+    BM-HDR LE16 $4D42 =  BM-HDR 14 + LE32 39 > AND
+    BM-HDR 30 + LE32 DUP 0= SWAP 3 = OR AND
+    BM-HDR 28 + LE16 DUP BM-BITS !
+    DUP 1 = OVER 4 = OR OVER 8 = OR OVER 16 = OR OVER 24 = OR
+    SWAP 32 = OR AND
+    BM-HDR 18 + LE32 DUP BM-W !  1 32768 WITHIN AND
+    BM-HDR 22 + LE32 ABS DUP BM-H !  1 32768 WITHIN AND
+    0= IF -273 THROW THEN
+    BM-W @ BM-BITS @ * 31 + 32 / 4 * BM-ROW ! ;
+// BM-SW ( -- a ) the width it is shown with
+VARIABLE BM-SW
+// BM-SH ( -- a ) the height it is shown with
+VARIABLE BM-SH
+// BM-FIT ( -- ) BM-SW, BM-SH: as it is, or made smaller to 640 x 480
+: BM-FIT ( -- )
+    BM-W @ BM-SW !  BM-H @ BM-SH !
+    BM-W @ 641 < BM-H @ 481 < AND IF EXIT THEN
+    BM-W @ 480 * BM-H @ 640 * > IF
+        640 BM-SW !  BM-H @ 640 BM-W @ */ 1 MAX BM-SH !
+    ELSE 480 BM-SH !  BM-W @ 480 BM-H @ */ 1 MAX BM-SW ! THEN ;
+// BM-MEM ( -- a ) the memory for a picture: a row, then the rest
+VARIABLE BM-MEM
+// BM-READ ( y -- ) the file's row for row y of the screen, to BM-MEM
+: BM-READ ( y -- )
+    BM-H @ BM-SH @ */  BM-HDR 22 + LE32 0> IF BM-H @ 1- SWAP - THEN
+    BM-ROW @ *  BM-HDR 10 + LE32 +  0 BM-FILE @ REPOSITION-FILE THROW
+    BM-MEM @ BM-ROW @ BM-FILE @ READ-FILE THROW
+    BM-ROW @ < IF -273 THROW THEN ;
+// BM-Y ( i -- y ) the rows of the screen in the order of the file: the
+// one read i-th (backwards, each buffer of the file is read twice)
+: BM-Y ( i -- y )  BM-HDR 22 + LE32 0> IF BM-SH @ 1- SWAP - THEN ;
+@shadow
+SHOW reads the BMP files of the PC: 1, 4, 8 bits a pixel with their
+palette, 16, 24, 32 bits; the rows from the bottom up or from the top
+down. Not the packed ones (RLE) and not the header of OS/2.
+
+A picture larger than the screen is made smaller: for each pixel shown
+the nearest one of the file, so only the rows needed are read.
+
+1, 4, 8 bits: the file's palette. Only: a colour 0 that is not the
+darkest one changes its number with it, so that what is around the
+picture (pixels of 0) is dark.
+
+16 bits and more: a palette is made for the picture. Each pixel is cut
+to 5 bits for red, green and blue (a pattern of 4 x 4 added before, so
+that no steps show), counted in a table of 32768 colours (T-HIST). All
+of them are one box; the box with the most pixels and the longest side
+is cut in two so that both have as many pixels, until there are 255
+(or no box has two colours). A box's colour is the mean of its pixels.
+Colour 0 is black, for what is around.
+
+SHOW-FIRST: a program that wants the picture in the middle of a screen
+it has cleared has its xt there (LCARS); it runs when the picture has
+been read and before it is drawn.
+@block title="FILE: BMP pictures 2" type=part
+// SHOW-FIRST ( -- a ) an xt that SHOW runs before it draws, the
+// picture in the middle of the screen; 0: at the top left
+VARIABLE SHOW-FIRST  0 SHOW-FIRST !
+// PIC-A ( w h -- a ) where the picture's first pixel goes
+: PIC-A ( w h -- a )
+    SHOW-FIRST @ IF  SHOW-FIRST @ EXECUTE
+        480 SWAP - 2/ 640 *  SWAP 640 SWAP - 2/ +
+    ELSE 2DROP 0 THEN PIXEL-RAM + ;
+// BM-LUT ( -- a ) a pixel's number in the file: its colour's number
+CREATE BM-LUT  256 ALLOT
+// BM-RGB ( a -- x ) blue, green, red at a as a colour of PAL!
+: BM-RGB ( a -- x )
+    DUP C@ 16 LSHIFT  OVER 1+ C@ 8 LSHIFT OR  SWAP 2 + C@ OR ;
+// BM-DARK ( a n -- i ) the darkest of the n colours at a
+: BM-DARK ( a n -- i )
+    0 1000 2SWAP 0 ?DO                             ( i least a )
+        DUP C@ OVER 1+ C@ + OVER 2 + C@ +          ( i least a s )
+        2 PICK OVER > IF ROT DROP SWAP  ROT DROP I -ROT
+        ELSE DROP THEN  4 +
+    LOOP 2DROP ;
+// BM-N ( -- a ) BM-PAL: how many colours it has
+VARIABLE BM-N
+// BM-PAL ( -- ) the file's palette, and BM-LUT
+: BM-PAL ( -- )
+    BM-HDR 14 + LE32 14 + 0 BM-FILE @ REPOSITION-FILE THROW
+    1 BM-BITS @ LSHIFT  BM-HDR 46 + LE32 ?DUP IF 1 MAX MIN THEN  BM-N !
+    BM-MEM @ 1024 0 FILL
+    BM-MEM @ BM-N @ 4 * BM-FILE @ READ-FILE THROW DROP
+    256 0 DO I BM-LUT I + C! LOOP
+    BM-MEM @ BM-N @ BM-DARK  0 OVER BM-LUT + C!  BM-LUT C!
+    256 0 DO  I BM-N @ < IF BM-MEM @ I 4 * + BM-RGB ELSE 0 THEN
+        BM-LUT I + C@ PAL! LOOP ;
+// BM-INDEX ( x -- i ) pixel x of the row at BM-MEM: its number
+: BM-INDEX ( x -- i )
+    BM-BITS @ 8 = IF BM-MEM @ + C@ EXIT THEN
+    BM-BITS @ 4 = IF DUP 2/ BM-MEM @ + C@
+        SWAP 1 AND IF 15 AND ELSE 4 RSHIFT THEN EXIT THEN
+    DUP 3 RSHIFT BM-MEM @ + C@  SWAP 7 AND 7 SWAP - RSHIFT 1 AND ;
+// SHOW-INDEX ( -- ) a picture with a palette
+: SHOW-INDEX ( -- )
+    BM-SW @ BM-SH @ PIC-A  BM-PAL
+    BM-SH @ 0 DO                                            ( a )
+        I BM-Y DUP BM-READ  640 * OVER +                   ( a a' )
+        BM-SW @ 0 DO
+            I BM-W @ BM-SW @ */ BM-INDEX BM-LUT + C@  OVER I + C!
+        LOOP DROP
+    LOOP DROP ;
+@block title="FILE: BMP pictures 3" type=part
+// T-HIST ( -- a ) how many pixels each of the 32768 colours has
+VARIABLE T-HIST
+// T-PIX ( -- a ) the pixels shown, a cell each: such a colour
+VARIABLE T-PIX
+// T-LUT ( -- a ) a byte for each of them: the number in the palette
+VARIABLE T-LUT
+// T-XS ( -- a ) for each column shown: where its pixel is in the row
+VARIABLE T-XS
+// T-ADD ( -- a ) CUT5: what is added
+VARIABLE T-ADD
+// T-MASKS ( -- a ) 16, 32 bits: the masks of red, green, blue
+CREATE T-MASKS  3 CELLS ALLOT
+// T-GET ( -- a ) an xt ( a -- r g b ), 0 .. 255 each
+VARIABLE T-GET
+// BAYER ( -- a ) 4 x 4 bytes, 0 .. 7
+CREATE BAYER  0 C, 4 C, 1 C, 5 C,  6 C, 2 C, 7 C, 3 C,
+              1 C, 5 C, 0 C, 4 C,  7 C, 3 C, 6 C, 2 C,
+// GET-BYTES ( a -- r g b ) 24 bits, or 32 without masks
+: GET-BYTES ( a -- r g b )  DUP 2 + C@ OVER 1+ C@ ROT C@ ;
+// BY-MASK ( x m -- u ) the bits of m of x, the highest one bit 7
+: BY-MASK ( x m -- u )
+    TUCK AND  SWAP BEGIN DUP 255 U> WHILE
+        1 RSHIFT SWAP 1 RSHIFT SWAP REPEAT
+    DUP IF BEGIN DUP 128 AND 0= WHILE 2* SWAP 2* SWAP REPEAT THEN
+    DROP ;
+// GET-MASKS ( a -- r g b ) any other pixel
+: GET-MASKS ( a -- r g b )
+    BM-BITS @ 16 = IF LE16 ELSE LE32 THEN  >R
+    R@ T-MASKS @ BY-MASK  R@ T-MASKS 4 + @ BY-MASK
+    R> T-MASKS 8 + @ BY-MASK ;
+// T-FORM ( -- ) T-GET, T-MASKS from the header
+: T-FORM ( -- )
+    BM-HDR 30 + LE32 3 = IF
+        3 0 DO BM-HDR 54 + I CELLS + LE32 T-MASKS I CELLS + ! LOOP
+    ELSE $7C00 T-MASKS !  $3E0 T-MASKS 4 + !  $1F T-MASKS 8 + ! THEN
+    BM-BITS @ 24 =  BM-BITS @ 32 =
+        BM-HDR 30 + LE32 0=  T-MASKS @ $FF0000 =
+        T-MASKS 4 + @ $FF00 = AND OR AND OR
+    IF ['] GET-BYTES ELSE ['] GET-MASKS THEN T-GET ! ;
+// CUT5 ( u -- u' ) 8 bits to 5
+: CUT5 ( u -- u' )  T-ADD @ + 255 MIN 3 RSHIFT ;
+// T-ROW ( y -- ) a row: into T-PIX, counted in T-HIST
+: T-ROW ( y -- )
+    DUP BM-READ  DUP 3 AND 4 * BAYER +  SWAP BM-SW @ * CELLS T-PIX @ +
+    BM-SW @ 0 DO                                          ( b p )
+        OVER I 3 AND + C@ T-ADD !
+        T-XS @ I CELLS + @ T-GET @ EXECUTE
+        CUT5 SWAP CUT5 5 LSHIFT OR SWAP CUT5 10 LSHIFT OR
+        2DUP SWAP !  CELLS T-HIST @ + 1 SWAP +!  CELL+
+    LOOP 2DROP ;
+@block title="FILE: BMP pictures 4" type=part
+// BOXES ( -- a ) MAKE-PAL: 28 bytes a box: from and to (red, green,
+// blue), how many pixels
+VARIABLE BOXES
+// BOX ( n -- a ) box n
+: BOX ( n -- a )  28 * BOXES @ + ;
+// MARG ( -- a ) SCAN-BOX: the pixels by their red, green, blue
+CREATE MARG  96 CELLS ALLOT
+// T-I ( -- a ) SCAN-BOX, BOX-COLOUR: the colour's red and green
+VARIABLE T-I
+// SCAN-BOX ( b -- ) MARG for box b
+: SCAN-BOX ( b -- )
+    MARG 384 0 FILL
+    DUP CELL+ @ 1+ OVER @ DO
+        DUP 12 + @ 1+ OVER 8 + @ DO
+            J 5 LSHIFT I OR 7 LSHIFT T-HIST @ + T-I !      ( b )
+            0 OVER 20 + @ 1+ 2 PICK 16 + @ DO            ( b sum )
+                T-I @ I CELLS + @ ?DUP IF
+                    DUP MARG 256 + I CELLS + +!  + THEN
+            LOOP
+            DUP MARG J CELLS + +!  MARG 128 + I CELLS + +!
+        LOOP
+    LOOP DROP ;
+// TIGHT ( b -- ) its limits up to its outer pixels, their number
+: TIGHT ( b -- )
+    DUP SCAN-BOX
+    3 0 DO                                                 ( b )
+        DUP I 8 * +  MARG I 128 * +                      ( b l m )
+        BEGIN OVER @ CELLS OVER + @ 0=
+            2 PICK DUP @ SWAP CELL+ @ < AND WHILE
+            1 2 PICK +! REPEAT
+        BEGIN OVER CELL+ @ CELLS OVER + @ 0=
+            2 PICK DUP @ SWAP CELL+ @ < AND WHILE
+            -1 2 PICK CELL+ +! REPEAT  2DROP
+    LOOP
+    0 32 0 DO MARG I CELLS + @ + LOOP  SWAP 24 + ! ;
+// SIDE ( b -- n c ) its longest side (0: one colour), which (0 .. 2)
+: SIDE ( b -- n c )
+    0 0 3 0 DO                                         ( b n c )
+        2 PICK I 8 * + DUP CELL+ @ SWAP @ -            ( b n c s )
+        DUP 3 PICK > IF >R 2DROP R> I ELSE DROP THEN
+    LOOP ROT DROP ;
+// CUT-BOX ( b b' -- ) box b in two, the upper part is b'
+: CUT-BOX ( b b' -- )
+    OVER SCAN-BOX  2DUP 28 MOVE  OVER SIDE NIP            ( b b' c )
+    DUP 128 * MARG +  SWAP 8 * >R                         ( b b' m )
+    2 PICK 24 + @ 2/  3 PICK R@ + @                    ( .. half v )
+    BEGIN 2 PICK OVER CELLS + @ ROT SWAP - SWAP        ( .. rest v )
+        OVER 0>  OVER 1+ 5 PICK R@ + CELL+ @ < AND WHILE 1+ REPEAT
+    NIP NIP                                              ( b b' v )
+    DUP 1+ 2 PICK R@ + !  2 PICK R> + CELL+ !  TIGHT TIGHT ;
+@block title="FILE: BMP pictures 5" type=part
+// BEST-BOX ( n -- b|0 ) which of n boxes is to be cut
+: BEST-BOX ( n -- b|0 )
+    0 0 ROT 0 DO                                       ( b most )
+        I BOX DUP SIDE DROP SWAP 24 + @ *
+        2DUP < IF NIP NIP I BOX SWAP ELSE DROP THEN
+    LOOP DROP ;
+// MAKE-BOXES ( -- n ) the boxes for the colours in T-HIST
+: MAKE-BOXES ( -- n )
+    3 0 DO 0 0 BOX I 8 * + !  31 0 BOX I 8 * + CELL+ ! LOOP
+    0 BOX TIGHT
+    1 BEGIN DUP 255 < WHILE
+        DUP BEST-BOX DUP 0= IF DROP EXIT THEN
+        OVER BOX CUT-BOX 1+
+    REPEAT ;
+// MEAN ( c -- u ) after SCAN-BOX: the mean of red, green, blue (c 0
+// .. 2), 0 .. 255
+: MEAN ( c -- u )
+    128 * MARG +  0 0 32 0 DO                         ( m sum n )
+        2 PICK I CELLS + @ TUCK + -ROT I * + SWAP
+    LOOP ROT DROP  31 * 255 SWAP */ ;
+// BOX-COLOUR ( n -- ) box n: colour n + 1 of the palette, and T-LUT
+: BOX-COLOUR ( n -- )
+    DUP BOX SCAN-BOX
+    0 MEAN 1 MEAN 8 LSHIFT OR 2 MEAN 16 LSHIFT OR  OVER 1+ PAL!
+    DUP 1+ SWAP BOX                                       ( c b )
+    DUP CELL+ @ 1+ OVER @ DO
+        DUP 12 + @ 1+ OVER 8 + @ DO
+            DUP 16 + @  OVER 20 + @ OVER - 1+             ( c b f n )
+            SWAP J 5 LSHIFT I OR 5 LSHIFT OR T-LUT @ +
+            SWAP 3 PICK FILL
+        LOOP
+    LOOP 2DROP ;
+// SHOW-TRUE ( -- ) a picture of 16 bits a pixel or more
+: SHOW-TRUE ( -- )
+    T-FORM  T-HIST @ 131072 0 FILL
+    BM-SW @ 0 DO I BM-W @ BM-SW @ */ BM-BITS @ 8 / * BM-MEM @ +
+        T-XS @ I CELLS + ! LOOP
+    BM-SH @ 0 DO I BM-Y T-ROW LOOP  MAKE-BOXES
+    BM-SW @ BM-SH @ PIC-A  0 0 PAL!
+    SWAP 0 DO I BOX-COLOUR LOOP  T-PIX @                 ( a p )
+    BM-SH @ 0 DO
+        BM-SW @ 0 DO DUP @ T-LUT @ + C@ 2 PICK I + C!  CELL+ LOOP
+        SWAP 640 + SWAP
+    LOOP 2DROP ;
+// SHOW-BMP ( h -- ) the picture of an open BMP file
+: SHOW-BMP ( h -- )
+    BMP-HEAD BM-FIT
+    BM-ROW @ 1024 MAX  BM-BITS @ 8 > IF 173600 + BM-SW @ BM-SH @ * 4 * +
+    THEN ALLOCATE THROW DUP BM-MEM !
+    BM-ROW @ 1024 MAX +  DUP T-HIST !  131072 + DUP T-LUT !
+    32768 + DUP T-XS !  2560 + DUP BOXES !  7200 + T-PIX !
+    BM-BITS @ 8 > IF ['] SHOW-TRUE ELSE ['] SHOW-INDEX THEN CATCH
+    BM-MEM @ FREE DROP THROW ;
+@block title="FILE: SHOW" type=part
+// SHOW-PIX ( w h fileid -- ) a picture of the flo32's own format
+: SHOW-PIX ( w h fileid -- )
+    >R  2DUP 480 MIN SWAP 640 MIN SWAP PIC-A             ( w h a )
     1024 ALLOCATE THROW  DUP 1024 R@ READ-FILE THROW DROP
     256 0 DO DUP I CELLS + @ I PAL! LOOP  FREE THROW
-    480 MIN 0 ?DO                                     ( w )
-        DUP I * 1024 + 0 J REPOSITION-FILE THROW
-        PIXEL-RAM I 640 * +  OVER 640 MIN  J READ-FILE THROW DROP
-    LOOP DROP  R> CLOSE-FILE THROW ;
+    SWAP 480 MIN 0 ?DO                                    ( w a )
+        OVER I * 1024 + 0 J REPOSITION-FILE THROW
+        DUP 2 PICK 640 MIN  J READ-FILE THROW DROP  640 +
+    LOOP 2DROP  R> DROP ;
+FORTH-WORDLIST SET-CURRENT
+// SHOW ( "path" -- ) a picture at the top left corner, where the
+// screen shows graphics (GRAPHIC); its colours go into the palette
+// (0 256 PAL-START: the start's again). PIX, the flo32's own format:
+// 1,024 bytes of PALETTE, then width x height pixels, a byte each
+// (SET-SIZE), cut at 640 x 480. BMP: 1 to 32 bits a pixel, not packed;
+// a larger one is made smaller to fit
+: SHOW ( "path" -- )
+    PARSE-NAME 2DUP FIND E DUP E-FORMAT C@ 2 = IF
+        17 2 ?FORMAT DROP  R/O OPEN-FILE THROW
+        DUP >R ['] SHOW-BMP CATCH DUP IF NIP THEN
+    ELSE
+        17 1 ?FORMAT DUP E-W @ SWAP E-H @ 2SWAP
+        R/O OPEN-FILE THROW                             ( w h id )
+        DUP >R ['] SHOW-PIX CATCH DUP IF >R 2DROP DROP R> THEN
+    THEN R> CLOSE-FILE DROP THROW ;
 @block title="FILE: RUN" type=part
 FILE DEFINITIONS
 // IN-BLOCKS? ( e -- u f ) its first block, whether it is a source
@@ -1291,25 +1584,138 @@ FORTH-WORDLIST SET-CURRENT
         NEED-SCHEME  IN-BLOCKS? IF NIP NIP S" SCM-LOAD"
         ELSE DROP S" SCM-FILE" THEN EVALUATE EXIT THEN
     IN-BLOCKS? IF NIP NIP LOAD ELSE DROP INCLUDED THEN ;
-@block title="FILE: the user's words 4" type=part
-// PLAY ( "path" -- ) a sound of the flo32's own format (sound, PCM:
-// 16-bit samples, signed, the low byte first, at SAMPLE-RATE; stereo
-// when its second cell is 2 (SET-SIZE): left, right, left, ...),
-// through a ring of 64 KB and the banks (SND-START): no gaps between
-// the card's blocks; a key stops it
-: PLAY ( "path" -- )
-    PARSE-NAME 2DUP FIND E 18 1 ?FORMAT E-H @ 2 = -ROT
-    R/O OPEN-FILE THROW                               ( st h )
-    69632 ALLOCATE THROW  DUP 65536 SND-START         ( st h a )
-    BEGIN DUP 65536 + 4096 3 PICK READ-FILE THROW
-        DUP KEY? 0= AND WHILE                         ( st h a n )
-        OVER 65536 + SWAP 4 PICK
+@block title="FILE: WAV sounds" type=part
+FILE DEFINITIONS
+// W-CH ( -- a ) WAV-HEAD: the channels
+VARIABLE W-CH
+// W-RATE ( -- a ) WAV-HEAD: the samples a second
+VARIABLE W-RATE
+// W-BITS ( -- a ) WAV-HEAD: the bits of a sample
+VARIABLE W-BITS
+// W-LEFT ( -- a ) WAV-HEAD: the bytes of the sound (PLAY: still to
+// come)
+VARIABLE W-LEFT
+// W-FRAME ( -- a ) WAV-HEAD: the bytes of a sample of all channels
+VARIABLE W-FRAME
+// W-FMT ( -- ) the chunk "fmt " at BM-HDR + 8
+: W-FMT ( -- )
+    BM-HDR 8 + LE16  DUP $FFFE = IF DROP BM-HDR 32 + LE16 THEN  1 =
+    BM-HDR 10 + LE16 DUP W-CH !  1 9 WITHIN AND
+    BM-HDR 12 + LE32 DUP W-RATE !  1000 200001 WITHIN AND
+    BM-HDR 22 + LE16 DUP W-BITS !
+    DUP 8 = OVER 16 = OR OVER 24 = OR SWAP 32 = OR AND
+    0= IF -273 THROW THEN  W-CH @ W-BITS @ 8 / * W-FRAME ! ;
+// WAV-HEAD ( h -- ) an open WAV file: W-CH, W-RATE, ... and the file
+// at the sound's first byte; one that PLAY cannot play: THROW -273
+: WAV-HEAD ( h -- )
+    >R  0 W-CH !  BM-HDR 12 R@ READ-FILE THROW DROP
+    BM-HDR LE32 $46464952 =  BM-HDR 8 + LE32 $45564157 = AND
+    0= IF -273 THROW THEN
+    12 BEGIN                                               ( at )
+        DUP 0 R@ REPOSITION-FILE THROW
+        BM-HDR 8 R@ READ-FILE THROW 8 < IF -273 THROW THEN  8 +
+        BM-HDR LE32 $61746164 = 0= WHILE                  // "data"
+        BM-HDR 4 + LE32  DUP 0< IF -273 THROW THEN       ( at size )
+        BM-HDR LE32 $20746D66 = IF                        // "fmt "
+            BM-HDR 8 + 40 0 FILL
+            BM-HDR 8 + OVER 40 MIN R@ READ-FILE THROW DROP  W-FMT THEN
+        1+ -2 AND +
+    REPEAT
+    W-CH @ 0= IF -273 THROW THEN
+    R> FILE-SIZE THROW DROP SWAP -                       ( there )
+    BM-HDR 4 + LE32 DUP 0< IF DROP ELSE MIN THEN
+    W-FRAME @ / W-FRAME @ * W-LEFT ! ;
+// STOPPED ( -- a ) STOP?: it was TRUE
+VARIABLE STOPPED
+// STOP? ( -- f ) a key or a click ends the sound
+: STOP? ( -- f )
+    STOPPED @ IF TRUE EXIT THEN
+    KEY? 0 MOUSE-CLICK? OR  DUP STOPPED ! ;
+@shadow
+PLAY plays the WAV files of the PC as they are: samples of 8, 16, 24
+or 32 bits, not packed (also WAVE_FORMAT_EXTENSIBLE), 1 to 8 channels
+(the first two are heard; one: left and right), any rate from 1000 to
+200000 a second.
+
+The sound's rate is made SAMPLE-RATE while it plays: W-POS goes on by
+W-STEP (65536: a sample of the file) for each sample put into the
+ring, and what lies between two samples of the file is taken from the
+straight line between them.
+
+A chunk of a WAV file is its name (4 characters), its length, its
+bytes, up to an even number; all but "fmt " and "data" are passed
+over. A length of data that is not true (a file written as a stream)
+is cut to the file's end.
+@block title="FILE: PLAY" type=part
+// W-MEM ( -- a ) the ring (64 KB), then the file's bytes (16 KB)
+VARIABLE W-MEM
+// W-AT ( -- a ) W-NEXT: the next sample in them
+VARIABLE W-AT
+// W-END ( -- a ) and behind the last
+VARIABLE W-END
+// W-POS ( -- a ) between the two samples, 0 .. 65535
+VARIABLE W-POS
+// W-STEP ( -- a ) how far on for each sample played
+VARIABLE W-STEP
+// W-L ( -- a ) the left sample before, this one; the right ones
+CREATE W-L  4 CELLS ALLOT
+// W-SAMPLE ( a -- n ) a sample, as 16 bits
+: W-SAMPLE ( a -- n )
+    W-BITS @ 8 = IF C@ 128 - 8 LSHIFT EXIT THEN
+    W-BITS @ 3 RSHIFT + 2 - LE16 S16 ;
+// W-NEXT ( h -- f ) the next sample into W-L; 0: the end
+: W-NEXT ( h -- f )
+    W-AT @ W-END @ = IF
+        STOP? W-LEFT @ 0= OR IF DROP FALSE EXIT THEN
+        W-MEM @ 65536 +  16384 W-FRAME @ /  W-RATE @ 8 / MIN
+        W-FRAME @ *  W-LEFT @ MIN            // 1/8 s or less: STOP?
+        ROT 2 PICK SWAP 2 PICK SWAP READ-FILE THROW       ( a n k )
+        OVER <> IF -273 THROW THEN
+        DUP NEGATE W-LEFT +!  OVER W-AT !  + W-END !
+    ELSE DROP THEN
+    W-L 4 + @ W-L !  W-L 12 + @ W-L 8 + !
+    W-AT @ W-SAMPLE  DUP W-L 4 + !
+    W-CH @ 1 > IF DROP W-AT @ W-BITS @ 3 RSHIFT + W-SAMPLE THEN
+    W-L 12 + !  W-FRAME @ W-AT +!  TRUE ;
+// BETWEEN ( a -- n ) of the two samples at a, by W-POS
+: BETWEEN ( a -- n )
+    DUP @ SWAP 4 + @ OVER -  W-POS @ 2/ *  15 ARSHIFT + ;
+// PLAY-WAV ( h -- ) the sound of an open WAV file into the ring
+: PLAY-WAV ( h -- )
+    DUP WAV-HEAD  W-RATE @ 65536 SAMPLE-RATE */ W-STEP !
+    0 W-AT !  0 W-END !  65536 W-POS !  W-L 16 0 FILL
+    BEGIN
+        BEGIN W-POS @ 65535 > WHILE
+            DUP W-NEXT 0= IF DROP EXIT THEN  -65536 W-POS +!
+        REPEAT
+        W-L BETWEEN  W-L 8 + BETWEEN  SND-PUT2  W-STEP @ W-POS +!
+    AGAIN ;
+// PLAY-PCM ( st h -- ) a sound of the flo32's own format; st: stereo
+: PLAY-PCM ( st h -- )
+    BEGIN W-MEM @ 65536 + 4096 2 PICK READ-FILE THROW
+        DUP STOP? 0= AND WHILE                          ( st h n )
+        W-MEM @ 65536 + SWAP 3 PICK
         IF 0 ?DO DUP I + @ SND-PUT 4 +LOOP ELSE
-        0 ?DO DUP I + DUP C@ SWAP 1+ C@ 8 LSHIFT OR S16
-            DUP SND-PUT2 2 +LOOP THEN DROP
-    REPEAT DROP
-    KEY? 0= IF SND-WAIT THEN  SND-STOP  FREE THROW
-    CLOSE-FILE THROW DROP ;
+        0 ?DO DUP I + LE16 S16 DUP SND-PUT2 2 +LOOP THEN DROP
+    REPEAT DROP 2DROP ;
+@block title="FILE: the user's words 4" type=part
+FORTH-WORDLIST SET-CURRENT
+// PLAY ( "path" -- ) a sound, through a ring of 64 KB and the banks
+// (SND-START), so without gaps; a key or a click stops it. PCM, the
+// flo32's own format: 16-bit samples, signed, the low byte first, at
+// SAMPLE-RATE; stereo when its second cell is 2 (SET-SIZE): left,
+// right, left, ... WAV: 8 to 32 bits, not packed, at any rate
+: PLAY ( "path" -- )
+    PARSE-NAME 2DUP FIND E  DUP E-FORMAT C@ 2 = IF
+        18 2 ?FORMAT DROP ['] PLAY-WAV -ROT
+    ELSE 18 1 ?FORMAT E-H @ 2 = -ROT ['] PLAY-PCM -ROT THEN
+    R/O OPEN-FILE THROW  SWAP                          ( .. h xt )
+    81920 ALLOCATE ?DUP IF NIP NIP SWAP CLOSE-FILE DROP THROW THEN
+    DUP W-MEM !  65536 SND-START                       ( .. h xt )
+    0 MOUSE-CLICK? DROP  FALSE STOPPED !  OVER >R
+    CATCH
+    DUP 0= IF STOP? 0= IF SND-WAIT THEN THEN
+    SND-STOP  W-MEM @ FREE DROP  R> CLOSE-FILE DROP  THROW ;
 // CLEAN ( -- ) DATA tidied up: small files out of 4 MB that are hardly
 // used, then the free 4 MB erased for good, as far as files ever were
 // (no UNDELETE of what was deleted before). Not while a file is open
