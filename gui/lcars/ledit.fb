@@ -44,9 +44,11 @@ there, a click on a key in the menu on the left is that key.
          word does not start it. It is the last word of this block:
          the rest of the block is skipped (LOAD reads the text from
          the block's buffer, and 10000 LOAD reads other blocks). The
-         LOAD goes on with block 11002.
+         LOAD goes on with block 11002. LCARS's LOAD loads LEDIT too:
+         then it is there, and 11002's first line ends this LOAD.
 
 @block title="LEDIT: bars" type=part
+[DEFINED] LEDIT [IF] SCR @ 1024 MAX LEDIT \\S [THEN]  // LCARS did it
 VOCABULARY LEDITOR              // LEDIT's words
 ALSO EDITOR ALSO GUI ALSO LEDITOR DEFINITIONS
 // the frame, its bars and fields: LCARS's (L-EDIT, EF-KEYS, BAR-AT,
@@ -260,7 +262,8 @@ FORTH-WORDLIST SET-CURRENT       // LEDIT in FORTH: found anywhere
 LEDITOR DEFINITIONS
 : (START) ( -- )   // the end of the LOAD: the rest of this block
     SOURCE NIP >IN !  PREVIOUS PREVIOUS PREVIOUS DEFINITIONS  // done
-    SCR @ DUP 1024 < IF DROP 1024 THEN  LEDIT ;   // the order back
+    GUI-CODE @ 0< IF EXIT THEN    // the order back; LCARS LOADs it
+    SCR @ 1024 MAX LEDIT ;
 (START)
 @shadow
 LE-DO    ( x -- ) a key or a click: on the text or the title the
@@ -282,4 +285,5 @@ LEDIT    ( u -- ) in FORTH: edit block u (a directory block: -265, as
          EDIT); BASE decimal meanwhile
 (START)  ( -- ) the last word of the LOAD: the rest of the block
          skipped, the search order as it was, then LEDIT edits block
-         SCR (1024 when SCR is below 1024)
+         SCR (1024 when SCR is below 1024); nothing when LCARS's LOAD
+         loads it (GUI-CODE -1)

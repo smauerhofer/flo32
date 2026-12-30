@@ -2,6 +2,7 @@ lcars.fb: LCARS, a GUI for the flo32 FORTH, in source blocks from 10000.
 
   make send PORT=COM4     (in gui/lcars: the blocks, then the terminal)
   on the board:  10000 RECEIVE   then  10000 LOAD   (loads and starts)
+  It loads LEDIT (11000) and TEDIT (12000) too, when they are on the card.
   LCARS starts it again.
 
 Frames of bars and elbows (anti-aliased) around one to four panes of text
@@ -2079,18 +2080,6 @@ VARIABLE G-TOP   VARIABLE G-AGAIN
 : GUI-RUN ( scr -- )   // with screen scr at the top; not while a GUI
     GUI-CODE @ IF DROP EXIT THEN  G-TOP !         // runs (any)
     BEGIN GUI-ONCE G-AGAIN @ 0= UNTIL ;
-
-FORTH-WORDLIST SET-CURRENT       // LCARS in FORTH: found anywhere
-: LCARS ( -- )  S-MAIN GUI-RUN ;
-: GUI-AGAIN ( -- )  TRUE G-AGAIN ! ;   // for an app
-' LCARS GUI-XT !                 // the GUI loaded last: LCARS
-GUI DEFINITIONS
-: (START) ( -- )   // the GUI, at the end of the LOAD: this block's
-    SOURCE NIP >IN !         // text done (its buffer may be another
-    PREVIOUS PREVIOUS        // block's when the GUI ends), the order
-    DEFINITIONS              // as it was (GUI, FILE out of it)
-    S-MAIN GUI-RUN ;
-(START)
 @shadow
 M-FORTH  the console's menu: CLEAR, WORDS, ORDER, STACK (.S), BACK
 S-FORTH  the console's screen (DO-FORTH runs it)
@@ -2110,6 +2099,25 @@ GUI-RUN  ( scr -- ) the GUI with screen scr at the top, until it is
          program of its own: S-MINE GUI-RUN). An app chosen in BROWSE
          is LOADed after it (G-RUN). It does not start while a GUI runs
          (GUI-CODE not 0); while it runs GUI-CODE is LCARS-CODE (1)
+
+@block title="LCARS: loaded, started" type=part
+FORTH-WORDLIST SET-CURRENT       // LCARS in FORTH: found anywhere
+: LCARS ( -- )  S-MAIN GUI-RUN ;
+: GUI-AGAIN ( -- )  TRUE G-AGAIN ! ;   // for an app
+' LCARS GUI-XT !                 // the GUI loaded last: LCARS
+GUI DEFINITIONS
+: LOAD-TOO ( u -- )   // LOAD block u, not started; no source: nothing
+    DUP BLOCK SOURCE-BLOCK? 0= IF DROP EXIT THEN
+    GUI-CODE @ >R  -1 GUI-CODE !  ['] LOAD CATCH
+    R> GUI-CODE !  THROW ;
+: (START) ( -- )   // the GUI, at the end of the LOAD: this block's
+    SOURCE NIP >IN !         // text done (its buffer may be another
+    PREVIOUS PREVIOUS        // block's when the GUI ends), the order
+    DEFINITIONS              // as it was (GUI, FILE out of it)
+    11000 LOAD-TOO  TEDIT-BLK LOAD-TOO       // LEDIT and TEDIT
+    S-MAIN GUI-RUN ;
+(START)
+@shadow
 GUI-AGAIN ( -- ) in FORTH, for an app: said while it is LOADed, the GUI
          comes back when the LOAD has ended (GUI-ONCE again)
 LCARS    ( -- ) in FORTH: starts the GUI (not while a GUI runs). The
@@ -2117,5 +2125,7 @@ LCARS    ( -- ) in FORTH: starts the GUI (not while a GUI runs). The
 (START)  ( -- ) the last word of the LOAD: the rest of this block
          skipped (LOAD reads the text from the block's buffer, and the
          GUI reads blocks too), the search order FORTH COMPUTER again
-         (PREVIOUS twice), then the GUI. So 10000 LOAD loads and
-         starts.
+         (PREVIOUS twice), LEDIT and TEDIT loaded, then the GUI.
+         So 10000 LOAD loads all three and starts LCARS.
+LOAD-TOO ( u -- ) LOADs block u with GUI-CODE -1, so nothing starts;
+         no source block there (not on this card): nothing

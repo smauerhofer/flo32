@@ -600,7 +600,7 @@ card, and for files whose size is known when they are made:
   word that needs a file reads the log from its last checkpoint on (0.1 .. 0.4 s).
 
         > S" some text" SAVE-FILE note.txt       // a new file from memory, in one go
-        > 12000 LOAD  TEDIT note.txt             // edit it (../gui/lcars: TEDIT)
+        > 12000 LOAD  TEDIT note.txt             // edit it (../gui/lcars: TEDIT; 10000 LOAD has it too)
         > CAT note.txt
         some text ok
         > MKDIR docs  MV note.txt docs/note.txt  CP docs/note.txt copy.txt

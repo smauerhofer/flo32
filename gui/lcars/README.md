@@ -10,14 +10,19 @@ directories, `../../forth/source/file.fb`), which COLD loads from the card.
 (make card in ../../forth puts LCARS, LEDIT and TEDIT onto the card with everything else)
 
 make send PORT=COM4        build/lcars.blk then the terminal
-> 10000 RECEIVE            on the board: the blocks 10000 .. 10071
-> 10000 LOAD               loads it and starts it (once loaded: only starts it)
+> 10000 RECEIVE            on the board: the blocks 10000 .. 10073
+> 10000 LOAD               loads it and starts it (once loaded: only starts it);
+                           LEDIT and TEDIT are loaded with it
 > LCARS                    starts it again
 ```
 
 The blocks 10000 .. 19999 are reserved for LCARS and the programs that belong to it:
-LCARS itself 10000 .. 10071, LEDIT (source blocks) 11000 .. 11011, TEDIT (text files)
-12000 .. 12019.
+LCARS itself 10000 .. 10073, LEDIT (source blocks) 11000 .. 11011, TEDIT (text files)
+12000 .. 12019. **`10000 LOAD` loads all three** (about a second, 136 KB of the dictionary),
+then starts LCARS; `11000 LOAD` and `12000 LOAD` without LCARS load all three too. So
+after `make send` the card needs the blocks of LEDIT and TEDIT of the same version
+(`make send-ledit`, `make send-tedit`); when one of them has no source blocks there,
+LCARS loads without it.
 
 It uses the kernel's two GUI globals (`../../forth/memory.md`, the globals):
 `GUI-CODE` is 1 (`LCARS-CODE`) while LCARS runs and 0 again when it ends, and LCARS
@@ -79,8 +84,8 @@ back when it ends (Rim Patrol does: `[DEFINED] GUI-AGAIN [IF] GUI-AGAIN [THEN]` 
 first line); after the others FORTH's prompt comes. A **text** (TXT, UTF8, MD, DOC) shows its first lines in
 pane 1, and the wheel scrolls it there, 3 lines a click; over the list the wheel selects
 (3 entries a click when the list is longer than the pane); another file gives a status message.
-**Opened again, or with EDIT, a text goes into the editor TEDIT** (below; it is loaded
-from block 12000 when it is not there yet), and after it BROWSE comes back with the file
+**Opened again, or with EDIT, a text goes into the editor TEDIT** (below; loaded with
+LCARS), and after it BROWSE comes back with the file
 selected. Its menu: OPEN, EDIT, UP, ROOT, BACK. The second
 menu, F6 .. F11, changes things: NEW TEXT (a name, then the editor), NEW DIR (the key Insert too), RENAME, COPY, DELETE (the key
 Delete too; it asks first) and UNDELETE, which offers the name deleted last. A name is
@@ -285,8 +290,8 @@ the questions for a number are its own.
 ```
 make send-ledit PORT=COM4       build/ledit.blk, then the terminal
 > 11000 RECEIVE                 on the board: the blocks 11000 .. 11011
-> 11000 LOAD                    loads it (LCARS too, not started, when it is not
-                                loaded) and edits block SCR (1024 below 1024);
+> 11000 LOAD                    loads it (LCARS and TEDIT too, not started, when
+                                not loaded) and edits block SCR (1024 below 1024);
                                 once loaded it only edits
 > 1030 LEDIT                    edits block 1030
 ```
@@ -327,7 +332,8 @@ goes back to the console. Its words are in the vocabulary `LEDITOR`, `LEDIT` in 
 ```
 make send-tedit PORT=COM4       build/tedit.blk, then the terminal
 > 12000 RECEIVE                 on the board: the blocks 12000 .. 12019
-> 12000 LOAD                    loads it (LCARS too, not started, when it is not loaded)
+> 12000 LOAD                    loads it (LCARS and LEDIT too, not started, when not
+                                loaded); not needed after 10000 LOAD
 > TEDIT notes.txt               edits a file; a new one when it is not there
 ```
 

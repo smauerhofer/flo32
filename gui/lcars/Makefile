@@ -2,7 +2,7 @@
 #   make                        build/lcars.blk (blocks 10000 ..) and build/ledit.blk
 #                               (blocks 11000 ..) and build/tedit.blk (12000 ..), made by ../../forth/tools/blocks.py
 #   make send PORT=COM4         build/lcars.blk, then the terminal: type 10000 RECEIVE on
-#                               the board, then 10000 LOAD (it loads and starts the GUI)
+#                               the board, then 10000 LOAD (it loads LEDIT and TEDIT too, starts the GUI)
 #   make send-ledit PORT=COM4   build/ledit.blk, then the terminal: type 11000 RECEIVE,
 #                               then 11000 LOAD (loads LCARS too when needed, edits SCR)
 #   make send-tedit PORT=COM4   build/tedit.blk (blocks 12000 ..), then the terminal: type

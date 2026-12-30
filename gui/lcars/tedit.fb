@@ -25,6 +25,8 @@ DECIMAL
 (NEED-LCARS)
 @shadow
 The first line guards the app: loaded once, a second LOAD does nothing.
+LCARS's LOAD loads TEDIT too, so after (NEED-LCARS) it may be there:
+the first line of 12002 ends this LOAD then.
 
 TEDIT ( "path" -- ) edits a text file; EDIT-FILE ( a n -- ) does the
 same with the path as a string (BROWSE calls it). A path that is not
@@ -41,6 +43,7 @@ The whole file is in memory (the FORTH heap). SAVE writes a new file
 in one go: the old one stays until the new one is complete.
 
 @block title="TEDIT: the text" type=part
+[DEFINED] TEDIT [IF] \\S [THEN]       // LCARS's LOAD has loaded it
 VOCABULARY TEDITOR                   // TEDIT's words
 ALSO FILE ALSO GUI ALSO TEDITOR DEFINITIONS
 VARIABLE TB   0 TB !                 // the text: where, its bytes, the
