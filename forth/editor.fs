@@ -1531,9 +1531,26 @@ $111 CONSTANT K-F1
 $1FD CONSTANT K-WHEEL-UP
 // K-WHEEL-DOWN ( -- x ) the same, downwards
 $1FE CONSTANT K-WHEEL-DOWN
-// WHEEL-KEY ( -- x ) a click of the wheel as K-WHEEL-UP or K-WHEEL-DOWN (0: none)
+// WHEEL-DIV ( -- a ) Variable: WHEEL-KEY: so many clicks of the wheel are a step (2;
+// with 1 each of them is)
+VARIABLE WHEEL-DIV   2 WHEEL-DIV !
+// WHEEL-REST ( -- a ) Variable: WHEEL-KEY: a click so many milliseconds after the last
+// one is a step at once (200)
+VARIABLE WHEEL-REST   200 WHEEL-REST !
+// WHEEL-LAST ( -- a ) Variable: WHEEL-KEY: when the last click was (MILLIS), its way
+// (1, -1), how many came since a step at once
+CREATE WHEEL-LAST  0 , 0 , 0 ,
+// WHEEL-KEY ( -- x ) a step of the wheel as K-WHEEL-UP or K-WHEEL-DOWN (0: none). The
+// first click after a rest, or the other way, is one; then every WHEEL-DIV-th: a mouse
+// that sends two clicks for a notch, or a quick turn, does not jump
 : WHEEL-KEY ( -- x )
-    MOUSE-WHEEL? DUP IF 0< IF K-WHEEL-DOWN ELSE K-WHEEL-UP THEN THEN ;
+    MOUSE-WHEEL? DUP 0= IF EXIT THEN                       ( d )
+    MILLIS @ WHEEL-LAST @ - WHEEL-REST @ U<  MILLIS @ WHEEL-LAST !
+    OVER WHEEL-LAST CELL+ @ = AND                          ( d f: it goes on )
+    IF WHEEL-LAST 8 + @ 1+ ELSE 0 THEN  WHEEL-LAST 8 + !
+    DUP WHEEL-LAST CELL+ !
+    WHEEL-LAST 8 + @ WHEEL-DIV @ 1 MAX MOD IF DROP 0 EXIT THEN
+    0< IF K-WHEEL-DOWN ELSE K-WHEEL-UP THEN ;
 
 // ESC-TABLE ( -- a ) EKEY's table: the keys of ESC [ n ~, n 0 .. 24 (0: none)
 CREATE ESC-TABLE

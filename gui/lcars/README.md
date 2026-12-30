@@ -117,7 +117,7 @@ the app selected). All the games do, the demo, the slideshows and the Scheme too
 GUI-AGAIN [THEN]` is their first line; Chess, with a GUI screen of its own, says it after
 its `GUI-RUN`, which clears it. After the others FORTH's prompt comes. A **text** (TXT, UTF8, MD, DOC) shows its first lines in
 pane 1, and the wheel scrolls it there, 3 lines a click; over the list the wheel selects
-(3 entries a click when the list is longer than the pane); another file gives a status message.
+the next entry; another file gives a status message.
 **Opened again (one more double-click), or with EDIT, a text goes into the editor TEDIT** (below; loaded with
 LCARS), and after it BROWSE comes back with the file
 selected. Its menu: OPEN, EDIT, UP, ROOT, BACK. The second

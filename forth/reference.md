@@ -1,6 +1,6 @@
 # flo32 FORTH word reference
 
-Every word, 1428 in all, by vocabulary: FORTH (409), ASSEMBLER (316), COMPUTER (278), EDITOR (102), FILE (272), ROOT (11), SYSTEM (40).
+Every word, 1431 in all, by vocabulary: FORTH (412), ASSEMBLER (316), COMPUTER (278), EDITOR (102), FILE (272), ROOT (11), SYSTEM (40).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `wordlists.fs`, `asm.fs`, `editor.fs` and `source/file.fb`
@@ -19,7 +19,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## FORTH
 
-409 words.
+412 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -412,7 +412,10 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `W/O` | `( -- fam )` | F | OPEN-FILE: only to write |
 | `WAKE` | `( task -- )` |  | Wake a task (it runs at its next turn). |
 | `WARM` | `( -- )` | F | everything back in order, as COLD leaves it, but nothing defined is lost: the words, the variables, the FORTH heap, a loaded Scheme, the changed blocks in their buffers all stay. The other tasks HALTed (ACTIVATE starts them again), the facilities and the GUI's mark free, the sound, the sprites, the mouse and timer 1 off, the text on the whole screen, cleared, green on black, 'KEY and 'EMIT, the keys' repeat and the break key as at COLD, DECIMAL, ONLY FORTH DEFINITIONS; the stacks empty, QUIT. The palette, the fonts and the pixels stay as they are. Only for OPERATOR |
-| `WHEEL-KEY` | `( -- x )` | F | a click of the wheel as K-WHEEL-UP or K-WHEEL-DOWN (0: none) |
+| `WHEEL-DIV` | `( -- a )` | F | Variable: WHEEL-KEY: so many clicks of the wheel are a step (2; with 1 each of them is) |
+| `WHEEL-KEY` | `( -- x )` | F | a step of the wheel as K-WHEEL-UP or K-WHEEL-DOWN (0: none). The first click after a rest, or the other way, is one; then every WHEEL-DIV-th: a mouse that sends two clicks for a notch, or a quick turn, does not jump |
+| `WHEEL-LAST` | `( -- a )` | F | Variable: WHEEL-KEY: when the last click was (MILLIS), its way (1, -1), how many came since a step at once |
+| `WHEEL-REST` | `( -- a )` | F | Variable: WHEEL-KEY: a click so many milliseconds after the last one is a step at once (200) |
 | `WHILE` | `( f -- )` | I C | In BEGIN ... WHILE ... REPEAT: leave the loop when f is false. |
 | `WITHIN` | `( x lo hi -- f )` |  | True if lo <= x < hi (computed as x-lo U< hi-lo, so it also works for unsigned ranges and ranges that wrap). |
 | `WORD` | `( c "ccc<c>" -- c-addr )` |  | Parse up to c, skipping leading c's; a counted string in the WORD buffer. |

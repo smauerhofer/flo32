@@ -2109,14 +2109,14 @@ LIST-CLICK ( xt -- ) a click on the list: the row under the pointer
 
 @block title="LCARS: browse 4" type=part
 : BR-LABEL ( k -- a n )  BR-E ?DUP IF E-NAME ELSE S" .." THEN ;
-: BR-WHEEL ( d -- )   // the wheel, d rows: over pane 1 its text, else
+: BR-WHEEL ( d -- )   // the wheel: over pane 1 its text d rows, else
     BV-ON @ IF                                 // the list
         1 PANE P-PX0 NIP 0 PANE MOUSE-Y @ > 0= IF
             DUP 0> BV-MORE @ 0= AND IF DROP EXIT THEN
             BV-TOP @ TUCK + 0 MAX TUCK = IF DROP EXIT THEN
             BV-TOP !  BR-SEL @ BR-E BR-VIEW EXIT THEN
     THEN
-    BR# @ BR-ROWS > 0= IF 3 / THEN  BR-SEL @ + BR-SEL! ;
+    3 / BR-SEL @ + BR-SEL! ;
 : BR-TOP! ( k -- )   // the list from entry k on; selected stays
     DUP BR-TOP @ = IF DROP EXIT THEN  BR-TOP !
     BR-ROWS 0 ?DO BR-TOP @ I + BR-LINE LOOP
@@ -2172,8 +2172,7 @@ BR-KEYS  ( x -- ) Up Down Page Up Page Down Home End select, Enter
          the entry away, a letter selects the next entry
          with it; a click on a row opens it
 BR-WHEEL ( d -- ) the wheel: with the pointer over a text in pane 1 the
-         text 3 rows up or down, else the next entry (3 on in a
-         list longer than the pane)
+         text 3 rows up or down, else the next entry
 BR-INIT  ( -- ) the list in pane 0, hot (code 250)
 M-BROWSE the browser's menu: OPEN, EDIT, UP, ROOT, BACK; M-CHANGE the
          second: NEW TEXT, NEW DIR, RENAME, COPY, DELETE, UNDELETE
