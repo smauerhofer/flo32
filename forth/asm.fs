@@ -521,8 +521,8 @@ $C0 STEP: DECWR,
 : MOV2, ( dst src -- )  REG SWAP REG $8C OP3 ;
 // MOVI2, ( dst n -- ) MOVI2 ($8C): dst = n (-128 .. 127)
 : MOVI2, ( dst n -- )  IMM8 SWAP REG $80 OR $8C OP3 ;
-// UN: ( opx "name" -- ) ABS, CLZ, PCNT ($89) named name: ( dst src -- ), r0 .. r31, T,
-// S, R, L
+// UN: ( opx "name" -- ) ABS, CLZ, PCNT, RBIT ($89) named name: ( dst src -- ), r0 ..
+// r31, T, S, R, L
 : UN: ( opx "name" -- )  CREATE C,  DOES> C@ >R FREG SWAP FREG R> OR $89 OP3 ;
 // ABS, ( dst src -- ) ABS ($89): dst = |src|
 $00 UN: ABS,
@@ -530,6 +530,8 @@ $00 UN: ABS,
 $40 UN: CLZ,
 // PCNT, ( dst src -- ) PCNT ($89): dst = the 1 bits of src
 $80 UN: PCNT,
+// RBIT, ( dst src -- ) RBIT ($89): dst = src with its bits reversed
+$C0 UN: RBIT,
 
 // ================================================================ two and three registers
 // ALU2: ( op "name" -- ) dst = dst op src ($90 .. $97) named name: ( dst src -- ), at

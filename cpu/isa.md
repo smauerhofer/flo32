@@ -250,6 +250,7 @@ PSPH, RSPL, RSPH, LSP, LSPL, LSPH and the i-names (iPSP .. iRSPH).
 | 0x89   | 3      | ABS      | byte 1 = 00 dst: dst = \|src\| (byte 2); two steps; flags C Z N V of CMP src, 0 |
 | 0x89   | 3      | CLZ      | byte 1 = 01 dst: dst = the number of leading 0 bits of src (32 for 0); flags Z N |
 | 0x89   | 3      | PCNT     | byte 1 = 10 dst: dst = the number of 1 bits of src; flags Z N |
+| 0x89   | 3      | RBIT     | byte 1 = 11 dst: dst = src with its bits reversed (bit 0 <-> bit 31); flags Z N |
 | 0x8A   | 3      | ADDI2    | byte 1 = 00 reg: reg = reg + a signed 8-bit constant (byte 2); flags C Z N V |
 | 0x8A   | 3      | CMPI2    | byte 1 = 01 reg: the flags of reg - the constant, as CMP; nothing written |
 | 0x8B   | 3      | SET2     | byte 1 = 00 reg, byte 2 = cond (7..4), 0 (3..1), 0 (0): reg = -1 if the condition holds, else 0 (TZ: reg == 0); no flags |
@@ -299,10 +300,10 @@ PSPH, RSPL, RSPH, LSP, LSPL, LSPH and the i-names (iPSP .. iRSPH).
 | 0xE2   | 4      | MINU3    | dst = the smaller of src1, src2 (unsigned); two steps; flags C Z N V of the compare |
 | 0xE3   | 4      | MAXU3    | dst = the larger of src1, src2 (unsigned); two steps; flags C Z N V of the compare |
 
-### ABS, CLZ, PCNT (0x89)
+### ABS, CLZ, PCNT, RBIT (0x89)
 
     byte 0   0x89
-    byte 1   bits 7..6: 00 ABS, 01 CLZ, 10 PCNT (11: the instruction does nothing)
+    byte 1   bits 7..6: 00 ABS, 01 CLZ, 10 PCNT, 11 RBIT
              bits 5..0: the destination (r0 .. r31, T, S, R, L)
     byte 2   bits 5..0: the source (r0 .. r31, T, S, R, L)
 
@@ -311,18 +312,25 @@ PSPH, RSPL, RSPH, LSP, LSPL, LSPH and the i-names (iPSP .. iRSPH).
     CLZ  dst, src   ; dst = the number of 0 bits above the highest 1 of src, 0 .. 32
                     ; (32 for src = 0); flags Z N, C and V unchanged
     PCNT dst, src   ; dst = the number of 1 bits in src, 0 .. 32; flags Z N
+    RBIT dst, src   ; dst = src with its bits reversed: bit 0 of src is bit 31 of dst,
+                    ; .. bit 31 bit 0; flags Z N
 
 The assembler takes one register for both (`CLZ r4` = `CLZ r4, r4`) and none for T
 (`ABS` = `ABS T, T`).
 
-    ABS                 ; Forth's ABS; PCNT and CLZ alone are Forth's PCNT, CLZ
+    ABS                 ; Forth's ABS; PCNT, CLZ, RBIT alone are Forth's words
     CLZ     r1, r2      ; 31 - CLZ: the number of the highest 1 bit (log2)
     PCNT    r3, r3      ; the bits that are set (e.g. in a bitmap of the GC)
+    RBIT    r0, r1      ; then LSRI r0, 32 - n: the n lowest bits of r1 reversed (an FFT's index)
 
 | stage           | what they do |
 |-----------------|--------------|
-| 2 decode        | CLZ, PCNT: the source on operand A; ALU `CLZ` or `PCNT` (alu.v); flags mask 0110. ABS: two steps (the sequencer): step 0 `CMP src, 0` (all four flags), step 1 `RSB` (0 - src) with the condition MI |
-| 3 execute       | CLZ, PCNT: the long part of the ALU (`y`), into the destination. ABS step 1: 0 - src if MI held after step 0, else src (`RES_ABS`) |
+| 2 decode        | CLZ, PCNT, RBIT: the source on operand A; ALU `CLZ`, `PCNT` or `RBIT` (alu.v); flags mask 0110. ABS: two steps (the sequencer): step 0 `CMP src, 0` (all four flags), step 1 `RSB` (0 - src) with the condition MI |
+| 3 execute       | CLZ, PCNT, RBIT: the long part of the ALU (`y`), into the destination. ABS step 1: 0 - src if MI held after step 0, else src (`RES_ABS`) |
+
+**RBIT** (2026-12-30) took the free place of the four: its result is only wires and one
+more input of `y_new`; the whole computer stays the same size (LUT4 + ALU 19,731 ->
+19,695, `cpu_clk` routed 57.59 MHz). On a bitstream from before, it does nothing.
 
 **ABS is two steps** (2026-12-12, as flo64, to save LUTs: the ALU no longer negates
 and picks): a compare with 0, then a select. It takes a tick more, and its flags are
@@ -1666,7 +1674,7 @@ longer Z and N of the result (nothing in the kernel used them).
 | 3 execute       | step 1: A if the condition holds, else B, into the destination |
 
 **Why only r0 .. r31, T, S, R, L** for the register shifts, MIN .. MAXU, ABS, CLZ,
-PCNT and SET2: their results come from the long part of the ALU (`y`), which does not
+PCNT, RBIT and SET2: their results come from the long part of the ALU (`y`), which does not
 reach the registers of stage 3 (timing, see cpu.md), and the shifter takes its count
 from operand B as it comes from the register file, not from stage 3. The assembler
 gives an error for any other register; in the processor such an instruction does
@@ -3160,6 +3168,7 @@ Forth words made of several opcodes. The return stack ends as it started.
 | LROTATE RROTATE | ( x u -- x' ) | ROL3 / ROR3 T, S, T NIP |
 | UMIN UMAX | ( u1 u2 -- u )   | MINU3 / MAXU3 T, S, T NIP |
 | PCNT CLZ | ( x -- n )        | PCNT / CLZ (T) |
+| RBIT | ( x -- x' )           | RBIT (T) |
 | LOG2 | ( u -- n )            | CLZ INV ADDI2 T, 32 (31 - CLZ) |
 | UM+  | ( u1 u2 -- u c )      | ADD DUP SETB CS |
 | D+   | ( d1 d2 -- d )        | MOVR r1, T DROP MOVR r0, T DROP ADD2 S, r0 ADC2 T, r1 (D-: SUB2 SBC2) |

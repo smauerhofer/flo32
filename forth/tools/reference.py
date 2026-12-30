@@ -68,6 +68,7 @@ KERNEL = {
 "UMAX":("u1 u2 -- u","The larger (unsigned)."),
 "PCNT":("x -- n","The number of 1 bits in x, 0 .. 32 (population count)."),
 "CLZ":("x -- n","The number of leading 0 bits of x, 0 .. 32 (32 for 0)."),
+"RBIT":("x -- x'","The bits of x reversed: bit 0 becomes bit 31, bit 31 bit 0."),
 "LOG2":("u -- n","The number of the highest 1 bit, 31 - CLZ (-1 for 0)."),
 "*":("n1 n2 -- n3","Multiply (the low 32 bits)."),
 "UM*":("u1 u2 -- ud","Unsigned 32 x 32 multiply, 64-bit result."),

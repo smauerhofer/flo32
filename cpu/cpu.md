@@ -390,7 +390,7 @@ control word of execute (see execute.v).
   register on B (for TZ), `d_cond`, `d_res` = 8 (A if the condition holds, else 0).
 - ADDI2, CMPI2 (0x8A): the constant (byte 2) on A, the register on B (or `d_b_s3`),
   ALU `ADD` / `RSB`, as INCR.
-- ABS, CLZ, PCNT (0x89, byte 1 bits 7..6), LSL2 .. ROR2 (0x98 .. 0x9C), LSL3 .. ROR3
+- ABS, CLZ, PCNT, RBIT (0x89, byte 1 bits 7..6), LSL2 .. ROR2 (0x98 .. 0x9C), LSL3 .. ROR3
   (0xD8 .. 0xDC), MIN2 .. MAXU2 (0xA0 .. 0xA3), MIN3 .. MAXU3 (0xE0 .. 0xE3): register
   file registers only (`df`, `sf`, ...): the first value on A, the second (the shift
   count) on B, the ALU op (6 bits now: `CLZ` 32 .. `MAXU` 38), the result into the

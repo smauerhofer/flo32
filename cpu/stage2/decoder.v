@@ -81,7 +81,7 @@ module decoder (
                      A_CSUB = 17, A_DIVS = 18, A_MUL = 19, A_SMUL = 20, A_ASL = 21,
                      A_ROL = 22, A_ROLC = 23, A_RORC = 24, A_MULS = 25,
                      A_RSB = 26, A_RSC = 27, A_TADD = 28, A_TSUB = 29, A_TTAG = 30, A_HIB = 31,
-                     A_CLZ = 32, A_PCNT = 33, A_ABS = 34,
+                     A_CLZ = 32, A_PCNT = 33, A_RBIT = 34,
                      A_MIN = 35, A_MAX = 36, A_MINU = 37, A_MAXU = 38;
     localparam [2:0] SP_BASE = 0, SP_PUSH = 1, SP_POP = 2, SP_SET = 3, SP_ENTER = 5, SP_LEAVE = 6;
     localparam [2:0] PSP = 0, RSP = 1, FP = 2, SP_NONE = 3, LSP = 4;
@@ -165,7 +165,7 @@ module decoder (
                        & !((op[2:0] == 3'd7) & d3pc);              // CMP3 PC, ..: no
     wire [3:0] res3 = (op[2:0] == 3'd7) ? RES_FLAGS : RES_Y;        // CMP3: the flags
 
-    // The register shifts, MIN .. MAXU and ABS, CLZ, PCNT: every register in the register
+    // The register shifts, MIN .. MAXU and ABS, CLZ, PCNT, RBIT: every register in the register
     // file (r0 .. r31, T, S, R, L): their results come from the long part of the ALU,
     // which does not reach the registers of stage 3, and operand B goes to the shifter.
     // LSL2 .. ROR2 (0x98 .. 0x9C), MIN2 .. MAXU2 (0xA0 .. 0xA3): byte 1 = opx 0 and the
@@ -174,9 +174,9 @@ module decoder (
     // LSL3 .. ROR3 (0xD8 .. 0xDC), MIN3 .. MAXU3 (0xE0 .. 0xE3): byte 1 = opx 0 and the
     // destination; byte 2 = the first operand, byte 3 = the second.
     wire       f3_ok = (b1[7:6] == 2'b00) & d3f & s13f & s23f;
-    // ABS, CLZ, PCNT (0x89): byte 1 = the op (7..6: 00 ABS, 01 CLZ, 10 PCNT) and the
-    // destination; byte 2 = the source.
-    wire       un_ok = (b1[7:6] != 2'b11) & df & sf;
+    // ABS, CLZ, PCNT, RBIT (0x89): byte 1 = the op (7..6: 00 ABS, 01 CLZ, 10 PCNT, 11 RBIT)
+    // and the destination; byte 2 = the source.
+    wire       un_ok = df & sf;
     reg  [5:0] sh_op;                              // the shift of 0x98 .. 0x9C, 0xD8 .. 0xDC
     always @*
         case (op[2:0])
@@ -703,7 +703,7 @@ module decoder (
                        if (!b1[6]) begin d_res = RES_Y; s3_write(s3w, alt_of(reg6)); end
                    end
                end
-        // ---------------------------------------------------- ABS, CLZ, PCNT
+        // ---------------------------------------------------- ABS, CLZ, PCNT, RBIT
         8'h89: if (un_ok) begin
                    ra(src2);
                    case (b1[7:6])
@@ -714,7 +714,8 @@ module decoder (
                                   d_cond = 4'b0100; rd_(dst2, RES_ABS);
                               end
                        2'b01:   begin d_cin = CIN_C; rd_(dst2, RES_Y); d_alu_op = A_CLZ;  d_fmask = 4'b0110; end   // N Z
-                       default: begin d_cin = CIN_C; rd_(dst2, RES_Y); d_alu_op = A_PCNT; d_fmask = 4'b0110; end
+                       2'b10:   begin d_cin = CIN_C; rd_(dst2, RES_Y); d_alu_op = A_PCNT; d_fmask = 4'b0110; end
+                       default: begin d_cin = CIN_C; rd_(dst2, RES_Y); d_alu_op = A_RBIT; d_fmask = 4'b0110; end
                    endcase
                end
         // ---------------------------------------------------- LSL2 .. ROR2, LSL3 .. ROR3

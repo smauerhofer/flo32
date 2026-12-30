@@ -77,7 +77,9 @@
 //  100000  CLZ     the number of leading 0 bits    0        cin
 //                  of a (32 when a = 0)
 //  100001  PCNT    the number of 1 bits in a       0        cin
-//  100010 .. 100110  free: ABS, MIN, MAX, MINU, MAXU were here until 2026-12-12; they
+//  100010  RBIT    a with its bits reversed        0        cin
+//                  (bit 0 <-> bit 31)
+//  100011 .. 100110  free; 100010 .. 100110: ABS, MIN, MAX, MINU, MAXU were here until 2026-12-12; they
 //                  are now two steps of the sequencer, a compare and a select in
 //                  execute (as flo64: ../stage2/decoder.v, execute.v RES_SEL, RES_ABS),
 //                  which saves the ALU their compare-and-select and negate logic
@@ -123,8 +125,8 @@
 // is taken, 0 when not.
 //
 // CLZ and PCNT work on a alone. CLZ counts the 0 bits above the highest 1 (32 for 0),
-// PCNT the 1 bits. Z and N are those of y, C is cin, V is 0. (ABS and MIN .. MAXU:
-// see the ops, 34 .. 38.)
+// PCNT the 1 bits, RBIT (2026-12-30) reverses the bits: only wires. Z and N are those
+// of y, C is cin, V is 0. (ABS and MIN .. MAXU: see the ops, 34 .. 38.)
 
 module alu (
     input  wire [5:0]  op,
@@ -147,7 +149,7 @@ module alu (
                      MUL = 6'd19, SMUL = 6'd20, ASL = 6'd21,
                      ROL = 6'd22, ROLC = 6'd23, RORC = 6'd24, MULS = 6'd25,
                      RSB = 6'd26, RSC = 6'd27, TADD = 6'd28, TSUB = 6'd29, TTAG = 6'd30, HIB = 6'd31,
-                     CLZ = 6'd32, PCNT = 6'd33;     // 34 .. 38: free (ABS, MIN .. MAXU)
+                     CLZ = 6'd32, PCNT = 6'd33, RBIT = 6'd34;     // 35 .. 38: free
 
     // ---- the adder: a' + b' + c', for add and subtract. a - b = a + ~b + 1 inverts b;
     // the reverse subtract b - a = ~a + b + 1 (RSB, RSC) inverts a instead.
@@ -253,7 +255,7 @@ module alu (
     endgenerate
     wire [5:0]  pcnt_n = {1'b0, p4[4:0]} + {1'b0, p4[9:5]};                            // 0 .. 32
 
-    // The result in two parts: y_old for the ops 0 .. 31, y_new for CLZ, PCNT (op[5]),
+    // The result in two parts: y_old for the ops 0 .. 31, y_new for CLZ, PCNT, RBIT (op[5]),
     // put together at the end. The flags of the new ops are worked out from their inputs
     // (flags_new), not from y: so they stay off the path through all the ops' results
     // into Z and N, the long path into the flags register.
@@ -294,6 +296,13 @@ module alu (
                       | ({32{g_mul}}   & prod[31:0])
                       | ({32{g_ttag}}  & {24'h0, (a[7:0] ^ bo[7:0]) & bo[15:8]});
 
+    wire [31:0] rev_a;                                   // RBIT
+    generate
+        for (g = 0; g < 32; g = g + 1) begin : rbit1
+            assign rev_a[g] = a[31-g];
+        end
+    endgenerate
+
     reg [31:0] y_new;
     reg c, v;
     always @* begin
@@ -320,7 +329,8 @@ module alu (
     wire        a_zero = (a == 32'h0);
     reg  [2:0]  f_new;
     always @*
-        if (op == CLZ) begin y_new = {26'h0, clz_n};  f_new = {2'b00, a[31]};  end   // 0 only for a 1 on top
+        if (op[1])     begin y_new = rev_a;           f_new = {1'b0, a[0], a_zero}; end // RBIT
+        else if (op == CLZ) begin y_new = {26'h0, clz_n};  f_new = {2'b00, a[31]};  end   // 0 only for a 1 on top
         else           begin y_new = {26'h0, pcnt_n}; f_new = {2'b00, a_zero}; end   // PCNT
 
     always @* y = op[5] ? y_new : y_old;

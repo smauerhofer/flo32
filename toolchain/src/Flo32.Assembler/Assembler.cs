@@ -954,7 +954,7 @@ public sealed class Assembler(AssemblerOptions? options = null) : IEvalContext
                 });
                 break;
             }
-            case OperandForm.Unary:                                 // ABS, CLZ, PCNT: dst, src / reg / (T)
+            case OperandForm.Unary:                                 // ABS, CLZ, PCNT, RBIT: dst, src / reg / (T)
             {
                 Need(ops, 0, 2, word);
                 int dst = ops.Count > 0 ? ParseFileRegister(t, ops[0], op.Mnemonic) : Isa.RegT;
@@ -1034,7 +1034,7 @@ public sealed class Assembler(AssemblerOptions? options = null) : IEvalContext
         throw new AsmException("register expected: r0..r31, T, S, R, L, PSP, RSP, FP, PC, TMPL, TMPH, ST, HLIM, VEC, LSP, LSPL, LSPH, PSPL, PSPH, RSPL, RSPH, iPSP, iRSP, iPSPL, iPSPH, iRSPL, iRSPH", t[op.Start].Column);
     }
 
-    /// <summary>A register of the register file (r0..r31, T, S, R, L): the register shifts, MIN .. MAXU, ABS, CLZ, PCNT, SET2.</summary>
+    /// <summary>A register of the register file (r0..r31, T, S, R, L): the register shifts, MIN .. MAXU, ABS, CLZ, PCNT, RBIT, SET2.</summary>
     private static int ParseFileRegister(List<Token> t, (int Start, int End) op, string mnemonic)
     {
         int r = ParseRegister(t, op);

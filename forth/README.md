@@ -209,7 +209,7 @@ killed. A hardware reset always starts from scratch: the loader reads the kernel
 |---|---|
 | stacks | `DUP DROP SWAP OVER NIP TUCK ROT -ROT 2DUP 2DROP 2SWAP 2OVER ?DUP PICK DEPTH >R R> R@ 2>R 2R> RDUP RDROP` |
 | arithmetic | `+ - AND OR XOR INVERT NEGATE 1+ 1- 2* 2/ CELL+ CELLS CHAR+ CHARS ABS MIN MAX UMIN UMAX LSHIFT RSHIFT ARSHIFT LROTATE RROTATE * UM* M* S>D UM/MOD SM/REM FM/MOD /MOD / MOD */MOD */` |
-| bits | `PCNT` (the 1 bits), `CLZ` (the leading 0 bits), `LOG2` (the highest 1 bit, -1 for 0): one opcode each (`../cpu/isa.md`, 0x89) |
+| bits | `PCNT` (the 1 bits), `CLZ` (the leading 0 bits), `RBIT` (the bits reversed), `LOG2` (the highest 1 bit, -1 for 0): one opcode each (`../cpu/isa.md`, 0x89) |
 | doubles | `UM+ D+ D- M+ DNEGATE DABS D2* D2/ D0= D= D< DU<` (kernel: ADC / SBC, ROLC / RORC), `D. D.R D>S DMAX DMIN 2CONSTANT 2VARIABLE` (a double is lo hi, hi on top) |
 | comparisons | `= <> < > <= >= U< U> U<= U>= 0= 0<> 0< 0> 0<= 0>= WITHIN TRUE FALSE BL` |
 | memory | `@ ! C@ C! +! 2@ 2! COUNT /STRING CMOVE CMOVE> MOVE FILL` |

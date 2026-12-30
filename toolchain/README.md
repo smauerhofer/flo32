@@ -127,13 +127,13 @@ All the opcodes of `cpu/isa.md`, with the syntax given there:
     SET2 reg, cond          SETB2 reg, cond     the same into reg (TZ: reg == 0)
     ADDI2 reg, imm8         CMPI2 reg, imm8     reg + a constant -$80..$7F / its
                             flags (reg: any register but PC)
-    ABS CLZ PCNT [dst[, src]]   |src|, its leading 0 bits, its 1 bits; one register:
-                            dst = src; none: T
+    ABS CLZ PCNT RBIT [dst[, src]]   |src|, its leading 0 bits, its 1 bits, its bits
+                            reversed; one register: dst = src; none: T
     LSL2 LSR2 ASR2 ROL2 ROR2 dst, cnt           dst shifted by cnt[4:0]
     LSL3 LSR3 ASR3 ROL3 ROR3 dst, src, cnt      dst = src shifted by cnt[4:0]
     MIN2 MAX2 MINU2 MAXU2 dst, src              dst = min / max (signed / unsigned)
     MIN3 MAX3 MINU3 MAXU3 dst, src1, src2       of dst and src / of src1 and src2
-                            (SET2, ABS .. PCNT, the shifts by a register and MIN ..
+                            (SET2, ABS .. RBIT, the shifts by a register and MIN ..
                             MAXU: r0..r31 T S R L only)
 
 Conditions: `EQ NE CS/HS CC/LO MI PL VS VC HI LS GE LT GT LE A TZ`.

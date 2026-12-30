@@ -8,7 +8,7 @@
 //
 // A program of random instructions of 1 to 4 bytes, many of them of several steps: ROT
 // (0x0E), DROT (0x0F), LPUSH (0x34), LPOP (0x35), ABS (0x89 with byte 1 bits 7..6 = 00; CLZ
-// and PCNT, the others of 0x89, are one step), MIN2 .. MAXU2 (0xA0 .. 0xA3) and MIN3 ..
+// PCNT and RBIT, the others of 0x89, are one step), MIN2 .. MAXU2 (0xA0 .. 0xA3) and MIN3 ..
 // MAXU3 (0xE0 .. 0xE3) in two, CONS (0x31) in four. After a SKIP (0x3C) the program goes on
 // at the next line's start. There is no UNEXT that jumps (fetch would take its jump:
 // loop_tb, decode_tb) and no RET taken in fetch (fetch_tb). The rest of the pipeline is played by the test bench: it

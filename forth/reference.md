@@ -1,6 +1,6 @@
 # flo32 FORTH word reference
 
-Every word, 1439 in all, by vocabulary: FORTH (412), ASSEMBLER (316), COMPUTER (278), EDITOR (102), FILE (280), ROOT (11), SYSTEM (40).
+Every word, 1441 in all, by vocabulary: FORTH (413), ASSEMBLER (317), COMPUTER (278), EDITOR (102), FILE (280), ROOT (11), SYSTEM (40).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `wordlists.fs`, `asm.fs`, `editor.fs` and `source/file.fb`
@@ -19,7 +19,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## FORTH
 
-412 words.
+413 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -325,6 +325,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `R>` | `( -- x  R: x -- )` | C | Move x from the return stack. |
 | `R@` | `( -- x  R: x -- x )` | C | Copy the top of the return stack. |
 | `RANGE` | `( "name" -- u n )` |  | First block and size of a range of the volume. |
+| `RBIT` | `( x -- x' )` |  | The bits of x reversed: bit 0 becomes bit 31, bit 31 bit 0. |
 | `RDROP` | `( R: x -- )` | C | Remove the top of the return stack (the opcode RDROP). |
 | `RDUP` | `( R: x -- x x )` | C | Copy the top of the return stack onto it (the opcode RDUP). |
 | `READ-FILE` | `( a u fileid -- u2 ior )` | F | up to u bytes to a, u2 there were |
@@ -438,7 +439,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## ASSEMBLER
 
-316 words.
+317 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -677,6 +678,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `R7` | `( -- reg )` | F | register r7 |
 | `R8` | `( -- reg )` | F | register r8 |
 | `R9` | `( -- reg )` | F | register r9 |
+| `RBIT,` | `( dst src -- )` | F | RBIT ($89): dst = src with its bits reversed |
 | `RDROP,` | `( -- )` | F | RDROP ($3B): pop the return stack into R |
 | `RDUP,` | `( -- )` | F | RDUP ($3A): push R; R stays |
 | `REG` | `( x -- sel )` | F | the register's 6-bit selector (not a register: an error) |
@@ -746,7 +748,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `TUCK,` | `( -- )` | F | TUCK ($08): push T; S and T stay |
 | `TZ` | `( -- cond )` | F | the condition 15: T (SET2: the register) is 0, whatever the flags |
 | `U8` | `( u -- b )` | F | an unsigned 8-bit constant (0 .. 255) |
-| `UN:` | `( opx "name" -- )` | F | ABS, CLZ, PCNT ($89) named name: ( dst src -- ), r0 .. r31, T, S, R, L |
+| `UN:` | `( opx "name" -- )` | F | ABS, CLZ, PCNT, RBIT ($89) named name: ( dst src -- ), r0 .. r31, T, S, R, L |
 | `UNEXT,` | `( a -- )` | F | UNEXT ($48): R <> 0: R = R - 1, to a in the same line; else drop R |
 | `UNTIL,` | `( a cond -- )` | F | back to a while the condition does not hold (out when it holds) |
 | `VC` | `( -- cond )` | F | the condition 7: V = 0 |

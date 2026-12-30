@@ -3680,6 +3680,9 @@ t_ploop_end:
         HEAD    w_clz, w_1minus, "CLZ", 3, 0, 3
         CLZ                             ; ( x -- n ): the 0 bits above the highest 1, 0 .. 32
         RET
+        HEAD    w_rbit, 0, "RBIT", 4, 0, 3
+        RBIT                            ; ( x -- x' ): the bits reversed, bit 0 <-> bit 31
+        RET
         HEAD    w_log2, 0, "LOG2", 4, 0, 7
         CLZ                             ; ( u -- n ): the highest 1 bit, 31 - CLZ (-1 for 0)
         INV                             ; ~n + 32 = 31 - n
@@ -5255,7 +5258,7 @@ brk_on: LDR3    r1, r31, U_NOBRK        ; ( -- ): ends one BREAK-OFF; uses r1
         SUB
         CALL    w_spaces
         B       A, w_type
-        HEAD    w_udotr, 0, "U.R", 3, 0, 0
+        HEAD    w_udotr, w_rbit, "U.R", 3, 0, 0
         PUSH                            ; ( u w -- )
         DROP
         PUSHL   0

@@ -45,7 +45,7 @@ public enum OperandForm
     RegCond,
     /// <summary>ADDI2 / CMPI2: byte 1 = opx (7..6: 00 ADDI2, 01 CMPI2), the register; byte 2 = a signed 8-bit constant.</summary>
     RegImm8,
-    /// <summary>ABS / CLZ / PCNT: byte 1 = the op (7..6), the destination; byte 2 = the source (r0..r31, T, S, R, L).</summary>
+    /// <summary>ABS / CLZ / PCNT / RBIT: byte 1 = the op (7..6), the destination; byte 2 = the source (r0..r31, T, S, R, L).</summary>
     Unary,
     /// <summary>LSL2 .. ROR2, MIN2 .. MAXU2: as RegReg, but both must be r0..r31, T, S, R, L.</summary>
     FileRegReg,
@@ -188,6 +188,7 @@ public static class Isa
         new("ABS",   0x89, OperandForm.Unary, "dst = |src|; V for 0x8000_0000"),
         new("CLZ",   0x89, OperandForm.Unary, "dst = the leading 0 bits of src (32 for 0)"),
         new("PCNT",  0x89, OperandForm.Unary, "dst = the 1 bits of src"),
+        new("RBIT",  0x89, OperandForm.Unary, "dst = src with its bits reversed (bit 0 = bit 31)"),
         new("LSL2",  0x98, OperandForm.FileRegReg, "dst = dst << src[4:0]"),
         new("LSR2",  0x99, OperandForm.FileRegReg, "dst = dst >> src[4:0], 0s in"),
         new("ASR2",  0x9A, OperandForm.FileRegReg, "dst = dst >> src[4:0], the sign kept"),
@@ -287,7 +288,7 @@ public static class Isa
 
     // MOV2 and MOVI2 share 0x8C, INCR .. DECWR 0x44, LSLI .. RORI 0x47, the LDRs 0x84 / 0xC4,
     // the STRs 0x85 / 0xC5, SET / SETB 0x4B, SET2 / SETB2 0x8B, ADDI2 / CMPI2 0x8A, ABS / CLZ /
-    // PCNT 0x89, the EXT instructions 0x7F (bytes 1, 2 tell them apart): the first one is kept.
+    // PCNT / RBIT 0x89, the EXT instructions 0x7F (bytes 1, 2 tell them apart): the first one is kept.
     private static readonly Dictionary<byte, Instruction> ByOpcode =
         Instructions.GroupBy(i => i.Opcode).ToDictionary(g => g.Key, g => g.First());
 
@@ -377,10 +378,10 @@ public static class Isa
         _ => throw new ArgumentException(mnemonic),
     };
 
-    /// <summary>Byte 1 bits 7..6 of ABS, CLZ, PCNT (0x89).</summary>
+    /// <summary>Byte 1 bits 7..6 of ABS, CLZ, PCNT, RBIT (0x89).</summary>
     public static int UnaryBits(string mnemonic) => mnemonic.ToUpperInvariant() switch
     {
-        "ABS" => 0x00, "CLZ" => 0x40, "PCNT" => 0x80,
+        "ABS" => 0x00, "CLZ" => 0x40, "PCNT" => 0x80, "RBIT" => 0xC0,
         _ => throw new ArgumentException(mnemonic),
     };
 

@@ -17,7 +17,7 @@
 // TADD and TSUB are checked as ADD and SUB with V also set by a tag that is not 00;
 // TTAG against (a & mask) == (value & mask) on every low byte with many masks; HIB
 // (LITH) against the top byte of b over a.
-// CLZ and PCNT against a bit-by-bit count. (ABS, MIN, MAX, MINU, MAXU left the ALU on
+// CLZ, PCNT and RBIT against a bit-by-bit reference. (ABS, MIN, MAX, MINU, MAXU left the ALU on
 // 2026-12-12: two sequencer steps now, tested with the processor; the model keeps them.)
 // Then the flags register: random masks, en and reset against a model.
 
@@ -32,9 +32,9 @@ module alu_tb;
                      MUL = 6'd19, SMUL = 6'd20, ASL = 6'd21,
                      ROL = 6'd22, ROLC = 6'd23, RORC = 6'd24, MULS = 6'd25,
                      RSB = 6'd26, RSC = 6'd27, TADD = 6'd28, TSUB = 6'd29, TTAG = 6'd30, HIB = 6'd31,
-                     CLZ = 6'd32, PCNT = 6'd33, ABS = 6'd34,
+                     CLZ = 6'd32, PCNT = 6'd33, RBIT = 6'd34,
                      MIN = 6'd35, MAX = 6'd36, MINU = 6'd37, MAXU = 6'd38;
-    localparam       NOPS = 34;           // ops 0 .. 33 (34 .. 38 are free now)
+    localparam       NOPS = 35;           // ops 0 .. 34 (35 .. 38 are free now)
 
     reg  [5:0]  op = 0;
     reg  [31:0] a = 0, b = 0;
@@ -87,12 +87,7 @@ module alu_tb;
                 ry = 0;
                 for (s = 0; s < 32; s = s + 1) ry = ry + a[s];
             end
-            ABS: begin
-                sa = $signed(a);
-                sr = (sa < 0) ? -sa : sa;
-                ry = sr[31:0];
-                rv = (sr > 64'sh7FFFFFFF);      // only |-2^31| does not fit
-            end
+            RBIT: for (s = 0; s < 32; s = s + 1) ry[31 - s] = a[s];
             MIN:  ry = ($signed(a) <= $signed(b)) ? a : b;
             MAX:  ry = ($signed(a) >= $signed(b)) ? a : b;
             MINU: ry = (a <= b) ? a : b;
@@ -228,12 +223,12 @@ module alu_tb;
             for (k = 0; k < 2; k = k + 1) begin
                 op = ROL; a = 32'hC3A5_0F81; b = i; cin = k; check;
             end
-        // ---- CLZ, PCNT: every position of the highest 1, with random bits below it
+        // ---- CLZ, PCNT, RBIT: every position of the highest 1, with random bits below it
         for (i = 0; i < 33; i = i + 1)
             for (j = 0; j < 50; j = j + 1) begin
                 a = (i == 32) ? 32'h0 : ((32'h1 << i) | ($random(seed) & ((32'h1 << i) - 1)));
                 b = $random(seed); cin = $random(seed);
-                op = CLZ; check; op = PCNT; check;
+                op = CLZ; check; op = PCNT; check; op = RBIT; check;
             end
         // ---- TTAG: Z is the tag test, (a & mask) == (value & mask); every low byte
         for (i = 0; i < 256; i = i + 1)

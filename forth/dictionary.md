@@ -161,7 +161,7 @@ Examples (bytes of code, `RET` not counted):
 | `R>` | `DUP POP` | 2 |
 | `RDUP` `RDROP` | the opcode | 1 |
 | `2DUP` | `OVER OVER` | 2 |
-| `ABS` `PCNT` `CLZ` | the opcode (0x89, 3 bytes) | 3 |
+| `ABS` `PCNT` `CLZ` `RBIT` | the opcode (0x89, 3 bytes) | 3 |
 | `MIN` `MAX` `UMIN` `UMAX` `LSHIFT` `RSHIFT` `ARSHIFT` `LROTATE` `RROTATE` | `MIN3 T, S, T` ... `ROR3 T, S, T`, `NIP` | 5 |
 | `LOG2` | `CLZ INV ADDI2 T, 32` | 7 |
 | `UM+` | `ADD DUP SETB CS` | 4 |

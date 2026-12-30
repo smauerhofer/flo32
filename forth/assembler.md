@@ -98,7 +98,7 @@ The instructions, all of `isa.md`:
 | one register | `INCR, DECR, INCWR, DECWR,` | `reg` |
 | | `ADDI2, CMPI2, MOVI2,` | `reg n` (-128 .. 127) |
 | | `SET2, SETB2,` | `reg cond` |
-| two registers | `MOV2, ABS, CLZ, PCNT, ADD2, ADC2, SUB2, SBC2, AND2, OR2, XOR2, CMP2, LSL2, LSR2, ASR2, ROL2, ROR2, MIN2, MAX2, MINU2, MAXU2,` | `dst src` |
+| two registers | `MOV2, ABS, CLZ, PCNT, RBIT, ADD2, ADC2, SUB2, SBC2, AND2, OR2, XOR2, CMP2, LSL2, LSR2, ASR2, ROL2, ROR2, MIN2, MAX2, MINU2, MAXU2,` | `dst src` |
 | three registers | `ADD3, ADC3, SUB3, SBC3, AND3, OR3, XOR3, CMP3, LSL3, LSR3, ASR3, ROL3, ROR3, MIN3, MAX3, MINU3, MAXU3,` | `dst src1 src2` |
 | load, store | `LDRB, LDRSB, LDRH, LDRSH, LDR, STRB, STRH, STR,` | `data addr` |
 | | `LDRB3, LDRSB3, LDRH3, LDRSH3, LDR3, STRB3, STRH3, STR3,` | `data base off` (off a register or -128 .. 127) |

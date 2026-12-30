@@ -792,6 +792,8 @@ public class AssemblerTests
     [InlineData("ABS r1, r2", "89 01 02")]
     [InlineData("CLZ r4, T", "89 44 20")]
     [InlineData("PCNT S, L", "89 A1 23")]
+    [InlineData("RBIT r1, r2", "89 C1 02")]
+    [InlineData("RBIT", "89 E0 20")]
     [InlineData("CLZ r4", "89 44 04")]       // one register: itself
     [InlineData("ABS", "89 20 20")]          // none: T
     public void AbsCountLeadingZerosPopulationCount(string line, string bytes) => Assert.Equal(bytes, Bytes(line, 3));

@@ -72,7 +72,7 @@ module decode_tb;
                      A_CSUB = 17, A_DIVS = 18, A_MUL = 19, A_SMUL = 20, A_ASL = 21,
                      A_ROL = 22, A_ROLC = 23, A_RORC = 24, A_MULS = 25,
                      A_RSB = 26, A_RSC = 27, A_TADD = 28, A_TSUB = 29, A_TTAG = 30,
-                     A_CLZ = 32, A_PCNT = 33, A_ABS = 34,
+                     A_CLZ = 32, A_PCNT = 33, A_RBIT = 34,
                      A_MIN = 35, A_MAX = 36, A_MINU = 37, A_MAXU = 38;
     localparam [5:0] T_ = 6'b100000, S_ = 6'b100001, R_ = 6'b100010, L_ = 6'b100011;
 
@@ -872,14 +872,15 @@ module decode_tb;
                            if (in_file) w1(g, ra_y); else s3p(g, ra_y);
                        end
                    end
-            8'h89: begin                                                                // ABS, CLZ, PCNT
+            8'h89: begin                                                                // ABS, CLZ, PCNT, RBIT
                        g1 = b1[5:0]; g2 = b2[5:0];
-                       if (b1[7:6] != 3 && file_of(g1) && file_of(g2)) begin
+                       if (file_of(g1) && file_of(g2)) begin
                            case (b1[7:6])
                                0: begin alu_(A_SUB, get(g2), 0, 1, 4'hF);           // ABS: the flags of CMP src, 0
                                         v = get(g2); if (v[31]) v = 0 - v; end
                                1: alu_(A_CLZ,  get(g2), 0, r_fl[0], 4'h6);
-                               default: alu_(A_PCNT, get(g2), 0, r_fl[0], 4'h6);
+                               2: alu_(A_PCNT, get(g2), 0, r_fl[0], 4'h6);
+                               default: alu_(A_RBIT, get(g2), 0, r_fl[0], 4'h6);
                            endcase
                            w1(g1, (b1[7:6] == 0) ? v : ra_y);
                        end
@@ -1065,11 +1066,10 @@ module decode_tb;
                     cmem[(a + 1) & 16'hFFFF] = rb1 & ((x[26:24] == 0) ? 8'hFF : 8'h3F);
                     cmem[(a + 2) & 16'hFFFF] = reg_byte(0);
                 end
-                if (o == 8'h89) begin                                    // ABS, CLZ, PCNT (11: nothing)
+                if (o == 8'h89) begin                                    // ABS, CLZ, PCNT, RBIT
                     rb1 = reg_byte(0);
                     if ((rb1[5:0] == R_ || rb1[5:0] == T_) && x[13:12] != 0) rb1[5:0] = {4'h0, x[15:14]};
-                    nib = (x[26:24] == 0) ? 3 : x[28:27] % 3;
-                    cmem[(a + 1) & 16'hFFFF] = {nib[1:0], rb1[5:0]};
+                    cmem[(a + 1) & 16'hFFFF] = {x[28:27], rb1[5:0]};
                     cmem[(a + 2) & 16'hFFFF] = reg_byte(0);
                 end
                 if (o == 8'h8A) begin                                    // ADDI2, CMPI2 (bit 7: nothing)
