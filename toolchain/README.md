@@ -1,6 +1,6 @@
 # flo32 toolchain
 
-An assembler, a librarian, a linker and a boot image maker for the flo32 processor, written in C#
+An assembler, a librarian, a linker, a boot image maker and an SD card reader for the flo32, written in C#
 (.NET 10, Visual Studio 2026). The instruction set they know is the one in
 `cpu/isa.md`.
 
@@ -10,8 +10,9 @@ An assembler, a librarian, a linker and a boot image maker for the flo32 process
 | `flo32ar` | `src/Flo32.Librarian` | collects object modules into a library (`.lib`) |
 | `flo32ld` | `src/Flo32.Linker`    | links object modules and libraries into a memory image, e.g. the `$readmemh` file for the block RAM |
 | `flo32img` | `src/Flo32.Image`    | puts the header in front of a program the boot loader loads (`computer/boot.s`) |
+| `flo32card` | `src/Flo32.Card`    | reads the SD card on the PC: lists its files, copies them, makes a backup |
 |          | `src/Flo32.Core`      | shared: the instruction set table, the relocations, the object and library formats, the boot image |
-|          | `tests/Flo32.Tests`   | xUnit tests of all four |
+|          | `tests/Flo32.Tests`   | xUnit tests of all five |
 
 The flow is the same as with cc65's `ca65`, `ar65` and `ld65` in the 6502 book:
 
@@ -28,11 +29,11 @@ In Visual Studio 2026: open `Flo32.Toolchain.slnx`, build, and run the tests in 
 Test Explorer. To debug a tool, set its project as the startup project and give it
 arguments under *Debug > Properties*.
 
-From the MinGW shell (rename `Makefile.txt` to `Makefile` first):
+From the MinGW shell:
 
     make build      # dotnet build
     make test       # dotnet test
-    make publish    # flo32as.exe, flo32ar.exe, flo32ld.exe, flo32img.exe into bin/
+    make publish    # flo32as, flo32ar, flo32ld, flo32img, flo32card (.exe) into bin/
     make example    # publish, then build examples/hello
 
 ## The assembler: flo32as
@@ -350,3 +351,36 @@ register move, two or three registers of the register file, a register and an
 hold an address, a relocation kind in `Relocations.cs`.
 
 Open: loads and stores are not in `isa.md` yet, so neither are they here.
+
+## The SD card on the PC: flo32card
+
+    flo32card drives                    the drives of the PC, which may be the card
+    flo32card info                      the card: its name, its ranges, how full
+    flo32card ls [-r] [path]            the files (-r: of all directories)
+    flo32card get [-o dir] path ...     files or whole directories onto the PC
+    flo32card backup file.zip           everything in use into one file
+
+It only reads: there is no code in it that writes to a card. The card is found by its
+volume block; `-c` names another one: the number of a drive (`drives`), its letter
+(`-c E:`), a backup or an image file. `ls`, `get` and `info` work on a backup as on the
+card itself: `flo32card get -c card.zip games`.
+
+- Windows lets only an administrator read a whole drive: start the MINGW64 shell with
+  *Run as administrator* (`drives` works without, and so does everything on a backup).
+- Windows does not know the card's layout and wants to format it (or to initialize the
+  disk) when it is put in. **Answer Cancel**: formatting destroys what is on it.
+- Paths begin at the root, small and capital letters are the same. Leave the `/` in front
+  out: MINGW64 makes a Windows path of `/games`. All of the card: `get .`
+- Files that are there already are not written over (`-f`: they are). A character Windows
+  does not allow in a name becomes `_`. A source program (kind `app`) comes as the blocks
+  it is on the card, 4 KB each, as `RECEIVE` takes them. The time is the board's clock's.
+
+The **backup** is a ZIP file: the volume block, the ranges `BOOT`, `FONTS`, `SYSTEM`,
+`SOURCE`, the part of `DIR` and `DATA` in use (deleted files are still in it), as pieces of
+4 MB; pieces that are all 0 are left out. `SOURCE` (4 GB) is read to its end, since
+nothing says which of its blocks are used, so it takes some minutes. The backup is read
+again and checked before it gets its name. A block of the card that cannot be read is 0
+in it and is listed in its `card.txt`. Putting a backup back onto a card is not there yet.
+
+How the files are found: the log, `forth/memory.md`, the SD card; `Volume.cs` does what
+`MOUNT` does in `forth/source/file.fb`: a change of the format has to be made in both.

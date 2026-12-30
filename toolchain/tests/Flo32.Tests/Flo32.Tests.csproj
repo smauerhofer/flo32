@@ -19,5 +19,6 @@
     <ProjectReference Include="..\..\src\Flo32.Librarian\Flo32.Librarian.csproj" />
     <ProjectReference Include="..\..\src\Flo32.Linker\Flo32.Linker.csproj" />
     <ProjectReference Include="..\..\src\Flo32.Image\Flo32.Image.csproj" />
+    <ProjectReference Include="..\..\src\Flo32.Card\Flo32.Card.csproj" />
   </ItemGroup>
 </Project>

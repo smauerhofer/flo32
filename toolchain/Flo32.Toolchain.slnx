@@ -2,7 +2,7 @@
   <Folder Name="/Solution Items/">
     <File Path="Directory.Build.props" />
     <File Path="README.md" />
-    <File Path="Makefile.txt" />
+    <File Path="Makefile" />
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/Flo32.Core/Flo32.Core.csproj" />
@@ -10,6 +10,7 @@
     <Project Path="src/Flo32.Librarian/Flo32.Librarian.csproj" />
     <Project Path="src/Flo32.Linker/Flo32.Linker.csproj" />
     <Project Path="src/Flo32.Image/Flo32.Image.csproj" />
+    <Project Path="src/Flo32.Card/Flo32.Card.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Flo32.Tests/Flo32.Tests.csproj" />

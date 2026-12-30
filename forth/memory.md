@@ -416,7 +416,8 @@ The blitter (`../display/blitter.v`; `BFILL BLIT BLIT-KEY` in COMPUTER) works on
 
 ## The SD card
 
-FORTH's own: raw blocks of 512 bytes, its own files, never in a PC. FORTH's blocks
+FORTH's own: raw blocks of 512 bytes, its own files; a PC reads them with `flo32card`
+(`../toolchain/README.md`), Windows itself does not know them. FORTH's blocks
 are 4 KB (`BLK_SIZE`): block u is the card's sectors 8u .. 8u + 7 (`BLK_LBA` 0), up to
 the card's capacity (its CSD: `BLOCKS`). FORTH puts everything on the card itself,
 the boot image and the fonts too (over the serial port: `INSTALL`, `RECEIVE`).
