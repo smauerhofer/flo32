@@ -32,6 +32,7 @@ These lines, before the first @block, are a comment: they stay on the PC.
 
 @block title="Brickfall" type=app
 // Brickfall: the vocabulary, the constants, the variables
+[DEFINED] GUI-AGAIN [IF] GUI-AGAIN [THEN]   // LCARS after the game
 [DEFINED] BRICKFALL [IF] BRICKFALL \\S [THEN]   // loaded: only started
 DECIMAL
 VOCABULARY FALLING

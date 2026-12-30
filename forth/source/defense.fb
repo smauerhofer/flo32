@@ -38,6 +38,7 @@ These lines, before the first @block, are a comment: they stay on the PC.
 
 @block title="City Defense" type=app
 // City Defense: the vocabulary, the constants, the variables
+[DEFINED] GUI-AGAIN [IF] GUI-AGAIN [THEN]   // LCARS after the game
 [DEFINED] DEFENSE [IF] DEFENSE \\S [THEN]   // loaded: only started
 DECIMAL
 VOCABULARY DEFEND

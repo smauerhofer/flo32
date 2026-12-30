@@ -659,6 +659,19 @@ a program's first block; a program that is a text file (`prog.fb`, `prog.scm`) i
 format ) gives an entry. `n kind FREE-RANGE` ( -- u ) finds n free blocks in a row: in
 SOURCE for the kinds below 16, in DATA for the others.
 
+**The games** are in the directory `games` of the card: `RUN games/Firefly`, or a
+double-click in LCARS's FILES (LCARS comes back when the game ends). `make card` writes only their blocks, not the directory; on
+a new card make it once by hand:
+
+        > MKDIR games  CD games
+        > 1100 ADD-SOURCE  1200 ADD-SOURCE  1400 ADD-SOURCE  1500 ADD-SOURCE
+        > 1600 ADD-SOURCE  1700 ADD-SOURCE  1800 ADD-SOURCE  2000 ADD-SOURCE
+        > 1300 34 139264 2 0 ADD-FILE Chess
+        > CD /
+
+Chess needs `ADD-FILE` because its first block only starts the game and ends the chain:
+`ADD-SOURCE` would count 2 blocks of its 34. (`RUN` works either way, `CP` would not.)
+
 **A card with the older directories** (before the log) keeps its entries: the first file
 word takes them into the log. The old directory blocks stay as they are, not used any
 more. After `NEW-VOLUME` type `COLD`, so that the new, empty volume is read. The table

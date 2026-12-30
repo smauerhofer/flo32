@@ -39,6 +39,7 @@ These lines, before the first @block, are a comment: they stay on the PC.
 
 @block title="Lunar Lander" type=app
 // Lunar Lander: the vocabulary, the constants, the variables
+[DEFINED] GUI-AGAIN [IF] GUI-AGAIN [THEN]   // LCARS after the game
 [DEFINED] LANDER [IF] LANDER \\S [THEN]   // loaded: only started
 DECIMAL
 VOCABULARY LUNAR

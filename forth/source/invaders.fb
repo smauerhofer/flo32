@@ -22,6 +22,7 @@ These lines, before the first @block, are a comment: they stay on the PC.
 
 @block title="Space Invaders" type=app
 // Space Invaders: the vocabulary, the constants, the variables
+[DEFINED] GUI-AGAIN [IF] GUI-AGAIN [THEN]   // LCARS after the game
 [DEFINED] INVADERS [IF] INVADERS \\S [THEN]   // loaded: only started
 DECIMAL
 VOCABULARY INVADE

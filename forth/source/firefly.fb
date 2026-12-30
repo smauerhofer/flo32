@@ -36,6 +36,7 @@ These lines, before the first @block, are a comment: they stay on the PC.
 
 @block title="Firefly" type=app
 // Firefly: the vocabulary, the constants, the variables
+[DEFINED] GUI-AGAIN [IF] GUI-AGAIN [THEN]   // LCARS after the game
 [DEFINED] FIREFLY [IF] FIREFLY \\S [THEN]   // loaded: only started
 DECIMAL
 VOCABULARY FLY

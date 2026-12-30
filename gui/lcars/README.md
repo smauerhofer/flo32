@@ -104,8 +104,9 @@ Directories are PEACH, apps MINT, the other files LAVENDER. Up, Down, Page Up, P
 Down, Home, End and a letter select; Enter or a click opens: `..` goes up (Backspace
 too), a directory goes in, an **app** (kind 2) is run: the GUI ends, then
 FILE's `RUN` starts it. An app that says `GUI-AGAIN` while it is loaded gets LCARS
-back when it ends (Rim Patrol does: `[DEFINED] GUI-AGAIN [IF] GUI-AGAIN [THEN]` is its
-first line); after the others FORTH's prompt comes. A **text** (TXT, UTF8, MD, DOC) shows its first lines in
+back when it ends, at the main screen. All the games do: `[DEFINED] GUI-AGAIN [IF]
+GUI-AGAIN [THEN]` is their first line; Chess, with a GUI screen of its own, says it after
+its `GUI-RUN`, which clears it. After the others FORTH's prompt comes. A **text** (TXT, UTF8, MD, DOC) shows its first lines in
 pane 1, and the wheel scrolls it there, 3 lines a click; over the list the wheel selects
 (3 entries a click when the list is longer than the pane); another file gives a status message.
 **Opened again, or with EDIT, a text goes into the editor TEDIT** (below; loaded with

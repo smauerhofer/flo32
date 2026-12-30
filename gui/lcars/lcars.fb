@@ -2204,8 +2204,9 @@ VARIABLE G-TOP   VARIABLE G-AGAIN
     0 GUI-CODE !  R> BASE !  THROW  G-RUN @ ?DUP IF LOAD THEN
     G-CMD COUNT EVALUATE ;
 : GUI-RUN ( scr -- )   // with screen scr at the top; not while a GUI
-    GUI-CODE @ IF DROP EXIT THEN  G-TOP !         // runs (any)
-    BEGIN GUI-ONCE G-AGAIN @ 0= UNTIL ;
+    GUI-CODE @ IF DROP EXIT THEN                  // runs (any)
+    G-TOP @ >R  G-TOP !
+    BEGIN GUI-ONCE G-AGAIN @ 0= UNTIL  R> G-TOP ! ;
 @shadow
 M-FORTH  the console's menu: CLEAR, WORDS, ORDER, STACK (.S), BACK
 S-FORTH  the console's screen (DO-FORTH runs it)
@@ -2224,7 +2225,10 @@ GUI-RUN  ( scr -- ) the GUI with screen scr at the top, until it is
          left; an error ends it, and is THROWn after GUI-END (a
          program of its own: S-MINE GUI-RUN). An app chosen in BROWSE
          is RUN after it (G-CMD). It does not start while a GUI runs
-         (GUI-CODE not 0); while it runs GUI-CODE is LCARS-CODE (1)
+         (GUI-CODE not 0); while it runs GUI-CODE is LCARS-CODE (1).
+         An app may do GUI-RUN itself (Chess): then G-TOP, the screen
+         at the top, is the outer GUI's again, and an app that wants
+         LCARS back says GUI-AGAIN after its own GUI-RUN
 
 @block title="LCARS: loaded, started" type=part
 FORTH-WORDLIST SET-CURRENT       // LCARS in FORTH: found anywhere

@@ -907,7 +907,7 @@ FORTH-WORDLIST SET-CURRENT      // LCHESS into FORTH
 : LCHESS ( -- )   // the game in the GUI
     GUI-CODE @ ABORT" a GUI runs: leave it first"
     GLYPHS  FALSE FLIPPED !  NEW-GAME
-    S-CHESS GUI-RUN ;
+    S-CHESS GUI-RUN  GUI-AGAIN ;
 ONLY FORTH DEFINITIONS
 @shadow
 L-GEOM   ( -- ) where the board and the panel are: both in pane 0 (71
@@ -926,7 +926,8 @@ M-CHESS  the menu: NEW (RESTART), FLIP (TURN-BOARD), UNDO, BACK; F1
 S-CHESS  the screen: title CHESS
 LCHESS   ( -- ) in FORTH: the game in the GUI, in the layout SINGLE;
          font 5 made, a new game. Not while a GUI runs already
-         (GUI-CODE). The clocks show
+         (GUI-CODE). Started from LCARS: LCARS after it (GUI-AGAIN;
+         after GUI-RUN, which clears it). The clocks show
          what is left at each key or click (the GUI waits for events,
          it does not tick).
 This block ends its LOAD (next=0), the search order FORTH COMPUTER

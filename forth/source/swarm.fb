@@ -33,6 +33,7 @@ These lines, before the first @block, are a comment: they stay on the PC.
 
 @block title="Star Swarm" type=app
 // Star Swarm: the vocabulary, the constants, the variables
+[DEFINED] GUI-AGAIN [IF] GUI-AGAIN [THEN]   // LCARS after the game
 [DEFINED] SWARM [IF] SWARM \\S [THEN]   // loaded: only started
 DECIMAL
 VOCABULARY SWARMING
