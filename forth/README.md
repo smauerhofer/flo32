@@ -660,7 +660,7 @@ format ) gives an entry. `n kind FREE-RANGE` ( -- u ) finds n free blocks in a r
 SOURCE for the kinds below 16, in DATA for the others.
 
 **The games** are in the directory `games` of the card: `RUN games/Firefly`, or a
-double-click in LCARS's FILES (LCARS comes back when the game ends). `make card` writes only their blocks, not the directory; on
+double-click in LCARS's FILES (LCARS comes back there when the game ends). `make card` writes only their blocks, not the directory; on
 a new card make it once by hand:
 
         > MKDIR games  CD games

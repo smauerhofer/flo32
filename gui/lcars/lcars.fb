@@ -1343,11 +1343,15 @@ VARIABLE G-BACK   // what ESC and the elbows do: BACK, or the screen's
         THEN
     THEN
     CUR @ 2 CELLS + @ CATCH ?DUP IF NIP ERR$ MESSAGE THEN ;
+VARIABLE G-FROM   VARIABLE G-SEL   // the page an app was started from
+: SCREEN-LOOP ( -- )   // the events of the screen CUR
+    FALSE G-LEAVE !  BEGIN EVENT DISPATCH G-LEAVE @ G-QUIT @ OR UNTIL
+    FALSE G-LEAVE ! ;
 : SCREEN-RUN ( scr -- )   // show it until it is left, then the one
     CUR @ >R  SEL @ >R  G-BACK @ >R           // before it again
-    CUR !  0 SEL !  ['] BACK G-BACK !  REDRAW  FALSE G-LEAVE !
-    BEGIN EVENT DISPATCH G-LEAVE @ G-QUIT @ OR UNTIL
-    FALSE G-LEAVE !  R> G-BACK !  R> SEL !
+    CUR !  0 SEL !  ['] BACK G-BACK !  REDRAW  SCREEN-LOOP
+    G-QUIT @ G-FROM @ 0= AND IF CUR @ G-FROM ! THEN
+    R> G-BACK !  R> SEL !
     R> DUP CUR !  G-QUIT @ 0= AND IF REDRAW THEN ;
 
 // the keys of a menu: Up, Down (the wheel), Enter, a letter
@@ -1381,7 +1385,9 @@ DISPATCH ( x -- ) an event: a click on an item runs it, on an elbow
          message)
 SCREEN-RUN ( scr -- ) the screen shown, its events until it is left;
          then the screen before it (CUR, SEL) drawn again (not when
-         G-QUIT leaves them all)
+         G-QUIT leaves them all: the first one left is G-FROM then)
+G-FROM   the page an app was started from (0: none), G-SEL the item
+         selected at the top: where GUI-RUN goes on after the app
 MENU-LABEL ( gi -- a n ) the label of item gi
 MENU-KEYS ( x -- ) the handler of a menu: Up, Down select, Enter runs
          the selected item; a letter runs the item that starts with
@@ -1866,8 +1872,9 @@ CREATE BE$ 64 ALLOT              // the file edited (counted)
 : CMD! ( e a n -- )   // G-CMD: a n (a word, a blank), e's name
     DUP G-CMD C!  G-CMD 1+ SWAP MOVE
     E-NAME DUP >R  G-CMD COUNT + SWAP MOVE  R> G-CMD C@ + G-CMD C! ;
+VARIABLE BR-LAST   0 BR-LAST !   // the app started: selected again
 : AS-APP ( e -- )   // an app: RUN after the GUI
-    S" RUN " CMD!  TRUE G-QUIT ! ;
+    BR-CUR BR-LAST !  S" RUN " CMD!  TRUE G-QUIT ! ;
 : BR-OPEN ( -- )   // the selected entry: .. up, a directory in, an
     BR# @ 0= IF EXIT THEN                     // app loaded (after
     BR-SEL @ BR-E ?DUP 0= IF BR-PARENT EXIT THEN    // the GUI)
@@ -1884,7 +1891,8 @@ BR-OPEN  ( -- ) the selected entry: .. goes up, a directory in (CWD
          another file: a status message
          (the same text opened again: BR-EDIT)
 AS-APP   ( e -- ) the GUI ends (G-QUIT), then GUI-RUN does RUN name
-         (G-CMD): FILE's RUN knows blocks and texts, FORTH and Scheme
+         (G-CMD): FILE's RUN knows blocks and texts, FORTH and Scheme.
+         BR-LAST: its entry, which BR-INIT selects when the GUI is back
 TEXT?    ( e -- f ) a text by its kind, no DOCX or PDF
 BR-EDIT  ( -- ) TEDIT for it: EDIT-XT finds EDIT-FILE, or LOADs TEDIT
          from its block first
@@ -1961,7 +1969,8 @@ BR-MKDIR BR-RENAME BR-COPY BR-DELETE BR-UNDEL ( -- ) the items of the
         EXIT
     THEN DROP ;
 : BR-INIT ( -- )   // the browser's init: the list hot (code 250)
-    0 PANE  P-PX0 16 + P-PW BR-ROWS 8 * 250 HOT+  BR-NEW ;
+    0 PANE  P-PX0 16 + P-PW BR-ROWS 8 * 250 HOT+
+    BR-LAST @  0 BR-LAST !  0 BR-DONE ;
 MENU M-BROWSE
 ' BR-OPEN ITEM" OPEN"  ' BR-EDIT ITEM" EDIT"
 ' BR-PARENT ITEM" UP"  ' BR-ROOT ITEM" ROOT"
@@ -2196,7 +2205,11 @@ VARIABLE G-MOUSE
     ELSE MOUSE-OFF THEN
     PAL-RESTORE  TEXT  0 60 TEXT-WINDOW ;   // PAGE: blank, cursor top
 VARIABLE G-TOP   VARIABLE G-AGAIN
-: MAIN ( -- )  G-TOP @ SCREEN-RUN ;
+: MAIN ( -- )   // the top screen; after an app its page first
+    G-TOP @ CUR !  G-SEL @ SEL !  ['] BACK G-BACK !
+    G-FROM @  0 G-FROM !  DUP G-TOP @ <> AND
+    ?DUP IF SCREEN-RUN ELSE REDRAW THEN
+    G-QUIT @ 0= IF SCREEN-LOOP THEN  SEL @ G-SEL ! ;
 : GUI-ONCE ( -- )   // the GUI, then the app chosen
     LCARS-CODE GUI-CODE !  FALSE G-AGAIN !  FALSE G-QUIT !  0 G-RUN !
     0 G-CMD C!
@@ -2205,8 +2218,10 @@ VARIABLE G-TOP   VARIABLE G-AGAIN
     G-CMD COUNT EVALUATE ;
 : GUI-RUN ( scr -- )   // with screen scr at the top; not while a GUI
     GUI-CODE @ IF DROP EXIT THEN                  // runs (any)
-    G-TOP @ >R  G-TOP !
-    BEGIN GUI-ONCE G-AGAIN @ 0= UNTIL  R> G-TOP ! ;
+    G-TOP @ >R  G-FROM @ >R  G-SEL @ >R
+    G-TOP !  0 G-FROM !  0 G-SEL !
+    BEGIN GUI-ONCE G-AGAIN @ 0= UNTIL
+    R> G-SEL !  R> G-FROM !  R> G-TOP ! ;
 @shadow
 M-FORTH  the console's menu: CLEAR, WORDS, ORDER, STACK (.S), BACK
 S-FORTH  the console's screen (DO-FORTH runs it)
@@ -2221,14 +2236,16 @@ GUI-START ( -- ) the GUI's palette, the font, the text window all 60
 GUI-END  ( -- ) the mouse and the palette as they were; the screen all
          text, the text window all 60 rows, blank (PAGE), the cursor
          at the top
+MAIN     ( -- ) the screen at the top; when an app (GUI-AGAIN) has
+         ended: the page it was started from, under it the top
 GUI-RUN  ( scr -- ) the GUI with screen scr at the top, until it is
          left; an error ends it, and is THROWn after GUI-END (a
          program of its own: S-MINE GUI-RUN). An app chosen in BROWSE
          is RUN after it (G-CMD). It does not start while a GUI runs
          (GUI-CODE not 0); while it runs GUI-CODE is LCARS-CODE (1).
          An app may do GUI-RUN itself (Chess): then G-TOP, the screen
-         at the top, is the outer GUI's again, and an app that wants
-         LCARS back says GUI-AGAIN after its own GUI-RUN
+         at the top, and G-FROM are the outer GUI's again, and an app
+         that wants LCARS back says GUI-AGAIN after its own GUI-RUN
 
 @block title="LCARS: loaded, started" type=part
 FORTH-WORDLIST SET-CURRENT       // LCARS in FORTH: found anywhere
@@ -2249,7 +2266,8 @@ GUI DEFINITIONS
 (START)
 @shadow
 GUI-AGAIN ( -- ) in FORTH, for an app: said while it is LOADed, the GUI
-         comes back when the LOAD has ended (GUI-ONCE again)
+         comes back when the app has ended, on the page it was started
+         from (GUI-ONCE again, G-FROM)
 LCARS    ( -- ) in FORTH: starts the GUI (not while a GUI runs). The
          LOAD puts its xt into GUI-XT: GUI-XT @ EXECUTE starts LCARS
 (START)  ( -- ) the last word of the LOAD: the rest of this block
