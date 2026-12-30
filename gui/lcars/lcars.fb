@@ -2038,6 +2038,7 @@ CREATE BE$ 64 ALLOT              // the file edited (counted)
 VARIABLE BR-LAST   0 BR-LAST !   // the app started: selected again
 : AS-APP ( e -- )   // an app: RUN after the GUI
     BR-CUR BR-LAST !  S" RUN " CMD!  TRUE G-QUIT ! ;
+VARIABLE BR-OTHER   // xt ( e -- ): any other file opened (AS-ANY)
 : BR-OPEN ( -- )   // the selected entry: .. up, a directory in, an
     BR# @ 0= IF EXIT THEN                     // app loaded (after
     BR-SEL @ BR-E ?DUP 0= IF BR-PARENT EXIT THEN    // the GUI)
@@ -2046,12 +2047,12 @@ VARIABLE BR-LAST   0 BR-LAST !   // the app started: selected again
     DUP TEXT? IF           // a text: shown, again: edited
         BV-ON @ IF DROP BR-EDIT ELSE 0 BV-TOP ! BR-VIEW THEN EXIT
     THEN
-    DROP S" NOT AN APP, NOT A TEXT" MESSAGE ;
+    BR-OTHER @ EXECUTE ;
 @shadow
 BR-OPEN  ( -- ) the selected entry: .. goes up, a directory in (CWD
          changes: the console and DIR see it), an app (kind 2):
          AS-APP; a text file (TXT, UTF8, MD, DOC): BR-VIEW;
-         another file: a status message
+         another file: BR-OTHER, the program for its kind
          (the same text opened again: BR-EDIT)
 AS-APP   ( e -- ) the GUI ends (G-QUIT), then GUI-RUN does RUN name
          (G-CMD): FILE's RUN knows blocks and texts, FORTH and Scheme.
@@ -2203,6 +2204,9 @@ CREATE OPENS-TAB  #OPENS 3 * CELLS ALLOT
 : CMD-NOW ( -- ior )   // G-CMD now, in the GUI
     G-CMD COUNT ['] EVALUATE CATCH DUP IF NIP NIP THEN  0 G-CMD C! ;
 : AS-NONE ( e -- )  DROP S" NO PROGRAM FOR THIS KIND" MESSAGE ;
+: AS-ANY ( e -- )   // by its OPENER
+    DUP OPENER ?DUP 0= IF ['] AS-NONE THEN EXECUTE ;
+' AS-ANY BR-OTHER !                   // BROWSE's too
 : AS-TEXT ( e -- )  E-NAME BR-TEDIT ;
 : AS-BLOCKS ( e -- )   // source blocks: LEDIT at the first
     BR-CUR SWAP E-FIRST @  S" LEDIT" FORTH-WORDLIST SEARCH-WORDLIST
@@ -2243,7 +2247,7 @@ OPENS    ( xt kind format -- ) files of that kind and format (-1: any)
          are opened by xt ( e -- ), e the entry's record. A program of
          its own says so after LCARS is loaded:  ALSO GUI
          ' MY-VIEWER 17 3 OPENS  PREVIOUS   (PNG). The last one counts
-OPENER   ( e -- xt|0 ) the xt for an entry
+OPENER   ( e -- xt|0 ) the xt for an entry; AS-ANY ( e -- ) runs it
 AS-APP   an app (block "browse 3"): run after the GUI
 AS-BLOCKS source, part, doc: LEDIT; AS-TEXT: TEDIT; after both the list
          with the same entry selected
@@ -2261,7 +2265,7 @@ CMD-NOW  ( -- ior ) SHOW and PLAY read the name from their line
     BR# @ 0= IF EXIT THEN          // file by its OPENER
     BR-SEL @ BR-E ?DUP 0= IF BR-PARENT EXIT THEN
     DUP E-DIR? IF DROP BR-SEL @ BR-U @ CWD ! BR-NEW EXIT THEN
-    DUP OPENER ?DUP 0= IF ['] AS-NONE THEN EXECUTE ;
+    AS-ANY ;
 : FI-KEYS ( x -- )   // as BROWSE's, but the click and Enter
     DUP CLICK 250 + = IF DROP ['] FI-OPEN LIST-CLICK EXIT THEN
     DUP ENTER? IF DROP FI-OPEN EXIT THEN  BR-KEYS ;

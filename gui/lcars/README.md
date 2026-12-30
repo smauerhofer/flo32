@@ -117,7 +117,8 @@ the app selected). All the games do, the demo, the slideshows and the Scheme too
 GUI-AGAIN [THEN]` is their first line; Chess, with a GUI screen of its own, says it after
 its `GUI-RUN`, which clears it. After the others FORTH's prompt comes. A **text** (TXT, UTF8, MD, DOC) shows its first lines in
 pane 1, and the wheel scrolls it there, 3 lines a click; over the list the wheel selects
-the next entry; another file gives a status message.
+the next entry. **Another file** goes to the program for its kind, as in FILES (the table
+above): a picture is shown, a sound played, an MP3 starts the player, blocks go into LEDIT.
 **Opened again (one more double-click), or with EDIT, a text goes into the editor TEDIT** (below; loaded with
 LCARS), and after it BROWSE comes back with the file
 selected. Its menu: OPEN, EDIT, UP, ROOT, BACK. The second
@@ -482,7 +483,7 @@ with the time, the volume, and the spectrum of what is heard, in 16 bars.
 | LOUDER, SOFTER, `+`, `-` | the volume, 0 to 199 %; 100 % is COLD's |
 | Up, Down, Page Up, Page Down, Home, End, the wheel | select |
 | Backspace | the directory above |
-| BACK, ESC | ends it, the sound too |
+| BACK, ESC | ends it: the sound stops at once, then the page before is there again |
 
 A task decodes into a ring of 1.3 seconds (256 KB of the FORTH heap, while the page is there). At
 320 kbit/s decoding takes 91 % of the processor, so the ring fills slowly there. The tag's

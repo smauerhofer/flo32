@@ -471,16 +471,18 @@ J-DIR    ( row -- ) P-PAGE in pane 0 ends G-TICK: it is set again
 J-VOL    ( d -- ) GAIN, both sides: 0 .. 199 %
 
 @block title="MUSIC: the word" type=part
+: J-LEAVE ( -- )  J-CLOSE BACK ;     // the sound first, it takes time
 MENU M-PLAYER
 ' J-BUTTON ITEM" PLAY"  ' J-STOP ITEM" STOP"  ' J-NEXT ITEM" NEXT"
-' J-PREV ITEM" PREV"  ' BACK ITEM" BACK"
+' J-PREV ITEM" PREV"  ' J-LEAVE ITEM" BACK"
 END-MENU
 MENU M-VOLUME
 ' J-LOUDER ITEM" LOUDER"  ' J-SOFTER ITEM" SOFTER"
 ' J-BACK10 ITEM" -10 S"  ' J-ON10 ITEM" +10 S"
 END-MENU
 : J-INIT ( -- )   // the list and the bar hot; MUSIC-ROW: play it
-    M-PLAYER J-MENU !  0 PANE  -1 LC-K !  -2 P-COLS +!
+    ['] J-LEAVE G-BACK !  M-PLAYER J-MENU !
+    0 PANE  -1 LC-K !  -2 P-COLS +!
     0 PF @ P-COLS @ 1+ +  1 PF @ 2 +  BR-ROWS 251 SCROLLBAR
     P-PX0 16 + P-PW BR-ROWS 8 * 250 HOT+
     1 PANE  P-PX0 Y-BAR 8 * + P-PW 16 240 HOT+
@@ -505,4 +507,6 @@ PREVIOUS PREVIOUS PREVIOUS PREVIOUS DEFINITIONS
 MUSIC    the ring (256 KB of the FORTH heap) and the task are there
          only while the page is; the sound ends with it
 S-MUSIC  STACKED: the list above, what plays below
+J-LEAVE  ESC, an elbow, BACK: silence, then the page before is drawn
+         (while a file plays that would take seconds)
 MUSIC-ROW (LCARS) the file a double-click in BROWSE or FILES was on
