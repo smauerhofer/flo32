@@ -631,6 +631,7 @@ has its name already: a second new file, a directory or an entry moved there is 
 (-280) until it is closed, and its directory is not empty for `RMDIR` and `RM`. `MKDIR`,
 `MV`, `ADD-FILE`, `ADD-SOURCE` and `UNDELETE` never replace an entry (-268).
 `INCLUDED` ( a n -- ) and `INCLUDE path` interpret a text file, `CAT path` shows it.
+The Scheme reads and writes files, too, with its own ports: `lisp.md`, Files.
 
 **Directories.** `DIR` shows the current directory: name, kind, format, first block,
 blocks, bytes, when it was written. `LS path` only the names of a directory, in columns,

@@ -5,7 +5,7 @@ forms, closures and tail calls, the first primitives, a REPL.
   make blocks FB=source/scheme.fb FIRST=5000 PORT=COM4
   on the board:  5000 RECEIVE   then  5000 LOAD   (loads it, starts it)
 
-5000 LOAD loads the words once (blocks 5002 .. 5168; again: only
+5000 LOAD loads the words once (blocks 5002 .. 5174; again: only
 started) and starts SCHEME, the REPL: "scheme> " asks for a datum,
 ".. " for the rest of one that goes on over more lines; (exit) goes back
 to FORTH.
@@ -25,18 +25,18 @@ SCHEME is in FORTH.
 These lines, before the first @block, are a comment: they stay on the PC.
 
 @block title="Scheme" type=app next=0
-// Scheme: 5000 LOAD loads it once (5002 .. 5168), then starts the
+// Scheme: 5000 LOAD loads it once (5002 .. 5174), then starts the
 // REPL SCHEME; (exit) goes back to FORTH.
 DECIMAL
 [UNDEFINED] SCHEME [IF] BLK @ 2 + LOAD [THEN]       // the words, once
 SCHEME
 @shadow
 Scheme: the app's block. 5000 LOAD (or BROWSE in LCARS) loads the words
-unless SCHEME is there already (blocks 5002 .. 5168, once), then starts
+unless SCHEME is there already (blocks 5002 .. 5174, once), then starts
 the REPL. This block ends the LOAD (next=0): it loads the others itself.
 
 The heap is set up once, when the words are loaded (SCHEME-INIT, block
-5164): what was read or defined stays from one SCHEME to the next. To
+5170): what was read or defined stays from one SCHEME to the next. To
 LOAD a changed Scheme again: a new boot first, else the old words stay.
 
 @block title="Scheme: primitives" type=part
@@ -95,7 +95,7 @@ CODE LBUF ( -- a )  DUP, T R31 40 LDR3, END-INLINE   // 'LSTACK @
 PREVIOUS
 UVAR LLEN   UVAR LPOS   UVAR 'LREFILL   UVAR EOF?   UVAR #CTX
 UVAR SRC-BLK   UVAR SRC-LINE   UVAR GUARDS   UVAR TSTATE
-UVAR OUT   UVAR CAP   UVAR CAP0   UVAR HND // 5148, 5154, 5076
+UVAR OUT   UVAR CAP   UVAR CAP0   UVAR HND // 5150, 5160, 5076
 @shadow
 INLINE   ( n -- ) sets the newest word's INL to n (dictionary.md): the
          compiler copies its first n bytes into a caller, instruction
@@ -389,11 +389,11 @@ S-QUOTE S-QUASI S-UNQUOTE S-SPLICE  quote quasiquote unquote
 // the reader's input: a line in LBUF; at its end PEEKC gives a
 // newline (10), then 'LREFILL brings the next line (the REPL: ACCEPT)
 // (LBUF LLEN LPOS 'LREFILL EOF?: the task's own, block 5002)
-VARIABLE 'CAPTURE   // block 5154
+VARIABLE 'CAPTURE   // block 5160
 : LREFILL ( -- )  CAP @ IF 'CAPTURE @ EXECUTE THEN
     'LREFILL @ EXECUTE  0 LPOS ! ;
 : FLUSH-LINE ( -- )  LLEN @ 1+ LPOS ! ;   // the next PEEKC refills
-VARIABLE JOIN   0 JOIN !   // 1: no newline at its end (block 5150)
+VARIABLE JOIN   0 JOIN !   // 1: no newline at its end (block 5152)
 : PEEKC ( -- c )   // -1: the end of the input (EOF?)
     BEGIN LPOS @ LLEN @ JOIN @ - > WHILE
         EOF? @ IF -1 EXIT THEN  LREFILL REPEAT
@@ -1909,7 +1909,7 @@ $770018 CONSTANT G-COL   // the cursor's column (memory.md: COL)
     DUP 12 + @ SRC-BLK !  16 + @ SRC-LINE !  FALSE EOF? !
     0 CAP ! ;
 VARIABLE 'TOP   // EVAL-TOP (block 5132)
-VARIABLE 'LOADER   // LOADER (block 5158)
+VARIABLE 'LOADER   // LOADER (block 5164)
 : LOAD-LOOP ( -- )   // each datum evaluated, to the end
     BEGIN SKIP PEEKC 0< 0= WHILE READ 'TOP @ EXECUTE DROP REPEAT ;
 ' LOAD-LOOP 'LOADER !
@@ -1925,11 +1925,10 @@ VARIABLE 'LOADER   // LOADER (block 5158)
         DUP K-THROW <> GUARDS @ 0= AND IF .WHERE THEN
         RESTORE-SRC THROW THEN
     RESTORE-SRC ;
-: P-LOAD ( args -- u )  ARG1 NUM UNTAG SCM-BLOCKS UNSPEC ;
 : P-DEFINED? ( args -- x )   // a global variable with a value
     ARG1 DUP SYMBOL? 0= IF S" not a symbol" ERROR-WITH THEN
     SYM-VALUE @ UNBOUND <> TRUTH ;
-' P-LOAD 1 1 DEFPRIM load    ' P-DEFINED? 1 1 DEFPRIM defined?
+' P-DEFINED? 1 1 DEFPRIM defined?
 @shadow
 Scheme source blocks: source blocks (magic, title, next, CRC ...) whose
 format (byte 57) is 1, FMT-SCHEME: Scheme text. FORTH's LOAD refuses
@@ -1948,7 +1947,8 @@ LOAD-LOOP each datum read and evaluated, up to the end
 SCM-BLOCKS ( u -- ) the text from block u on; an error says where
          (.WHERE: in block u line n; not inside a guard, which may
          catch it: GUARDS), then goes on to the REPL
-P-LOAD   (load u): SCM-BLOCKS; P-DEFINED? (defined? 'x): x has a
+(load u), (load "file"): block 5158
+P-DEFINED? (defined? 'x): x has a
          global value. An app block guards itself with it:
          (if (not (defined? 'queens)) (load 6002))  (queens)
 @block title="Scheme: special forms 2" type=part
@@ -3406,7 +3406,7 @@ VARIABLE INL-LINK   0 INL-LINK !   // link xt n flags emitter
     DUP 2 > IF OVER ['] P+ = 2 PICK ['] P* = OR IF
         DROP 2 FIND-INL AN-FOLD EXIT THEN THEN
     FIND-INL DUP IF >R L@ CDR AN-LIST R> PRIM-NODE THEN ;
-LVAR V-INL   // ((primitive arguments . macro) ..): block 5160
+LVAR V-INL   // ((primitive arguments . macro) ..): block 5166
 : FIND-RULE ( prim n -- macro | 0 )
     TAG  V-INL @ BEGIN DUP PAIR? WHILE               ( prim n l )
         DUP CAR CAR 3 PICK =  OVER CAR CDR CAR 3 PICK = AND
@@ -3429,7 +3429,7 @@ LVAR S-OP   // the name %op
 @shadow
 AN-LAMBDA  a procedure's record; it goes into C-ALL when it is complete,
          so the inner ones come before the outer ones
-AN-APP   first the rules of block 5166 (FIND-RULE: for this primitive
+AN-APP   first the rules of block 5172 (FIND-RULE: for this primitive
          and so many arguments): the call as a loop
 AN-GOTO  (loop a ...): a jump, when it is in a tail position of the loop
          in the same procedure, with the right number of arguments; else
@@ -4427,16 +4427,71 @@ table) compares with equal?, (make-hash-table eq?) with eq?; a hash
 function of one's own is not possible.
 A key that is a list, a vector or a string must not be changed while it
 is in an equal? table: it would no longer be found.
+@block title="Scheme: file ports" type=part
+[UNDEFINED] OPEN-FILE [IF] .( Scheme needs source/file.fb) ABORT [THEN]
+// a port of a file has its fileid (3: 0 a string's, 4 closed); its
+// string is a piece of the file: read, or not yet written
+: IS-FILE? ( p -- f )  3 FLD@ 4 > ;
+: ?OPEN ( p -- p )
+    DUP 3 FLD@ 4 = IF S" the port is closed" ERROR-WITH THEN ;
+: SPILL ( f -- )   // L: a port to write: its text into the file; f: a
+    L@ 1 FLD@ PAYLOAD  L@ 2 FLD@ UNTAG               // CR at the end
+    ROT OVER AND IF 2DUP + 1- C@ 13 = IF 1- THEN THEN       // stays
+    2DUP L@ 3 FLD@ WRITE-FILE THROW                  ( a n )
+    L@ 2 FLD@ UNTAG SWAP -  DUP TAG L@ 2 FLD!
+    IF 13 SWAP C! ELSE DROP THEN ;
+: SPILL-ALL ( -- )  FALSE SPILL ;
+// reading: ( p -- p' ), the port may move (a GC)
+: LEFT ( p -- n )   // the characters of its string not read yet
+    DUP 1 FLD@ LEN@  SWAP 2 FLD@ UNTAG - ;
+: TO-READ ( fileid -- n )   // the bytes behind its position
+    DUP FILE-SIZE THROW DROP  SWAP FILE-POSITION THROW DROP - ;
+: NLS ( p -- n )   // the newlines read so far
+    DUP 4 FLD@ UNTAG  OVER 1 FLD@ PAYLOAD  ROT 2 FLD@ UNTAG
+    0 ?DO DUP I + C@ 10 = IF SWAP 1+ SWAP THEN LOOP DROP ;
+: MORE? ( p -- p' f )   // the file's next piece behind what is left
+    DUP IS-FILE? 0= IF FALSE EXIT THEN
+    DUP 3 FLD@ TO-READ  DUP 0= IF EXIT THEN
+    OVER LEFT 2048 MAX MIN  SWAP >L                  ( k )
+    DUP L@ LEFT + T-STRING ALLOC                     ( k s )
+    L@ 1 FLD@ STR L@ 2 FLD@ UNTAG /STRING            ( k s a n )
+    DUP >R  2 PICK PAYLOAD SWAP MOVE                 ( k s )
+    DUP PAYLOAD R> +  ROT L@ 3 FLD@ READ-FILE THROW DROP     ( s )
+    L@ NLS TAG L@ 4 FLD!  L@ 1 FLD!  0 L@ 2 FLD!  L> TRUE ;
+: TO-NL# ( p m -- n )   // the characters before the next newline, <= m
+    >R DUP 2 FLD@ UNTAG  SWAP 1 FLD@ STR ROT /STRING  R> MIN  ( a n )
+    DUP >R 0 ?DO DUP I + C@ 10 = IF
+        DROP I UNLOOP R> DROP EXIT THEN LOOP  DROP R> ;
+: TO-NL ( p -- n )  $7FFFFFFF TO-NL# ;
+: FILL-N ( p n -- p' )   // n characters left, or all there are
+    >R BEGIN DUP LEFT R@ < WHILE MORE? 0= UNTIL THEN R> DROP ;
+: FILL-NL ( p -- p' )   // a whole line
+    BEGIN DUP TO-NL OVER LEFT = WHILE MORE? 0= UNTIL THEN ;
+@shadow
+A file's port has the same string and position as a string's port, and
+its fileid, an address that looks like a fixnum to the GC. The words
+of source/file.fb do not PAUSE, so they may work on strings in the heap.
+SPILL    ( f -- ) L: the port: S-EMIT calls it when the string is full
+         (f true: a CR waits for the LF that may follow, CR LF is one
+         newline), SPILL-ALL before a flush and the CLOSE-FILE
+MORE?    ( p -- p' f ) a new string: what was not read yet, and 2048
+         bytes of the file, or as many as are left there already (long
+         lines: twice as much each time). f false: no more
+NLS      ( p -- n ) the newlines before the position: 4 FLD@ those in
+         the pieces gone, for (load "file")'s line number
+FILL-N FILL-NL  before something looks at the string: then it is all
+         there, and nothing moves meanwhile
 @block title="Scheme: string ports, output" type=part
 // a port: (0 reads / 4 writes / 8 the screen and keys, its string,
-// how far it is read / written)
+// how far it is read / written, its fileid, its lines: block 5148)
 11 CONSTANT T-PORT   LVAR V-SCREEN   UVAR OUT-XT
 : 'EMIT ( -- a )  UP@ 16 + ;            // EMIT's word, the task's
 : PORT? ( x -- f )  T-PORT TYPE? ;
 : MAKE-PORT ( str kind -- p )
-    SWAP >L  12 T-PORT ALLOC  TUCK 0 FLD!  L> OVER 1 FLD! ;
+    SWAP >L  20 T-PORT ALLOC  TUCK 0 FLD!  L> OVER 1 FLD! ;
 : (S-EMIT) ( c port -- )   // one more character, a CR LF as LF
-    >L  L@ 2 FLD@ UNTAG L@ 1 FLD@ LEN@ = IF          // full: larger
+    >L  L@ LEFT 0= L@ IS-FILE? AND IF TRUE SPILL THEN
+    L@ LEFT 0= IF                                    // full: larger
         L@ 1 FLD@ LEN@ 2* T-STRING ALLOC             ( c str )
         L@ 1 FLD@ STR  2 PICK PAYLOAD SWAP MOVE  L@ 1 FLD! THEN
     L@ 1 FLD@ PAYLOAD  L@ 2 FLD@ UNTAG               ( c a n )
@@ -4452,6 +4507,7 @@ is in an equal? table: it would no longer be found.
     CATCH  R> 'EMIT !  R> OUT !  THROW ;
 : PORT-ARG ( rest -- port | 0 )   // 0: none given
     DUP PAIR? IF CAR DUP PORT? 0= IF S" not a port" ERROR-WITH THEN
+        ?OPEN
     ELSE DROP 0 THEN ;
 : PRINT-TO ( args xt -- u )   // (x [port]): xt ( x -- ) writes x
     OVER CDR PORT-ARG ?DUP IF
@@ -4469,7 +4525,7 @@ is in an equal? table: it would no longer be found.
 : P-OPEN-OUT ( args -- p )  DROP 64 T-STRING ALLOC 4 MAKE-PORT ;
 : OUT-STR ( p -- s )   // what was written so far
     DUP 1 FLD@ PAYLOAD 0 ROT 2 FLD@ UNTAG MAKE-STRING3 ;
-: P-GET-OUT ( args -- s )  PORT-ARG DUP 0 FLD@ 4 <> IF
+: P-GET-OUT ( args -- s )  PORT-ARG DUP 0 FLD@ 4 <> OVER 3 FLD@ OR IF
     S" not a string's output port" ERROR-WITH THEN OUT-STR ;
 : OUT-THUNK ( -- v )  NIL L2@ APPLY-PROC ;
 : P-WITH-OUT ( args -- s )   // (with-output-to-string thunk)
@@ -4499,34 +4555,36 @@ CR sends 13 10: in a string only the 10 stays
 : READ-C ( p -- x )   // the same, and past it
     DUP PEEK-C  DUP EOF-OBJ = IF NIP EXIT THEN
     OVER 2 FLD@ 4 +  ROT 2 FLD! ;
-: TO-NL ( p -- n )   // the characters before the next newline
-    DUP 2 FLD@ UNTAG  SWAP 1 FLD@ STR ROT /STRING    ( a n )
-    DUP >R 0 ?DO DUP I + C@ 10 = IF
-        DROP I UNLOOP R> DROP EXIT THEN LOOP  DROP R> ;
 : TAKE ( p n -- s )   // the next n characters
     OVER 2 FLD@ UNTAG  2DUP + TAG 3 PICK 2 FLD!      ( p n i )
     ROT 1 FLD@ PAYLOAD -ROT SWAP MAKE-STRING3 ;
 : P-RCHAR ( args -- x )
-    IN-ARG ?DUP IF READ-C ELSE NIL P-READ-CHAR THEN ;
+    IN-ARG ?DUP IF 1 FILL-N READ-C ELSE NIL P-READ-CHAR THEN ;
 : P-PEEK ( args -- x )  IN-ARG ?DUP 0= IF
-    S" peek-char: only for a string" ERROR THEN PEEK-C ;
+    S" peek-char: only for a string or a file" ERROR THEN
+    1 FILL-N PEEK-C ;
+: -CR ( s -- s' )   // without a CR at its end
+    DUP STR DUP IF + 1- C@ 13 = IF
+        DUP PAYLOAD 0 ROT LEN@ 1- MAKE-STRING3 THEN
+    ELSE 2DROP THEN ;
 : P-RLINE ( args -- x )   // a string without its newline
     IN-ARG ?DUP 0= IF NIL P-READ-LINE EXIT THEN
-    DUP PEEK-C EOF-OBJ = IF DROP EOF-OBJ EXIT THEN
-    >L  L@ L@ TO-NL TAKE  L> READ-C DROP ;
+    FILL-NL  DUP PEEK-C EOF-OBJ = IF DROP EOF-OBJ EXIT THEN
+    >L  L@ L@ TO-NL TAKE  L@ IS-FILE? IF -CR THEN  L> READ-C DROP ;
 : P-RSTRING ( args -- x )   // (read-string k port)
-    DUP CDR IN-ARG ?DUP 0= IF S" read-string: only for a string" ERROR
-    THEN  DUP PEEK-C EOF-OBJ = IF 2DROP EOF-OBJ EXIT THEN
-    SWAP CAR NUM UNTAG 0 MAX  OVER 1 FLD@ LEN@ 2 PICK 2 FLD@ UNTAG -
-    MIN TAKE ;
+    DUP CAR NUM UNTAG 0 MAX >R  CDR IN-ARG ?DUP 0= IF
+        S" read-string: only for a string or a file" ERROR THEN
+    R@ 1 MAX FILL-N  DUP PEEK-C EOF-OBJ = IF
+        R> 2DROP EOF-OBJ EXIT THEN
+    R> OVER LEFT MIN TAKE ;
 // read: the reader's lines come from the port, 255 characters at most;
 // JOIN: the line goes on in the next one. Nothing here PAUSEs
 LVAR R-PORT   VARIABLE R-BASE
 : PORT-REFILL ( -- )
-    R-PORT @ DUP 2 FLD@ UNTAG  DUP R-BASE !          ( p i )
+    R-PORT @ 256 FILL-N  DUP 2 FLD@ UNTAG  DUP R-BASE !          ( p i )
     0 JOIN !  OVER 1 FLD@ LEN@ OVER > 0= IF
         2DROP TRUE EOF? !  -1 LLEN ! EXIT THEN
-    OVER TO-NL DUP 255 > IF DROP 255 1 JOIN ! THEN LLEN !
+    OVER 256 TO-NL# DUP 255 > IF DROP 255 1 JOIN ! THEN LLEN !
     OVER 1 FLD@ PAYLOAD OVER + LBUF LLEN @ MOVE
     JOIN @ IF LBUF 254 + C@ [CHAR] # = IF -1 LLEN +! THEN THEN
     LLEN @ + 1+ JOIN @ - TAG SWAP 2 FLD! ;
@@ -4559,7 +4617,6 @@ READ-PORT the reader works on lines in LBUF. PORT-REFILL gives it the
     CAR DUP PORT? IF 0 FLD@ 0<> ELSE DROP FALSE THEN TRUTH ;
 : P-CUR-OUT ( args -- p )  DROP OUT @ ?DUP IF @ ELSE V-SCREEN @ THEN ;
 : P-CUR-IN ( args -- p )  DROP V-SCREEN @ ;
-: P-CLOSE ( args -- u )  PORT-ARG DROP UNSPEC ;   // nothing to do
 ' P-DISPLAY 1 2 DEFPRIM display   ' P-WRITE 1 2 DEFPRIM write
 ' P-NEWLINE 0 1 DEFPRIM newline
 ' P-WRITE-CHAR 1 2 DEFPRIM write-char
@@ -4577,9 +4634,6 @@ READ-PORT the reader works on lines in LBUF. PORT-REFILL gives it the
 ' P-OUT? 1 1 DEFPRIM output-port?
 ' P-CUR-OUT 0 0 DEFPRIM current-output-port
 ' P-CUR-IN 0 0 DEFPRIM current-input-port
-' P-CLOSE 1 1 DEFPRIM close-port
-' P-CLOSE 1 1 DEFPRIM close-input-port
-' P-CLOSE 1 1 DEFPRIM close-output-port
 : PORT-INIT ( -- )  0 T-STRING ALLOC 8 MAKE-PORT V-SCREEN ! ;
 
 : .VALUES ( v -- )   // L: them
@@ -4599,8 +4653,109 @@ string) and read the keys.
 current-output-port, current-input-port: the port of the screen and the
 keys (V-SCREEN), or with-output-to-string's. Its use: (display x p) with
 the p of the screen writes there from within with-output-to-string.
-close-port and the like do nothing: a port is only an object, the GC
-takes it.
+@block title="Scheme: files" type=part
+ALSO FILE  ' ABANDON  ' FIND  PREVIOUS
+CONSTANT 'FFIND   CONSTANT 'ABANDON
+: FNAME ( str -- a n )   // a path, copied out of the heap
+    CHECK-STR 0 FBUF# ! FBUF+ ;
+: ?FILE ( ior name -- )   // an error with the path
+    OVER 0= IF 2DROP EXIT THEN  SWAP
+    DUP -266 = IF DROP S" no such file" ERROR-WITH THEN
+    DUP -269 = IF DROP S" it is a directory" ERROR-WITH THEN
+    DUP -280 = IF DROP S" the file is open already" ERROR-WITH THEN
+    DUP -281 = IF DROP S" too many open files" ERROR-WITH THEN
+    THROW ;
+: FILE-PORT ( name fileid ior kind size -- p )
+    2>R ROT ?FILE  2R> SWAP >R T-STRING ALLOC  R> MAKE-PORT
+    TUCK 3 FLD! ;
+: IN-FILE ( name -- p )
+    >L L@ FNAME R/O OPEN-FILE  L> -ROT 0 0 FILE-PORT ;
+: OUT-FILE ( name -- p )
+    >L L@ FNAME W/O CREATE-FILE  L> -ROT 4 1024 FILE-PORT ;
+: CLOSED ( -- fileid )   // L: a file's port: marked
+    L@ 3 FLD@  4 L@ 3 FLD! ;
+: DROP-PORT ( p -- )   // closed; what was written forgotten
+    DUP IS-FILE? IF >L CLOSED LDROP 'ABANDON EXECUTE
+    ELSE DROP THEN ;
+: CLOSE-PORT ( p -- )   // what was written is the file now
+    DUP IS-FILE? 0= IF DROP EXIT THEN  >L
+    L@ 0 FLD@ 4 = IF ['] SPILL-ALL CATCH ?DUP IF
+        L> DROP-PORT THROW THEN THEN
+    CLOSED LDROP CLOSE-FILE THROW ;
+: P-CLOSE ( args -- u )   // a closed one: nothing
+    CAR DUP PORT? 0= IF S" not a port" ERROR-WITH THEN
+    CLOSE-PORT UNSPEC ;
+: WITH-PORT ( xt -- v )   // L: port f, dropped: xt runs, then closed
+    LSP@ >R CATCH ?DUP IF  R> LSP!
+        DUP K-THROW = IF L@ CLOSE-PORT ELSE L@ DROP-PORT THEN THROW
+    THEN  R> DROP  L> CLOSE-PORT LDROP ;
+: THUNK-OUT ( -- v )  ['] OUT-THUNK OUT-TO ;
+: P-CALL-IN ( args -- v )   // (call-with-input-file name f): (f port)
+    DUP ARG2 >L  CAR IN-FILE >L  ['] K-BODY WITH-PORT ;
+: P-CALL-FOUT ( args -- v )
+    DUP ARG2 >L  CAR OUT-FILE >L  ['] K-BODY WITH-PORT ;
+: P-WITH-FOUT ( args -- v )
+    DUP ARG2 >L  CAR OUT-FILE >L  ['] THUNK-OUT WITH-PORT ;
+@shadow
+FILE-PORT an ior not 0: an error, with the path; else a port with an
+         empty string of that size and the fileid
+CLOSE-PORT the rest of the string into the file, then CLOSE-FILE: only
+         now it takes the place of an older one. When the card is full:
+         DROP-PORT, so the older one stays
+WITH-PORT the port is closed however xt ends: by its value or a call/cc
+         as CLOSE-PORT does; by an error or Ctrl-C with DROP-PORT, so
+         no half a file takes the place of an older one. CATCH does not
+         keep LSP
+THUNK-OUT (with-output-to-file name thunk): as with-output-to-string
+@block title="Scheme: files 2" type=part
+: P-IN-FILE ( args -- p )  CAR IN-FILE ;
+: P-OUT-FILE ( args -- p )  CAR OUT-FILE ;
+: P-FLUSH ( args -- u )   // (flush-output-port [port])
+    DUP PAIR? IF PORT-ARG ELSE P-CUR-OUT THEN
+    DUP IS-FILE? OVER 0 FLD@ 4 = AND IF
+        >L SPILL-ALL  L> 3 FLD@ FLUSH-FILE THROW
+    ELSE DROP THEN UNSPEC ;
+: P-EXISTS? ( args -- x )   // a file or a directory
+    CAR FNAME 'FFIND CATCH DUP 0= IF 2DROP #T EXIT THEN
+    NIP NIP  DUP -266 = IF DROP #F EXIT THEN THROW ;
+: P-DEL-FILE ( args -- u )
+    CAR >L  L@ FNAME DELETE-FILE  L> ?FILE UNSPEC ;
+: FILE-LOOP ( -- )   // L: port ..: each datum evaluated
+    BEGIN L@ READ-PORT DUP EOF-OBJ <> WHILE 'TOP @ EXECUTE DROP
+    REPEAT DROP ;
+: .IN-FILE ( -- )   // L: port name: where an error was
+    ?CR ." in file " L2@ .RAW  BASE @ DECIMAL
+    ."  line " L@ NLS 1+ . CR  BASE ! ;
+: FILE-LOAD ( name -- )
+    CHECK-STR >L  L@ IN-FILE >L                      // L: port name
+    LSP@ >R ['] FILE-LOOP CATCH R> LSP!
+    ?DUP IF  DUP K-THROW <> GUARDS @ 0= AND IF .IN-FILE THEN
+        L> DROP-PORT LDROP THROW THEN
+    L> CLOSE-PORT LDROP ;
+: P-LOAD ( args -- u )   // (load u), (load "file")
+    CAR DUP STRING? IF FILE-LOAD
+    ELSE NUM UNTAG SCM-BLOCKS THEN UNSPEC ;
+' P-LOAD 1 1 DEFPRIM load
+' P-IN-FILE 1 1 DEFPRIM open-input-file
+' P-OUT-FILE 1 1 DEFPRIM open-output-file
+' P-CALL-IN 2 2 DEFPRIM call-with-input-file
+' P-CALL-FOUT 2 2 DEFPRIM call-with-output-file
+' P-WITH-FOUT 2 2 DEFPRIM with-output-to-file
+' P-EXISTS? 1 1 DEFPRIM file-exists?
+' P-DEL-FILE 1 1 DEFPRIM delete-file
+' P-FLUSH 0 1 DEFPRIM flush-output-port
+' P-CLOSE 1 1 DEFPRIM close-port
+' P-CLOSE 1 1 DEFPRIM close-input-port
+' P-CLOSE 1 1 DEFPRIM close-output-port
+@shadow
+P-FLUSH  what was written so far is the file from now on; the port
+         stays open. The next write makes a copy of the file first
+P-EXISTS? FILE's FIND: a file still being written is not there yet
+FILE-LOAD (load "prog.scm"): READ-PORT keeps the reader's input for each
+         datum only, so a file may load others. The definitions are not
+         kept for (save u): their text is in the file
+.IN-FILE the line where the datum that was read last ends; as .WHERE
+         not inside a guard
 @block title="Scheme: definitions" type=part
 // the text of each definition at the top level is kept, for (save u):
 // of those typed and of those loaded from blocks that save wrote
@@ -4813,7 +4968,7 @@ SAVE-BLOCK OLD-NEXT: where the block went on before; what a longer old
     R@ SAVE-TEXT  R> LOADED  LDROP LDROP UNSPEC ;
 ' P-SAVE 1 -1 DEFPRIM save
 
-// the rules for calls that the compiler replaces (block 5166): a list
+// the rules for calls that the compiler replaces (block 5172): a list
 // of (primitive arguments . macro); AN-APP looks them up
 : PRIMS! ( x -- )   // each name of a primitive in it: the primitive
     BEGIN DUP PAIR? WHILE
@@ -5008,4 +5163,4 @@ A lambda with other parameters is a call that finds its error itself.
   ((_ (%op f) l) (vector-for-each (lambda (x) (f x)) l))
   ((_ f l) (let ((p f)) (vector-for-each (lambda (x) (p x)) l)))))
 @shadow
-As block 5166. A call of map with more lists is the primitive's.
+As block 5172. A call of map with more lists is the primitive's.

@@ -4,14 +4,14 @@ The flo32 is made for FORTH, C and LISP. For LISP the processor has tagged value
 list opcodes, an allocation pointer with a heap limit that traps to the garbage
 collector, and a stack of its own for the values the collector must find. On top of
 that runs a **Scheme**, written in FORTH as an app on the SD card (`source/scheme.fb`,
-blocks 5000 .. 5169).
+blocks 5000 .. 5175).
 
 This file is the whole picture: what the hardware gives (in short; the details are in
 `../cpu/isa.md`, LISP), how to use the Scheme, and how it is built.
 
 - [Getting started](#getting-started)
 - [The Scheme so far](#the-scheme-so-far)
-- [Values, call/cc, hash tables, string ports](#values-callcc-hash-tables-string-ports)
+- [Values, call/cc, hash tables, string ports](#values-callcc-hash-tables-string-ports), [files](#files)
 - [Macros](#macros)
 - [Numbers](#numbers)
 - [The hardware](#the-hardware)
@@ -39,7 +39,7 @@ The Scheme needs the bitstream with the Lisp stack (LSP, LPUSH, LPOP: `../comput
     on the board:   5000 RECEIVE      (once: the blocks stay on the card)
                     5000 LOAD
 
-`5000 LOAD` loads the words once (blocks 5002 .. 5168; a second LOAD only starts it),
+`5000 LOAD` loads the words once (blocks 5002 .. 5174; a second LOAD only starts it),
 sets up the heap and starts the REPL, `SCHEME` (a word in FORTH: later just `SCHEME`):
 
     flo32 Scheme, (exit) to leave
@@ -124,9 +124,10 @@ the same name is not called.
 | output | `display write newline write-char write-string` |
 | input | `read read-line read-char read-key char-ready? flush-keys key-down?` |
 | string ports | `open-input-string open-output-string get-output-string with-output-to-string` ...: [string ports](#string-ports) |
+| files | `open-input-file open-output-file call-with-output-file with-output-to-file file-exists? delete-file` ...: [files](#files) |
 | the hardware | graphics, sprites, sound, mouse, time, `random`: [below](#the-hardware-from-scheme) |
 | FORTH | `forth` (`(forth "WORD" x ...)`: [below](#forth-words-from-scheme)) |
-| loading | `load` (`(load u)`: the Scheme text of block u and its chain), `defined?` (`(defined? 'x)`: x has a global value) |
+| loading | `load` (`(load u)`: the Scheme text of block u and its chain; `(load "file")`: of a [file](#files)), `defined?` (`(defined? 'x)`: x has a global value) |
 | saving | `save definitions definition forget-definition`: [saving your work](#saving-your-work) |
 | errors | `error raise raise-continuable with-exception-handler error-object? error-object-message error-object-irritants dynamic-wind`: [catching errors](#catching-errors) |
 | the rest | `eval`, `interaction-environment`, `gensym`, `macroexpand`, `exit`, `gc` (collects; the bytes free), `compile-code compiled?`: [the compiler](#the-compiler) |
@@ -228,17 +229,17 @@ that defines it (`DEFPRIM`).
 | `compiled?` | x | is x a compiled procedure? | 5132 |
 | `gensym` | | a new symbol that no name read is the same as | 5100 |
 | `macroexpand` | x | the form x after its macro (and the macro of the result ...) | 5100 |
-| `display` `write` | x [port] | x shown as the printer shows it: strings and characters as they are / as the reader reads them back; into the [port](#string-ports) when there is one | 5152 |
-| `newline` | [port] | a new line | 5152 |
-| `write-char` `write-string` | c / s [port] | a character, a string, as they are | 5152 |
+| `display` `write` | x [port] | x shown as the printer shows it: strings and characters as they are / as the reader reads them back; into the [port](#string-ports) when there is one | 5154 |
+| `newline` | [port] | a new line | 5154 |
+| `write-char` `write-string` | c / s [port] | a character, a string, as they are | 5154 |
 | `values` `call-with-values` | x ... / f f2 | [several values](#several-values) | 5138 |
 | `call/cc` | f | `(f k)`: [call/cc](#callcc) | 5140 |
 | `load` | k | reads and evaluates the Scheme blocks from block k (its chain) | 5060 |
-| `save` | k ['name ...] | writes the kept definitions into Scheme blocks from block k on: [saving your work](#saving-your-work) | 5160 |
-| `definitions` | - | the names of the kept definitions, in order | 5154 |
-| `edit` | ['name ...] | the definitions in the block editor, evaluated afterwards: [changing a definition](#changing-a-definition) | 5162 |
-| `definition` | 'name | its text, a string | 5154 |
-| `forget-definition` | 'name | not kept any more | 5154 |
+| `save` | k ['name ...] | writes the kept definitions into Scheme blocks from block k on: [saving your work](#saving-your-work) | 5166 |
+| `definitions` | - | the names of the kept definitions, in order | 5160 |
+| `edit` | ['name ...] | the definitions in the block editor, evaluated afterwards: [changing a definition](#changing-a-definition) | 5168 |
+| `definition` | 'name | its text, a string | 5160 |
+| `forget-definition` | 'name | not kept any more | 5160 |
 | `defined?` | sym | #t when the symbol has a global value | 5060 |
 | `error` | x x2 ... | raises an error object: x the message, the others its irritants | 5076 |
 | `raise-continuable` | x | as `raise`; the handler's value is its value | 5076 |
@@ -424,19 +425,63 @@ ms for 2000 keys), without allocating and with the break key held.
 | `(read port)` `(read-line port)` `(read-char port)` `(peek-char port)` `(read-string k port)` | the next datum, line (without its newline), character (`peek-char` leaves it there), at most k characters; at the end `#<eof>` |
 | `(eof-object? x)` `(eof-object)` | |
 | `(current-output-port)` `(current-input-port)` | the port of the screen and the keys; within `with-output-to-string` the output is its string's |
-| `port? input-port? output-port?`, `close-port close-input-port close-output-port` | closing does nothing: the GC takes the port |
+| `port? input-port? output-port?`, `close-port close-input-port close-output-port` | closing does nothing to a string's port: the GC takes it; a [file's](#files) must be closed |
 
 `with-output-to-string` catches FORTH's words as well: `(with-output-to-string (lambda
 () (forth "WORDS")))`. It holds for its own task: another task goes on writing to the
 screen. An error, Ctrl-C or a `call/cc` in the thunk ends it, and the text is lost.
 `(display x p)` with the p that `(current-output-port)` gave outside still reaches the
 screen. A CR LF, as FORTH's `CR` sends, becomes one newline. `peek-char` and
-`read-string` need a string's port.
+`read-string` need a string's or a file's port.
 
 **How.** Everything that is written goes through the task's `'EMIT` (`memory.md`): while a
 port is written to, `S-EMIT` is there and puts the characters into the port's string,
 which doubles when it is full. `read` gives the reader the string's lines instead of
 typed ones (`PORT-REFILL`), so a datum may go over any number of them.
+
+### Files
+
+The files of the card (`README.md`, Files), with the names and the paths they have there:
+
+    (call-with-output-file "notes.txt"
+      (lambda (p) (write '(a b) p) (newline p) (display "second line" p)))
+    (call-with-input-file "notes.txt"
+      (lambda (p) (let* ((x (read p)) (l (read-line p))) (list x (read-line p)))))
+                                                              ((a b) "second line")
+    (with-output-to-file "words.txt" (lambda () (forth "WORDS")))
+    (load "prog.scm")
+
+| primitive | |
+|---|---|
+| `(call-with-output-file name f)` | `(f port)`: what it writes to the port becomes the file; the value is f's |
+| `(call-with-input-file name f)` | `(f port)`: the port reads the file; the value is f's |
+| `(with-output-to-file name thunk)` | all that the thunk writes becomes the file |
+| `(open-output-file name)` `(open-input-file name)` | the port alone: `close-port` it |
+| `(close-port port)` | also `close-input-port close-output-port`: what was written is the file from now on |
+| `(flush-output-port [port])` | the same, but the port stays open |
+| `(file-exists? name)` | a file or a directory (one still being written is not there yet) |
+| `(delete-file name)` | FORTH's `UNDELETE` brings it back |
+| `(load "name")` | the Scheme text in a file, each datum evaluated; files may load others |
+
+All that takes a string's port takes a file's: `read read-line read-char peek-char
+read-string` and `display write newline write-char write-string`. `(read-string 1000000 p)`
+is the whole rest of a file. Lines may end with LF or CR LF, and be of any length.
+
+**An older file with that name stays until the port is closed.** An error or Ctrl-C in
+`call-with-output-file` or `with-output-to-file` leaves it as it was; a `call/cc` out of
+them closes the port as usual. With `open-output-file` nobody does that for you: as long
+as the port is not closed there is no new file, its name is taken ("the file is open
+already"), and it is one of the 8 files that can be open. A port that is lost without
+`close-port` stays open until `COLD`: the GC does not close it.
+
+An error in a loaded file says where: `in file prog.scm line 12`, the line at which the
+datum read last ends. The definitions of a file are not kept for `(save u)`: their text
+is in the file. There is no `with-input-from-file`.
+
+**How.** A file's port is a string's port whose string is only a piece of the file: 1 KB
+not written yet (`SPILL` gives it to `WRITE-FILE`), or 2 KB that were read (`MORE?`: what
+is left and the next piece; more for a line or a `read-string` that is longer). The file
+system's words never PAUSE, so they may work on strings in the heap.
 
 ## Macros
 
@@ -633,7 +678,7 @@ least 8 in all):
 | 8 | task | its user area (0: ended), its state, the thunk or the value, joined |
 | 9 | several values | the values |
 | 10 | hash table | the vector of its buckets, the number of keys, 4: `eq?`, the number of the GC its hashes are from, 4: there are hashes of addresses |
-| 11 | port | 0 reads, 4 writes, 8 the screen and the keys; its string; how far it is read or written |
+| 11 | port | 0 reads, 4 writes, 8 the screen and the keys; its string; how far it is read or written; its fileid (0: a string's port, 4: closed); the newlines in the pieces read before |
 | 16 | string | bytes |
 | 17 | large integer | its sign (0, -1), its magnitude in cells, the lowest first |
 | 18 | decimal number | m (32 bits, the top one set), the exponent e, the sign: m * 2^e |
@@ -869,7 +914,7 @@ x))) l)` 33, `(filter (lambda (x) (> x 10)) l)` 86, `(every ...)` 50, `(any ...)
 procedure is compiled, as `car` is: a `map` of your own must be defined before. At
 the prompt, a plain `(fold + 0 l)` is interpreted and calls the primitive (205 ms).
 
-The rules are macros, `syntax-rules` in the Scheme blocks 5166 and 5168, which the
+The rules are macros, `syntax-rules` in the Scheme blocks 5172 and 5174, which the
 Scheme reads when it is loaded: `(%inline! map 2 rules)` is for a call of the primitive
 `map` with 2 arguments. The names in the rules mean the primitives, whatever a program
 calls its variables. In them `(%op f)` stands for an argument that is the name of a
@@ -1130,16 +1175,19 @@ refuses an older one (`Scheme needs CODE: newer kernel`).
 | 5142 hash tables | `KHASH SLOT CHAIN INTO SYNC FIND-KEY NEW-TABLE` |
 | 5144 hash tables 2 | `GROW PUT KIND OR-ELSE UNLINK H-UPDATE`, `P-MAKE-HT ... P-HT-UPDATE/D` |
 | 5146 hash tables 3 | `ENTRIES FILL-TABLE`, `P-HT-KEYS ... P-HT-COPY`; the table for the three |
-| 5148 string ports, output | `T-PORT MAKE-PORT S-EMIT OUT-TO PRINT-TO OUT-STR`, `P-DISPLAY ... P-CALL-OUT` |
-| 5150 string ports, input | `PEEK-C READ-C TO-NL TAKE PORT-REFILL READ-PORT` |
-| 5152 ports, primitives | `P-OPEN-IN ... P-CLOSE` and the table; `(PRINT5) PORT-INIT` |
-| 5154 definitions | `CAPTURE-LINE CAP-ON DEF-KEY ADD-DEF TRIMMED COMMENT TOP-DATUM`, `P-DEFS P-DEF P-FORGET` |
-| 5156 save, the lines | `WC LINE-END BREAK-LINE MARK NEXT-STATE` |
-| 5158 save | `SAVED? LOADER EMPTY? CHECK-BLOCKS EDIT-BLK TITLE! SAVE-BLOCK WRITE-BLOCKS` |
-| 5160 save, inline | `WRITE-TEXT SAVE-TEXT WRITE-DEF NAMED P-SAVE`; `PRIMS! P-INLINE P-NREV P-PROPER` (`%inline! %reverse! %list`) |
-| 5162 edit | `VERSIONS EDITED P-EDIT` |
-| 5164 REPL | `REPL REPL-ONE .ERROR`; the tests `IOTA LSUM .HEAP GC-TEST`; `SCHEME-INIT`; `SCHEME` and `SCM-LOAD` (in FORTH) |
-| 5166 - 5168 inline rules | Scheme text: the loops of [the library](#the-compiler), read by `SCHEME-INIT` |
+| 5148 file ports | `IS-FILE? ?OPEN SPILL LEFT NLS MORE? TO-NL FILL-N FILL-NL` |
+| 5150 string ports, output | `T-PORT MAKE-PORT S-EMIT OUT-TO PRINT-TO OUT-STR`, `P-DISPLAY ... P-CALL-OUT` |
+| 5152 string ports, input | `PEEK-C READ-C TAKE PORT-REFILL READ-PORT` |
+| 5154 ports, primitives | `P-OPEN-IN ... P-CUR-IN` and the table; `(PRINT5) PORT-INIT` |
+| 5156 files | `FNAME ?FILE IN-FILE OUT-FILE CLOSE-PORT DROP-PORT WITH-PORT`, `P-CALL-IN P-CALL-FOUT P-WITH-FOUT P-CLOSE` |
+| 5158 files 2 | `P-FLUSH P-EXISTS? P-DEL-FILE`; `FILE-LOOP .IN-FILE FILE-LOAD P-LOAD` (`load`) and the table |
+| 5160 definitions | `CAPTURE-LINE CAP-ON DEF-KEY ADD-DEF TRIMMED COMMENT TOP-DATUM`, `P-DEFS P-DEF P-FORGET` |
+| 5162 save, the lines | `WC LINE-END BREAK-LINE MARK NEXT-STATE` |
+| 5164 save | `SAVED? LOADER EMPTY? CHECK-BLOCKS EDIT-BLK TITLE! SAVE-BLOCK WRITE-BLOCKS` |
+| 5166 save, inline | `WRITE-TEXT SAVE-TEXT WRITE-DEF NAMED P-SAVE`; `PRIMS! P-INLINE P-NREV P-PROPER` (`%inline! %reverse! %list`) |
+| 5168 edit | `VERSIONS EDITED P-EDIT` |
+| 5170 REPL | `REPL REPL-ONE .ERROR`; the tests `IOTA LSUM .HEAP GC-TEST`; `SCHEME-INIT`; `SCHEME` and `SCM-LOAD` (in FORTH) |
+| 5172 - 5174 inline rules | Scheme text: the loops of [the library](#the-compiler), read by `SCHEME-INIT` |
 
 Each source block has a shadow block (the odd one after it) that says what its words
 do: `5003 LIST`, or `5002 EDIT` and its shadow there.
@@ -1267,6 +1315,7 @@ the roots, and the symbol table found again after it.
 | - | the gaps in the language: hash tables, `values`, string ports, `call/cc` outwards | done |
 | - | `save`: definitions kept as text and written into Scheme blocks; `with-exception-handler`, `raise-continuable`; the library's loops compiled in place | done |
 | - | integers of any size, decimal numbers ([numbers](#numbers)); `edit`: a definition in the block editor | done |
+| - | [files](#files): ports of the card's files, `(load "file")` | done |
 | - | Scheme in several tasks (below), with FORTH's task words (`TASK`, `ACTIVATE`: `tasks.md`) | done |
 
 ## Scheme in several tasks
