@@ -1930,18 +1930,28 @@ BR-DONE  ( row ior -- ) after a change: the list anew, that entry
 : BR-UNDEL ( -- )
     S" UNDELETE THE FILE NAMED:" BD$ COUNT ASK$
     IF ['] (UNDELETE) BR-DO1 ELSE 2DROP THEN ;
+// the mouse in the list, for BROWSE and FILES
+VARIABLE LC-K   VARIABLE LC-T        // the last click: entry, when
+500 CONSTANT DOUBLE-MS
+: LIST-CLICK ( xt -- )   // the row selected; clicked twice: xt opens it
+    MOUSE-Y @ P-PX0 NIP 16 + - 8 / BR-TOP @ +
+    DUP BR# @ < 0= IF 2DROP -1 LC-K ! EXIT THEN        ( xt k )
+    DUP LC-K @ =  MILLIS @ LC-T @ - DOUBLE-MS < AND
+    IF DROP  -1 LC-K !  EXECUTE EXIT THEN
+    NIP DUP LC-K !  MILLIS @ LC-T !
+    DUP BR-SEL @ = IF DROP ELSE BR-SEL! THEN ;   // (a text shown stays)
 @shadow
 BR-DO1, BR-DO2: a word of FILE with one or two names run, then BR-DONE
 BR-MKDIR BR-RENAME BR-COPY BR-DELETE BR-UNDEL ( -- ) the items of the
          menu M-CHANGE. DELETE asks first (CONFIRM?); UNDELETE offers
          the name deleted last (BD$) and works in the current
          directory, until CLEAN
+LIST-CLICK ( xt -- ) a click on the list: the row under the pointer
+         selected; the same row again within DOUBLE-MS (500 ms): xt,
+         which opens it. Under the list: nothing. LC-K -1: no click yet
 
 @block title="LCARS: browse 4" type=part
 : BR-LABEL ( k -- a n )  BR-E ?DUP IF E-NAME ELSE S" .." THEN ;
-: BR-CLICK ( -- )   // a click on the list: that row opened
-    MOUSE-Y @ P-PX0 NIP 16 + - 8 / BR-TOP @ +
-    DUP BR# @ < IF BR-SEL! BR-OPEN ELSE DROP THEN ;
 : BR-WHEEL ( d -- )   // the wheel, d rows: over pane 1 its text, else
     BV-ON @ IF                                 // the list
         1 PANE P-PX0 NIP 0 PANE MOUSE-Y @ > 0= IF
@@ -1951,9 +1961,10 @@ BR-MKDIR BR-RENAME BR-COPY BR-DELETE BR-UNDEL ( -- ) the items of the
     THEN
     BR# @ BR-ROWS > 0= IF 3 / THEN  BR-SEL @ + BR-SEL! ;
 : BR-KEYS ( x -- )   // the browser's handler
+    DUP CLICK 250 + = IF DROP ['] BR-OPEN LIST-CLICK EXIT THEN
+    -1 LC-K !                  // a key between: no double-click
     DUP K-WHEEL-UP = IF DROP -3 BR-WHEEL EXIT THEN
     DUP K-WHEEL-DOWN = IF DROP 3 BR-WHEEL EXIT THEN
-    DUP CLICK 250 + = IF DROP BR-CLICK EXIT THEN
     DUP K-UP = IF DROP BR-SEL @ 1- BR-SEL! EXIT THEN
     DUP K-DOWN = IF DROP BR-SEL @ 1+ BR-SEL! EXIT THEN
     DUP K-PRIOR = IF DROP BR-SEL @ BR-ROWS - BR-SEL! EXIT THEN
@@ -1969,7 +1980,7 @@ BR-MKDIR BR-RENAME BR-COPY BR-DELETE BR-UNDEL ( -- ) the items of the
         EXIT
     THEN DROP ;
 : BR-INIT ( -- )   // the browser's init: the list hot (code 250)
-    0 PANE  P-PX0 16 + P-PW BR-ROWS 8 * 250 HOT+
+    0 PANE  -1 LC-K !  P-PX0 16 + P-PW BR-ROWS 8 * 250 HOT+
     BR-LAST @  0 BR-LAST !  0 BR-DONE ;
 MENU M-BROWSE
 ' BR-OPEN ITEM" OPEN"  ' BR-EDIT ITEM" EDIT"
@@ -1989,7 +2000,7 @@ M-BROWSE M-CHANGE ' BR-KEYS ' BR-INIT ' L-STACKED SCREEN S-BROWSE
     S-BROWSE SCREEN-RUN ;
 @shadow
 BR-LABEL ( k -- a n ) the name of entry k (for LETTER)
-BR-CLICK ( -- ) the row under the pointer selected and opened
+BR-KEYS  a click: LIST-CLICK with BR-OPEN
 BR-KEYS  ( x -- ) Up Down Page Up Page Down Home End select, Enter
          opens, Backspace goes up, Insert a new directory, Delete
          the entry away, a letter selects the next entry
@@ -2059,35 +2070,24 @@ CMD-NOW  ( -- ior ) SHOW and PLAY read the name from their line
 @block title="LCARS: files 2" type=part
 // FILES: the list of BROWSE in one pane, all of a file in its line;
 // a click selects, a double-click opens
-VARIABLE FI-K   VARIABLE FI-T        // the last click: entry, when
-500 CONSTANT DOUBLE-MS
 : FI-OPEN ( -- )   // the selected entry: a directory in, .. up, a
-    -1 FI-K !  BR# @ 0= IF EXIT THEN          // file by its OPENER
+    BR# @ 0= IF EXIT THEN          // file by its OPENER
     BR-SEL @ BR-E ?DUP 0= IF BR-PARENT EXIT THEN
     DUP E-DIR? IF DROP BR-SEL @ BR-U @ CWD ! BR-NEW EXIT THEN
     DUP OPENER ?DUP 0= IF ['] AS-NONE THEN EXECUTE ;
-: FI-CLICK ( -- )
-    MOUSE-Y @ P-PX0 NIP 16 + - 8 / BR-TOP @ +
-    DUP BR# @ < 0= IF DROP -1 FI-K ! EXIT THEN            ( k )
-    DUP FI-K @ =  MILLIS @ FI-T @ - DOUBLE-MS < AND
-    IF DROP FI-OPEN EXIT THEN
-    DUP FI-K !  MILLIS @ FI-T !  BR-SEL! ;
 : FI-KEYS ( x -- )   // as BROWSE's, but the click and Enter
-    DUP CLICK 250 + = IF DROP FI-CLICK EXIT THEN
-    -1 FI-K !  DUP ENTER? IF DROP FI-OPEN EXIT THEN  BR-KEYS ;
-: FI-INIT ( -- )  -1 FI-K !  BR-INIT ;
+    DUP CLICK 250 + = IF DROP ['] FI-OPEN LIST-CLICK EXIT THEN
+    DUP ENTER? IF DROP FI-OPEN EXIT THEN  BR-KEYS ;
 MENU M-FILES
 ' FI-OPEN ITEM" OPEN"  ' BR-PARENT ITEM" UP"
 ' BR-ROOT ITEM" ROOT"  ' REDRAW ITEM" RENEW"  ' BACK ITEM" BACK"
 END-MENU
-M-FILES 0 ' FI-KEYS ' FI-INIT ' L-SINGLE SCREEN S-FILES
+M-FILES 0 ' FI-KEYS ' BR-INIT ' L-SINGLE SCREEN S-FILES
     TEXT" FILES"  TEXT" "
 : DO-FILES ( -- )   // when the card has a volume
     ['] HERE-DIR CATCH ?DUP IF ERR$ MESSAGE EXIT THEN DROP
     S-FILES SCREEN-RUN ;
 @shadow
-FI-CLICK ( -- ) the row under the pointer selected; the same row again
-         within DOUBLE-MS (500 ms): FI-OPEN. Under the list: nothing
 FI-OPEN  ( -- ) the selected entry opened (a double-click, Enter, OPEN)
 FI-KEYS  ( x -- ) the other keys are BR-KEYS's: Up Down Page Up Page
          Down Home End, a letter, Backspace up, Insert, Delete

@@ -101,7 +101,8 @@ any, and the last one counts. The menu: OPEN, UP, ROOT, RENEW, BACK.
 BROWSE shows the current directory: its path, then `..` (the directory above; not in
 the root), the directories, then the files, each with its kind and length.
 Directories are PEACH, apps MINT, the other files LAVENDER. Up, Down, Page Up, Page
-Down, Home, End and a letter select; Enter or a click opens: `..` goes up (Backspace
+Down, Home, End and a letter select, and so does a click; Enter or a double-click (the
+same line again within half a second, as in FILES) opens: `..` goes up (Backspace
 too), a directory goes in, an **app** (kind 2) is run: the GUI ends, then
 FILE's `RUN` starts it. An app that says `GUI-AGAIN` while it is loaded gets LCARS
 back when it ends, on the page it was started from (BROWSE or FILES, the same directory,
@@ -110,7 +111,7 @@ GUI-AGAIN [THEN]` is their first line; Chess, with a GUI screen of its own, says
 its `GUI-RUN`, which clears it. After the others FORTH's prompt comes. A **text** (TXT, UTF8, MD, DOC) shows its first lines in
 pane 1, and the wheel scrolls it there, 3 lines a click; over the list the wheel selects
 (3 entries a click when the list is longer than the pane); another file gives a status message.
-**Opened again, or with EDIT, a text goes into the editor TEDIT** (below; loaded with
+**Opened again (one more double-click), or with EDIT, a text goes into the editor TEDIT** (below; loaded with
 LCARS), and after it BROWSE comes back with the file
 selected. Its menu: OPEN, EDIT, UP, ROOT, BACK. The second
 menu, F6 .. F11, changes things: NEW TEXT (a name, then the editor), NEW DIR (the key Insert too), RENAME, COPY, DELETE (the key
