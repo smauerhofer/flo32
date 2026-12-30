@@ -1118,6 +1118,49 @@ VARIABLE U-ROW
         SEG-T @ I CELLS + @ 0= IF
             I 1024 * D-LO @ + 8 * 8192 SD-ERASE DROP THEN
     LOOP ;
+@block title="FILE: a directory sorted" type=part
+// NAME< ( a1 n1 a2 n2 -- f ) the first name comes before the second:
+// by the alphabet, small letters as large ones; equal: 0
+: NAME< ( a1 n1 a2 n2 -- f )
+    2 PICK OVER < >R  ROT MIN 0 ?DO
+        OVER I + C@ C-UPPER  OVER I + C@ C-UPPER   ( a1 a2 c1 c2 )
+        2DUP <> IF < NIP NIP UNLOOP R> DROP EXIT THEN 2DROP
+    LOOP 2DROP R> ;
+// SORT-IN ( row a n -- ) entry row into the n rows at a, sorted by
+// name, at its place; there must be room for one more
+: SORT-IN ( row a n -- )
+    DUP >R  0 SWAP                       ( row a lo hi, R: n )
+    BEGIN 2DUP < WHILE
+        2DUP + 2/ >R
+        3 PICK E E-NAME  4 PICK R@ CELLS + @ E E-NAME  NAME<
+        IF DROP R> ELSE NIP R> 1+ SWAP THEN
+    REPEAT DROP                              ( row a k, R: n )
+    TUCK CELLS +  R> ROT -                       ( row p n-k )
+    OVER DUP CELL+ ROT CELLS MOVE  ! ;
+// DL-AT ( -- a ) SORTED: its list of rows (ALLOCATEd; 0: none)
+VARIABLE DL-AT   0 DL-AT !
+// DL# ( -- a ) SORTED: how many are in it
+VARIABLE DL#
+// DL-FROM ( -- a ) SORTED: the first one of this kind
+VARIABLE DL-FROM
+// UNSORT ( -- ) SORTED's list away
+: UNSORT ( -- )  DL-AT @ ?DUP IF FREE DROP 0 DL-AT ! THEN ;
+// SORT-KIND ( d f -- ) SORTED: the directories (f -1) in directory d
+// into the list, or the others (0)
+: SORT-KIND ( d f -- )
+    DL# @ DL-FROM !  SWAP 0                        ( f d row )
+    BEGIN OVER NEXT-IN DUP WHILE
+        2 PICK OVER DIR? = IF
+            DUP  DL-AT @ DL-FROM @ CELLS +  DL# @ DL-FROM @ -
+            SORT-IN  1 DL# +! THEN
+    REPEAT 2DROP DROP ;
+// SORTED ( d -- a n ) the n rows of the entries in directory d: its
+// directories, then the others, each by name. UNSORT when done
+: SORTED ( d -- a n )
+    UNSORT  0 0 BEGIN 2 PICK NEXT-IN ?DUP WHILE
+        SWAP 1+ SWAP REPEAT                               ( d n )
+    1 MAX CELLS ALLOCATE THROW DL-AT !  0 DL# !
+    DUP TRUE SORT-KIND  FALSE SORT-KIND  DL-AT @ DL# @ ;
 @block title="FILE: the user's words" type=part
 // ?FORMAT ( e kind format -- e ) record e is of that kind and format
 // (else -273)
@@ -1166,20 +1209,21 @@ FORTH-WORDLIST SET-CURRENT
 // PWD ( -- ) the current directory's path
 : PWD ( -- )  HERE-DIR ?DUP IF (PWD) ELSE [CHAR] / EMIT THEN ;
 // DIR ( -- ) the current directory: its path, then a line for each
-// entry: name, kind, format, first block, blocks, bytes, when written;
-// a new line at the end
+// entry, directories first, by name: name, kind, format, first block,
+// blocks, bytes, when written; a new line at the end
 : DIR ( -- )
     BASE @ >R DECIMAL  CR PWD
-    0 BEGIN HERE-DIR NEXT-IN ?DUP WHILE DUP E CR .ENTRY REPEAT CR
+    HERE-DIR SORTED 0 ?DO DUP I CELLS + @ E CR .ENTRY LOOP DROP
+    UNSORT CR
     R> BASE ! ;
 @block title="FILE: the user's words 2" type=part
-// LS ( "path" -- ) the names in a directory, in columns, a directory's
-// with / after it, then a new line (no path: the current directory;
-// not a directory: -266)
+// LS ( "path" -- ) the names in a directory, sorted as DIR does, in
+// columns, a directory's with / after it, then a new line (no path:
+// the current directory; not a directory: -266)
 : LS ( "path" -- )
     PARSE-NAME DUP IF PATH ROT STEP ELSE 2DROP HERE-DIR THEN
     0 LS-COL !  CR
-    0 BEGIN OVER NEXT-IN DUP WHILE DUP E (LS) REPEAT 2DROP
+    SORTED 0 ?DO DUP I CELLS + @ E (LS) LOOP DROP  UNSORT
     LS-COL @ IF CR THEN ;
 // CD ( "path" -- ) the current directory the one of the path (CD /
 // the root, CD .. the one above)

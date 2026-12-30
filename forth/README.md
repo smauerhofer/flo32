@@ -636,9 +636,10 @@ has its name already: a second new file, a directory or an entry moved there is 
 `INCLUDED` ( a n -- ) and `INCLUDE path` interpret a text file, `CAT path` shows it.
 The Scheme reads and writes files, too, with its own ports: `lisp.md`, Files.
 
-**Directories.** `DIR` shows the current directory: name, kind, format, first block,
+**Directories.** `DIR` shows the current directory, its directories first, then the files, both
+sorted by name (small letters as large ones): name, kind, format, first block,
 blocks, bytes, when it was written; a name of 20 characters or more has a line of its own, the
-rest below it. `LS path` only the names of a directory, in columns,
+rest below it. `LS path` only the names of a directory, sorted too, in columns,
 a directory's with `/` after it (`LS` alone: the current directory). `PWD` its path,
 `CD path` (`CD /`, `CD ..`) and `CD..` change it. `MKDIR path` makes a directory, `RMDIR
 path` takes an empty one away, `RM path` a file or an empty directory, `DELETE path` a

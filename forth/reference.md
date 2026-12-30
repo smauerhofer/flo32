@@ -1,6 +1,6 @@
 # flo32 FORTH word reference
 
-Every word, 1431 in all, by vocabulary: FORTH (412), ASSEMBLER (316), COMPUTER (278), EDITOR (102), FILE (272), ROOT (11), SYSTEM (40).
+Every word, 1439 in all, by vocabulary: FORTH (412), ASSEMBLER (316), COMPUTER (278), EDITOR (102), FILE (280), ROOT (11), SYSTEM (40).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `wordlists.fs`, `asm.fs`, `editor.fs` and `source/file.fb`
@@ -192,7 +192,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `DEPTH` | `( -- n )` |  | The number of items on the parameter stack. |
 | `DF` | `( -- )` | F | the files and directories, what they take of DATA, what is free behind them, the log |
 | `DIGIT?` | `( c -- f )` | F | c is '0' .. '9' |
-| `DIR` | `( -- )` | F | the current directory: its path, then a line for each entry: name, kind, format, first block, blocks, bytes, when written; a new line at the end |
+| `DIR` | `( -- )` | F | the current directory: its path, then a line for each entry, directories first, by name: name, kind, format, first block, blocks, bytes, when written; a new line at the end |
 | `DMAX` | `( d1 d2 -- d )` | F | the larger double (signed) |
 | `DMIN` | `( d1 d2 -- d )` | F | the smaller double (signed) |
 | `DNEGATE` | `( d -- -d )` |  | Negate a double. |
@@ -283,7 +283,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `LOG2` | `( u -- n )` |  | The number of the highest 1 bit, 31 - CLZ (-1 for 0). |
 | `LOOP` | `( -- )` | I C | Add 1 to the index; loop until it reaches the limit. |
 | `LROTATE` | `( x u -- x' )` |  | Rotate left by u bits (u mod 32). |
-| `LS` | `( "path" -- )` | F | the names in a directory, in columns, a directory's with / after it, then a new line (no path: the current directory; not a directory: -266) |
+| `LS` | `( "path" -- )` | F | the names in a directory, sorted as DIR does, in columns, a directory's with / after it, then a new line (no path: the current directory; not a directory: -266) |
 | `LSHIFT` | `( x u -- x' )` |  | Shift left by u bits. |
 | `M*` | `( n1 n2 -- d )` |  | Signed 32 x 32 multiply, 64-bit result. |
 | `M+` | `( d n -- d' )` |  | Add a single (sign-extended) to a double. |
@@ -1155,7 +1155,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## FILE
 
-272 words.
+280 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -1242,6 +1242,9 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `DEL-ROW` | `( row -- )` | F | the file away: into LOG-BUF, with its pieces if they fit (UNDELETE needs them all in one block); its rows free |
 | `DIR-UP` | `( d -- d' )` | F | the directory above (the root: the root) |
 | `DIR?` | `( row -- f )` | F | a directory |
+| `DL#` | `( -- a )` | F | SORTED: how many are in it |
+| `DL-AT` | `( -- a )` | F | SORTED: its list of rows (ALLOCATEd; 0: none) |
+| `DL-FROM` | `( -- a )` | F | SORTED: the first one of this kind |
 | `E` | `( row -- e )` | F | a row's record; its address until the next NEW-ROW |
 | `E-COUNT` | `( e -- a )` | F | how many blocks in a row |
 | `E-FIRST` | `( e -- a )` | F | its first block |
@@ -1339,6 +1342,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `MEAN` | `( c -- u )` | F | after SCAN-BOX: the mean of red, green, blue (c 0 .. 2), 0 .. 255 |
 | `MOUNT` | `( -- )` | F | the table from the card, if it is not there yet: every word for files begins with it |
 | `MOVE-FILE` | `( buf row -- )` | F | the file's blocks to a new place, through a buffer of 256 KB; the old ones count until all are there |
+| `NAME<` | `( a1 n1 a2 n2 -- f )` | F | the first name comes before the second: by the alphabet, small letters as large ones; equal: 0 |
 | `NAME=` | `( a1 n1 a2 n2 -- f )` | F | the two names are the same (case-insensitive) |
 | `NBLK` | `( len -- n )` | F | the blocks for so many bytes |
 | `NEED-MP3` | `( -- xt )` | F | MP3-PLAY; the decoder (5200 ..) LOADed if needed |
@@ -1385,6 +1389,9 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `SM-AT` | `( -- a )` | F | small files: the next free block of their 4 MB |
 | `SM-END` | `( -- a )` | F | and its end |
 | `SM-REST` | `( -- )` | F | what is free of the last 4 MB is for small files |
+| `SORT-IN` | `( row a n -- )` | F | entry row into the n rows at a, sorted by name, at its place; there must be room for one more |
+| `SORT-KIND` | `( d f -- )` | F | SORTED: the directories (f -1) in directory d into the list, or the others (0) |
+| `SORTED` | `( d -- a n )` | F | the n rows of the entries in directory d: its directories, then the others, each by name. UNSORT when done |
 | `SPARSE?` | `( row -- f )` | F | a small file in 4 MB that are less than half in use; the last 4 MB: never |
 | `STEP` | `( a n d -- d' )` | F | from directory d to the one named a n in it: .. the one above, . or nothing d itself (no such directory: -266) |
 | `STOP?` | `( -- f )` | F | a key or a click ends the sound |
@@ -1409,6 +1416,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `U-ROW` | `( -- a )` | F | UNDELETE: the file's new row |
 | `U-WHOLE?` | `( -- f )` | F | no file has been written over its blocks since |
 | `UNMOUNT` | `( -- )` | F | the table's memory free; the next file word reads the log again (also after an error of the card). Open files are lost |
+| `UNSORT` | `( -- )` | F | SORTED's list away |
 | `UP4M` | `( u -- u' )` | F | up to a whole 4 MB (1024 blocks) |
 | `UPC` | `( c -- c' )` | F | a small letter a .. z as a capital |
 | `VOL` | `( -- a )` | F | the volume block, block 0 (not a volume: -262) |

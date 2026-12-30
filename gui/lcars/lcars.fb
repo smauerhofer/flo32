@@ -1806,19 +1806,20 @@ VARIABLE BR#   VARIABLE BR-SEL   VARIABLE BR-TOP
 : BR-E ( k -- e|0 )   // its record; 0: ..
     BR-U @ DUP 0< IF DROP 0 ELSE E THEN ;
 : ROOT? ( -- f )  HERE-DIR ROOT-DIR = ;
+VARIABLE BR-FROM                     // the first entry of this kind
+: BR-SORT ( row -- )   // into the list, by name from BR-FROM on
+    BR# @ #BR < 0= IF DROP EXIT THEN
+    BR-FROM @ BR-U  BR# @ BR-FROM @ -  SORT-IN  1 BR# +! ;
 : BR-SCAN ( -- )   // the list: .., then directories, then files
     0 BR# !  ROOT? 0= IF -1 BR-ADD THEN
-    2 0 DO
+    2 0 DO  BR# @ BR-FROM !
         0 BEGIN HERE-DIR NEXT-IN ?DUP WHILE
-            DUP DIR? I 0= = IF DUP BR-ADD THEN
+            DUP DIR? I 0= = IF DUP BR-SORT THEN
         REPEAT
     LOOP  0 BR-SEL !  0 BR-TOP ! ;
 : BR-ROWS ( -- n )  P-ROWS @ 2 - 1 MAX ;     // under the path
 : BR-WIDE? ( -- f )  P-COLS @ 32 > ;        // room for more than
 : BR-W ( -- n )  P-COLS @ BR-WIDE? IF 18 - THEN ;   // a name's width
-: P-SPACES ( n -- )  0 MAX 0 ?DO BL P-EMIT LOOP ;
-: .FIELD ( a n w -- )  >R R@ MIN TUCK P-TYPE R> SWAP - P-SPACES ;
-: .SIZE ( u -- )  0 <# #S #> 10 OVER - P-SPACES P-TYPE ;
 : BR-COL ( e|0 -- c )
     ?DUP 0= IF PEACH EXIT THEN  E-KIND C@
     DUP 3 = IF DROP PEACH EXIT THEN  2 = IF MINT ELSE LAVENDER THEN ;
@@ -1852,8 +1853,8 @@ VARIABLE BR#   VARIABLE BR-SEL   VARIABLE BR-TOP
 @shadow
 BROWSE shows the current directory (CWD of FILE) in pane 0: its path,
 then a row for each entry: .. first (the directory above; not in the
-root), the directories, then the files, each in the directory's
-order. A row: the name, the kind, the length in bytes; directories
+root), the directories, then the files, both sorted by name (FILE's
+SORT-IN). A row: the name, the kind, the length in bytes; directories
 PEACH, apps MINT, the others LAVENDER, the selected one in the
 colours swapped. A long list scrolls.
 BR-LIST  the entries listed (1024 at most): the row of each in FILE's

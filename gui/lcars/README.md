@@ -18,7 +18,7 @@ make send PORT=COM4        build/lcars.blk then the terminal
 
 The blocks 10000 .. 19999 are reserved for LCARS and the programs that belong to it:
 LCARS itself 10000 .. 10083, LEDIT (source blocks) 11000 .. 11011, TEDIT (text files)
-12000 .. 12029, the MP3 player 13000 .. 13021 (loaded when it is first used). **`10000 LOAD` loads the first three** (about a second, 136 KB of the dictionary),
+12000 .. 12029, the MP3 player 13000 .. 13019 (loaded when it is first used). **`10000 LOAD` loads the first three** (about a second, 136 KB of the dictionary),
 then starts LCARS; `11000 LOAD` and `12000 LOAD` without LCARS load all three too. So
 after `make send` the card needs the blocks of LEDIT and TEDIT of the same version
 (`make send-ledit`, `make send-tedit`); when one of them has no source blocks there,
@@ -78,7 +78,7 @@ is loaded again.
 **FILES** shows the current directory in one wide pane: its path, then a line for each entry
 with name, kind, type (the format), bytes, and when it was written (`FILE-INFO` ( e w -- )
 makes the line, never longer than w columns; a name that is too long is cut). `..` comes
-first, then the directories, then the files, in BROWSE's colours.
+first, then the directories, then the files, both sorted by name as in BROWSE and `DIR`, in BROWSE's colours.
 
 - **A click selects** a file or a directory; the keys select as in BROWSE.
 - **A double-click opens** it (the same line again within half a second; also Enter, or OPEN):
@@ -452,7 +452,7 @@ the words `L-EDIT EF-KEYS BAR-AT PART SEP FIELD FIELD#W LINE| NEW? ASK#` of LCAR
 
 ## MUSIC: the MP3 player
 
-`player.fb`, blocks 13000 .. 13021. MUSIC in the main menu, or an MP3 opened in FILES or
+`player.fb`, blocks 13000 .. 13019. MUSIC in the main menu, or an MP3 opened in FILES or
 BROWSE, loads it the first time (with the decoder, about a second); `MUSIC` starts it from FORTH too.
 
 ```
