@@ -18,7 +18,7 @@ make send PORT=COM4        build/lcars.blk then the terminal
 
 The blocks 10000 .. 19999 are reserved for LCARS and the programs that belong to it:
 LCARS itself 10000 .. 10083, LEDIT (source blocks) 11000 .. 11011, TEDIT (text files)
-12000 .. 12029, the MP3 player 13000 .. 13017 (loaded when it is first used). **`10000 LOAD` loads the first three** (about a second, 136 KB of the dictionary),
+12000 .. 12029, the MP3 player 13000 .. 13019 (loaded when it is first used). **`10000 LOAD` loads the first three** (about a second, 136 KB of the dictionary),
 then starts LCARS; `11000 LOAD` and `12000 LOAD` without LCARS load all three too. So
 after `make send` the card needs the blocks of LEDIT and TEDIT of the same version
 (`make send-ledit`, `make send-tedit`); when one of them has no source blocks there,
@@ -448,7 +448,7 @@ the words `L-EDIT EF-KEYS BAR-AT PART SEP FIELD FIELD#W LINE| NEW? ASK#` of LCAR
 
 ## MUSIC: the MP3 player
 
-`player.fb`, blocks 13000 .. 13017. MUSIC in the main menu, or an MP3 opened in FILES or
+`player.fb`, blocks 13000 .. 13019. MUSIC in the main menu, or an MP3 opened in FILES or
 BROWSE, loads it the first time (with the decoder, about a second); `MUSIC` starts it from FORTH too.
 
 ```
@@ -459,7 +459,7 @@ make send-player PORT=COM4      build/player.blk, then the terminal
 > 13000 LOAD                    after LCARS; only needed for MUSIC at the prompt
 ```
 
-Above is the current directory, only its directories and MP3 files, the one playing YELLOW.
+Above is the current directory, only its directories and MP3 files, both sorted by name, the one playing YELLOW.
 Enter or a double-click plays a file, then those behind it one after the other. Below are
 title, performer and album (from the ID3 tag; without one the file's name), the rate, a bar
 with the time, the volume, and the spectrum of what is heard, in 16 bars.

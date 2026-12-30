@@ -201,14 +201,37 @@ bytes each for title, performer, album at the file's end.
 The ring's memory holds the bytes: nothing plays meanwhile.
 J-OPEN   ( row -- ) an error is THROWn, the player is stopped then
 
+@block title="MUSIC: sorted by name" type=part
+: J-BEFORE? ( a1 n1 a2 n2 -- f )   // the first name before the second,
+    2 PICK OVER < >R  ROT MIN 0 ?DO          // small letters as large
+        OVER I + C@ C-UPPER  OVER I + C@ C-UPPER       ( a1 a2 c1 c2 )
+        2DUP <> IF < NIP NIP UNLOOP R> DROP EXIT THEN 2DROP
+    LOOP 2DROP R> ;
+VARIABLE J-FROM                      // the first entry of this kind
+: J-SORT-IN ( row -- )   // into the list, at its place from J-FROM on
+    BR# @ #BR < 0= IF DROP EXIT THEN
+    J-FROM @ BR# @                                     ( row lo hi )
+    BEGIN 2DUP < WHILE
+        2DUP + 2/ >R
+        2 PICK E E-NAME  R@ BR-U @ E E-NAME  J-BEFORE?
+        IF DROP R> ELSE NIP R> 1+ SWAP THEN
+    REPEAT DROP                                        ( row k )
+    DUP BR-U DUP CELL+  BR# @ 3 PICK - CELLS MOVE
+    BR-U !  1 BR# +! ;
+@shadow
+J-BEFORE? ( a1 n1 a2 n2 -- f ) a name before a longer one that begins
+         with it; equal ones: false
+J-SORT-IN ( row -- ) the place is found by halving, what is behind it
+         moves up; more than the list holds: left out, as BR-ADD does
+
 @block title="MUSIC: the list" type=part
 // the list: BROWSE's words, with only directories and MP3 files
 : J-MP3? ( row -- f )  E DUP E-KIND C@ 18 = SWAP E-FORMAT C@ 3 = AND ;
 : J-SCAN ( -- )
     0 BR# !  ROOT? 0= IF -1 BR-ADD THEN
-    2 0 DO
+    2 0 DO  BR# @ J-FROM !
         0 BEGIN HERE-DIR NEXT-IN ?DUP WHILE
-            I IF DUP J-MP3? ELSE DUP DIR? THEN IF DUP BR-ADD THEN
+            I IF DUP J-MP3? ELSE DUP DIR? THEN IF DUP J-SORT-IN THEN
         REPEAT
     LOOP  0 BR-SEL !  0 BR-TOP ! ;
 : J-LINE ( k -- )   // entry k's row, when it is shown
@@ -241,6 +264,7 @@ J-OPEN   ( row -- ) an error is THROWn, the player is stopped then
     BR# @ 0 ?DO I BR-U @ OVER = IF DROP I UNLOOP EXIT THEN LOOP
     DROP -1 ;
 @shadow
+J-SCAN   .., the directories, the files, both sorted by name
 J-LINE   as BR-LINE; the file playing is YELLOW
 J-FIND   ( row -- k|-1 ) where the list has it: after another
          directory was chosen the file playing may not be in it
