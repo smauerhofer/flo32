@@ -1698,17 +1698,24 @@ CREATE W-L  4 CELLS ALLOT
         IF 0 ?DO DUP I + @ SND-PUT 4 +LOOP ELSE
         0 ?DO DUP I + LE16 S16 DUP SND-PUT2 2 +LOOP THEN DROP
     REPEAT DROP 2DROP ;
+// NEED-MP3 ( -- xt ) MP3-PLAY; the decoder (5200 ..) LOADed if needed
+: NEED-MP3 ( -- xt )
+    S" MP3-PLAY" FORTH-WORDLIST SEARCH-WORDLIST IF EXIT THEN
+    5200 LOAD
+    S" MP3-PLAY" FORTH-WORDLIST SEARCH-WORDLIST 0= IF -13 THROW THEN ;
 @block title="FILE: the user's words 4" type=part
 FORTH-WORDLIST SET-CURRENT
 // PLAY ( "path" -- ) a sound, through a ring of 64 KB and the banks
 // (SND-START), so without gaps; a key or a click stops it. PCM, the
 // flo32's own format: 16-bit samples, signed, the low byte first, at
 // SAMPLE-RATE; stereo when its second cell is 2 (SET-SIZE): left,
-// right, left, ... WAV: 8 to 32 bits, not packed, at any rate
+// right, left, ... WAV: 8 to 32 bits, not packed, at any rate. MP3
 : PLAY ( "path" -- )
     PARSE-NAME 2DUP FIND E  DUP E-FORMAT C@ 2 = IF
         18 2 ?FORMAT DROP ['] PLAY-WAV -ROT
-    ELSE 18 1 ?FORMAT E-H @ 2 = -ROT ['] PLAY-PCM -ROT THEN
+    ELSE DUP E-KIND C@ 18 = OVER E-FORMAT C@ 3 = AND IF
+        DROP NEED-MP3 -ROT
+    ELSE 18 1 ?FORMAT E-H @ 2 = -ROT ['] PLAY-PCM -ROT THEN THEN
     R/O OPEN-FILE THROW  SWAP                          ( .. h xt )
     81920 ALLOCATE ?DUP IF NIP NIP SWAP CLOSE-FILE DROP THROW THEN
     DUP W-MEM !  65536 SND-START                       ( .. h xt )

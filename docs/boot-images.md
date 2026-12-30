@@ -28,7 +28,7 @@ make card                    # PORT=COM4 is the default; give another if Windows
 The bitstream goes into the flash at `$000000`; then, over the serial port, the
 kernel, `S" flo32" NEW-VOLUME`, `INSTALL` (the kernel onto the card, never into the
 flash), the fonts, the system blocks (`source/file.fb`), every app of `source/` and
-the GUI (LCARS at 10000, LEDIT at 11000, TEDIT at 12000, from `../gui/lcars`), each at its block, with
+the GUI (LCARS at 10000, LEDIT at 11000, TEDIT at 12000, the MP3 player at 13000, from `../gui/lcars`), each at its block, with
 the two slideshows' fonts and pictures. The PC types the FORTH
 words itself: nothing to type on the board. At the end the board is started again
 and must boot from the card (`sd card: loading ...`); then the directories `games` and

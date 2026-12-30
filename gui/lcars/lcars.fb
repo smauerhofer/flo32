@@ -2201,12 +2201,22 @@ CREATE OPENS-TAB  #OPENS 3 * CELLS ALLOT
     CMD-NOW
     BEGIN KEY? WHILE EKEY DROP REPEAT
     MSG-OFF ?DUP IF ERR$ MESSAGE THEN ;
+13000 CONSTANT MUSIC-BLK
+VARIABLE MUSIC-ROW   0 MUSIC-ROW !   // the file it is to play first
+: DO-MUSIC ( -- )   // the MP3 player, loaded the first time
+    S" MUSIC" FORTH-WORDLIST SEARCH-WORDLIST 0= IF
+        S" LOADING THE PLAYER" MESSAGE  MUSIC-BLK LOAD
+        S" MUSIC" FORTH-WORDLIST SEARCH-WORDLIST 0= IF -13 THROW THEN
+    THEN EXECUTE ;
+: AS-MUSIC ( e -- )
+    DROP BR-CUR DUP BR-LAST ! MUSIC-ROW !  DO-MUSIC ;
 ' AS-APP 2 -1 OPENS      ' AS-BLOCKS 0 -1 OPENS
 ' AS-BLOCKS 1 -1 OPENS   ' AS-BLOCKS 4 -1 OPENS
 ' AS-TEXT 16 -1 OPENS    ' AS-NONE 16 5 OPENS   // DOCX,
 ' AS-NONE 16 6 OPENS                            // PDF
 ' AS-IMAGE 17 1 OPENS    ' AS-SOUND 18 1 OPENS  // PIX, PCM
 ' AS-IMAGE 17 2 OPENS    ' AS-SOUND 18 2 OPENS  // BMP, WAV
+' AS-MUSIC 18 3 OPENS                           // MP3
 @shadow
 OPENS    ( xt kind format -- ) files of that kind and format (-1: any)
          are opened by xt ( e -- ), e the entry's record. A program of
@@ -2220,6 +2230,7 @@ AS-IMAGE FILE's SHOW, which puts the picture's palette in place: after
          it the start's colours and the GUI's again. The picture is in
          the middle; the list stays until it has been read (IMG-CLEAR)
 AS-SOUND FILE's PLAY: it returns at the end or at a key; the GUI waits
+AS-MUSIC the MP3 player (blocks 13000 .., player.fb) with that file
 CMD-NOW  ( -- ior ) SHOW and PLAY read the name from their line
 
 @block title="LCARS: files 2" type=part
@@ -2339,7 +2350,8 @@ M-FORTH 0 ' CON-KEY ' CON-INIT ' L-OPEN SCREEN S-FORTH
 
 MENU M-MAIN
 ' DO-SYSTEM ITEM" SYSTEM"  ' DO-BROWSE ITEM" BROWSE"
-' DO-FILES ITEM" FILES"    ' DO-FORTH ITEM" FORTH"
+' DO-FILES ITEM" FILES"    ' DO-MUSIC ITEM" MUSIC"
+' DO-FORTH ITEM" FORTH"
 ' DO-LAYOUTS ITEM" LAYOUTS"  ' DO-SCANNER ITEM" SCAN"
 ' DO-EXIT ITEM" EXIT"
 END-MENU
@@ -2380,7 +2392,7 @@ VARIABLE G-TOP   VARIABLE G-AGAIN
 @shadow
 M-FORTH  the console's menu: CLEAR, WORDS, ORDER, STACK (.S), BACK
 S-FORTH  the console's screen (DO-FORTH runs it)
-M-MAIN   the main menu: SYSTEM, BROWSE, FILES, FORTH (the console),
+M-MAIN   the main menu: SYSTEM, BROWSE, FILES, MUSIC, FORTH (console),
          LAYOUTS (all of them to look at), SCAN, EXIT (a confirmation)
 S-MAIN   the main screen, in the layout BRIDGE, with the helpers
          CLOCK, TASKS and MEMORY and a button HELPER beside each

@@ -28,6 +28,11 @@
 #                   FORTH source written here (demo.fb, tools/blocks.py: @block and
 #                   @shadow sections) as source blocks: build/demo.blk, then the
 #                   terminal; type 1024 RECEIVE: the blocks go to 1024, 1025, ...
+#   make mp3 PORT=COM4
+#                   the MP3 decoder (source/mp3.fb) as build/mp3.blk, then the
+#                   terminal; type 5200 RECEIVE. PLAY and LCARS load it when needed
+#   make mp3gen     writes the blocks "MP3: DCT", "MP3: IMDCT ..." of source/mp3.fb
+#                   anew (tools/mp3gen.py), after checking them
 #   make system PORT=COM4
 #                   the system's source blocks (source/file.fb: the vocabulary FILE,
 #                   the directories) as build/file.blk, then the terminal; type
@@ -44,7 +49,8 @@
 #                   then over the serial port the kernel, S" flo32" NEW-VOLUME,
 #                   INSTALL (the kernel onto the card, never into the flash), the
 #                   fonts, the system blocks, every app of source/ and the GUI
-#                   (../gui/lcars: LCARS 10000, LEDIT 11000, TEDIT 12000) at its block
+#                   (../gui/lcars: LCARS 10000, LEDIT 11000, TEDIT 12000, the MP3
+#                   player 13000) at its block
 #                   (CARD below), with the two slideshows' fonts and pictures
 #                   (SLIDES=0: not; they need Pillow and the pictures the web); then
 #                   it starts the board again, checks that it boots from the card and
@@ -202,6 +208,14 @@ system:
 	$(PYTHON) tools/blocks.py --first 512 -o $(BUILD)/file.blk source/file.fb
 	$(PYTHON) $(COMP)/boot_serial.py --port $(PORT) --terminal-only --send $(BUILD)/file.blk
 
+mp3:
+	mkdir -p $(BUILD)
+	$(PYTHON) tools/blocks.py --first 5200 -o $(BUILD)/mp3.blk source/mp3.fb
+	$(PYTHON) $(COMP)/boot_serial.py --port $(PORT) --terminal-only --send $(BUILD)/mp3.blk
+
+mp3gen:
+	$(PYTHON) tools/mp3gen.py source/mp3.fb
+
 fonts:
 	$(PYTHON) $(COMP)/boot_serial.py --port $(PORT) --terminal-only --send $(COMP)/build/fonts.bin
 
@@ -215,8 +229,10 @@ CARD     = $(COMP)/build/fonts.bin:256 source/file.fb:512 \
            source/demo.fb:1024 source/invaders.fb:1100 source/climb.fb:1200 \
            source/chess.fb:1300 source/firefly.fb:1400 source/lander.fb:1500 \
            source/brickfall.fb:1600 source/defense.fb:1700 source/swarm.fb:1800 \
-           source/pwm.fb:1900 source/patrol.fb:2000 source/scheme.fb:5000 source/hello.scm:6000 \
+           source/pwm.fb:1900 source/patrol.fb:2000 source/scheme.fb:5000 \
+           source/mp3.fb:5200 source/hello.scm:6000 \
            ../gui/lcars/lcars.fb:10000 ../gui/lcars/ledit.fb:11000 ../gui/lcars/tedit.fb:12000 \
+           ../gui/lcars/player.fb:13000 \
            source/entris.fb:20000 source/grenchen.fb:21000
 SLIDES_DATA = $(BUILD)/entris.fnt:20100 $(BUILD)/grenchen.fnt:21100 \
               $(BUILD)/grenchen.pic:21200
@@ -255,5 +271,5 @@ burn: $(BUILD)/forth.img
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all heads reference test test-quick test-edit boot-serial send term install card dirs file system blocks fonts burn clean
+.PHONY: all heads reference test test-quick test-edit boot-serial send term install card dirs file system mp3 mp3gen blocks fonts burn clean
 .PRECIOUS: $(BUILD)/forth.o $(BUILD)/forth.bin

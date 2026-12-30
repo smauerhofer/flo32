@@ -1,0 +1,424 @@
+player.fb: MUSIC, the MP3 player of LCARS, in source blocks from 13000.
+
+  make player                 build/player.blk (PLAYER 13000)
+  make send-player PORT=COM4  then the terminal
+  on the board:  13000 RECEIVE   then  13000 LOAD   (loads it)
+  MUSIC starts it; LCARS does with MUSIC in its main menu and with a
+  double-click on an MP3 file, and loads 13000 when needed.
+
+The decoder is ../../forth/source/mp3.fb (blocks 5200 ..), loaded too.
+
+These lines, before the first @block, are a comment: they stay here.
+
+@block title="MUSIC: MP3 player" type=app
+// MUSIC plays the MP3 files of a directory, in LCARS. 13000 LOAD
+// loads it (LCARS first, not started, when it is not loaded).
+[DEFINED] MUSIC [IF] \\S [THEN]               // loaded: done
+DECIMAL
+: (NEED-LCARS) ( -- )   // LCARS's words, loaded when they are not
+    SOURCE NIP >IN !       // there; the rest of this block skipped
+    S" GUI" FORTH-WORDLIST SEARCH-WORDLIST IF DROP EXIT THEN
+    GUI-CODE @ >R  -1 GUI-CODE !     // so its LOAD does not start it
+    10000 ['] LOAD CATCH  R> GUI-CODE !  THROW ;
+(NEED-LCARS)
+@shadow
+The list above: the directories and MP3 files of the current directory,
+the one playing YELLOW. A double-click or Enter plays a file (goes into
+a directory), then those behind it, one after the other.
+
+Below: title, performer, album (the ID3 tag; without one the file's
+name), the rate, the bits; the bar: a click on it goes on there; the
+spectrum of what is heard.
+
+PLAY     plays the selected file; while one plays: pause, and on again
+STOP NEXT PREV
+LOUDER SOFTER  the volume (GAIN), 100 % as at COLD
+-10 S +10 S    back, on
+The keys: Space as PLAY, Left Right 10 seconds, + - the volume,
+Up Down Page Up Page Down Home End select, Backspace the directory
+above, ESC or an elbow ends it (the sound too).
+
+A task of its own decodes, about 26 ms of sound at a time, into a ring
+of 1.3 s: so the page may take its time to draw.
+
+@block title="MUSIC: the sound" type=part
+5200 LOAD                            // the decoder, when not loaded
+VOCABULARY JUKEBOX                   // the player's words
+ALSO FILE ALSO MP3 ALSO GUI ALSO JUKEBOX DEFINITIONS
+VARIABLE J-STATE   0 J-STATE !       // 0 stopped, 1 plays, 2 pause
+VARIABLE J-ON      0 J-ON !          // there is more to decode
+VARIABLE J-ERR                       // an error of the decoder's task
+VARIABLE J-RING    262144 CONSTANT /RING
+CREATE J-AT 2 CELLS ALLOT            // the ring's head, tail: a pause
+// the spectrum: 16 bars, of the last 128 frames
+CREATE J-SPECS  2048 ALLOT
+CREATE EDGES   0 C, 1 C, 2 C, 3 C, 5 C, 7 C, 10 C, 14 C, 20 C, 28 C,
+    40 C, 56 C, 79 C, 112 C, 158 C, 200 C, 255 C,  ALIGN
+CODE LOUDEST ( a n -- l )   // of n lines; l: 2 for each doubling
+    R1 T MOVR,  DROP,  R0 T MOVR,  R1 DECR,  R3 0 MOVI2,
+    BEGIN,  R2 R0 LDR,  R0 INCWR,  R2 R2 ABS,  R3 R2 MAX2,
+    R1 SWAP NEXT,
+    R4 R3 CLZ,  R3 R4 LSL2,  R5 30 MOVI2,  R3 R5 LSR2,
+    R5 1 MOVI2,  R3 R5 AND2,  R5 32 MOVI2,  R5 R4 SUB2,
+    R5 R5 ADD2,  R5 R3 ADD2,  T R5 MOVR,  RET,
+END-CODE
+: J-SPEC ( sample -- a )  SAMPLES / 127 AND 16 * J-SPECS + ;
+: J-LISTEN ( -- )   // the frame just decoded: its bars
+    M-DONE @ 1- J-SPEC
+    16 0 DO  EDGES I + DUP C@ SWAP 1+ C@ OVER -       ( a from n )
+        SWAP CELLS 0 X[ + SWAP LOUDEST
+        I 2/ + 32 -  0 MAX 12 MIN  OVER I + C!  LOOP DROP ;
+: J-STEP ( -- )   // a frame into the ring
+    MP3-FRAME IF J-LISTEN MP3-OUT ELSE FALSE J-ON ! THEN ;
+: J-ROOM? ( -- f )  SND-ROOM 4000 < 0= ;
+: J-WORK ( -- )   // when there is room for one; three when not much
+    J-ON @ J-STATE @ 1 = AND 0= IF EXIT THEN               // is left
+    /RING 4 / SND-ROOM - 8192 < IF 3 ELSE 1 THEN 0 DO
+        J-ON @ J-ROOM? AND IF ['] J-STEP CATCH
+            ?DUP IF J-ERR !  FALSE J-ON ! THEN THEN
+    LOOP ;
+TASK J-TASK
+: J-DECODES ( -- )  J-TASK ACTIVATE  BEGIN J-WORK PAUSE AGAIN ;
+@shadow
+The task J-TASK never gives way within a frame (nothing in it PAUSEs),
+so the page may open, seek and close the file: it is always between
+two frames then. J-LINES PAUSEs: a long list takes its time.
+J-SPECS  16 bytes for each of the last 128 frames: what is decoded now
+         is heard up to 1.3 s later, and its bars are shown then
+EDGES    the lines (of 576: 38 Hz each at 44.1 kHz) a bar is of
+LOUDEST  ( a n -- l ) twice the bits of the largest, and 1 when the
+         next bit is set: 3 dB a step
+J-LISTEN the bars, 0 .. 12; the high ones a little raised
+
+@block title="MUSIC: play, pause, seek" type=part
+: J-RING! ( -- )  J-RING @ /RING SND-START ;
+: J-CLOSE ( -- )   // silence, the file closed
+    FALSE J-ON !  0 J-STATE !  SND-STOP  MP3-CLOSE ;
+: J-ON-FROM ( -- )   // SND-START, the ring's head and tail in J-AT
+    J-RING!  J-AT SND-VARS 8 + 8 MOVE  1 J-STATE ! ;
+: J-BEGIN ( -- )   // 8 frames into the empty ring, then the sound
+    J-RING! SND-STOP  TRUE J-ON !
+    8 0 DO J-ON @ J-ROOM? AND IF J-STEP THEN LOOP
+    SND-VARS 8 + J-AT 8 MOVE  J-ON-FROM ;
+: J-PLAY ( h -- )   // an open file from its begin on
+    J-SPECS 2048 0 FILL  0 J-ERR !  MP3-USE  J-BEGIN ;
+: J-PAUSE ( -- )   // the ring kept; or on again where it was
+    J-STATE @ 1 = IF
+        SND-STOP  SND-VARS 8 + J-AT 8 MOVE  2 J-STATE !
+    ELSE J-STATE @ 2 = IF J-ON-FROM THEN THEN ;
+: J-QUEUED ( -- n )   // the file's samples not heard yet
+    SND-VARS 4 + @ 2 RSHIFT SND-ROOM - 0 MAX  RS 4 + @ 65536 */ ;
+: J-POS ( -- n )   // the sample heard now
+    J-STATE @ IF M-DONE @ J-QUEUED - 0 MAX ELSE 0 THEN ;
+: J-SEEK ( n -- )   // on from sample n
+    J-STATE @ 0= IF DROP EXIT THEN
+    MP3-SEEK  J-BEGIN ;
+: J-SKIP ( seconds -- )
+    J-STATE @ IF M-RATE @ * J-POS + J-SEEK ELSE DROP THEN ;
+: J-OVER? ( -- f )   // the file's end has been heard
+    J-STATE @ 1 = J-ON @ 0= AND  SND-EMPTY? AND ;
+// the tag: title, performer, album, a counted text each
+CREATE J-TAGS  3 64 * ALLOT
+VARIABLE J-TO                        // the one written
+: J-TAG ( i -- a )  64 * J-TAGS + ;
+: J-PUT ( c -- )   // a character more
+    J-TO @ C@ 60 < IF J-TO @ COUNT + C!  J-TO @ C@ 1+ J-TO @ C!
+    ELSE DROP THEN ;
+: J-8BIT ( a n -- )   // up to a 0; UTF-8's longer ones: one ?
+    0 ?DO DUP I + C@  DUP 0= IF DROP LEAVE THEN
+        DUP 127 > IF 192 AND 192 = IF [CHAR] ? J-PUT THEN
+        ELSE J-PUT THEN LOOP DROP ;
+: J-16BIT ( a n -- )   // UTF-16, either order, FE FF or FF FE first
+    2/ 0 ?DO DUP I 2* + LE16
+        DUP 0= IF DROP LEAVE THEN
+        DUP 255 AND 0= IF 8 RSHIFT THEN
+        DUP 255 > IF DUP $FEFF = SWAP $FFFE = OR
+            0= IF [CHAR] ? J-PUT THEN ELSE J-PUT THEN
+    LOOP DROP ;
+: J-TEXT ( a n i -- )   // the text of a frame of the tag
+    J-TAG DUP J-TO !  0 SWAP C!  DUP 1 > 0= IF 2DROP EXIT THEN
+    OVER C@ >R 1 /STRING  R> DUP 0 > SWAP 3 < AND
+    IF J-16BIT ELSE J-8BIT THEN ;
+@shadow
+J-BEGIN  0.2 s are in the ring before the first is heard: so the page
+         may be drawn at once without a gap
+J-PAUSE  SND-STOP leaves the ring as it is; SND-START empties it, so
+         its head and tail are put back: not a sample is lost
+J-QUEUED what the ring holds, in samples of the file
+J-SEEK   ( n -- ) the ring starts anew, after a pause too
+J-8BIT J-16BIT  only ASCII; other letters: ? (the LCARS font)
+J-TEXT   ( a n i -- ) the first byte tells how it is written: 0, 3: a
+         byte each, UTF-8; 1, 2: UTF-16
+
+@block title="MUSIC: the ID3 tag" type=part
+VARIABLE T-V   VARIABLE T-A   VARIABLE T-E    // version, now, end
+: T-HDR ( -- n )  T-V @ 2 = IF 6 ELSE 10 THEN ;
+: T-ID ( -- x )  T-A @ LE32  T-V @ 2 = IF $FFFFFF AND THEN ;
+: T-LEN ( -- n )   // the bytes of the frame
+    T-V @ 2 = IF T-A @ 2 + BE32 $FFFFFF AND EXIT THEN
+    T-V @ 4 = IF 0 4 0 DO 7 LSHIFT T-A @ 4 + I + C@ OR LOOP EXIT THEN
+    T-A @ 4 + BE32 ;
+: T-WHICH ( id -- i|-1 )
+    DUP $32544954 = OVER $325454 = OR IF DROP 0 EXIT THEN  // TIT2 TT2
+    DUP $31455054 = OVER $315054 = OR IF DROP 1 EXIT THEN  // TPE1 TP1
+    DUP $424C4154 = SWAP $4C4154 = OR IF 2 ELSE -1 THEN ;  // TALB TAL
+: T-FRAMES ( a n -- )   // n bytes of the file: its tag
+    OVER 3 + C@ T-V !  OVER 10 + T-A !  + T-E !
+    BEGIN T-A @ T-HDR + T-E @ U< WHILE
+        T-A @ C@ 0= IF EXIT THEN  T-LEN DUP 0< IF DROP EXIT THEN
+        T-ID T-WHICH DUP 0< IF DROP ELSE              ( n i )
+            >R T-A @ T-HDR +  OVER T-E @ 2 PICK - MIN  R> J-TEXT THEN
+        T-HDR + T-A +!
+    REPEAT ;
+: J-OLD-TAG ( h -- )   // ID3v1, the last 128 bytes; a: the ring
+    DUP FILE-SIZE THROW DROP 128 - DUP 0< IF 2DROP EXIT THEN
+    0 2 PICK REPOSITION-FILE THROW
+    J-RING @ 128 ROT READ-FILE THROW DROP
+    J-RING @ LE32 $FFFFFF AND $474154 <> IF EXIT THEN
+    3 0 DO I J-TAG DUP J-TO ! 0 SWAP C!
+        J-RING @ 3 + I 30 * + 30 J-8BIT LOOP ;
+: J-TAG? ( h -- )   // an open file's tag, or none; then at its begin
+    J-TAGS 192 0 FILL  >R
+    J-RING @ 8192 R@ READ-FILE THROW                       ( n )
+    DUP 10 > J-RING @ LE32 $FFFFFF AND $334449 = AND
+    IF J-RING @ SWAP T-FRAMES ELSE DROP R@ J-OLD-TAG THEN
+    0 0 R> REPOSITION-FILE THROW ;
+VARIABLE J-FILE   0 J-FILE !          // the row (FILE) of the one open
+: J-OPEN ( row -- )   // play this file from its begin on
+    J-CLOSE  DUP J-FILE !  E E-NAME
+    R/O OPEN-FILE THROW  DUP ['] J-TAG? CATCH
+    ?DUP IF NIP SWAP CLOSE-FILE DROP THROW THEN  J-PLAY
+    0 J-TAG C@ 0= IF                      // no title: the file's name
+        J-FILE @ E E-NAME 60 MIN  0 J-TAG 2DUP C!  1+ SWAP MOVE THEN ;
+@shadow
+An ID3v2 tag is before the sound: "ID3", the version (2, 3, 4), then
+frames: a name of 4 letters (version 2: 3), a length (version 4: 7
+bits a byte), what it holds. Only its first 8 KB are looked at: the
+texts come before the picture as a rule. An ID3v1 tag is "TAG" and 30
+bytes each for title, performer, album at the file's end.
+The ring's memory holds the bytes: nothing plays meanwhile.
+J-OPEN   ( row -- ) an error is THROWn, the player is stopped then
+
+@block title="MUSIC: the list" type=part
+// the list: BROWSE's words, with only directories and MP3 files
+: J-MP3? ( row -- f )  E DUP E-KIND C@ 18 = SWAP E-FORMAT C@ 3 = AND ;
+: J-SCAN ( -- )
+    0 BR# !  ROOT? 0= IF -1 BR-ADD THEN
+    2 0 DO
+        0 BEGIN HERE-DIR NEXT-IN ?DUP WHILE
+            I IF DUP J-MP3? ELSE DUP DIR? THEN IF DUP BR-ADD THEN
+        REPEAT
+    LOOP  0 BR-SEL !  0 BR-TOP ! ;
+: J-LINE ( k -- )   // entry k's row, when it is shown
+    DUP BR# @ < 0= IF DROP EXIT THEN
+    DUP BR-TOP @ -  DUP 0 BR-ROWS WITHIN 0= IF 2DROP EXIT THEN
+    2 + P-Y !  DUP BR-E DUP                              ( k e e )
+    J-STATE @ IF 2 PICK BR-U @ J-FILE @ = ELSE FALSE THEN
+    IF DROP YELLOW ELSE BR-COL THEN
+    ROT BR-SEL @ = IF FULL P-PAPER ! 0 P-INK ! ELSE P-INK! THEN
+    P-Y @ P-BLANK  0 P-X !
+    P-COLS @ 60 < IF BR-SHORT ELSE P-COLS @ FILE-INFO THEN
+    0 P-PAPER !  MINT P-INK! ;
+: J-LINES ( -- )   // the decoder has its turn between two
+    0 PANE  BR-ROWS 0 ?DO BR-TOP @ I + J-LINE PAUSE LOOP ;
+: J-SHOW ( -- )   // the path, the rows
+    0 PANE  P-PAGE PEACH P-INK!
+    ['] PWD CAPTURE$ DUP P-COLS @ - 0 MAX /STRING P-TYPE  MINT P-INK!
+    P-COLS @ 60 < 0= IF 0 P-X ! 1 P-Y ! P-COLS @ FILE-HEADS THEN
+    J-LINES  BR-TOP @ BR-ROWS BR# @ SB-SHOW ;
+: J-TOP! ( k -- )   // the scroll bar
+    DUP BR-TOP @ = IF DROP EXIT THEN  BR-TOP !  J-LINES
+    BR-TOP @ BR-ROWS BR# @ SB-SHOW ;
+: J-SEL! ( k -- )   // select entry k, the list scrolled to it
+    BR# @ 1- MIN 0 MAX  BR-SEL @ SWAP BR-SEL !             ( old )
+    BR-SEL @ BR-TOP @ <  BR-SEL @ BR-TOP @ BR-ROWS + < 0= OR IF
+        DROP  BR-SEL @ BR-ROWS 2/ -
+        BR# @ BR-ROWS - MIN 0 MAX J-TOP!
+    ELSE J-LINE BR-SEL @ J-LINE THEN ;
+: J-FIND ( row -- k|-1 )
+    BR# @ 0 ?DO I BR-U @ OVER = IF DROP I UNLOOP EXIT THEN LOOP
+    DROP -1 ;
+@shadow
+J-LINE   as BR-LINE; the file playing is YELLOW
+J-FIND   ( row -- k|-1 ) where the list has it: after another
+         directory was chosen the file playing may not be in it
+
+@block title="MUSIC: what plays" type=part
+VARIABLE J-CELLS   VARIABLE J-SECOND    // the bar, the time shown
+VARIABLE J-TIME                         // the bars' last change
+CREATE J-HIGH 16 ALLOT                  // how high they are
+4 CONSTANT Y-BAR   7 CONSTANT Y-SPEC    // rows of pane 1
+: J-BOX ( colour x y n -- )   // n cells of this colour
+    >R ROT P-PAPER !  R> 0 ?DO                             ( x y )
+        BL 2 PICK I + 2 PICK P-PUT LOOP  2DROP  0 P-PAPER ! ;
+: J-AT-ROW ( y -- )  P-Y !  0 P-X ! ;
+: .MIN ( s -- )  60 /MOD P-. S" :" P-TYPE 2DIG ;
+: J-TIMES ( -- )   // the bar and the time, where they are not so
+    J-STATE @ 0= IF EXIT THEN
+    J-POS  DUP P-COLS @ M-TOTAL @ 1 MAX */ P-COLS @ MIN    ( pos n )
+    DUP J-CELLS @ <> IF DUP J-CELLS !
+        2 0 DO DUP ORANGE FULL 0 Y-BAR I + 3 PICK J-BOX
+            ORANGE 2 SHADE OVER Y-BAR I + P-COLS @ 4 PICK - J-BOX
+            DROP LOOP
+    THEN DROP
+    M-RATE @ / DUP J-SECOND @ = IF DROP EXIT THEN
+    DUP J-SECOND !  Y-BAR 2 + J-AT-ROW  .MIN S"  / " P-TYPE
+    M-TOTAL @ M-RATE @ / .MIN  4 P-SPACES ;
+: J-PERCENT ( -- n )  GAIN@ DROP 100 * 16384 + 32768 / ;
+: J-VOLUME ( -- )   // at the right of the time
+    Y-BAR 2 + P-Y !  P-COLS @ 13 - P-X !  LAVENDER P-INK!
+    S" VOLUME " P-TYPE  MINT P-INK!  J-PERCENT
+    DUP 100 < IF BL P-EMIT THEN DUP 10 < IF BL P-EMIT THEN P-.
+    S"  %" P-TYPE ;
+: J-NOW ( -- )   // pane 1 anew
+    1 PANE P-PAGE  -1 J-CELLS !  -1 J-SECOND !  J-HIGH 16 0 FILL
+    J-STATE @ IF
+        PEACH P-INK!  0 J-TAG COUNT P-COLS @ MIN P-TYPE
+        1 J-AT-ROW  MINT P-INK!  1 J-TAG COUNT P-TYPE
+        2 J-TAG C@ IF 1 J-TAG C@ IF S" , " P-TYPE THEN
+            2 J-TAG COUNT P-COLS @ P-X @ - 0 MAX MIN P-TYPE THEN
+        2 J-AT-ROW  LAVENDER P-INK!  M-RATE @ P-. S"  HZ, " P-TYPE
+        M-CH @ 1 = IF S" MONO" ELSE S" STEREO" THEN P-TYPE
+        S" , " P-TYPE M-KBPS @ P-. S"  KBIT/S" P-TYPE  MINT P-INK!
+    ELSE LAVENDER P-INK! S" NOTHING PLAYS" P-TYPE MINT P-INK! THEN
+    J-TIMES J-VOLUME  0 PANE ;
+@shadow
+J-BOX    ( colour x y n -- ) cells of text with a paper of the colour
+J-TIMES  asked 14 times a second: only what has changed is drawn
+J-NOW    ( -- ) title; performer, album; rate, channels, bits a second;
+         the bar over two rows; the time and the volume; the spectrum
+         (the next block) below it
+
+@block title="MUSIC: the spectrum" type=part
+: J-BAR-W ( -- w )  P-COLS @ 16 / ;
+: J-INK ( h -- colour )   // of row h of a bar, 0 the lowest
+    DUP 10 < 0= IF DROP ORANGE ELSE
+        6 < IF MINT ELSE YELLOW THEN THEN FULL ;
+: J-BAR ( h i -- )   // bar i now h high: only the rows between
+    DUP J-HIGH + C@ 2 PICK = IF 2DROP EXIT THEN
+    2DUP J-HIGH + DUP C@ -ROT C!                      ( h i old )
+    ROT 2DUP MAX >R 2DUP MIN R> SWAP ?DO              ( i old h )
+        I OVER < IF I J-INK ELSE 0 THEN
+        3 PICK J-BAR-W *  Y-SPEC 12 + I -  J-BAR-W 1- J-BOX
+    LOOP 2DROP DROP ;
+: J-SPECTRUM ( -- )   // of the frame heard; they fall slowly
+    J-STATE @ 1 = IF J-POS J-SPEC ELSE 0 THEN              ( a|0 )
+    16 0 DO  DUP IF DUP I + C@ ELSE 0 THEN
+        J-HIGH I + C@ 1- MAX  I J-BAR LOOP DROP ;
+: J-STATUS ( -- )
+    J-STATE @ DUP 0= IF DROP S" STOPPED" ELSE
+    1 = IF S" PLAYING" ELSE S" PAUSE" THEN THEN STATUS! ;
+: J-ALL ( -- )   // another file, or none: list, pane 1, status
+    J-LINES J-NOW J-STATUS ;
+: J-START ( k -- )   // play entry k; an error: stopped, its text
+    BR-U @ ['] J-OPEN CATCH DUP IF NIP J-CLOSE THEN
+    J-ALL  ?DUP IF ERR$ MESSAGE THEN ;
+: J-STOP ( -- )  J-CLOSE J-ALL ;
+: J-FILE? ( k -- f )  BR-U @ DUP 0< IF DROP FALSE ELSE J-MP3? THEN ;
+: J-GO ( d -- )   // the file d behind the one playing, or stop
+    J-FILE @ J-FIND DUP 0< IF 2DROP J-STOP EXIT THEN  +
+    DUP 0 BR# @ WITHIN IF DUP J-FILE? ELSE FALSE THEN
+    IF DUP J-SEL! J-START ELSE DROP J-STOP THEN ;
+: J-NEXT ( -- )  1 J-GO ;
+: J-PREV ( -- )   // after 3 seconds: the same from its begin
+    J-STATE @ IF J-POS M-RATE @ 3 * > IF 0 J-SEEK EXIT THEN THEN
+    -1 J-GO ;
+: J-TICK ( -- )   // G-TICK: 14 times a second
+    MILLIS @ J-TIME @ - 70 < IF EXIT THEN  MILLIS @ J-TIME !
+    J-ERR @ ?DUP IF 0 J-ERR !  J-STOP ERR$ MESSAGE EXIT THEN
+    J-OVER? IF J-NEXT EXIT THEN
+    PANE# @ 1 PANE  J-TIMES J-SPECTRUM  PANE ;
+@shadow
+J-SPECTRUM ( -- ) a bar goes up at once and falls a row each 70 ms
+J-BAR    ( h i -- ) draws only the rows between its old and new height
+J-GO     ( d -- ) the next (1) or the one before (-1) in the list; at
+         its end, or when the list does not have the one playing (in
+         another directory): stopped
+J-TICK   the page while it waits: bar, time, spectrum, the next file
+
+@block title="MUSIC: keys, the page" type=part
+: J-DIR ( row -- )   // another directory; what plays goes on
+    CWD !  J-SCAN J-SHOW  ['] J-TICK G-TICK ! ;
+: J-UP ( -- )   // the directory above, the one left selected
+    ROOT? IF EXIT THEN  HERE-DIR DUP DIR-UP J-DIR J-FIND J-SEL! ;
+: J-ENTER ( -- )   // the selected entry: in, up, or play it
+    BR# @ 0= IF EXIT THEN  BR-SEL @ BR-U @
+    DUP 0< IF DROP J-UP EXIT THEN
+    DUP DIR? IF J-DIR ELSE DROP BR-SEL @ J-START THEN ;
+: J-BUTTON ( -- )   // PLAY: the selected one; pause; on again
+    J-STATE @ IF J-PAUSE J-STATUS ELSE J-ENTER THEN ;
+: J-VOL ( d -- )   // d percent more
+    J-PERCENT + 0 MAX 199 MIN  32768 100 */ DUP GAIN
+    1 PANE J-VOLUME 0 PANE ;
+: J-LOUDER ( -- )  10 J-VOL ;   : J-SOFTER ( -- )  -10 J-VOL ;
+: J-BACK10 ( -- )  -10 J-SKIP J-STATUS ;
+: J-ON10 ( -- )  10 J-SKIP J-STATUS ;
+: J-POINT ( -- )   // a click on the bar: on from there
+    1 PANE  MOUSE-X @ P-PX0 DROP -  P-PW  0 PANE
+    M-TOTAL @ -ROT */ J-SEEK J-STATUS ;
+: J-CLICK ( -- )   // a row selected; twice: J-ENTER
+    MOUSE-Y @ P-PX0 NIP 16 + - 8 / BR-TOP @ +
+    DUP BR# @ < 0= IF DROP -1 LC-K ! EXIT THEN
+    DUP LC-K @ =  MILLIS @ LC-T @ - DOUBLE-MS < AND
+    IF DROP -1 LC-K ! J-ENTER EXIT THEN
+    DUP LC-K !  MILLIS @ LC-T !  J-SEL! ;
+: J-KEYS ( x -- )
+    SB-EVENT IF J-TOP! EXIT THEN
+    DUP CLICK 250 + = IF DROP J-CLICK EXIT THEN
+    DUP CLICK 240 + = IF DROP J-POINT EXIT THEN  -1 LC-K !
+    DUP BL = IF DROP J-BUTTON EXIT THEN
+    DUP ENTER? IF DROP J-ENTER EXIT THEN
+    DUP K-LEFT = IF DROP J-BACK10 EXIT THEN
+    DUP K-RIGHT = IF DROP J-ON10 EXIT THEN
+    DUP [CHAR] + = IF DROP J-LOUDER EXIT THEN
+    DUP [CHAR] - = IF DROP J-SOFTER EXIT THEN
+    DUP 8 = OVER 127 = OR IF DROP J-UP EXIT THEN
+    DUP K-WHEEL-UP = IF DROP -3 BR-SEL @ + J-SEL! EXIT THEN
+    DUP K-WHEEL-DOWN = IF DROP 3 BR-SEL @ + J-SEL! EXIT THEN
+    DUP K-UP = IF DROP BR-SEL @ 1- J-SEL! EXIT THEN
+    DUP K-DOWN = IF DROP BR-SEL @ 1+ J-SEL! EXIT THEN
+    DUP K-PRIOR = IF DROP BR-SEL @ BR-ROWS - J-SEL! EXIT THEN
+    DUP K-NEXT = IF DROP BR-SEL @ BR-ROWS + J-SEL! EXIT THEN
+    DUP K-HOME = IF DROP 0 J-SEL! EXIT THEN
+    K-END = IF BR# @ 1- J-SEL! THEN ;
+@shadow
+J-KEYS   ( x -- ) the page's handler: click 250 is the list, 240 the
+         bar, 251 the scroll bar
+J-DIR    ( row -- ) P-PAGE in pane 0 ends G-TICK: it is set again
+J-VOL    ( d -- ) GAIN, both sides: 0 .. 199 %
+
+@block title="MUSIC: the word" type=part
+MENU M-PLAYER
+' J-BUTTON ITEM" PLAY"  ' J-STOP ITEM" STOP"  ' J-NEXT ITEM" NEXT"
+' J-PREV ITEM" PREV"  ' BACK ITEM" BACK"
+END-MENU
+MENU M-VOLUME
+' J-LOUDER ITEM" LOUDER"  ' J-SOFTER ITEM" SOFTER"
+' J-BACK10 ITEM" -10 S"  ' J-ON10 ITEM" +10 S"
+END-MENU
+: J-INIT ( -- )   // the list and the bar hot; MUSIC-ROW: play it
+    0 PANE  -1 LC-K !  -2 P-COLS +!
+    0 PF @ P-COLS @ 1+ +  1 PF @ 2 +  BR-ROWS 251 SCROLLBAR
+    P-PX0 16 + P-PW BR-ROWS 8 * 250 HOT+
+    1 PANE  P-PX0 Y-BAR 8 * + P-PW 16 240 HOT+
+    J-SCAN J-SHOW
+    MUSIC-ROW @ ?DUP IF  0 MUSIC-ROW !
+        J-FIND DUP 0< IF DROP J-ALL ELSE DUP J-SEL! J-START THEN
+    ELSE J-ALL THEN
+    MILLIS @ J-TIME !  ['] J-TICK G-TICK ! ;
+M-PLAYER M-VOLUME ' J-KEYS ' J-INIT ' L-STACKED SCREEN S-MUSIC
+    TEXT" MUSIC"  TEXT" STOPPED"
+: J-PAGE ( -- )  S-MUSIC GUI-CODE @ IF SCREEN-RUN ELSE GUI-RUN THEN ;
+FORTH-WORDLIST SET-CURRENT
+// MUSIC ( -- ) the MP3 player, inside LCARS or alone
+: MUSIC ( -- )
+    HERE-DIR DROP                    // (no volume on the card: THROW)
+    /RING ALLOCATE THROW J-RING !  J-DECODES
+    ['] J-PAGE CATCH
+    J-CLOSE  J-TASK SLEEP  J-RING @ FREE DROP  THROW ;
+PREVIOUS PREVIOUS PREVIOUS PREVIOUS DEFINITIONS
+@shadow
+MUSIC    the ring (256 KB of the FORTH heap) and the task are there
+         only while the page is; the sound ends with it
+S-MUSIC  STACKED: the list above, what plays below
+MUSIC-ROW (LCARS) the file a double-click in BROWSE or FILES was on

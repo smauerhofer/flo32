@@ -1,12 +1,17 @@
-# LCARS, the GUI of the flo32's FORTH, LEDIT, its block editor, TEDIT, its text editor.
+# LCARS, the GUI of the flo32's FORTH, LEDIT, its block editor, TEDIT, its text editor,
+# and the MP3 player.
 #   make                        build/lcars.blk (blocks 10000 ..) and build/ledit.blk
-#                               (blocks 11000 ..) and build/tedit.blk (12000 ..), made by ../../forth/tools/blocks.py
+#                               (blocks 11000 ..) and build/tedit.blk (12000 ..), build/player.blk (13000 ..),
+#                               made by ../../forth/tools/blocks.py
 #   make send PORT=COM4         build/lcars.blk, then the terminal: type 10000 RECEIVE on
 #                               the board, then 10000 LOAD (it loads LEDIT and TEDIT too, starts the GUI)
 #   make send-ledit PORT=COM4   build/ledit.blk, then the terminal: type 11000 RECEIVE,
 #                               then 11000 LOAD (loads LCARS too when needed, edits SCR)
 #   make send-tedit PORT=COM4   build/tedit.blk (blocks 12000 ..), then the terminal: type
 #                               12000 RECEIVE, then 12000 LOAD (TEDIT, the text editor)
+#   make send-player PORT=COM4  build/player.blk (blocks 13000 ..), then the terminal: type
+#                               13000 RECEIVE (LCARS loads it when MUSIC is chosen; it needs
+#                               the decoder: make mp3 in ../../forth)
 #   make term PORT=COM4         only the terminal (FORTH already runs)
 #   make clean
 #
@@ -20,10 +25,11 @@ PORT   ?= COM4
 FIRST  ?= 10000
 LEDIT  ?= 11000
 TEDIT  ?= 12000
+PLAYER ?= 13000
 FORTH   = ../../forth
 COMP    = ../../computer
 
-all: $(BUILD)/lcars.blk $(BUILD)/ledit.blk $(BUILD)/tedit.blk
+all: $(BUILD)/lcars.blk $(BUILD)/ledit.blk $(BUILD)/tedit.blk $(BUILD)/player.blk
 
 $(BUILD)/lcars.blk: lcars.fb $(FORTH)/tools/blocks.py
 	mkdir -p $(BUILD)
@@ -37,9 +43,15 @@ $(BUILD)/tedit.blk: tedit.fb $(FORTH)/tools/blocks.py
 	mkdir -p $(BUILD)
 	$(PYTHON) $(FORTH)/tools/blocks.py --first $(TEDIT) -o $@ tedit.fb
 
+$(BUILD)/player.blk: player.fb $(FORTH)/tools/blocks.py
+	mkdir -p $(BUILD)
+	$(PYTHON) $(FORTH)/tools/blocks.py --first $(PLAYER) -o $@ player.fb
+
 ledit: $(BUILD)/ledit.blk
 
 tedit: $(BUILD)/tedit.blk
+
+player: $(BUILD)/player.blk
 
 send: $(BUILD)/lcars.blk
 	$(PYTHON) $(COMP)/boot_serial.py --port $(PORT) --terminal-only --send $<
@@ -50,10 +62,13 @@ send-ledit: $(BUILD)/ledit.blk
 send-tedit: $(BUILD)/tedit.blk
 	$(PYTHON) $(COMP)/boot_serial.py --port $(PORT) --terminal-only --send $<
 
+send-player: $(BUILD)/player.blk
+	$(PYTHON) $(COMP)/boot_serial.py --port $(PORT) --terminal-only --send $<
+
 term:
 	$(PYTHON) $(COMP)/boot_serial.py --port $(PORT) --terminal-only
 
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all ledit tedit send send-ledit send-tedit term clean
+.PHONY: all ledit tedit player send send-ledit send-tedit send-player term clean

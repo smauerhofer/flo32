@@ -62,8 +62,9 @@ pins are the interrupt inputs).
 | `reference.md` | every word, alphabetically: its stack effect and what it does |
 | `tools/reference.py` | makes `reference.md` from `forth.s`, `wordlists.fs`, `asm.fs`, `editor.fs` and `source/file.fb` |
 | `tools/card.py` | a new board and a new card in one go: the bitstream into the flash, then over the serial port the kernel, NEW-VOLUME, INSTALL, every app and the LCARS GUI (`make card PORT=COM4`; `../docs/boot-images.md`) |
+| `tools/mp3gen.py` | makes and checks the transforms (DCT, IMDCT) of `source/mp3.fb` in assembler (`make mp3gen`) |
 | `tools/blocks.py` | makes source blocks of a text file (`.fb`) for `RECEIVE` (`make blocks`) |
-| `source/` | FORTH source for the card, as `.fb` files: `file.fb`, the vocabulary FILE, the files and directories (blocks 512 .., the range SYSTEM: COLD loads it; `make system`); `demo.fb`, the flo32 demo (blocks 1024 .., `1024 LOAD` runs it); `scheme.fb`, the Scheme (blocks 5000 .., `5000 LOAD` starts it: `lisp.md`); `firefly.fb`, Firefly, a maze chase whose maze mixes text and graphics block by block (blocks 1400 .., `1400 LOAD` starts it; `preview-firefly.png`); `lander.fb`, Lunar Lander: the instruments, the pads' numbers and the messages are text cells over the graphics moonscape, the lander and its flame turned sprites (blocks 1500 .., `1500 LOAD` starts it; `preview-lander.png`); `brickfall.fb`, Brickfall, falling bricks: the well is text cells (a square is 2 x 2 cells of font 5), over a graphics background, with the tune Korobeiniki (blocks 1600 .., `1600 LOAD` starts it); `defense.fb`, City Defense, missiles over six cities: aimed with the mouse (its pointer a cross hair), the trails drawn in pixels, each ball of fire 4 sprites of a quarter disc flipped, its colour a flashing palette entry (blocks 1700 .., `1700 LOAD` starts it); `swarm.fb`, Star Swarm, an insect swarm that flies in, sways and dives: 20 sprites steered along loops by a sine table, falling stars in pixels, the panel text; the ship follows the keys or the mouse, Space or the left button fire (blocks 1800 .., `1800 LOAD` starts it); `pwm.fb`, the PCA9685 module's 16 PWM outputs on the I2C bus, servos and LEDs: `PCA-INIT PCA-HZ PWM! DUTY! SERVO SERVO-US SWEEP .PCA PCA-OFF`, the helpers in the vocabulary PCA (blocks 1900 .., `1900 LOAD` loads it and starts the module at 50 Hz; `../computer/README.md`, the PWM module); `patrol.fb`, Rim Patrol, a shooter over a blue planet: eight kinds of enemies, asteroids and a dreadnought of 6 sprites whose reactor must be open to be hit, fuel from supply beams, a gun that overheats, a drag field that slows the enemies; near stars that pass over the moons (each keeps the pixel under it), the messages in LAYER 3 cells; started from LCARS (BROWSE) it goes back there after ESC (blocks 2000 .., `2000 LOAD` starts it; `preview-patrol.png`) |
+| `source/` | FORTH source for the card, as `.fb` files: `file.fb`, the vocabulary FILE, the files and directories (blocks 512 .., the range SYSTEM: COLD loads it; `make system`); `demo.fb`, the flo32 demo (blocks 1024 .., `1024 LOAD` runs it); `mp3.fb`, the MP3 decoder (blocks 5200 .. 5261; `PLAY` and LCARS's player load it; `make mp3`); `scheme.fb`, the Scheme (blocks 5000 .., `5000 LOAD` starts it: `lisp.md`); `firefly.fb`, Firefly, a maze chase whose maze mixes text and graphics block by block (blocks 1400 .., `1400 LOAD` starts it; `preview-firefly.png`); `lander.fb`, Lunar Lander: the instruments, the pads' numbers and the messages are text cells over the graphics moonscape, the lander and its flame turned sprites (blocks 1500 .., `1500 LOAD` starts it; `preview-lander.png`); `brickfall.fb`, Brickfall, falling bricks: the well is text cells (a square is 2 x 2 cells of font 5), over a graphics background, with the tune Korobeiniki (blocks 1600 .., `1600 LOAD` starts it); `defense.fb`, City Defense, missiles over six cities: aimed with the mouse (its pointer a cross hair), the trails drawn in pixels, each ball of fire 4 sprites of a quarter disc flipped, its colour a flashing palette entry (blocks 1700 .., `1700 LOAD` starts it); `swarm.fb`, Star Swarm, an insect swarm that flies in, sways and dives: 20 sprites steered along loops by a sine table, falling stars in pixels, the panel text; the ship follows the keys or the mouse, Space or the left button fire (blocks 1800 .., `1800 LOAD` starts it); `pwm.fb`, the PCA9685 module's 16 PWM outputs on the I2C bus, servos and LEDs: `PCA-INIT PCA-HZ PWM! DUTY! SERVO SERVO-US SWEEP .PCA PCA-OFF`, the helpers in the vocabulary PCA (blocks 1900 .., `1900 LOAD` loads it and starts the module at 50 Hz; `../computer/README.md`, the PWM module); `patrol.fb`, Rim Patrol, a shooter over a blue planet: eight kinds of enemies, asteroids and a dreadnought of 6 sprites whose reactor must be open to be hit, fuel from supply beams, a gun that overheats, a drag field that slows the enemies; near stars that pass over the moons (each keeps the pixel under it), the messages in LAYER 3 cells; started from LCARS (BROWSE) it goes back there after ESC (blocks 2000 .., `2000 LOAD` starts it; `preview-patrol.png`) |
 | `tools/heads.py` | fills in and checks the headers' links and lengths in `forth.s` |
 
 ## The kernel
@@ -691,8 +692,8 @@ is on the FORTH heap (32 KB and more): words that want that heap empty (`DICT-LI
 | 21 | binary | 1 IMG (an flo32 image), 2 BIN; and every extension not in the table, format 0 |
 
 Format 0 is always "not known". The flo32's own formats are what the hardware shows or
-plays as they are. Of the PC's formats, `SHOW` and `PLAY` read BMP and WAV; the others are
-for keeping the files on the card (nothing decodes an MP3 or a PNG yet). `SHOW path` shows a PIX picture: 1,024 bytes of palette
+plays as they are. Of the PC's formats, `SHOW` reads BMP, `PLAY` WAV and MP3; the others are
+for keeping the files on the card (nothing decodes a PNG yet). `SHOW path` shows a PIX picture: 1,024 bytes of palette
 (256 colours, as `PALETTE`), then the pixels, a byte each, row after row; its width and
 height are the entry's (`320 200 SET-SIZE pic.pix`), the pixels go to the top left
 corner, where the screen shows graphics (`GRAPHIC`). `PLAY path` plays a PCM sound:
@@ -711,6 +712,24 @@ picture has been read, before it is drawn, which is then in the middle of the sc
 **WAV.** `PLAY` reads samples of 8, 16, 24 and 32 bits, not packed, with 1 to 8 channels
 (the first two are heard), at 1,000 to 200,000 a second: they are brought to `SAMPLE-RATE`
 while it plays, on the straight line between two samples.
+
+**MP3.** `PLAY` loads the decoder (`source/mp3.fb`, the blocks 5200 .. 5261, about half a second)
+at the first MP3 after COLD. It plays MPEG 1, 2 and 2.5 layer III, mono and stereo, at a fixed
+or variable bit rate; not layers I and II, nor the "free format" (-273). The sound is brought to
+`SAMPLE-RATE` as a WAV's. Decoding takes 45 % (64 kbit/s, mono) to 91 % (320 kbit/s, stereo) of
+the processor, reading the card included. The samples differ from a reference decoder's by less than 2 of 32,768
+at most. A program uses the vocabulary `MP3`:
+
+| word | |
+|---|---|
+| `MP3-USE` ( fileid -- ) | from this open file; not an MP3: the file is closed, THROW -273 |
+| `MP3-FRAME` ( -- f ) | decodes a frame; false: there is none left |
+| `MP3-OUT` ( -- ) | puts it into the sound ring (`SND-START` first; `SND-ROOM` tells the room: 4,000 are enough) |
+| `MP3-SEEK` ( sample -- ) | on from there |
+| `MP3-CLOSE` ( -- ) | closes the file |
+| `M-RATE M-CH M-KBPS M-TOTAL M-DONE` | variables: the rate, the channels, kbit/s, the file's samples, those decoded |
+
+The player with a list, a bar and a spectrum is LCARS's MUSIC (`../gui/lcars/README.md`).
 
 **Files from the PC.** `make file FILE=song.mp3 PORT=COM4` makes an image of any file
 (`build/song.mp3.img`) and starts the terminal; type `0 RECEIVE-FILE song.mp3` and the
@@ -870,4 +889,4 @@ spot; `MOUSE-HIDE`, `MOUSE-SHOW`, `MOUSE-OFF`.
   onto a card, a backup back onto a card
 - the simulation's card (`../sdcard/sd_model.v`) does not know the commands for many
   blocks yet (CMD12, 13, 18, 23, 25, 32, 33, 38): `BLOCK` fails there
-- `SHOW` at a place other than the top left corner; decoders for PNG, JPEG, GIF and MP3
+- `SHOW` at a place other than the top left corner; decoders for PNG, JPEG and GIF

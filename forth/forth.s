@@ -65,7 +65,7 @@
 ;   T, S, R     the stacks' tops
 ;   r0 .. r29   scratch: free in every word, and not kept across a call (a device's
 ;               handler saves what it uses on the interrupts' stack)
-;   r13         LDA's (below) own scratch
+;   r13         LDA's (below) own scratch: a device's handler with an LDA saves it too
 ;   r30 = GP    the globals + $80 (G_...)        r31 = UP  the running task + $80 (U_...)
 ;
 ; ---------------------------------------------------------------- the vector table
@@ -673,6 +673,7 @@ irq_uart1:
 ; is a word, the bank at SAMPLE-RAM + $800 * bank.
 irq_sound:
         PUSHF
+        ISAVE   r13                     ; (LDA's scratch; and that of n + in a program)
         ISAVE   r20
         ISAVE   r21
         ISAVE   r22
@@ -711,6 +712,7 @@ irq_sound:
         IREST   r22
         IREST   r21
         IREST   r20
+        IREST   r13
         POPF
         RTI
 

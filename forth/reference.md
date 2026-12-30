@@ -1,6 +1,6 @@
 # flo32 FORTH word reference
 
-Every word, 1409 in all, by vocabulary: FORTH (406), ASSEMBLER (316), COMPUTER (275), EDITOR (102), FILE (269), ROOT (11), SYSTEM (30).
+Every word, 1410 in all, by vocabulary: FORTH (406), ASSEMBLER (316), COMPUTER (275), EDITOR (102), FILE (270), ROOT (11), SYSTEM (30).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `wordlists.fs`, `asm.fs`, `editor.fs` and `source/file.fb`
@@ -313,7 +313,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `PAUSE` | `( -- )` |  | Let the other tasks run (round robin); returns when this task's turn comes again. With no task awake the CPU WAITs for an interrupt. |
 | `PCNT` | `( x -- n )` |  | The number of 1 bits in x, 0 .. 32 (population count). |
 | `PICK` | `( xu .. x0 u -- xu .. x0 xu )` |  | Copy the u-th item (0 PICK = DUP). |
-| `PLAY` | `( "path" -- )` | F | a sound, through a ring of 64 KB and the banks (SND-START), so without gaps; a key or a click stops it. PCM, the flo32's own format: 16-bit samples, signed, the low byte first, at SAMPLE-RATE; stereo when its second cell is 2 (SET-SIZE): left, right, left, ... WAV: 8 to 32 bits, not packed, at any rate |
+| `PLAY` | `( "path" -- )` | F | a sound, through a ring of 64 KB and the banks (SND-START), so without gaps; a key or a click stops it. PCM, the flo32's own format: 16-bit samples, signed, the low byte first, at SAMPLE-RATE; stereo when its second cell is 2 (SET-SIZE): left, right, left, ... WAV: 8 to 32 bits, not packed, at any rate. MP3 |
 | `POSTPONE` | `( "name" -- )` | I C | Compile the compilation behaviour of name. |
 | `PWD` | `( -- )` | F | the current directory's path |
 | `QUIT` | `( -- )` |  | The interpreter loop: empty the return stack, prompt '> ', read a line, interpret it under CATCH, ' ok'. |
@@ -1146,7 +1146,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## FILE
 
-269 words.
+270 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -1330,6 +1330,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `MOVE-FILE` | `( buf row -- )` | F | the file's blocks to a new place, through a buffer of 256 KB; the old ones count until all are there |
 | `NAME=` | `( a1 n1 a2 n2 -- f )` | F | the two names are the same (case-insensitive) |
 | `NBLK` | `( len -- n )` | F | the blocks for so many bytes |
+| `NEED-MP3` | `( -- xt )` | F | MP3-PLAY; the decoder (5200 ..) LOADed if needed |
 | `NEED-SCHEME` | `( -- )` | F | the Scheme's words (blocks 5002 ..), once |
 | `NEW-H` | `( mode -- h )` | F | an open file more, not of any row yet (all in use: -281) |
 | `NEW-IN` | `( a n d -- f )` | F | a file still being written, in directory d, is named a n (n -1: has any name) |
