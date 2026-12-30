@@ -465,7 +465,7 @@ make send-player PORT=COM4      build/player.blk, then the terminal
 
 Above is the current directory, only its directories and MP3 files, both sorted by name, the one playing YELLOW.
 Enter or a double-click plays a file, then those behind it one after the other. Below are
-title, performer and album (from the ID3 tag; without one the file's name), the rate, a bar
+title, performer and album (from the ID3 tag; without one the file's name), the rate, a bar drawn in pixels
 with the time, the volume, and the spectrum of what is heard, in 16 bars.
 
 | | |

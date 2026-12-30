@@ -271,23 +271,27 @@ J-FIND   ( row -- k|-1 ) where the list has it: after another
          directory was chosen the file playing may not be in it
 
 @block title="MUSIC: what plays" type=part
-VARIABLE J-CELLS   VARIABLE J-SECOND    // the bar, the time shown
+VARIABLE J-LONG   VARIABLE J-SECOND     // the bar, the time shown
 VARIABLE J-TIME                         // the bars' last change
 CREATE J-HIGH 16 ALLOT                  // how high they are
 4 CONSTANT Y-BAR   7 CONSTANT Y-SPEC    // rows of pane 1
+14 CONSTANT H-BAR                       // pixels, of two rows' 16
 : J-BOX ( colour x y n -- )   // n cells of this colour
     >R ROT P-PAPER !  R> 0 ?DO                             ( x y )
         BL 2 PICK I + 2 PICK P-PUT LOOP  2DROP  0 P-PAPER ! ;
 : J-AT-ROW ( y -- )  P-Y !  0 P-X ! ;
 : .MIN ( s -- )  60 /MOD P-. S" :" P-TYPE 2DIG ;
+: J-BAR! ( n -- )   // the bar in pixels, n sixths of one long
+    DUP J-LONG !  6 /MOD  P-PX0 Y-BAR 8 * +             ( r q x y )
+    2DUP 4 PICK H-BAR ORANGE FULL G-RECT
+    SWAP ROT + SWAP                                      ( r x y )
+    2DUP 1 H-BAR ORANGE 7 PICK 2 + SHADE G-RECT
+    SWAP 1+ SWAP  OVER P-PX0 DROP P-PW + SWAP -
+    H-BAR ORANGE 2 SHADE G-RECT  DROP ;
 : J-TIMES ( -- )   // the bar and the time, where they are not so
     J-STATE @ 0= IF EXIT THEN
-    J-POS  DUP P-COLS @ M-TOTAL @ 1 MAX */ P-COLS @ MIN    ( pos n )
-    DUP J-CELLS @ <> IF DUP J-CELLS !
-        2 0 DO DUP ORANGE FULL 0 Y-BAR I + 3 PICK J-BOX
-            ORANGE 2 SHADE OVER Y-BAR I + P-COLS @ 4 PICK - J-BOX
-            DROP LOOP
-    THEN DROP
+    J-POS  DUP P-PW 6 * M-TOTAL @ 1 MAX */ P-PW 6 * 1- MIN
+    DUP J-LONG @ = IF DROP ELSE J-BAR! THEN                ( pos )
     M-RATE @ / DUP J-SECOND @ = IF DROP EXIT THEN
     DUP J-SECOND !  Y-BAR 2 + J-AT-ROW  .MIN S"  / " P-TYPE
     M-TOTAL @ M-RATE @ / .MIN  4 P-SPACES ;
@@ -298,8 +302,10 @@ CREATE J-HIGH 16 ALLOT                  // how high they are
     DUP 100 < IF BL P-EMIT THEN DUP 10 < IF BL P-EMIT THEN P-.
     S"  %" P-TYPE ;
 : J-NOW ( -- )   // pane 1 anew
-    1 PANE P-PAGE  -1 J-CELLS !  -1 J-SECOND !  J-HIGH 16 0 FILL
-    J-STATE @ IF
+    1 PANE P-PAGE  -1 J-LONG !  -1 J-SECOND !  J-HIGH 16 0 FILL
+    J-STATE @ IF                           // the bar's rows: graphics
+        P-PX0 Y-BAR 8 * + P-PW 16 0 G-RECT
+        0 PF @  1 PF @ Y-BAR +  P-COLS @ 2 ['] G-XY BLOCKS-DO
         PEACH P-INK!  0 J-TAG COUNT P-COLS @ MIN
         J-NAMED @ IF P-NAME ELSE P-TYPE THEN
         1 J-AT-ROW  MINT P-INK!  1 J-TAG COUNT P-TYPE
@@ -312,9 +318,11 @@ CREATE J-HIGH 16 ALLOT                  // how high they are
     J-TIMES J-VOLUME  0 PANE ;
 @shadow
 J-BOX    ( colour x y n -- ) cells of text with a paper of the colour
+J-BAR!   ( n -- ) the pixel at its end is between the two colours, in
+         6 shades: so it grows smoothly; 2 pixels stay black below
 J-TIMES  asked 14 times a second: only what has changed is drawn
 J-NOW    ( -- ) title; performer, album; rate, channels, bits a second;
-         the bar over two rows; the time and the volume; the spectrum
+         the bar, 14 pixels high; the time and the volume; the spectrum
          (the next block) below it
 
 @block title="MUSIC: the spectrum" type=part
