@@ -28,6 +28,7 @@ These lines, before the first @block, are a comment: they stay on the PC.
 
 @block title="Entris Banking" type=app
 // Entris Banking, a slideshow: the vocabulary, the keys, the time
+[DEFINED] GUI-AGAIN [IF] GUI-AGAIN [THEN]   // LCARS after it
 [DEFINED] ENTRIS [IF] ENTRIS \\S [THEN]   // loaded: only started
 DECIMAL
 VOCABULARY ENTRISV

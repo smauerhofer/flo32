@@ -659,18 +659,17 @@ a program's first block; a program that is a text file (`prog.fb`, `prog.scm`) i
 format ) gives an entry. `n kind FREE-RANGE` ( -- u ) finds n free blocks in a row: in
 SOURCE for the kinds below 16, in DATA for the others.
 
-**The games** are in the directory `games` of the card: `RUN games/Firefly`, or a
-double-click in LCARS's FILES (LCARS comes back there when the game ends). `make card` writes only their blocks, not the directory; on
-a new card make it once by hand:
+**The programs of the card** are in two directories: `games` (the nine games) and `apps`
+(`flo32-demo`, `Scheme`, `PWM`, `Entris-Banking`, `Grenchen`). `RUN games/Firefly`, or a
+double-click in LCARS's FILES or BROWSE; LCARS comes back there when the program ends (not
+after `PWM`, a driver: its words are used at the prompt).
 
-        > MKDIR games  CD games
-        > 1100 ADD-SOURCE  1200 ADD-SOURCE  1400 ADD-SOURCE  1500 ADD-SOURCE
-        > 1600 ADD-SOURCE  1700 ADD-SOURCE  1800 ADD-SOURCE  2000 ADD-SOURCE
-        > 1300 34 139264 2 0 ADD-FILE Chess
-        > CD /
-
-Chess needs `ADD-FILE` because its first block only starts the game and ends the chain:
-`ADD-SOURCE` would count 2 blocks of its 34. (`RUN` works either way, `CP` would not.)
+`make card` makes both directories on a new card. On a card in use `make dirs PORT=COM4`
+makes them, or adds what is missing: it sends no blocks and changes no entry that is
+there. The list is `DIRS` in the `Makefile`; an entry is named by the title of the
+program's first block, or by a name given after the block (`1900:PWM`), and counts all
+its blocks (`ADD-SOURCE` counts only the chain: 2 for Chess and Scheme, whose first block
+ends it).
 
 **A card with the older directories** (before the log) keeps its entries: the first file
 word takes them into the log. The old directory blocks stay as they are, not used any

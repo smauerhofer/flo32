@@ -24,6 +24,13 @@ the board):
   5. u RECEIVE                each ITEM, in the order given
   6. the bitstream into the FPGA again: the board boots FORTH from the card, which
      is checked (sd card: loading ..., the prompt)
+  7. --dir NAME=BLOCK,BLOCK...   a directory of the card's file system, with an entry
+     for the app of each of these blocks (an ITEM): MKDIR, ADD-FILE. The entry's name
+     is the title of the app's first block (spaces and / as -), or what is given
+     after the block: 1900:PWM. It counts all blocks of the ITEM
+
+--dirs-only does step 7 alone, on a card that is in use (make dirs): nothing is
+sent, nothing is overwritten; what is there already stays as it is.
 
 The kernel goes onto the card only, never into the flash: a kernel at $400000 would
 be booted before the card's (docs/boot-images.md).
@@ -55,6 +62,7 @@ serial = boot_serial.serial
 ASK = boot_serial.ASK                   # "send the image"
 BANNERS = (b"flo32 FORTH", b"mp32 FORTH")    # a kernel from before the rename too
 STARTUP = b"startup block "            # COLD loads one: an app starts (not S2's message)
+THERE = "that name is there already"     # the board's text for -268
 PROMPT = re.compile(rb"(^|\n)> $")
 
 
@@ -217,8 +225,42 @@ class Board:
                              "and only this one?" % r.returncode)
 
 
+def make_dirs(specs, items):
+    """--dir NAME=BLOCK[:ENTRY],... as (NAME, [(entry's path, ADD-FILE's line)])."""
+    images = {block: (name, blk) for name, block, _, blk in items if blk}
+    out = []
+    for spec in specs:
+        d, _, blocks = spec.partition("=")
+        entries = []
+        for one in filter(None, blocks.split(",")):
+            block, _, entry = one.partition(":")
+            if not block.isdigit() or int(block) not in images:
+                sys.exit("card: --dir %s: no .fb or .scm ITEM at block %s" % (d, block))
+            name, blk = images[int(block)]
+            title = blk[4:36].decode("latin-1").rstrip(" \0")
+            entry = entry or re.sub("[ /]", "-", title)
+            path = "%s/%s" % (d, entry)
+            entries.append((path, "%s %d %d 2 %d ADD-FILE %s" % (
+                block, len(blk) // 4096, len(blk), name.endswith(".scm"), path)))
+        out.append((d, entries))
+    return out
+
+
+def add_dirs(b, dirs):
+    """The directories and their entries on the card; those there already stay."""
+    for d, entries in dirs:
+        for path, line in [(d, "MKDIR " + d)] + entries:
+            try:
+                b.type_line(line)
+            except BoardError as e:
+                if THERE not in str(e):
+                    raise
+                print("\ncard: %s is there already" % path)
+
+
 def make_items(items, build, python):
-    """ITEMs as (name, block, image bytes): .fb / .scm made into blocks first."""
+    """ITEMs as (name, block, image bytes, blocks or None): .fb / .scm made into
+    blocks first."""
     out = []
     for item in items:
         path, sep, block = item.rpartition(":")
@@ -236,7 +278,8 @@ def make_items(items, build, python):
             data = open(blk, "rb").read()
         else:
             data = open(path, "rb").read()
-        out.append((os.path.basename(path), block, boot_serial.as_image(data)))
+        out.append((os.path.basename(path), block, boot_serial.as_image(data),
+                    data if path.endswith((".fb", ".scm")) else None))
     return out
 
 
@@ -251,6 +294,10 @@ def main():
     ap.add_argument("--volume", default="flo32", help="the card's name (8 letters)")
     ap.add_argument("--no-burn", action="store_true",
                     help="leave the flash as it is (the bitstream only into the FPGA)")
+    ap.add_argument("--dir", action="append", default=[], metavar="NAME=BLOCK,...",
+                    help="a directory with these apps (step 7)")
+    ap.add_argument("--dirs-only", action="store_true",
+                    help="only the directories, on a card in use")
     ap.add_argument("--build", default="build/card", help="where the .blk files go")
     ap.add_argument("--loader", default="openFPGALoader")
     ap.add_argument("--wait", type=float, default=60.0,
@@ -259,11 +306,29 @@ def main():
 
     if not re.fullmatch(r"[A-Za-z0-9_.-]{1,8}", a.volume):
         sys.exit("card: --volume: 1 to 8 letters, digits, _ . -")
+    if a.dirs_only:
+        os.makedirs(a.build, exist_ok=True)
+        dirs = make_dirs(a.dir, make_items(
+            [i for i in a.items if i.rpartition(":")[0].endswith((".fb", ".scm"))],
+            a.build, sys.executable))
+        port = serial.Serial(boot_serial.port_name(a.port), a.baud, timeout=0.05)
+        b = Board(port, a.loader)
+        try:
+            b.type_line("CD /")
+            add_dirs(b, dirs)
+        except BoardError as e:
+            print("\ncard: stopped: %s" % e)
+            return 1
+        finally:
+            port.close()
+        print("\ncard: done")
+        return 0
     kernel = open(a.kernel, "rb").read()
     if kernel[:4] != b"mp32":
         sys.exit("card: %s is not an flo32 image" % a.kernel)
     os.makedirs(a.build, exist_ok=True)
     items = make_items(a.items, a.build, sys.executable)
+    dirs = make_dirs(a.dir, items)
     total = len(kernel) * 2 + sum(len(i[2]) for i in items)
     print("card: %d files, %d KB over the serial port (about %d minutes)"
           % (len(items) + 1, total // 1024, total // 11500 // 60 + 1))
@@ -311,7 +376,7 @@ def main():
         b.type_line("VOLUME", need="startup 0")
         step = "install"
         b.send_image("INSTALL", kernel, need="installed from block")
-        for name, block, image in items:
+        for name, block, image, _ in items:
             step = name
             b.send_image("%d RECEIVE" % block, image, need="received")
             print("\ncard: %s at block %d" % (name, block))
@@ -325,6 +390,8 @@ def main():
         if b"sd card: loading" not in b.text:
             raise BoardError("the board did not boot from the card:\n"
                              + b.text.decode("latin-1"))
+        step = "directories"
+        add_dirs(b, dirs)
     except BoardError as e:
         print("\ncard: stopped at %s: %s" % (step, e))
         return 1

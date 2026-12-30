@@ -15,6 +15,7 @@ These lines, before the first @block, are a comment: they stay on the PC.
 
 @block title="flo32 demo" type=app
 // flo32 demo: the vocabulary, the variables, waiting for the frames
+[DEFINED] GUI-AGAIN [IF] GUI-AGAIN [THEN]   // LCARS after it
 [DEFINED] DEMO [IF] DEMO \\S [THEN]       // loaded: only started
 DECIMAL
 VOCABULARY DEMOS

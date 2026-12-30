@@ -26,7 +26,9 @@ These lines, before the first @block, are a comment: they stay on the PC.
 
 @block title="Scheme" type=app next=0
 // Scheme: 5000 LOAD loads it once (5002 .. 5174), then starts the
-// REPL SCHEME; (exit) goes back to FORTH.
+// REPL SCHEME; (exit) goes back to FORTH, or to LCARS when it was
+// started there.
+[DEFINED] GUI-AGAIN [IF] GUI-AGAIN [THEN]   // LCARS after it
 DECIMAL
 [UNDEFINED] SCHEME [IF] BLK @ 2 + LOAD [THEN]       // the words, once
 SCHEME

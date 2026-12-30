@@ -47,13 +47,17 @@
 #                   (../gui/lcars: LCARS 10000, LEDIT 11000, TEDIT 12000) at its block
 #                   (CARD below), with the two slideshows' fonts and pictures
 #                   (SLIDES=0: not; they need Pillow and the pictures the web); then
-#                   it starts the board again and checks that it boots from the card.
+#                   it starts the board again, checks that it boots from the card and
+#                   makes the directories games and apps (DIRS below).
 #                   About 5 minutes. The same brings an older board up to date (a
 #                   kernel at $400000 made void; an older kernel on the card installs
 #                   the new one, then the board starts again). An app the
 #                   card starts (a startup block) is ended with ESC and the startup
 #                   block removed; if ESC does not end it, hold S2 until the prompt.
 #                   NEW-VOLUME rewrites block 0 (the ranges, no startup block)
+#   make dirs PORT=COM4
+#                   only the directories games and apps (DIRS below), on a card in use:
+#                   entries for the apps that are on it; what is there already stays
 #   make fonts PORT=COM4
 #                   the terminal; type 256 RECEIVE: ../computer/build/fonts.bin goes
 #                   onto the card (the range FONTS)
@@ -216,13 +220,20 @@ CARD     = $(COMP)/build/fonts.bin:256 source/file.fb:512 \
            source/entris.fb:20000 source/grenchen.fb:21000
 SLIDES_DATA = $(BUILD)/entris.fnt:20100 $(BUILD)/grenchen.fnt:21100 \
               $(BUILD)/grenchen.pic:21200
+# the directories make card and make dirs make: NAME=BLOCK,... the apps at these blocks
+# (of CARD), named by their titles or as given after the block
+DIRS     = --dir games=1100,1200,1300,1400,1500,1600,1700,1800,2000 \
+           --dir apps=1024,5000,1900:PWM,20000,21000
 CARD_ALL = $(CARD) $(if $(filter 0,$(SLIDES)),,$(SLIDES_DATA))
 
 card: $(BUILD)/forth.img $(if $(filter 0,$(SLIDES)),,$(BUILD)/entris.fnt $(BUILD)/grenchen.fnt $(BUILD)/grenchen.pic)
 	$(MAKE) -C $(COMP) board fonts-sd
 	$(PYTHON) tools/card.py --port $(PORT) --bitstream $(COMP)/build/top.fs \
 		--kernel $(BUILD)/forth.img --volume $(VOLUME) --build $(BUILD)/card \
-		$(if $(filter 0,$(BURN)),--no-burn) $(CARD_ALL)
+		$(if $(filter 0,$(BURN)),--no-burn) $(DIRS) $(CARD_ALL)
+
+dirs:
+	$(PYTHON) tools/card.py --port $(PORT) --build $(BUILD)/card --dirs-only $(DIRS) $(CARD)
 
 # the slideshows' smooth fonts and pictures (Pillow; the pictures fetched once into
 # build/grenchen/)
@@ -244,5 +255,5 @@ burn: $(BUILD)/forth.img
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all heads reference test test-quick test-edit boot-serial send term install card file system blocks fonts burn clean
+.PHONY: all heads reference test test-quick test-edit boot-serial send term install card dirs file system blocks fonts burn clean
 .PRECIOUS: $(BUILD)/forth.o $(BUILD)/forth.bin

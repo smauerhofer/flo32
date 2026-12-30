@@ -1408,7 +1408,7 @@ Lisp stack and come and go with it. So two tasks can `(load)` at the same time.
 | `(yield)` | the other tasks' turn |
 | `(join t)` | waits until t has ended: the value of its thunk; an error that ended it is raised again here; "the task was killed" |
 | `(kill t)` | ends t where it is (no `dynamic-wind` of it runs); an ended one: nothing. Ctrl-C does not end a task that takes its turns |
-| `(exit)` | in a task: ends it (in the REPL: back to FORTH, the tasks go on) |
+| `(exit)` | in a task: ends it (in the REPL: back to FORTH, or to LCARS when the Scheme was started there; the tasks go on) |
 | `(tasks)` | the list of those that run (not the REPL) |
 | `(current-task)` | the running one, `#f` in the REPL |
 | `(task? x)`, `(task-done? t)` | is x a task; has t ended |

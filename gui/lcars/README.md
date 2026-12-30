@@ -106,7 +106,7 @@ same line again within half a second, as in FILES) opens: `..` goes up (Backspac
 too), a directory goes in, an **app** (kind 2) is run: the GUI ends, then
 FILE's `RUN` starts it. An app that says `GUI-AGAIN` while it is loaded gets LCARS
 back when it ends, on the page it was started from (BROWSE or FILES, the same directory,
-the app selected). All the games do: `[DEFINED] GUI-AGAIN [IF]
+the app selected). All the games do, the demo, the slideshows and the Scheme too: `[DEFINED] GUI-AGAIN [IF]
 GUI-AGAIN [THEN]` is their first line; Chess, with a GUI screen of its own, says it after
 its `GUI-RUN`, which clears it. After the others FORTH's prompt comes. A **text** (TXT, UTF8, MD, DOC) shows its first lines in
 pane 1, and the wheel scrolls it there, 3 lines a click; over the list the wheel selects

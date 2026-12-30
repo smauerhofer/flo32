@@ -40,6 +40,7 @@ These lines, before the first @block, are a comment: they stay on the PC.
 
 @block title="Grenchen" type=app
 // Grenchen, a slideshow: the vocabulary, the keys, the time
+[DEFINED] GUI-AGAIN [IF] GUI-AGAIN [THEN]   // LCARS after it
 [DEFINED] GRENCHEN [IF] GRENCHEN \\S [THEN]   // loaded: only started
 DECIMAL
 VOCABULARY GRENCHENV

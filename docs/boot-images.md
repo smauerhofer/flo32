@@ -31,7 +31,9 @@ flash), the fonts, the system blocks (`source/file.fb`), every app of `source/` 
 the GUI (LCARS at 10000, LEDIT at 11000, TEDIT at 12000, from `../gui/lcars`), each at its block, with
 the two slideshows' fonts and pictures. The PC types the FORTH
 words itself: nothing to type on the board. At the end the board is started again
-and must boot from the card (`sd card: loading ...`). About 5 minutes, at 115200 baud.
+and must boot from the card (`sd card: loading ...`); then the directories `games` and
+`apps` are made, with an entry for each program (`make dirs` does only that, on a card in
+use). About 5 minutes, at 115200 baud.
 
 `VOLUME=name` names the card (8 letters; default flo32), `BURN=0` leaves the flash
 alone, `SLIDES=0` leaves out the slideshows' fonts and pictures (they need Pillow,
