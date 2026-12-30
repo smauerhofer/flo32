@@ -1764,26 +1764,31 @@ CON-INIT ( -- ) the console's init: help, the prompt
 : .FIELD ( a n w -- )  >R R@ MIN TUCK P-TYPE R> SWAP - P-SPACES ;
 : .SIZE ( u -- )  0 <# #S #> 10 OVER - P-SPACES P-TYPE ;
 : NAME-FIELD ( a n w -- )  F-NAMES .FIELD F-LCARS ;
-41 CONSTANT INFO-W               // all but the name
-: FILE-INFO ( e|0 w -- )   // an entry of a directory in one line of w
-    INFO-W -  SWAP ?DUP 0= IF        // columns; 0: ..
+: FILE-COLS ( e|0 w -- )   // an entry of a directory in w columns, up
+    23 -  SWAP ?DUP 0= IF            // to its bytes; 0: ..
         S" .." ROT .FIELD  S"  up" P-TYPE EXIT THEN
     >R  R@ E-NAME ROT NAME-FIELD  BL P-EMIT
     R@ E-KIND C@ KIND-NAME 7 .FIELD
     R@ E-DIR? IF 15 P-SPACES ELSE
         R@ E-KIND C@ R@ E-FORMAT C@ FORMAT-NAME 5 .FIELD
-        R@ E-LEN @ .SIZE THEN
-    2 P-SPACES  R> E-TIME @ ['] .STAMP CAPTURE$ 16 MIN P-TYPE ;
-: FILE-HEADS ( w -- )   // the headings of these columns
-    LAVENDER P-INK!  INFO-W - >R S" NAME" R> .FIELD
-    S"  KIND   TYPE      BYTES  WRITTEN" P-TYPE  MINT P-INK! ;
+        R@ E-LEN @ .SIZE THEN  R> DROP ;
+: FILE-INFO ( e|0 w -- )   // the same and when it was written
+    18 - OVER SWAP FILE-COLS  ?DUP IF
+        2 P-SPACES  E-TIME @ ['] .STAMP CAPTURE$ 16 MIN P-TYPE THEN ;
+: COLS-HEADS ( w -- )   // the headings of FILE-COLS
+    LAVENDER P-INK!  23 - >R S" NAME" R> .FIELD
+    S"  KIND   TYPE      BYTES" P-TYPE ;
+: FILE-HEADS ( w -- )   // of FILE-INFO
+    18 - COLS-HEADS S"   WRITTEN" P-TYPE  MINT P-INK! ;
 @shadow
 FILE-INFO ( e|0 w -- ) an entry (its record, FILE's E; 0: ..) in one
          line of w columns, from the pane's cursor on: the name (w -
          41 columns, cut), the kind (7), the format (5), the bytes
          (10), the date and time it was written (16, no seconds). The
          line never reaches into the next. The colours are the caller's
-FILE-HEADS ( w -- ) the line above such lines
+FILE-COLS ( e|0 w -- ) the same without the time: the name has w - 23
+         columns; MUSIC writes the playing time behind it
+FILE-HEADS COLS-HEADS ( w -- ) the line above such lines
 E-DIR?   ( e -- f ) a directory
 .FIELD   ( a n w -- ) a string in w columns: cut, spaces after
 NAME-FIELD ( a n w -- ) the same with a file's name, in N-FONT
