@@ -1785,22 +1785,76 @@ BR-COL   ( e|0 -- c ) an entry's colour
 BR-LINE  ( k -- ) entry k's row (nothing when it is not shown)
 BR-SHOW  ( -- ) the pane anew; the status: how many entries
 
+@block title="LCARS: a file's details" type=part
+: D-ITEM ( a n -- )   // a new line: its label, LAVENDER, 9 columns
+    P-CR LAVENDER P-INK! 9 .FIELD MINT P-INK! ;
+: P-BYTES ( u -- )   // bytes, and in KB or MB when there are many
+    DUP P-. DUP 1024 < IF DROP EXIT THEN  S"  (" P-TYPE
+    DUP 10485760 < IF 512 + 10 RSHIFT P-. S"  KB)"
+    ELSE 524288 + 20 RSHIFT P-. S"  MB)" THEN P-TYPE ;
+: 2DIG ( u -- )  0 <# # # #> P-TYPE ;
+: D-BLOCKS ( row -- )   // how many, which, where
+    S" BLOCKS" D-ITEM  DUP ROOM DUP P-.  0= IF DROP EXIT THEN
+    E DUP E-MORE @ ?DUP IF S"  IN " P-TYPE 1+ P-. S"  PIECES" P-TYPE
+    ELSE S" : " P-TYPE DUP E-FIRST @ DUP P-.  OVER E-COUNT @
+        DUP 1 > IF S"  .. " P-TYPE + 1- P-. ELSE 2DROP THEN THEN
+    S" AREA" D-ITEM  IN-DATA? IF S" DATA" ELSE S" SOURCE" THEN P-TYPE ;
+: D-PROGRAM ( e -- )   // source blocks or a text
+    S" HOLDS" D-ITEM
+    DUP E-LEN @ 0= IF DROP S" NOTHING" ELSE
+    IN-BLOCKS? NIP IF S" SOURCE BLOCKS" ELSE S" TEXT" THEN THEN
+    P-TYPE ;
+: D-IMAGE ( e -- )
+    S" SIZE" D-ITEM  DUP E-W @ 0= IF DROP S" NOT SET" P-TYPE EXIT THEN
+    DUP E-W @ P-. S"  X " P-TYPE E-H @ P-. S"  PIXELS" P-TYPE ;
+: D-SOUND ( e -- )   // PCM: how long PLAY plays it
+    S" LENGTH" D-ITEM  DUP E-LEN @ SAMPLE-RATE 2* /
+    SWAP E-H @ 2 = IF 2/ S" , STEREO" ELSE S" , MONO" THEN 2>R
+    60 /MOD P-. S" :" P-TYPE 2DIG  2R> P-TYPE ;
+: D-DIR ( row -- )   // what is in a directory
+    0 0 0 >R BEGIN 2 PICK NEXT-IN ?DUP WHILE       ( row n r, R: u )
+        DUP DIR? 0= IF DUP E E-LEN @ R> + >R THEN
+        SWAP 1+ SWAP
+    REPEAT NIP  S" HOLDS" D-ITEM DUP P-.
+    1 = IF S"  ENTRY" ELSE S"  ENTRIES" THEN P-TYPE
+    S" BYTES" D-ITEM R> P-BYTES ;
+@shadow
+What FILE-DETAILS (the next block) shows, a line each, from the pane's
+cursor on:
+D-ITEM   ( a n -- ) a new line with its label
+P-BYTES  ( u -- ) a number of bytes, from 1024 on in KB or MB too
+D-BLOCKS ( row -- ) the blocks: how many (ROOM), the first and the last
+         (or how many pieces), the area: SOURCE (LOAD, LIST) or DATA
+D-PROGRAM ( e -- ) for source, part, app, doc: source blocks or a text
+D-IMAGE  ( e -- ) width x height (SET-SIZE)
+D-SOUND  ( e -- ) minutes:seconds at SAMPLE-RATE, 2 bytes a sample
+D-DIR    ( row -- ) how many entries, the bytes of the files in it (not
+         of those in its directories)
+
 @block title="LCARS: browse 2" type=part
+: FILE-DETAILS ( row -- )   // an entry, in the pane: all there is
+    PEACH P-INK!  DUP IF DUP E E-NAME ELSE S" /" THEN P-TYPE P-CR
+    S" PATH" D-ITEM  DUP IF DUP ['] (PWD) CAPTURE DROP
+    ELSE S" /" P-TYPE THEN
+    S" KIND" D-ITEM  DUP E E-KIND C@ KIND-NAME P-TYPE
+    DUP E E-TIME @ ?DUP IF            // (the root has none)
+        S" WRITTEN" D-ITEM ['] .STAMP CAPTURE DROP THEN
+    DUP DIR? IF D-DIR EXIT THEN
+    DUP E  S" FORMAT" D-ITEM DUP E-KIND C@ OVER E-FORMAT C@
+    FORMAT-NAME P-TYPE
+    S" BYTES" D-ITEM DUP E-LEN @ P-BYTES
+    SWAP D-BLOCKS                                         ( e )
+    DUP E-KIND C@ DUP 5 < IF DROP D-PROGRAM EXIT THEN
+    17 = IF D-IMAGE EXIT THEN
+    DUP E-KIND C@ 18 = OVER E-FORMAT C@ 1 = AND IF D-SOUND EXIT THEN
+    DROP ;
 VARIABLE BV-ON                   // pane 1 shows a text (BR-VIEW)
 : BR-INFO ( -- )   // pane 1 (when there is one): the selected entry
     FALSE BV-ON !
     #PANES @ 2 < IF EXIT THEN  1 PANE P-PAGE
-    BR# @ IF BR-SEL @ BR-E ?DUP IF
-        PEACH P-INK! DUP E-NAME P-TYPE P-CR P-CR MINT P-INK!
-        S" KIND    " P-TYPE DUP E-KIND C@ KIND-NAME P-TYPE P-CR
-        S" FORMAT  " P-TYPE DUP E-KIND C@ OVER E-FORMAT C@
-        FORMAT-NAME P-TYPE P-CR
-        S" BLOCK   " P-TYPE DUP E-FIRST @ P-. P-CR
-        DUP E-DIR? 0= IF
-            S" BLOCKS  " P-TYPE DUP E-COUNT @ P-. P-CR
-            S" BYTES   " P-TYPE DUP E-LEN @ P-. P-CR
-        THEN DROP
-    THEN THEN  0 PANE ;
+    BR# @ IF BR-SEL @ BR-U @
+        DUP 0< IF DROP HERE-DIR DIR-UP THEN  FILE-DETAILS
+    THEN  0 PANE ;
 : BR-SEL! ( k -- )   // select entry k, the list scrolled to it
     BR# @ 1- MIN 0 MAX  BR-SEL @ SWAP BR-SEL !        ( old )
     BR-SEL @ BR-TOP @ <  BR-SEL @ BR-TOP @ BR-ROWS + < 0= OR IF
@@ -1831,7 +1885,9 @@ VARIABLE BV-TOP   VARIABLE BV-MORE   // its first line; more below
     LOOP CLOSE-FILE DROP  0 PANE ;
 @shadow
 BR-INFO  ( -- ) the selected entry in pane 1 (in the layouts with two
-         or more): name, kind, format, first block, blocks, bytes
+         or more): FILE-DETAILS; for .. the directory above
+FILE-DETAILS ( row -- ) name, path, kind, format, when written, bytes,
+         blocks, area, then what its kind has more: the block before
 BR-SEL!  ( k -- ) select entry k (within the list); the list scrolls
          when it is not shown (it comes to the middle)
 BR-NEW   ( -- ) the list of CWD anew, the first row selected

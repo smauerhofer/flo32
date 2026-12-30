@@ -10,14 +10,14 @@ directories, `../../forth/source/file.fb`), which COLD loads from the card.
 (make card in ../../forth puts LCARS, LEDIT and TEDIT onto the card with everything else)
 
 make send PORT=COM4        build/lcars.blk then the terminal
-> 10000 RECEIVE            on the board: the blocks 10000 .. 10079
+> 10000 RECEIVE            on the board: the blocks 10000 .. 10081
 > 10000 LOAD               loads it and starts it (once loaded: only starts it);
                            LEDIT and TEDIT are loaded with it
 > LCARS                    starts it again
 ```
 
 The blocks 10000 .. 19999 are reserved for LCARS and the programs that belong to it:
-LCARS itself 10000 .. 10079, LEDIT (source blocks) 11000 .. 11011, TEDIT (text files)
+LCARS itself 10000 .. 10081, LEDIT (source blocks) 11000 .. 11011, TEDIT (text files)
 12000 .. 12019. **`10000 LOAD` loads all three** (about a second, 136 KB of the dictionary),
 then starts LCARS; `11000 LOAD` and `12000 LOAD` without LCARS load all three too. So
 after `make send` the card needs the blocks of LEDIT and TEDIT of the same version
@@ -117,8 +117,12 @@ selected. Its menu: OPEN, EDIT, UP, ROOT, BACK. The second
 menu, F6 .. F11, changes things: NEW TEXT (a name, then the editor), NEW DIR (the key Insert too), RENAME, COPY, DELETE (the key
 Delete too; it asks first) and UNDELETE, which offers the name deleted last. A name is
 typed into a pop-up (`ASK$`): Enter takes it, ESC does not. The current directory changes with it (`DIR`, `CD` see it). Pane
-1 shows the selected entry: kind, format, first
-block, blocks, bytes; the status the number of entries. In a pane of 32 columns or
+1 shows the details of the selected entry (`FILE-DETAILS` ( row -- )): name, path, kind,
+format, when it was written, bytes, the blocks (how many, the first and the last, or the
+number of pieces) and their area (SOURCE or DATA); for a program whether it holds source
+blocks or a text, for an image its size in pixels, for a PCM sound its length and mono or
+stereo; for a directory (`..`: the one above) the number of entries and the bytes of its
+files. The status shows the number of entries. In a pane of 32 columns or
 less a row is only the name.
 
 The console: type a line, Enter runs it (`EVALUATE`); what FORTH prints goes into the
