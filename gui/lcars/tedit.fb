@@ -463,7 +463,7 @@ VARIABLE BB-C     VARIABLE BB-CHG   VARIABLE BB-WR
 : BAR-TOP ( -- )   // the file; red with changes not saved
     TCHG @ BT-CHG @ = IF EXIT THEN  TCHG @ BT-CHG !
     2 TCHG @ IF RED ELSE ORANGE THEN BAR-AT
-    TF$ COUNT 66 NAME-END PART SEP ;
+    F-NAMES TF$ COUNT 66 NAME-END PART F-LCARS SEP ;
 : BAR-LOW-ALL ( -- )   // the bar, what does not change in it
     466 ORANGE BAR-AT  146 LINE|  S" LINE" 152 FIELD
     S" OF" 238 FIELD  306 LINE|  S" COLUMN" 312 FIELD  402 LINE|

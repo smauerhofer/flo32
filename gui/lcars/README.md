@@ -144,7 +144,7 @@ before is not kept.
 ## How it is drawn
 
 - **The bars and the elbows are graphics blocks**, their text drawn into the pixels
-  from font 4, the LCARS font (copied once into memory: the font RAM is slow to
+  from font 4, the LCARS font (copied once into memory, with font 0: the font RAM is slow to
   read). A horizontal
   bar is 12 high, its free end round. Each frame (everything that hangs together)
   is one colour.
@@ -176,6 +176,10 @@ before is not kept.
   characters inverted (a label in the ink's colour, black letters). Programs use fonts
   5 .. 7 (the games: 5), so nothing overwrites it; a bitstream from before 2026-12-15
   has font 4 blank (the bars' text is then missing): `make burn`.
+- **The names of files are in font 0** (`N-FONT`, Latin-1), which has proper small letters: in
+  the lists, the paths, the details, the player, the pop-ups' fields and TEDIT's bar. A
+  program writes one into a pane with `P-NAME` ( a n -- ) or `NAME-FIELD` ( a n w -- ), and
+  into the pixels between `F-NAMES` and `F-LCARS`.
 - **The bars and boxes** are `G-RECT`s, which the blitter fills.
 - **A pop-up** is drawn into the pixels; the blocks under it become graphics, and what
   was there (the pixels, the blocks' LAYERs) goes back when it closes. The text under it

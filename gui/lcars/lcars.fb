@@ -102,11 +102,15 @@ UP8 DN8  ( n -- n' ) to a multiple of 8 up, down
 
 // the LCARS font: font 4 (the panes' text, and read once for the
 // bars' text: FONT-RAM is slow)
-4 CONSTANT L-FONT
-CREATE G-FONT  512 CELLS ALLOT
+4 CONSTANT L-FONT   0 CONSTANT N-FONT    // N-FONT: the files' names
+CREATE G-FONT  1024 CELLS ALLOT          // L-FONT, then N-FONT
+VARIABLE P-FONT   VARIABLE G-SET        // the one the panes, GLYPH use
+: F-LCARS ( -- )  L-FONT P-FONT !  G-FONT G-SET ! ;   F-LCARS
+: F-NAMES ( -- )  N-FONT P-FONT !  G-FONT 2048 + G-SET ! ;
 : FONT-COPY ( -- )
-    L-FONT FONT-ADDR
-    512 0 DO  DUP I CELLS + @  G-FONT I CELLS + !  LOOP DROP ;
+    F-LCARS  L-FONT FONT-ADDR  N-FONT FONT-ADDR
+    512 0 DO  OVER I CELLS + @  G-FONT I CELLS + !
+        DUP I CELLS + @  G-FONT 2048 + I CELLS + !  LOOP 2DROP ;
 @shadow
 SHADE    ( c level -- n ) the palette's number of colour c at
          level/8 of its brightness (level 0: black, 0)
@@ -118,17 +122,19 @@ PAL-RESTORE ( -- ) the same entries as the computer starts with
 L-FONT   4: the LCARS font, which the computer starts with in font 4
          (tall narrow capitals like the screens' type, the small
          letters small capitals; ../../display/tools/lcars_font.py)
-G-FONT   font 4 (2 KB): 8 bytes a character, the top row first,
-         bit 7 the pixel on the left
-FONT-COPY ( -- ) font 4 of the font RAM into G-FONT, a cell at a
-         time
+N-FONT   0: Latin-1, with proper small letters, for the names of files
+G-FONT   fonts 4 and 0 (2 KB each): 8 bytes a character, the top row
+         first, bit 7 the pixel on the left
+F-NAMES F-LCARS ( -- ) what is written from now on, in the panes and
+         by GLYPH, is in N-FONT, in L-FONT (P-NAME, NAME-FIELD)
+FONT-COPY ( -- ) the two of the font RAM into G-FONT, a cell at a time
 
 @block title="LCARS: text in pixels" type=part
 // text drawn into the pixels (the bars are graphics)
 VARIABLE G-INK   VARIABLE G-PAPER
 : G-COLOURS ( ink paper -- )  G-PAPER ! G-INK ! ;   // palette numbers
 : GLYPH ( c x y -- )   // a character at x y in G-INK on G-PAPER
-    640 * + PIXEL-RAM +  SWAP 8 * G-FONT +            ( scr glyph )
+    640 * + PIXEL-RAM +  SWAP 8 * G-SET @ +           ( scr glyph )
     8 0 DO
         DUP I + C@                                    ( scr g bits )
         8 0 DO
@@ -146,7 +152,7 @@ VARIABLE G-INK   VARIABLE G-PAPER
 : BAR-TEXT ( a n x y c -- )  0 SWAP FULL G-COLOURS G-TYPE ; // in a bar
 @shadow
 The bars are graphics blocks, so their text is drawn into the pixels:
-GLYPH reads the font from G-FONT (font 4, LCARS, by FONT-COPY).
+GLYPH reads the font at G-SET (in G-FONT: F-LCARS, F-NAMES).
 
 G-COLOURS ( ink paper -- ) the colours for GLYPH (palette numbers)
 GLYPH    ( c x y -- ) character c with its top left corner at x y:
@@ -363,8 +369,8 @@ VARIABLE PANE#  VARIABLE P-INK  VARIABLE P-PAPER
 : P-PW ( -- w )  P-COLS @ 8 * ;   : P-PH ( -- h )  P-ROWS @ 8 * ;
 : P-INK! ( c -- )  FULL P-INK ! ;
 : P-CELL ( x y -- a )  1 PF @ + 80 * SWAP 0 PF @ + + CELLS TEXT-RAM + ;
-: P-PEN ( -- x )   // the colours, the LCARS font
-    P-INK @ 24 LSHIFT P-PAPER @ 16 LSHIFT OR  L-FONT 8 LSHIFT OR ;
+: P-PEN ( -- x )   // the colours, the font
+    P-INK @ 24 LSHIFT P-PAPER @ 16 LSHIFT OR  P-FONT @ 8 LSHIFT OR ;
 : P-PUT ( c x y -- )   // the cell's LAYER stays (a pop-up over it)
     P-CELL >R  P-PEN OR  R@ @ $3000 AND OR  R> ! ;
 : P-BLANKS ( y n -- )   // n rows from y blank (the blitter)
@@ -388,6 +394,7 @@ VARIABLE P-SCROLLS   // how often a pane scrolled
     255 AND DUP BL < IF DROP BL THEN
     P-X @ P-Y @ P-PUT  1 P-X +! ;
 : P-TYPE ( a n -- )  0 ?DO DUP I + C@ P-EMIT LOOP DROP ;
+: P-NAME ( a n -- )  F-NAMES P-TYPE F-LCARS ;     // a file's name
 : P-CR ( -- )  13 P-EMIT 10 P-EMIT ;
 : P-. ( n -- )  DUP ABS 0 <# #S ROT SIGN #> P-TYPE ;
 : P-AREA ( -- col row cols rows )  0 PF @ 1 PF @ P-COLS @ P-ROWS @ ;
@@ -409,7 +416,7 @@ P-PX0 P-PW P-PH  the pane in pixels: ( -- x y ), ( -- w ), ( -- h )
 P-INK!   ( c -- ) what P-EMIT writes from now on: colour c on black
 P-CELL   ( x y -- a ) the text cell of column x, row y of the pane
 P-PEN    ( -- x ) a cell's colours and font: P-INK << 24, P-PAPER
-         << 16, L-FONT << 8
+         << 16, P-FONT << 8 (P-NAME: N-FONT)
 P-PUT    ( c x y -- ) a character there, P-INK on P-PAPER (0:
          black); the cell keeps its LAYER
 P-BLANKS ( y n -- ) n rows from row y blank (BFILL); P-BLANK one
@@ -1110,6 +1117,7 @@ LETTER   ( c n sel xt -- i k ) a letter typed in a menu: k labels
 @block title="LCARS: confirmation" type=part
 // CONFIRM?: a question, CANCEL or CONFIRM (codes 200, 201)
 VARIABLE C-SEL  VARIABLE C-X  VARIABLE C-Y  VARIABLE C-W
+VARIABLE C-CAPS  99 C-CAPS !             // behind so many: a name
 : C-LABEL ( n -- a n )  IF S" CONFIRM" ELSE S" CANCEL" THEN ;
 : C-BX ( n -- x )  96 *  C-X @ C-W @ 2/ + 92 - + ;
 : C-BUTTON ( n -- )   // 0 CANCEL, 1 CONFIRM
@@ -1137,7 +1145,12 @@ VARIABLE C-SEL  VARIABLE C-X  VARIABLE C-Y  VARIABLE C-W
     C-X @ 8 + BW +  C-Y @ 8 +  C-W @ BW - 54 -  ORANGE BAR
     C-X @ C-W @ + 36 -  C-Y @ 8 +  28 LAVENDER RBAR
     R> V-W !
-    C-X @ C-W @ 2 PICK 8 * - 2/ +  C-Y @ 48 +  PEACH GAP-TEXT ;
+    C-X @ C-W @ 2 PICK 8 * - 2/ +  C-Y @ 48 +          ( a n x y )
+    2OVER C-CAPS @ MIN  2OVER PEACH GAP-TEXT
+    2SWAP C-CAPS @ OVER MIN /STRING
+    2SWAP SWAP C-CAPS @ 8 * + SWAP  2 PICK
+    IF F-NAMES PEACH GAP-TEXT F-LCARS ELSE 2DROP 2DROP THEN
+    99 C-CAPS ! ;
 : CONFIRM? ( a n -- f )   // TRUE: confirmed
     60 MIN  DUP 8 * 48 + 232 MAX C-OPEN
     HOTS# @ >R
@@ -1157,7 +1170,8 @@ C-OPEN   ( a n w -- ) the pop-up's frame, w wide, and its text
 C-BUTTON ( n -- ) button n drawn (YELLOW when chosen)
 C-KEY    ( x -- r ) what an event does: 0 cancel, 1 confirm, -1 not
          decided yet
-The question: 60 characters at most.
+The question: 60 characters at most. C-CAPS, set before: from that
+character on it is a file's name (N-FONT), this time only.
 
 @block title="LCARS: a name asked for" type=part
 : ERR$ ( code -- a n )   // an error's text
@@ -1185,7 +1199,7 @@ VARIABLE IN-FRESH   FALSE IN-FRESH !   // (the next is a new text)
 : IN-DRAW ( -- )   // the field, the cursor at its end
     C-X @ 16 + C-Y @ 70 + C-W @ 32 - 20 LAVENDER 4 SHADE G-RECT
     IN$ IN# @  C-X @ 24 + C-Y @ 76 +
-    PEACH FULL LAVENDER 4 SHADE G-COLOURS G-TYPE
+    PEACH FULL LAVENDER 4 SHADE G-COLOURS F-NAMES G-TYPE F-LCARS
     C-X @ 24 + IN# @ 8 * +  C-Y @ 74 +  8 12 YELLOW FULL G-RECT ;
 : IN-KEY ( x -- r )   // 0 ESC, 1 Enter, -1 not yet
     DUP 27 = IF DROP 0 EXIT THEN
@@ -1749,11 +1763,12 @@ CON-INIT ( -- ) the console's init: help, the prompt
 : P-SPACES ( n -- )  0 MAX 0 ?DO BL P-EMIT LOOP ;
 : .FIELD ( a n w -- )  >R R@ MIN TUCK P-TYPE R> SWAP - P-SPACES ;
 : .SIZE ( u -- )  0 <# #S #> 10 OVER - P-SPACES P-TYPE ;
+: NAME-FIELD ( a n w -- )  F-NAMES .FIELD F-LCARS ;
 41 CONSTANT INFO-W               // all but the name
 : FILE-INFO ( e|0 w -- )   // an entry of a directory in one line of w
     INFO-W -  SWAP ?DUP 0= IF        // columns; 0: ..
         S" .." ROT .FIELD  S"  up" P-TYPE EXIT THEN
-    >R  R@ E-NAME ROT .FIELD  BL P-EMIT
+    >R  R@ E-NAME ROT NAME-FIELD  BL P-EMIT
     R@ E-KIND C@ KIND-NAME 7 .FIELD
     R@ E-DIR? IF 15 P-SPACES ELSE
         R@ E-KIND C@ R@ E-FORMAT C@ FORMAT-NAME 5 .FIELD
@@ -1771,6 +1786,7 @@ FILE-INFO ( e|0 w -- ) an entry (its record, FILE's E; 0: ..) in one
 FILE-HEADS ( w -- ) the line above such lines
 E-DIR?   ( e -- f ) a directory
 .FIELD   ( a n w -- ) a string in w columns: cut, spaces after
+NAME-FIELD ( a n w -- ) the same with a file's name, in N-FONT
 .SIZE    ( u -- ) a number in 10 columns, on the right
 
 @block title="LCARS: browse" type=part
@@ -1805,7 +1821,7 @@ VARIABLE BR#   VARIABLE BR-SEL   VARIABLE BR-TOP
     #PANES @ 1 =  P-COLS @ 60 > AND ;
 : BR-SHORT ( e|0 -- )   // name, kind, bytes
     ?DUP IF
-        DUP E-NAME BR-W .FIELD
+        DUP E-NAME BR-W NAME-FIELD
         BR-WIDE? IF
             BL P-EMIT  DUP E-KIND C@ KIND-NAME 7 .FIELD
             DUP E-DIR? IF 10 P-SPACES ELSE DUP E-LEN @ .SIZE THEN
@@ -1824,7 +1840,7 @@ VARIABLE BR#   VARIABLE BR-SEL   VARIABLE BR-TOP
 : (COUNT) ( -- )  BR# @ ROOT? 0= + 0 .R  S"  ENTRIES" TYPE ;
 : BR-SHOW ( -- )   // the path, the rows shown, the count as status
     P-PAGE PEACH P-INK!
-    ['] PWD CAPTURE$ DUP P-COLS @ - 0 MAX /STRING P-TYPE  MINT P-INK!
+    ['] PWD CAPTURE$ DUP P-COLS @ - 0 MAX /STRING P-NAME  MINT P-INK!
     BR-ALL? IF 0 P-X ! 1 P-Y ! P-COLS @ FILE-HEADS THEN
     BR# @ 0 ?DO I BR-LINE LOOP  ['] (COUNT) CAPTURE$ STATUS!
     BR-TOP @ BR-ROWS BR# @ SB-SHOW ;
@@ -1917,9 +1933,9 @@ D-DIR    ( row -- ) how many entries, the bytes of the files in it (not
 
 @block title="LCARS: browse 2" type=part
 : FILE-DETAILS ( row -- )   // an entry, in the pane: all there is
-    PEACH P-INK!  DUP IF DUP E E-NAME ELSE S" /" THEN P-TYPE P-CR
-    S" PATH" D-ITEM  DUP IF DUP ['] (PWD) CAPTURE DROP
-    ELSE S" /" P-TYPE THEN
+    PEACH P-INK!  DUP IF DUP E E-NAME ELSE S" /" THEN P-NAME P-CR
+    S" PATH" D-ITEM  F-NAMES  DUP IF DUP ['] (PWD) CAPTURE DROP
+    ELSE S" /" P-TYPE THEN  F-LCARS
     S" KIND" D-ITEM  DUP E E-KIND C@ KIND-NAME P-TYPE
     DUP E E-TIME @ ?DUP IF            // (the root has none)
         S" WRITTEN" D-ITEM ['] .STAMP CAPTURE DROP THEN
@@ -2066,7 +2082,7 @@ BR-DONE  ( row ior -- ) after a change: the list anew, that entry
     S" DELETE " BQ$ SWAP MOVE  DUP E E-NAME              ( r a n )
     DUP BD$ C!  2DUP BD$ 1+ SWAP MOVE
     TUCK BQ$ 7 + SWAP MOVE  BQ$ SWAP 7 +                 ( r a n )
-    CONFIRM? 0= IF DROP EXIT THEN
+    7 C-CAPS !  CONFIRM? 0= IF DROP EXIT THEN
     ['] (RM) CATCH DUP IF NIP THEN  0 SWAP BR-DONE ;
 : BR-UNDEL ( -- )
     S" UNDELETE THE FILE NAMED:" BD$ COUNT ASK$

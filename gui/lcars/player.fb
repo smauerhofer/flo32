@@ -186,11 +186,12 @@ VARIABLE T-V   VARIABLE T-A   VARIABLE T-E    // version, now, end
     IF J-RING @ SWAP T-FRAMES ELSE DROP R@ J-OLD-TAG THEN
     0 0 R> REPOSITION-FILE THROW ;
 VARIABLE J-FILE   0 J-FILE !          // the row (FILE) of the one open
+VARIABLE J-NAMED                      // no title: the file's name
 : J-OPEN ( row -- )   // play this file from its begin on
     J-CLOSE  DUP J-FILE !  E E-NAME
     R/O OPEN-FILE THROW  DUP ['] J-TAG? CATCH
     ?DUP IF NIP SWAP CLOSE-FILE DROP THROW THEN  J-PLAY
-    0 J-TAG C@ 0= IF                      // no title: the file's name
+    0 J-TAG C@ 0= DUP J-NAMED ! IF
         J-FILE @ E E-NAME 60 MIN  0 J-TAG 2DUP C!  1+ SWAP MOVE THEN ;
 @shadow
 An ID3v2 tag is before the sound: "ID3", the version (2, 3, 4), then
@@ -248,7 +249,7 @@ J-SORT-IN ( row -- ) the place is found by halving, what is behind it
     0 PANE  BR-ROWS 0 ?DO BR-TOP @ I + J-LINE PAUSE LOOP ;
 : J-SHOW ( -- )   // the path, the rows
     0 PANE  P-PAGE PEACH P-INK!
-    ['] PWD CAPTURE$ DUP P-COLS @ - 0 MAX /STRING P-TYPE  MINT P-INK!
+    ['] PWD CAPTURE$ DUP P-COLS @ - 0 MAX /STRING P-NAME  MINT P-INK!
     P-COLS @ 60 < 0= IF 0 P-X ! 1 P-Y ! P-COLS @ FILE-HEADS THEN
     J-LINES  BR-TOP @ BR-ROWS BR# @ SB-SHOW ;
 : J-TOP! ( k -- )   // the scroll bar
@@ -299,7 +300,8 @@ CREATE J-HIGH 16 ALLOT                  // how high they are
 : J-NOW ( -- )   // pane 1 anew
     1 PANE P-PAGE  -1 J-CELLS !  -1 J-SECOND !  J-HIGH 16 0 FILL
     J-STATE @ IF
-        PEACH P-INK!  0 J-TAG COUNT P-COLS @ MIN P-TYPE
+        PEACH P-INK!  0 J-TAG COUNT P-COLS @ MIN
+        J-NAMED @ IF P-NAME ELSE P-TYPE THEN
         1 J-AT-ROW  MINT P-INK!  1 J-TAG COUNT P-TYPE
         2 J-TAG C@ IF 1 J-TAG C@ IF S" , " P-TYPE THEN
             2 J-TAG COUNT P-COLS @ P-X @ - 0 MAX MIN P-TYPE THEN
