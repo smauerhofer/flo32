@@ -5068,6 +5068,9 @@ FORTH-WORDLIST SET-CURRENT      // SCHEME into FORTH
 : SCM-LOAD ( u -- )   // (load u) from FORTH (and FILE's RUN)
     L-EMPTY  0 #CTX !  0 GUARDS !
     ['] SCM-BLOCKS CATCH ?DUP IF .ERROR DROP THEN ;
+: SCM-FILE ( a n -- )   // (load "file") from FORTH (FILE's RUN)
+    L-EMPTY  0 #CTX !  0 GUARDS !  MAKE-STRING
+    ['] FILE-LOAD CATCH ?DUP IF .ERROR DROP THEN ;
 ONLY FORTH DEFINITIONS
 @shadow
 REPL-REFILL the reader's lines: "scheme> " before a datum, ".. " while
@@ -5091,7 +5094,8 @@ GC-TEST  ( n -- ) n rounds of 1000 cells of garbage, with a list in
 SCHEME-INIT ( -- ) OPERATOR's value stack (L-STACK), the heap, the
          symbols, the primitives: once, at the LOAD. SCHEME ( -- ) in
          FORTH: the REPL. SCM-LOAD ( u -- ) in FORTH: (load u), its
-         error shown (FILE's RUN of a .scm app)
+         error shown (FILE's RUN of a .scm app). SCM-FILE ( a n -- )
+         the same for a text file
 @block title="Scheme: inline rules" type=part lang=scheme
 ; what the compiler makes of a call of these primitives with so many
 ; arguments: a loop, without a call for a (lambda ..) written there or

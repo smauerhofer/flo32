@@ -1,6 +1,6 @@
 # flo32 FORTH word reference
 
-Every word, 1334 in all, by vocabulary: FORTH (406), ASSEMBLER (316), COMPUTER (275), EDITOR (102), FILE (194), ROOT (11), SYSTEM (30).
+Every word, 1336 in all, by vocabulary: FORTH (406), ASSEMBLER (316), COMPUTER (275), EDITOR (102), FILE (196), ROOT (11), SYSTEM (30).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `wordlists.fs`, `asm.fs`, `editor.fs` and `source/file.fb`
@@ -341,7 +341,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `ROT` | `( a b c -- b c a )` |  | Rotate the third item to the top. |
 | `RROTATE` | `( x u -- x' )` |  | Rotate right by u bits (u mod 32). |
 | `RSHIFT` | `( x u -- x' )` |  | Logical shift right by u bits (0s shifted in). |
-| `RUN` | `( "path" -- )` | F | LOAD a program's first block (kind 0 .. 2; else -272); a Scheme program (format 1): SCM-LOAD (Scheme loaded first) |
+| `RUN` | `( "path" -- )` | F | a program (kind 0 .. 2; else -272): source blocks are LOADed, a text file INCLUDED; a Scheme program (format 1) by the Scheme, which is loaded first when it is not there |
 | `S"` | `( "ccc"" -- a n )` | I | A string; compiled into a definition, or into a buffer while interpreting. |
 | `S0` | `( -- a )` | F | User variable: PSP when the parameter stack is empty |
 | `S>D` | `( n -- d )` |  | Sign-extend a single to a double. |
@@ -1146,7 +1146,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## FILE
 
-194 words.
+196 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -1266,6 +1266,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `HERE-DIR` | `( -- d )` | F | the current directory |
 | `HI-AT` | `( -- a )` | F | DATA: behind the last block given out |
 | `IMPORT` | `( u up -- )` | F | the entries of the old directory block u, and of the directories below it, into the table, in directory up |
+| `IN-BLOCKS?` | `( e -- u f )` | F | its first block, whether it is a source block; else the file is a text |
 | `IN-BUF` | `( u h -- off k )` | F | k of u bytes from the position on are in the buffer, from its byte off (it is loaded) |
 | `IN-DATA?` | `( e -- f )` | F | its blocks are in DATA |
 | `IN-USE?` | `( row m -- f )` | F | an open file has it, one whose H-MODE has a bit of m |
@@ -1294,6 +1295,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `MOVE-FILE` | `( buf row -- )` | F | the file's blocks to a new place, through a buffer of 256 KB; the old ones count until all are there |
 | `NAME=` | `( a1 n1 a2 n2 -- f )` | F | the two names are the same (case-insensitive) |
 | `NBLK` | `( len -- n )` | F | the blocks for so many bytes |
+| `NEED-SCHEME` | `( -- )` | F | the Scheme's words (blocks 5002 ..), once |
 | `NEW-H` | `( mode -- h )` | F | an open file more, not of any row yet (all in use: -281) |
 | `NEW-IN` | `( a n d -- f )` | F | a file still being written, in directory d, is named a n (n -1: has any name) |
 | `NEW-PIECE` | `( row off -- )` | F | one more piece for the file, from its block off on: 4 MB |

@@ -41,7 +41,8 @@ VARIABLE CUR            // the screen shown (its record)
 VARIABLE SEL            // the menu item selected (of all shown)
 VARIABLE G-LEAVE        // the screen is left
 VARIABLE G-QUIT         // all screens are left (an app to load)
-VARIABLE G-RUN          // the app's first block, LOADed after it
+VARIABLE G-RUN          // an app's first block, LOADed after it
+CREATE G-CMD 80 ALLOT   // a line of FORTH (counted), run after it
 VARIABLE #PANES         // panes in the layout: 1 .. 4
 VARIABLE G-TICK         // EVENT runs it while it waits (0: none)
 
@@ -75,6 +76,7 @@ G-TICK   an xt EVENT runs while it waits (SYSTEM: the clock and the
          it (P-PAGE, P-GRAPHIC)
 G-QUIT   all screens are left at once, without drawing them again
 G-RUN    the first block of an app LOADed when the GUI has ended
+G-CMD    or a line for EVALUATE then: RUN and an app's name
          (BROWSE), 0 none
 The vocabulary FILE (the directories, from the card: COLD loads it)
 must be there: 10000 LOAD finds its words with ALSO FILE.
@@ -1495,9 +1497,6 @@ VARIABLE SYS-SEC   // the second shown (CLOCK)
         P-X @ IF P-X @ R@ + P-COLS @ < IF BL P-EMIT ELSE P-CR THEN THEN
         OVER R@ P-TYPE  R> 1+ OVER MIN /STRING
     REPEAT 2DROP ;
-: FILES-INIT ( -- )
-    0 PANE P-TEXT  S" FILES" HEAD
-    ['] DIR CAPTURE ?DUP IF ERR$ MESSAGE THEN ;
 @shadow
 SYSTEM's NOW (date and time), UP (seconds since the start) and TEMP
 (the DS3231's temperature) are new each second: G-TICK is SYS-TICK
@@ -1673,6 +1672,35 @@ CON-KEY  ( x -- ) the console's handler: characters, Backspace,
 CON-DO   ( xt -- ) xt run with its output into the console
 CON-INIT ( -- ) the console's init: help, the prompt
 
+@block title="LCARS: a file's line" type=part
+: E-DIR? ( e -- f )  E-KIND C@ 3 = ;
+: P-SPACES ( n -- )  0 MAX 0 ?DO BL P-EMIT LOOP ;
+: .FIELD ( a n w -- )  >R R@ MIN TUCK P-TYPE R> SWAP - P-SPACES ;
+: .SIZE ( u -- )  0 <# #S #> 10 OVER - P-SPACES P-TYPE ;
+41 CONSTANT INFO-W               // all but the name
+: FILE-INFO ( e|0 w -- )   // an entry of a directory in one line of w
+    INFO-W -  SWAP ?DUP 0= IF        // columns; 0: ..
+        S" .." ROT .FIELD  S"  up" P-TYPE EXIT THEN
+    >R  R@ E-NAME ROT .FIELD  BL P-EMIT
+    R@ E-KIND C@ KIND-NAME 7 .FIELD
+    R@ E-DIR? IF 15 P-SPACES ELSE
+        R@ E-KIND C@ R@ E-FORMAT C@ FORMAT-NAME 5 .FIELD
+        R@ E-LEN @ .SIZE THEN
+    2 P-SPACES  R> E-TIME @ ['] .STAMP CAPTURE$ 16 MIN P-TYPE ;
+: FILE-HEADS ( w -- )   // the headings of these columns
+    LAVENDER P-INK!  INFO-W - >R S" NAME" R> .FIELD
+    S"  KIND   TYPE      BYTES  WRITTEN" P-TYPE  MINT P-INK! ;
+@shadow
+FILE-INFO ( e|0 w -- ) an entry (its record, FILE's E; 0: ..) in one
+         line of w columns, from the pane's cursor on: the name (w -
+         41 columns, cut), the kind (7), the format (5), the bytes
+         (10), the date and time it was written (16, no seconds). The
+         line never reaches into the next. The colours are the caller's
+FILE-HEADS ( w -- ) the line above such lines
+E-DIR?   ( e -- f ) a directory
+.FIELD   ( a n w -- ) a string in w columns: cut, spaces after
+.SIZE    ( u -- ) a number in 10 columns, on the right
+
 @block title="LCARS: browse" type=part
 // BROWSE: the current directory as a list in pane 0: .. (not in the
 // root), the directories, then the files
@@ -1684,7 +1712,6 @@ VARIABLE BR#   VARIABLE BR-SEL   VARIABLE BR-TOP
     BR# @ #BR < IF BR# @ BR-U !  1 BR# +!  ELSE DROP THEN ;
 : BR-E ( k -- e|0 )   // its record; 0: ..
     BR-U @ DUP 0< IF DROP 0 ELSE E THEN ;
-: E-DIR? ( e -- f )  E-KIND C@ 3 = ;
 : ROOT? ( -- f )  HERE-DIR ROOT-DIR = ;
 : BR-SCAN ( -- )   // the list: .., then directories, then files
     0 BR# !  ROOT? 0= IF -1 BR-ADD THEN
@@ -1702,12 +1729,9 @@ VARIABLE BR#   VARIABLE BR-SEL   VARIABLE BR-TOP
 : BR-COL ( e|0 -- c )
     ?DUP 0= IF PEACH EXIT THEN  E-KIND C@
     DUP 3 = IF DROP PEACH EXIT THEN  2 = IF MINT ELSE LAVENDER THEN ;
-: BR-LINE ( k -- )   // entry k's row, when it is shown
-    DUP BR# @ < 0= IF DROP EXIT THEN
-    DUP BR-TOP @ -  DUP 0 BR-ROWS WITHIN 0= IF 2DROP EXIT THEN
-    2 + P-Y !  DUP BR-E DUP BR-COL                     ( k e c )
-    ROT BR-SEL @ = IF FULL P-PAPER ! 0 P-INK ! ELSE P-INK! THEN
-    P-Y @ P-BLANK  0 P-X !
+: BR-ALL? ( -- f )   // no other pane tells more: all in the row
+    #PANES @ 1 =  P-COLS @ 60 > AND ;
+: BR-SHORT ( e|0 -- )   // name, kind, bytes
     ?DUP IF
         DUP E-NAME BR-W .FIELD
         BR-WIDE? IF
@@ -1716,11 +1740,20 @@ VARIABLE BR#   VARIABLE BR-SEL   VARIABLE BR-TOP
         THEN DROP
     ELSE S" .." BR-W .FIELD
         BR-WIDE? IF BL P-EMIT S" up" 7 .FIELD 10 P-SPACES THEN
-    THEN  0 P-PAPER !  MINT P-INK! ;
+    THEN ;
+: BR-LINE ( k -- )   // entry k's row, when it is shown
+    DUP BR# @ < 0= IF DROP EXIT THEN
+    DUP BR-TOP @ -  DUP 0 BR-ROWS WITHIN 0= IF 2DROP EXIT THEN
+    2 + P-Y !  DUP BR-E DUP BR-COL                     ( k e c )
+    ROT BR-SEL @ = IF FULL P-PAPER ! 0 P-INK ! ELSE P-INK! THEN
+    P-Y @ P-BLANK  0 P-X !
+    BR-ALL? IF P-COLS @ FILE-INFO ELSE BR-SHORT THEN
+    0 P-PAPER !  MINT P-INK! ;
 : (COUNT) ( -- )  BR# @ ROOT? 0= + 0 .R  S"  ENTRIES" TYPE ;
 : BR-SHOW ( -- )   // the path, the rows shown, the count as status
     P-PAGE PEACH P-INK!
     ['] PWD CAPTURE$ DUP P-COLS @ - 0 MAX /STRING P-TYPE  MINT P-INK!
+    BR-ALL? IF 0 P-X ! 1 P-Y ! P-COLS @ FILE-HEADS THEN
     BR# @ 0 ?DO I BR-LINE LOOP  ['] (COUNT) CAPTURE$ STATUS! ;
 @shadow
 BROWSE shows the current directory (CWD of FILE) in pane 0: its path,
@@ -1734,14 +1767,14 @@ BR-LIST  the entries listed (1024 at most): the row of each in FILE's
          the first row shown
 BR-E     ( k -- e|0 ) entry k's record (FILE's E: its address until
          a file is made); 0 for ..
-E-DIR?   ( e -- f ) a directory    ROOT? ( -- f ) CWD is the root
+ROOT?    ( -- f ) CWD is the root
 BR-SCAN  ( -- ) the list made from CWD (FILE's NEXT-IN)
 BR-ROWS  ( -- n ) the rows for entries (the pane's, less 2)
 BR-WIDE? ( -- f ) the pane has more than 32 columns
 BR-W     ( -- n ) the names' width: the row less 18 (kind 7, length
          10), the whole row in a narrower pane
-.FIELD   ( a n w -- ) a string in w columns: cut, spaces after
-.SIZE    ( u -- ) a number in 10 columns, on the right
+BR-ALL?  ( -- f ) the row is FILE-INFO's (FILES: one wide pane), else
+         BR-SHORT's
 BR-COL   ( e|0 -- c ) an entry's colour
 BR-LINE  ( k -- ) entry k's row (nothing when it is not shown)
 BR-SHOW  ( -- ) the pane anew; the status: how many entries
@@ -1830,22 +1863,28 @@ CREATE BE$ 64 ALLOT              // the file edited (counted)
 : BR-NEWTEXT ( -- )
     S" NEW TEXT, ITS NAME:" S" .TXT" ASK$
     IF BR-TEDIT ELSE 2DROP THEN ;
+: CMD! ( e a n -- )   // G-CMD: a n (a word, a blank), e's name
+    DUP G-CMD C!  G-CMD 1+ SWAP MOVE
+    E-NAME DUP >R  G-CMD COUNT + SWAP MOVE  R> G-CMD C@ + G-CMD C! ;
+: AS-APP ( e -- )   // an app: RUN after the GUI
+    S" RUN " CMD!  TRUE G-QUIT ! ;
 : BR-OPEN ( -- )   // the selected entry: .. up, a directory in, an
     BR# @ 0= IF EXIT THEN                     // app loaded (after
     BR-SEL @ BR-E ?DUP 0= IF BR-PARENT EXIT THEN    // the GUI)
     DUP E-DIR? IF DROP BR-SEL @ BR-U @ CWD ! BR-NEW EXIT THEN
-    DUP E-KIND C@ 2 = IF E-FIRST @ G-RUN ! TRUE G-QUIT ! EXIT THEN
+    DUP E-KIND C@ 2 = IF AS-APP EXIT THEN
     DUP TEXT? IF           // a text: shown, again: edited
         BV-ON @ IF DROP BR-EDIT ELSE 0 BV-TOP ! BR-VIEW THEN EXIT
     THEN
     DROP S" NOT AN APP, NOT A TEXT" MESSAGE ;
 @shadow
 BR-OPEN  ( -- ) the selected entry: .. goes up, a directory in (CWD
-         changes: the console and DIR see it), an app (kind 2) is
-         loaded: the GUI ends (G-QUIT), then GUI-RUN LOADs its first
-         block (G-RUN); a text file (TXT, UTF8, MD, DOC): BR-VIEW;
+         changes: the console and DIR see it), an app (kind 2):
+         AS-APP; a text file (TXT, UTF8, MD, DOC): BR-VIEW;
          another file: a status message
          (the same text opened again: BR-EDIT)
+AS-APP   ( e -- ) the GUI ends (G-QUIT), then GUI-RUN does RUN name
+         (G-CMD): FILE's RUN knows blocks and texts, FORTH and Scheme
 TEXT?    ( e -- f ) a text by its kind, no DOCX or PDF
 BR-EDIT  ( -- ) TEDIT for it: EDIT-XT finds EDIT-FILE, or LOADs TEDIT
          from its block first
@@ -1955,6 +1994,96 @@ M-BROWSE the browser's menu: OPEN, EDIT, UP, ROOT, BACK; M-CHANGE the
 S-BROWSE the browser's screen; DO-BROWSE runs it when FILE finds the
          card's volume (else a status message)
 
+@block title="LCARS: files" type=part
+// what opens a file, by its kind and format: xt ( e -- )
+24 CONSTANT #OPENS   VARIABLE OPENS#   0 OPENS# !
+CREATE OPENS-TAB  #OPENS 3 * CELLS ALLOT
+: OPENS ( xt kind format -- )   // xt for these; format -1: any
+    OPENS# @ #OPENS = ABORT" OPENS: the table is full"
+    OPENS# @ 12 * OPENS-TAB + >R  R@ 8 + !  R@ 4 + !  R> !
+    1 OPENS# +! ;
+: OPENER ( e -- xt|0 )   // the one put in last counts
+    0 OPENS# @ BEGIN ?DUP WHILE 1-                      ( e 0 i )
+        DUP 12 * OPENS-TAB + >R
+        2 PICK E-KIND C@ R@ 4 + @ =
+        3 PICK E-FORMAT C@ R@ 8 + @ TUCK = SWAP 0< OR AND
+        IF 2DROP DROP R> @ EXIT THEN  R> DROP
+    REPEAT NIP ;
+: CMD-NOW ( -- ior )   // G-CMD now, in the GUI
+    G-CMD COUNT ['] EVALUATE CATCH DUP IF NIP NIP THEN  0 G-CMD C! ;
+: AS-NONE ( e -- )  DROP S" NO PROGRAM FOR THIS KIND" MESSAGE ;
+: AS-TEXT ( e -- )  E-NAME BR-TEDIT ;
+: AS-BLOCKS ( e -- )   // source blocks: LEDIT at the first
+    BR-CUR SWAP E-FIRST @  S" LEDIT" FORTH-WORDLIST SEARCH-WORDLIST
+    0= IF -13 THROW THEN  CATCH DUP IF NIP THEN  BR-DONE ;
+: ANY-KEY ( -- )   // or a click; it is dropped
+    BEGIN PAUSE KEY? 0 MOUSE-CLICK? OR UNTIL
+    BEGIN KEY? WHILE EKEY DROP REPEAT ;
+: AS-IMAGE ( e -- )   // SHOW, the whole screen, until a key or click
+    BR-CUR SWAP S" SHOW " CMD!
+    0 0 80 60 ['] G-XY BLOCKS-DO  0 0 640 480 0 G-RECT
+    CMD-NOW DUP 0= IF ANY-KEY THEN
+    0 256 PAL-START G-PALETTE  REDRAW BR-DONE ;
+: AS-SOUND ( e -- )
+    S" PLAY " CMD!  S" PLAYING, A KEY STOPS IT" MESSAGE  CMD-NOW
+    BEGIN KEY? WHILE EKEY DROP REPEAT
+    MSG-OFF ?DUP IF ERR$ MESSAGE THEN ;
+' AS-APP 2 -1 OPENS      ' AS-BLOCKS 0 -1 OPENS
+' AS-BLOCKS 1 -1 OPENS   ' AS-BLOCKS 4 -1 OPENS
+' AS-TEXT 16 -1 OPENS    ' AS-NONE 16 5 OPENS   // DOCX,
+' AS-NONE 16 6 OPENS                            // PDF
+' AS-IMAGE 17 1 OPENS    ' AS-SOUND 18 1 OPENS  // PIX, PCM
+@shadow
+OPENS    ( xt kind format -- ) files of that kind and format (-1: any)
+         are opened by xt ( e -- ), e the entry's record. A program of
+         its own says so after LCARS is loaded:  ALSO GUI
+         ' MY-VIEWER 17 2 OPENS  PREVIOUS   (BMP). The last one counts
+OPENER   ( e -- xt|0 ) the xt for an entry
+AS-APP   an app (block "browse 3"): run after the GUI
+AS-BLOCKS source, part, doc: LEDIT; AS-TEXT: TEDIT; after both the list
+         with the same entry selected
+AS-IMAGE FILE's SHOW, which puts the picture's palette in place: after
+         it the start's colours and the GUI's again
+AS-SOUND FILE's PLAY: it returns at the end or at a key; the GUI waits
+CMD-NOW  ( -- ior ) SHOW and PLAY read the name from their line
+
+@block title="LCARS: files 2" type=part
+// FILES: the list of BROWSE in one pane, all of a file in its line;
+// a click selects, a double-click opens
+VARIABLE FI-K   VARIABLE FI-T        // the last click: entry, when
+500 CONSTANT DOUBLE-MS
+: FI-OPEN ( -- )   // the selected entry: a directory in, .. up, a
+    -1 FI-K !  BR# @ 0= IF EXIT THEN          // file by its OPENER
+    BR-SEL @ BR-E ?DUP 0= IF BR-PARENT EXIT THEN
+    DUP E-DIR? IF DROP BR-SEL @ BR-U @ CWD ! BR-NEW EXIT THEN
+    DUP OPENER ?DUP 0= IF ['] AS-NONE THEN EXECUTE ;
+: FI-CLICK ( -- )
+    MOUSE-Y @ P-PX0 NIP 16 + - 8 / BR-TOP @ +
+    DUP BR# @ < 0= IF DROP -1 FI-K ! EXIT THEN            ( k )
+    DUP FI-K @ =  MILLIS @ FI-T @ - DOUBLE-MS < AND
+    IF DROP FI-OPEN EXIT THEN
+    DUP FI-K !  MILLIS @ FI-T !  BR-SEL! ;
+: FI-KEYS ( x -- )   // as BROWSE's, but the click and Enter
+    DUP CLICK 250 + = IF DROP FI-CLICK EXIT THEN
+    -1 FI-K !  DUP ENTER? IF DROP FI-OPEN EXIT THEN  BR-KEYS ;
+: FI-INIT ( -- )  -1 FI-K !  BR-INIT ;
+MENU M-FILES
+' FI-OPEN ITEM" OPEN"  ' BR-PARENT ITEM" UP"
+' BR-ROOT ITEM" ROOT"  ' REDRAW ITEM" RENEW"  ' BACK ITEM" BACK"
+END-MENU
+M-FILES 0 ' FI-KEYS ' FI-INIT ' L-SINGLE SCREEN S-FILES
+    TEXT" FILES"  TEXT" "
+: DO-FILES ( -- )   // when the card has a volume
+    ['] HERE-DIR CATCH ?DUP IF ERR$ MESSAGE EXIT THEN DROP
+    S-FILES SCREEN-RUN ;
+@shadow
+FI-CLICK ( -- ) the row under the pointer selected; the same row again
+         within DOUBLE-MS (500 ms): FI-OPEN. Under the list: nothing
+FI-OPEN  ( -- ) the selected entry opened (a double-click, Enter, OPEN)
+FI-KEYS  ( x -- ) the other keys are BR-KEYS's: Up Down Page Up Page
+         Down Home End, a letter, Backspace up, Insert, Delete
+S-FILES  SINGLE: one wide pane, so BR-LINE uses FILE-INFO
+
 @block title="LCARS: the programs" type=part
 // a program: a screen with the layout that suits it, a word to run it
 MENU M-RENEW  ' REDRAW ITEM" RENEW"  ' BACK ITEM" BACK"  END-MENU
@@ -1963,10 +2092,6 @@ M-RENEW 0 ' MENU-KEYS ' SYS-INIT ' L-DELTA SCREEN S-SYSTEM
     TEXT" SYSTEM"  TEXT" READY"
 H-TASKS 1 S-SYSTEM HELPER-AT  H-MEMORY 2 S-SYSTEM HELPER-AT
 : DO-SYSTEM ( -- )  S-SYSTEM SCREEN-RUN ;
-
-M-RENEW 0 ' MENU-KEYS ' FILES-INIT ' L-SINGLE SCREEN S-FILES
-    TEXT" FILES"  TEXT" "
-: DO-FILES ( -- )  S-FILES SCREEN-RUN ;
 
 : SCAN-INIT ( -- )  0 PANE SCAN ;
 M-RENEW 0 ' MENU-KEYS ' SCAN-INIT ' L-CLOSED SCREEN S-SCAN
@@ -1977,9 +2102,8 @@ Every program chooses its layout: it is a part of its screen (SCREEN).
 M-RENEW  their menu: RENEW (the screen again, with new values), BACK
 S-SYSTEM DELTA: the computer, the helpers TASKS beside it and MEMORY
          below
-S-FILES  SINGLE: DIR's lines are long
 S-SCAN   CLOSED: one picture, with a status
-DO-SYSTEM DO-FILES DO-SCANNER ( -- ) run them (the main menu)
+DO-SYSTEM DO-SCANNER ( -- ) run them (the main menu)
 
 @block title="LCARS: the layouts to look at" type=part
 // LAYOUTS: a program that shows every layout, to choose one for a
@@ -2075,8 +2199,10 @@ VARIABLE G-TOP   VARIABLE G-AGAIN
 : MAIN ( -- )  G-TOP @ SCREEN-RUN ;
 : GUI-ONCE ( -- )   // the GUI, then the app chosen
     LCARS-CODE GUI-CODE !  FALSE G-AGAIN !  FALSE G-QUIT !  0 G-RUN !
+    0 G-CMD C!
     BASE @ >R DECIMAL  GUI-START  ['] MAIN CATCH  GUI-END
-    0 GUI-CODE !  R> BASE !  THROW  G-RUN @ ?DUP IF LOAD THEN ;
+    0 GUI-CODE !  R> BASE !  THROW  G-RUN @ ?DUP IF LOAD THEN
+    G-CMD COUNT EVALUATE ;
 : GUI-RUN ( scr -- )   // with screen scr at the top; not while a GUI
     GUI-CODE @ IF DROP EXIT THEN  G-TOP !         // runs (any)
     BEGIN GUI-ONCE G-AGAIN @ 0= UNTIL ;
@@ -2097,7 +2223,7 @@ GUI-END  ( -- ) the mouse and the palette as they were; the screen all
 GUI-RUN  ( scr -- ) the GUI with screen scr at the top, until it is
          left; an error ends it, and is THROWn after GUI-END (a
          program of its own: S-MINE GUI-RUN). An app chosen in BROWSE
-         is LOADed after it (G-RUN). It does not start while a GUI runs
+         is RUN after it (G-CMD). It does not start while a GUI runs
          (GUI-CODE not 0); while it runs GUI-CODE is LCARS-CODE (1)
 
 @block title="LCARS: loaded, started" type=part

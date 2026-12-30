@@ -1066,7 +1066,8 @@ environment. The input it came from is kept: a `(load 6000)` typed in a line goe
 with the rest of that line afterwards, and a `(load)` in a loaded block with the rest
 of its block (4 deep). An error says where it was (`in block 6002 line 7`), then the
 REPL shows it as always. From FORTH, `u SCM-LOAD` does the same (with the Scheme
-loaded first), and FILE's `RUN path` uses it for a `.scm` program.
+loaded first), `SCM-FILE` ( a n -- ) for a [file](#files), and FILE's `RUN path` uses them
+for a `.scm` program (it loads the Scheme when it is not there).
 
 **Making them.** On the PC, a `.scm` file in the form `tools/blocks.py` knows
 (`@block` / `@shadow` sections) gives Scheme blocks: the language comes from the
@@ -1186,7 +1187,7 @@ refuses an older one (`Scheme needs CODE: newer kernel`).
 | 5164 save | `SAVED? LOADER EMPTY? CHECK-BLOCKS EDIT-BLK TITLE! SAVE-BLOCK WRITE-BLOCKS` |
 | 5166 save, inline | `WRITE-TEXT SAVE-TEXT WRITE-DEF NAMED P-SAVE`; `PRIMS! P-INLINE P-NREV P-PROPER` (`%inline! %reverse! %list`) |
 | 5168 edit | `VERSIONS EDITED P-EDIT` |
-| 5170 REPL | `REPL REPL-ONE .ERROR`; the tests `IOTA LSUM .HEAP GC-TEST`; `SCHEME-INIT`; `SCHEME` and `SCM-LOAD` (in FORTH) |
+| 5170 REPL | `REPL REPL-ONE .ERROR`; the tests `IOTA LSUM .HEAP GC-TEST`; `SCHEME-INIT`; `SCHEME`, `SCM-LOAD` and `SCM-FILE` (in FORTH) |
 | 5172 - 5174 inline rules | Scheme text: the loops of [the library](#the-compiler), read by `SCHEME-INIT` |
 
 Each source block has a shadow block (the odd one after it) that says what its words

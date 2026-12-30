@@ -653,7 +653,8 @@ used again, then gaps.
 `BLOCK` and `LIST`; the directory only points at them: `u ADD-SOURCE` makes an entry for
 the program from source block u: its title the name (spaces and `/` as `-`), its type the
 kind, the blocks from u to the last of its chain with the shadow blocks. `RUN path` LOADs
-a program's first block. `u n len kind format ADD-FILE path` does it for any blocks (kind
+a program's first block; a program that is a text file (`prog.fb`, `prog.scm`) it
+`INCLUDE`s, or gives to the Scheme, which it loads first when needed. `u n len kind format ADD-FILE path` does it for any blocks (kind
 -1: the kind and the format by the name's extension); `OPEN path` ( -- u n len kind
 format ) gives an entry. `n kind FREE-RANGE` ( -- u ) finds n free blocks in a row: in
 SOURCE for the kinds below 16, in DATA for the others.

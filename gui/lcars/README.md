@@ -10,14 +10,14 @@ directories, `../../forth/source/file.fb`), which COLD loads from the card.
 (make card in ../../forth puts LCARS, LEDIT and TEDIT onto the card with everything else)
 
 make send PORT=COM4        build/lcars.blk then the terminal
-> 10000 RECEIVE            on the board: the blocks 10000 .. 10073
+> 10000 RECEIVE            on the board: the blocks 10000 .. 10079
 > 10000 LOAD               loads it and starts it (once loaded: only starts it);
                            LEDIT and TEDIT are loaded with it
 > LCARS                    starts it again
 ```
 
 The blocks 10000 .. 19999 are reserved for LCARS and the programs that belong to it:
-LCARS itself 10000 .. 10073, LEDIT (source blocks) 11000 .. 11011, TEDIT (text files)
+LCARS itself 10000 .. 10079, LEDIT (source blocks) 11000 .. 11011, TEDIT (text files)
 12000 .. 12019. **`10000 LOAD` loads all three** (about a second, 136 KB of the dictionary),
 then starts LCARS; `11000 LOAD` and `12000 LOAD` without LCARS load all three too. So
 after `make send` the card needs the blocks of LEDIT and TEDIT of the same version
@@ -62,24 +62,48 @@ The main menu starts the programs:
 |---|---|---|
 | **SYSTEM** | delta | the processor, the memory, the date and time, how long it runs, the temperature of the RTC board's DS3231 in degrees Celsius, the card (time, seconds up and temperature new each second); the helpers TASKS and MEMORY |
 | **BROWSE** | stacked | the files and directories, the entry selected below; edit a text, new text, new directory, rename, copy, delete, undelete |
-| **FILES** | single | `DIR` |
+| **FILES** | single | the current directory, all of a file in one line; a click selects, a double-click opens |
 | **FORTH** | open | the console |
 | **LAYOUTS** | each | shows the 20 layouts with their panes' sizes, for who writes a program: NEXT, PREV, LIST (a pop-up menu), MENUS (a menu at the other elbows too, or none). It changes no other program |
 | **SCAN** | closed | graphics |
 | **EXIT** | | a confirmation, then out |
 
-SYSTEM, FILES and SCAN have the menu RENEW (all anew), BACK. Beside each of the
+SYSTEM and SCAN have the menu RENEW (all anew), BACK. Beside each of the
 three areas on the right the main screen has the button **HELPER**: it lists CLOCK, TASKS,
 MEMORY, SCAN and NONE (the area is free), starting at what is there, and the one chosen goes
 into that area. A helper that is in another area already moves. The choice stays until LCARS
 is loaded again.
 
+**FILES** shows the current directory in one wide pane: its path, then a line for each entry
+with name, kind, type (the format), bytes, and when it was written (`FILE-INFO` ( e w -- )
+makes the line, never longer than w columns; a name that is too long is cut). `..` comes
+first, then the directories, then the files, in BROWSE's colours.
+
+- **A click selects** a file or a directory; the keys select as in BROWSE.
+- **A double-click opens** it (the same line again within half a second; also Enter, or OPEN):
+  a directory goes in, `..` goes up, an **app** is run after the GUI (FILE's `RUN`), and
+  another file goes to the program for its kind:
+
+| kind | opened with |
+|---|---|
+| app (FB, SCM) | `RUN`: source blocks or a text file, FORTH or Scheme (which is loaded when needed) |
+| text (all but DOCX, PDF) | TEDIT |
+| source, part, doc (blocks) | LEDIT, at the first block |
+| image PIX | shown on the whole screen (`SHOW`), until a key or a click |
+| sound PCM | played (`PLAY`); a key stops it |
+| others | the message NO PROGRAM FOR THIS KIND |
+
+After a program that runs inside the GUI the list is there again with the same entry
+selected. A program of your own takes a kind with `OPENS` ( xt kind format -- ), xt ( e -- )
+with the entry's record: `ALSO GUI  ' MY-VIEWER 17 2 OPENS  PREVIOUS` for BMP; format -1 is
+any, and the last one counts. The menu: OPEN, UP, ROOT, RENEW, BACK.
+
 BROWSE shows the current directory: its path, then `..` (the directory above; not in
 the root), the directories, then the files, each with its kind and length.
 Directories are PEACH, apps MINT, the other files LAVENDER. Up, Down, Page Up, Page
 Down, Home, End and a letter select; Enter or a click opens: `..` goes up (Backspace
-too), a directory goes in, an **app** (kind 2) is loaded: the GUI ends and the app's
-first block is `LOAD`ed. An app that says `GUI-AGAIN` while it is loaded gets LCARS
+too), a directory goes in, an **app** (kind 2) is run: the GUI ends, then
+FILE's `RUN` starts it. An app that says `GUI-AGAIN` while it is loaded gets LCARS
 back when it ends (Rim Patrol does: `[DEFINED] GUI-AGAIN [IF] GUI-AGAIN [THEN]` is its
 first line); after the others FORTH's prompt comes. A **text** (TXT, UTF8, MD, DOC) shows its first lines in
 pane 1, and the wheel scrolls it there, 3 lines a click; over the list the wheel selects
@@ -259,6 +283,7 @@ H-DEPTH 1 S-MINE HELPER-AT
 | `BACK` | ( -- ) | leave the screen |
 | `G-TICK` | ( -- a ) | an xt `EVENT` runs while it waits (SYSTEM's clock); 0 none; a new page of pane 0 ends it |
 | `G-QUIT` `G-RUN` | ( -- a ) | TRUE: leave all screens at once; a block to `LOAD` after the GUI (0: none) |
+| `G-CMD` | ( -- a ) | a line of FORTH (counted) run after the GUI: `RUN` and an app's name |
 | `MENU-KEYS` | ( x -- ) | the handler of a menu (Up, Down, Enter, letters) |
 | `REDRAW` | ( -- ) | the screen anew: layout, init, helpers |
 | `PANE` `#PANES` | ( n -- ), ( -- a ) | the pane to write in, how many the layout has |
@@ -387,7 +412,7 @@ the words `L-EDIT EF-KEYS BAR-AT PART SEP FIELD FIELD#W LINE| NEW? ASK#` of LCAR
 
 - TEDIT: long lines wrapped, marking with the mouse, replace
 
-- SYSTEM, FILES and FORTH's output with whole words in the narrow panes (only `P-WORDS`
+- SYSTEM and FORTH's output with whole words in the narrow panes (only `P-WORDS`
   wraps at the words' ends)
 - a program of its own in each pane, and a way to choose the pane the keys go to
 - dragging, a scroll bar

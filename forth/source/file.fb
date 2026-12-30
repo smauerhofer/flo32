@@ -1243,12 +1243,6 @@ FORTH-WORDLIST SET-CURRENT
 : SET-SIZE ( w h "path" -- )
     PARSE-NAME FIND ?CLOSED >R  R@ E E-H !  R@ E E-W !
     R> 1 LOG-REC COMMIT ;
-// RUN ( "path" -- ) LOAD a program's first block (kind 0 .. 2; else
-// -272); a Scheme program (format 1): SCM-LOAD (Scheme loaded first)
-: RUN ( "path" -- )
-    PARSE-NAME FIND E DUP E-KIND C@ 3 < 0= IF -272 THROW THEN
-    DUP E-FORMAT C@ 1 = IF E-FIRST @ S" SCM-LOAD" EVALUATE EXIT THEN
-    E-FIRST @ LOAD ;
 // FREE-RANGE ( n kind -- u ) n blocks in a row that no file has, in
 // SOURCE for kinds below 16, else in DATA (none: -271); ADD-FILE makes
 // them a file
@@ -1278,6 +1272,25 @@ FORTH-WORDLIST SET-CURRENT
         DUP I * 1024 + 0 J REPOSITION-FILE THROW
         PIXEL-RAM I 640 * +  OVER 640 MIN  J READ-FILE THROW DROP
     LOOP DROP  R> CLOSE-FILE THROW ;
+@block title="FILE: RUN" type=part
+FILE DEFINITIONS
+// IN-BLOCKS? ( e -- u f ) its first block, whether it is a source
+// block; else the file is a text
+: IN-BLOCKS? ( e -- u f )  E-FIRST @ DUP BLOCK SOURCE-BLOCK? ;
+// NEED-SCHEME ( -- ) the Scheme's words (blocks 5002 ..), once
+: NEED-SCHEME ( -- )
+    S" SCM-LOAD" FORTH-WORDLIST SEARCH-WORDLIST
+    IF DROP ELSE 5002 LOAD THEN ;
+FORTH-WORDLIST SET-CURRENT
+// RUN ( "path" -- ) a program (kind 0 .. 2; else -272): source blocks
+// are LOADed, a text file INCLUDED; a Scheme program (format 1) by the
+// Scheme, which is loaded first when it is not there
+: RUN ( "path" -- )
+    PARSE-NAME 2DUP FIND E DUP E-KIND C@ 3 < 0= IF -272 THROW THEN
+    DUP E-FORMAT C@ 1 = IF
+        NEED-SCHEME  IN-BLOCKS? IF NIP NIP S" SCM-LOAD"
+        ELSE DROP S" SCM-FILE" THEN EVALUATE EXIT THEN
+    IN-BLOCKS? IF NIP NIP LOAD ELSE DROP INCLUDED THEN ;
 @block title="FILE: the user's words 4" type=part
 // PLAY ( "path" -- ) a sound of the flo32's own format (sound, PCM:
 // 16-bit samples, signed, the low byte first, at SAMPLE-RATE; stereo
