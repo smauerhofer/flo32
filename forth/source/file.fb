@@ -744,6 +744,14 @@ VARIABLE C-H
         3 PICK 3 PICK 2 PICK E E-NAME NAME= IF
             NIP NIP NIP EXIT THEN
     REPEAT NIP NIP NIP ;
+// NEW-IN ( a n d -- f ) a file still being written, in directory d, is
+// named a n (n -1: has any name)
+: NEW-IN ( a n d -- f )
+    FS-ROWS @ 1 ?DO
+        I E E-STATE C@ 2 =  I E E-UP @ 2 PICK = AND
+        2 PICK -1 =  4 PICK 4 PICK I E E-NAME NAME= OR AND
+        IF 2DROP DROP TRUE UNLOOP EXIT THEN
+    LOOP 2DROP DROP FALSE ;
 // ROOT-DIR ( -- d ) the root directory
 : ROOT-DIR ( -- d )  MOUNT 0 ;
 // HERE-DIR ( -- d ) the current directory
@@ -787,10 +795,14 @@ VARIABLE P-DIR
 // FIND ( a n -- row ) the entry of a path (none: -266)
 : FIND ( a n -- row )
     PATH ROT FIND-NAME DUP 0= IF -266 THROW THEN ;
+// ?NOT-NEW ( d a n -- d a n ) no file still being written has that
+// name in d (else -280)
+: ?NOT-NEW ( d a n -- d a n )
+    2DUP 4 PICK NEW-IN IF -280 THROW THEN ;
 // ?FREE ( a n -- d a' n' ) a path for a new entry: the name is good
-// and not there yet (-268)
+// and not there yet (-268), nor being written (-280)
 : ?FREE ( a n -- d a' n' )
-    PATH ?NAME  2DUP 4 PICK FIND-NAME IF -268 THROW THEN ;
+    PATH ?NAME  2DUP 4 PICK FIND-NAME IF -268 THROW THEN  ?NOT-NEW ;
 // ?CLOSED ( row -- row ) no open file has it (else -280)
 : ?CLOSED ( row -- row )  DUP 3 IN-USE? IF -280 THROW THEN ;
 // ENTER ( d a n -- row ) a new row for an entry named a n in directory
@@ -806,8 +818,9 @@ VARIABLE P-DIR
     R> 1 LOG-REC COMMIT ;
 // (MKDIR) ( a n -- ) MKDIR, the path at a n
 : (MKDIR) ( a n -- )  ?FREE 2>R >R  0 0 0 3 0 R> 2R> (ADD) ;
-// EMPTY? ( d -- f ) the directory has no entries
-: EMPTY? ( d -- f )  0 SWAP NEXT-IN 0= ;
+// EMPTY? ( d -- f ) the directory has no entries, none being written
+: EMPTY? ( d -- f )
+    DUP >R 0 SWAP NEXT-IN 0=  0 -1 R> NEW-IN 0= AND ;
 // (RM) ( row -- ) an entry away: a file, or an empty directory (-270)
 : (RM) ( row -- )
     ?CLOSED DUP DIR? IF
@@ -852,7 +865,7 @@ VARIABLE P-DIR
 : (CREATE) ( size a n mode -- h )
     >R PATH ?NAME                                ( size d a n )
     2DUP 4 PICK FIND-NAME ?DUP
-    IF ?NOT-DIR ?CLOSED ELSE -1 THEN             ( size d a n old )
+    IF ?NOT-DIR ?CLOSED ELSE ?NOT-NEW -1 THEN   ( size d a n old )
     R> 3 AND NEW-H >R  R@ H-OLD !
     2DUP EXT>KIND 2>R  ENTER 2R>                 ( size row k f )
     2 PICK E E-FORMAT C!  OVER E E-KIND C!

@@ -625,7 +625,11 @@ file go straight to the card. Files are up to 2 GB.
 | `IN-PLACE` ( fam -- fam' ) | `R/W IN-PLACE OPEN-FILE`: writes go over the old bytes at once, without a copy: for a large file of which little changes |
 | `FLUSH-FILE` ( fileid -- ior ) | what was written counts from now on; the next write makes a new copy |
 
-A new file with the name of one that is there takes its place when it is closed.
+A new file with the name of one that is there takes its place when it is closed. A name
+is only once in a directory, files and directories alike, and a file still being written
+has its name already: a second new file, a directory or an entry moved there is refused
+(-280) until it is closed, and its directory is not empty for `RMDIR` and `RM`. `MKDIR`,
+`MV`, `ADD-FILE`, `ADD-SOURCE` and `UNDELETE` never replace an entry (-268).
 `INCLUDED` ( a n -- ) and `INCLUDE path` interpret a text file, `CAT path` shows it.
 
 **Directories.** `DIR` shows the current directory: name, kind, format, first block,

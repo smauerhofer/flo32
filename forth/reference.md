@@ -1,6 +1,6 @@
 # flo32 FORTH word reference
 
-Every word, 1332 in all, by vocabulary: FORTH (406), ASSEMBLER (316), COMPUTER (275), EDITOR (102), FILE (192), ROOT (11), SYSTEM (30).
+Every word, 1334 in all, by vocabulary: FORTH (406), ASSEMBLER (316), COMPUTER (275), EDITOR (102), FILE (194), ROOT (11), SYSTEM (30).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `wordlists.fs`, `asm.fs`, `editor.fs` and `source/file.fb`
@@ -1146,7 +1146,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## FILE
 
-192 words.
+194 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -1185,10 +1185,11 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `>S-NAME` | `( a -- a' n )` | F | a title (32 characters at a) as a name in S-NAME: without the spaces at its end, the others and / as - |
 | `?CLOSED` | `( row -- row )` | F | no open file has it (else -280) |
 | `?FORMAT` | `( e kind format -- e )` | F | record e is of that kind and format (else -273) |
-| `?FREE` | `( a n -- d a' n' )` | F | a path for a new entry: the name is good and not there yet (-268) |
+| `?FREE` | `( a n -- d a' n' )` | F | a path for a new entry: the name is good and not there yet (-268), nor being written (-280) |
 | `?H` | `( h -- h )` | F | an open file (else -281) |
 | `?NAME` | `( a n -- a n )` | F | a name for a new entry: not empty, not . or .. (-16), up to 63 characters, else -19 |
 | `?NOT-DIR` | `( row -- row )` | F | not a directory (else -269) |
+| `?NOT-NEW` | `( d a n -- d a n )` | F | no file still being written has that name in d (else -280) |
 | `ABANDON` | `( h -- )` | F | an open file closed, what was written forgotten |
 | `ALLOC` | `( n -- u )` | F | n blocks in a row in DATA, behind all that was given out; at the end of DATA the first gap that is large enough |
 | `ANY-OPEN?` | `( -- f )` | F | some file is open |
@@ -1222,7 +1223,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `E-UP` | `( e -- a )` | F | the directory it is in (its row; a piece: its file) |
 | `E-W` | `( e -- a )` | F | the first cell for its kind: a picture's width, a sound's samples a second |
 | `EMPTY-RUN` | `( k -- s )` | F | k empty 4 MB in a row, by SEG-T: the first one's number (-1: none) |
-| `EMPTY?` | `( d -- f )` | F | the directory has no entries |
+| `EMPTY?` | `( d -- f )` | F | the directory has no entries, none being written |
 | `ENTER` | `( d a n -- row )` | F | a new row for an entry named a n in directory d, its serial number, the time; state 0 still |
 | `ERASE-FREE` | `( n -- )` | F | of the first n 4 MB of DATA those without a file erased: the card can prepare them for the next write |
 | `EXT` | `( a n -- a' n' )` | F | a name's extension: what is after its last . (n' 0: none) |
@@ -1294,6 +1295,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `NAME=` | `( a1 n1 a2 n2 -- f )` | F | the two names are the same (case-insensitive) |
 | `NBLK` | `( len -- n )` | F | the blocks for so many bytes |
 | `NEW-H` | `( mode -- h )` | F | an open file more, not of any row yet (all in use: -281) |
+| `NEW-IN` | `( a n d -- f )` | F | a file still being written, in directory d, is named a n (n -1: has any name) |
 | `NEW-PIECE` | `( row off -- )` | F | one more piece for the file, from its block off on: 4 MB |
 | `NEW-ROW` | `( -- row )` | F | a free row, all 0; it is in use when its state is not 0 |
 | `NEW-SER` | `( -- u )` | F | a new serial number |
