@@ -23,6 +23,7 @@
 //   EKEY ( -- x )   a key: a character 0 .. 255, or a key without one (K-UP, K-F1, ..)
 //   EDIT ( u -- )   the block editor: source block u on the whole screen
 //   ALLOCATE FREE RESIZE .MEMORY   the FORTH heap (FORTH-HEAP .. LISP-HEAP)
+//   SERIAL-GET UART-READ   the fast transfer from the PC, 2,625,000 baud (tools/put.py)
 //   TASK TERMINAL ACTIVATE HALT KILL .TASKS ...   the tasks (tasks.md), their areas
 //               from the FORTH heap
 //
@@ -1237,6 +1238,93 @@ FORTH-WORDLIST SET-CURRENT
     CR ." Lisp heap   " HEAP-HI HEX U. ." .. " $770000 U. DECIMAL
     $770000 HEAP-HI - U. ." bytes, "  LISP-USED 2 = IF ." Scheme's space: " THEN
     SWAP U. ." in use of " U.  R> BASE ! ;
+
+// ================================================================ the fast transfer
+// u bytes from the PC (tools/put.py) at SERIAL-FAST baud, in pieces of 128 KB, each
+// with its CRC-32; a piece that did not arrive whole comes again. The serial port's
+// queue holds only 64 bytes (0.24 ms), so the bytes are taken by polling, with the
+// port's interrupt off, and no other task runs meanwhile.
+//
+//   the board                               the PC
+//   "send fast 2625000 baud", then both take that speed
+//   R, every 0.1 s until a byte comes       a piece: its CRC-32 (4 bytes), its bytes
+//   K: it is right and put away             the next one
+//   N: it is not                            the same one again
+//   E: over (five times wrong, nothing for 3 s, xt's error)
+//   after the last K, or E: 115,200 baud again, both
+COMPUTER-WORDLIST SET-CURRENT
+// UART-READ ( a n ticks -- left ) n bytes from the serial port to a, by polling (turn
+// its interrupt off first); left of them did not come: none came for that many ticks
+CODE UART-READ ( a n ticks -- left )
+    R3 T MOVR, DROP,  R1 T MOVR, DROP,  R2 T MOVR,
+    R0 UART-IO LDA,  R8 BOARD-IO 8 + LDA,  R7 8 MOVI2,  R6 R8 LDR,
+    BEGIN,  R1 0 CMPI2, NE WHILE,
+        R5 R8 LDR,  R4 R0 LDR,  R9 R4 R7 LSR3,  R9 0 CMPI2,
+        NE IF,  R4 R2 STRB,  R2 INCR,  R1 DECR,  R6 R5 MOV2,
+        ELSE,  R5 R6 SUB2,  R5 R3 CMP2,  HS IF,  T R1 MOVR,  RET,  THEN,
+        THEN,
+    REPEAT,
+    T R1 MOVR,
+    RET,
+END-CODE
+// SERIAL-FAST ( -- u ) the fast transfer's baud: 16 ticks a bit, the serial port's least
+: SERIAL-FAST ( -- u )  CPU-HZ 16 / ;
+SYSTEM-WORDLIST SET-CURRENT
+// /PIECE ( -- u ) SERIAL-GET: the bytes of a piece
+131072 CONSTANT /PIECE
+// SG-BUF ( -- a ) SERIAL-GET: its memory, a piece's CRC-32 and the piece
+VARIABLE SG-BUF
+// SG-XT ( -- a ) SERIAL-GET: the word that takes a piece
+VARIABLE SG-XT
+// SG-LEFT ( -- a ) SERIAL-GET: the bytes still to come
+VARIABLE SG-LEFT
+// SG-SAY ( c -- ) SERIAL-GET: a byte to the PC, without the output queue
+: SG-SAY ( c -- )  BEGIN UART-IO 4 + @ 2 AND 0= UNTIL  UART-IO ! ;
+// SG-SENT ( -- ) SERIAL-GET: waits until the last byte is out
+: SG-SENT ( -- )  BEGIN UART-IO 4 + @ 4 AND UNTIL ;
+// SG-DRAIN ( -- ) SERIAL-GET: what still comes, away, until 5 ms without a byte (or
+// two pieces: a line that never rests)
+: SG-DRAIN ( -- )
+    2 0 DO SG-BUF @ /PIECE 210000 UART-READ IF UNLOOP EXIT THEN LOOP ;
+// SG-START ( -- ) SERIAL-GET: tells the PC that the board is fast now, until it sends
+: SG-START ( -- )
+    30 0 DO [CHAR] R SG-SAY  CYCLES
+        BEGIN UART-IO 4 + @ 1 AND IF DROP UNLOOP EXIT THEN
+            CYCLES OVER - 4200000 U< 0= UNTIL DROP
+    LOOP -285 THROW ;
+// SG-PIECE ( n -- ) SERIAL-GET: a piece of n bytes into SG-BUF, right
+: SG-PIECE ( n -- )
+    5 0 DO
+        SG-BUF @ OVER 4 + 126000000 UART-READ              ( n left )
+        2DUP 4 - = IF -285 THROW THEN                      // nothing at all
+        0= IF SG-BUF @ 4 + OVER CRC32 SG-BUF @ @ =
+            IF DROP UNLOOP EXIT THEN THEN
+        SG-DRAIN  [CHAR] N SG-SAY
+    LOOP -285 THROW ;
+// SG-RUN ( -- ) SERIAL-GET: all the pieces
+: SG-RUN ( -- )
+    SG-START
+    BEGIN SG-LEFT @ WHILE
+        SG-LEFT @ /PIECE MIN  DUP SG-PIECE
+        SG-BUF @ 4 + OVER SG-XT @ EXECUTE
+        NEGATE SG-LEFT +!  [CHAR] K SG-SAY
+    REPEAT ;
+FORTH-WORDLIST SET-CURRENT
+// SERIAL-GET ( u xt -- ior ) u bytes from the PC, fast (tools/put.py): xt ( a n -- )
+// takes each piece of up to 128 KB; it prints nothing. ior -285: the PC does not send,
+// -59: no room, else what xt threw
+: SERIAL-GET ( u xt -- ior )
+    OVER 0= IF 2DROP 0 EXIT THEN
+    SG-XT !  SG-LEFT !
+    /PIECE 4 + ALLOCATE ?DUP IF NIP EXIT THEN SG-BUF !
+    BASE @ DECIMAL  CR ." send fast " SERIAL-FAST . ." baud" CR  BASE !
+    BEGIN UART-IO 12 + @ 2 AND WHILE PAUSE REPEAT          // the output queue: sent
+    0 UART-IO 12 + !  SG-SENT  UART-IO 8 + @  16 UART-IO 8 + !
+    ['] SG-RUN CATCH                                       ( div ior )
+    DUP IF SG-DRAIN [CHAR] E SG-SAY THEN
+    SG-SENT  SWAP UART-IO 8 + !
+    SG-DRAIN  24 UART-IO 4 + !  1 UART-IO 12 + !
+    SG-BUF @ FREE DROP ;
 
 // ================================================================ tasks
 // The task words (tasks.md): cooperative, round robin, as polyFORTH has them. A task is

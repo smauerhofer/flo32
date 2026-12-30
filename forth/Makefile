@@ -43,6 +43,12 @@
 #                   terminal; type 0 RECEIVE-FILE song.mp3 (or /music/song.mp3): it goes
 #                   into DATA after the last file there, with an entry in the
 #                   directory (its kind and format by the extension)
+#   make put FILE=song.mp3 [TO=music/album] PORT=COM4
+#                   a file, or a directory with all in it, of any size, fast (2,625,000
+#                   baud, about 210 KB a second) into the directory TO of the card, made
+#                   when it is not there; each file read back and checked. Nothing to
+#                   type on the board, no terminal open; FILE with spaces in quotes
+#                   (tools/put.py, which takes several at once)
 #   make card PORT=COM4 [VOLUME=flo32] [BURN=0] [SLIDES=0]
 #                   a new board and a new SD card in one go, nothing to type on the
 #                   board (tools/card.py): the bitstream into the flash (BURN=0: not),
@@ -192,6 +198,10 @@ file:
 	$(IMG) -o $(BUILD)/$(notdir $(FILE)).img $(FILE)
 	$(PYTHON) $(COMP)/boot_serial.py --port $(PORT) --terminal-only --send $(BUILD)/$(notdir $(FILE)).img
 
+put:
+	@test -n "$(FILE)" || { echo "make put FILE=name [TO=directory] PORT=COM4"; exit 1; }
+	$(PYTHON) tools/put.py --port $(PORT) $(if $(TO),--to "$(TO)") "$(FILE)"
+
 install: $(BUILD)/forth.img
 	$(PYTHON) $(COMP)/boot_serial.py --port $(PORT) --terminal-only --send $(BUILD)/forth.img
 
@@ -271,5 +281,5 @@ burn: $(BUILD)/forth.img
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all heads reference test test-quick test-edit boot-serial send term install card dirs file system mp3 mp3gen blocks fonts burn clean
+.PHONY: all heads reference test test-quick test-edit boot-serial send term install card dirs file put system mp3 mp3gen blocks fonts burn clean
 .PRECIOUS: $(BUILD)/forth.o $(BUILD)/forth.bin

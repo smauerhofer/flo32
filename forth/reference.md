@@ -1,6 +1,6 @@
 # flo32 FORTH word reference
 
-Every word, 1410 in all, by vocabulary: FORTH (406), ASSEMBLER (316), COMPUTER (275), EDITOR (102), FILE (270), ROOT (11), SYSTEM (30).
+Every word, 1428 in all, by vocabulary: FORTH (409), ASSEMBLER (316), COMPUTER (278), EDITOR (102), FILE (272), ROOT (11), SYSTEM (40).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `wordlists.fs`, `asm.fs`, `editor.fs` and `source/file.fb`
@@ -19,7 +19,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## FORTH
 
-406 words.
+409 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -221,6 +221,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `EXIT` | `( -- )` | I C | Return from the current definition. |
 | `FALSE` | `( -- 0 )` |  | The false flag. |
 | `FILE` | `( -- )` | F | the vocabulary of the file system's helpers |
+| `FILE-CRC` | `( "path" -- u )` | F | the CRC-32 of a file, read from the card |
 | `FILE-POSITION` | `( fileid -- ud ior )` | F | where the next byte is read |
 | `FILE-SIZE` | `( fileid -- ud ior )` | F | the length in bytes |
 | `FILL` | `( a n c -- )` |  | Fill n bytes at a with c. |
@@ -233,6 +234,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `FREE-RANGE` | `( n kind -- u )` | F | n blocks in a row that no file has, in SOURCE for kinds below 16, else in DATA (none: -271); ADD-FILE makes them a file |
 | `GET` | `( facility -- )` | F | own the facility: at once when it is free or ours, else PAUSE until it is |
 | `GET-CURRENT` | `( -- wid )` | F | the word list new definitions go into |
+| `GET-FILE` | `( size "path" -- )` | F | a file of size bytes from the PC, fast (tools/put.py: SERIAL-GET); one with that path is replaced when the new one is complete |
 | `HALT` | `( task -- )` | F | the task stops for good: its code becomes (HALTED), at its next turn |
 | `HEADER` | `( a n -- )` |  | Make a header named a n in CURRENT; HERE is its xt. |
 | `HEAP-CHECK` | `( -- b \| 0 )` | F | the first block of the FORTH heap whose header is not whole (0: none, the heap is sound) |
@@ -352,6 +354,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `SCREEN` | `( -- a )` | F | Facility: the screen (the task that owns it, 0: free; GET, RELEASE) |
 | `SEARCH-WORDLIST` | `( a n wid -- 0 \| xt 1 \| xt -1 )` | F | the word a n in word list wid only: 1 immediate, -1 not |
 | `SERIAL` | `( -- a )` | F | Facility: the serial port's output |
+| `SERIAL-GET` | `( u xt -- ior )` | F | u bytes from the PC, fast (tools/put.py): xt ( a n -- ) takes each piece of up to 128 KB; it prints nothing. ior -285: the PC does not send, -59: no room, else what xt threw |
 | `SET-CURRENT` | `( wid -- )` | F | new definitions go into the word list wid |
 | `SET-RANGE` | `( u n "name" -- )` |  | Add or change a range of the volume. |
 | `SET-SIZE` | `( w h "path" -- )` | F | a file's two cells for its kind: a picture's width, height (SHOW); a sound's rate, channels (2 stereo) |
@@ -755,7 +758,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## COMPUTER
 
-275 words.
+278 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -825,6 +828,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `COLOURS` | `( -- a )` |  | Variable: the colours EMIT and T! write in, the text cell's bytes 1 .. 3: the font + LAYER ($1000 .. $3000) + BLINK ($8000), the paper << 16, the ink << 24. |
 | `CPU-HZ` | `( -- u )` | F | the processor's ticks a second (the timers' FREQ: 42,000,000) |
 | `CRC32` | `( a n -- u )` |  | The CRC-32 of n bytes from a on (as zlib's). |
+| `CRC32+` | `( u a n -- u' )` |  | The CRC-32 u of the bytes before goes on over n bytes from a on (u 0: the first ones). |
 | `CYCLES` | `( -- u )` | F | the processor's ticks so far (the board's TICKS; round at 2^32: 102 s) |
 | `DATE!` | `( day month year -- )` | F | set the date, and the DS3231's when there is one; the time stays |
 | `DATE>DAYS` | `( day month year -- days )` | F | the days since 2020-01-01 of a date |
@@ -961,6 +965,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `SD-READS` | `( addr lba n -- ior )` |  | Read n of the card's 512-byte blocks from lba on to addr in one command (CMD18). |
 | `SD-WRITE` | `( addr lba -- ior )` |  | Write 512 bytes from addr to the card's block lba. |
 | `SD-WRITES` | `( addr lba n -- ior )` |  | Write n blocks of 512 bytes from addr to the card's from lba on in one command (CMD25): about as many times faster as there are blocks, up to the bus. |
+| `SERIAL-FAST` | `( -- u )` | F | the fast transfer's baud: 16 ticks a bit, the serial port's least |
 | `SND-EMPTY?` | `( -- f )` | F | the ring is empty: the handler has taken all of it |
 | `SND-PUT` | `( x -- )` | F | a stereo sample (left in bits 15..0, right in bits 31..16) into the ring; waits while it is full |
 | `SND-PUT2` | `( l r -- )` | F | a left and a right sample (-32768 .. 32767 each) into the ring |
@@ -1017,6 +1022,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `TONE` | `( hz ms -- )` | F | a square wave of hz (0: silence) for ms milliseconds, at LOUDNESS; it goes on by itself (TONE? tells whether it still sounds) |
 | `TONE?` | `( -- f )` | F | a tone still sounds |
 | `UART-IO` | `( -- a )` | F | the serial port: +0 DATA, +4 STATUS, +8 DIV, +12 CTRL |
+| `UART-READ` | `( a n ticks -- left )` | F | n bytes from the serial port to a, by polling (turn its interrupt off first); left of them did not come: none came for that many ticks |
 | `UART1-BAUD` | `( u -- )` | F | its speed: u baud (DIV = CPU-HZ / u, rounded, 16 at least: up to 2,625,000 baud); waits until everything is sent first |
 | `UART1-CLOSE` | `( -- )` | F | no longer receiving (RXIE off); what is in the queue stays |
 | `UART1-CR` | `( -- )` | F | send a CR and an LF |
@@ -1146,7 +1152,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## FILE
 
-270 words.
+272 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -1276,6 +1282,8 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `GET-BYTES` | `( a -- r g b )` | F | 24 bits, or 32 without masks |
 | `GET-MASKS` | `( a -- r g b )` | F | any other pixel |
 | `GETC` | `( h -- c )` | F | the next byte (-1: the end) |
+| `GF-H` | `( -- a )` | F | GET-FILE, FILE-CRC: the open file |
+| `GF-PUT` | `( a n -- )` | F | GET-FILE: a piece into the file |
 | `GIVE-BACK` | `( end end' -- )` | F | blocks given out up to end are needed only up to end': they are free again when nothing came behind them |
 | `GROW` | `( row -- )` | F | 4 MB more for the file: right behind it if nothing is there, else a new piece |
 | `H-BUF` | `( h -- a )` | F | its buffer of 32 KB (the FORTH heap) |
@@ -1441,7 +1449,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## SYSTEM
 
-30 words.
+40 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -1455,6 +1463,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `(HEAP-N)` | `( -- a )` | F | Variable: HEAP-STATS counts the blocks in use there |
 | `(HEAP-USED)` | `( -- a )` | F | Variable: HEAP-STATS counts the bytes in use there |
 | `(RESIZE)` | `( a u -- a' ior )` | F | RESIZE's work |
+| `/PIECE` | `( -- u )` | F | SERIAL-GET: the bytes of a piece |
 | `CONTEXT` | `( -- a )` |  | User variable: the search order, 8 cells; CONTEXT @ is searched first (GET-ORDER, SET-ORDER). |
 | `CURRENT` | `( -- a )` |  | User variable: the word list new definitions go into (GET-CURRENT, SET-CURRENT). |
 | `DICT-LIMIT!` | `( a -- )` |  | Move the end of the dictionary and the start of the FORTH heap (ALLOCATE) to a: on a 16-byte line, HERE .. LISP-HEAP @ (else THROW -24); only while the FORTH heap is empty (else THROW -279). The Lisp heap stays. COLD sets the build's split back ($200000). |
@@ -1474,4 +1483,13 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `INLINE-MAX` | `( -- a )` |  | Variable: ; marks a colon word of at most so many bytes of code to be inlined: its callers get a copy of it, no call (15 at COLD, the most; 0: none). Only words with no call, no jump, no loop and nothing on the return stack. It counts for the words compiled from then on. |
 | `LISP-HEAP` | `( -- a )` |  | Variable: the Lisp heap's start, the FORTH heap's end (LISP-LIMIT! moves it); it ends at $770000. |
 | `LISP-LIMIT!` | `( a -- )` |  | Move the end of the FORTH heap and the start of the Lisp heap (CONS: L, HLIM; Scheme's two spaces, which take it in halves) to a: on a 16-byte line, FORTH-HEAP @ .. $770000 (else THROW -24); only while both heaps are empty (else THROW -279, -274): for the startup block. COLD sets the build's split back ($570000: 3.5 MB FORTH heap, 2 MB Lisp heap). |
+| `SG-BUF` | `( -- a )` | F | SERIAL-GET: its memory, a piece's CRC-32 and the piece |
+| `SG-DRAIN` | `( -- )` | F | SERIAL-GET: what still comes, away, until 5 ms without a byte (or two pieces: a line that never rests) |
+| `SG-LEFT` | `( -- a )` | F | SERIAL-GET: the bytes still to come |
+| `SG-PIECE` | `( n -- )` | F | SERIAL-GET: a piece of n bytes into SG-BUF, right |
+| `SG-RUN` | `( -- )` | F | SERIAL-GET: all the pieces |
+| `SG-SAY` | `( c -- )` | F | SERIAL-GET: a byte to the PC, without the output queue |
+| `SG-SENT` | `( -- )` | F | SERIAL-GET: waits until the last byte is out |
+| `SG-START` | `( -- )` | F | SERIAL-GET: tells the PC that the board is fast now, until it sends |
+| `SG-XT` | `( -- a )` | F | SERIAL-GET: the word that takes a piece |
 | `VOC-LINK` | `( -- a )` | F | the newest vocabulary's body (0: none); each body links to the one before |

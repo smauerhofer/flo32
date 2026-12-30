@@ -290,6 +290,7 @@ KERNEL = {
 "SD-READ":("addr lba -- ior","Read the card's 512-byte block lba to addr; ior 0 if it worked."),
 "SD-WRITE":("addr lba -- ior","Write 512 bytes from addr to the card's block lba."),
 "CRC32":("a n -- u","The CRC-32 of n bytes from a on (as zlib's)."),
+"CRC32+":("u a n -- u'","The CRC-32 u of the bytes before goes on over n bytes from a on (u 0: the first ones)."),
 "SD-READS":("addr lba n -- ior","Read n of the card's 512-byte blocks from lba on to addr in one command (CMD18)."),
 "SD-WRITES":("addr lba n -- ior","Write n blocks of 512 bytes from addr to the card's from lba on in one command (CMD25): about as many times faster as there are blocks, up to the bus."),
 "SD-ERASE":("lba n -- ior","Tell the card that its n blocks from lba on hold nothing any more (CMD32, 33, 38)."),

@@ -1483,6 +1483,7 @@ crc_init:
 
 ; crc32: r1 = the CRC-32 of r3 bytes from r2 on. Uses r1 .. r7.
 crc32:  MOVI2   r1, -1
+crc32_on:                               ; r1 = the CRC so far, inverted: on from there
         LDA     r7, CRC_TAB
 @l:     CMPI2   r3, 0
         B       EQ, @e
@@ -6854,6 +6855,16 @@ c_string:
         CALL    crc32
         MOVR    T, r1
         RET
+        HEAD    w_crc32on, w_guicode, "CRC32+", 6, 0, 0
+        MOVR    r3, T                   ; ( u a n -- u' ): the CRC-32 u goes on over n
+        DROP                            ; bytes from a on (u 0: the first ones)
+        MOVR    r2, T
+        DROP
+        INV
+        MOVR    r1, T
+        CALL    crc32_on
+        MOVR    T, r1
+        RET
         HEAD    w_sdreads, 0, "SD-READS", 8, 0, 0
         LDA     r6, sd_reads            ; ( addr lba n -- ior ): n of the card's blocks
 sd_many:                                ; from lba on to addr, in one go
@@ -7889,6 +7900,7 @@ errtab: .word   -3, msg_m3
         .word   -282, msg_m282
         .word   -283, msg_m283
         .word   -284, msg_m284
+        .word   -285, msg_m285
         .word   0, 0
 msg_m3:   .asciiz "stack overflow"
 msg_m4:   .asciiz "stack underflow"
@@ -7936,6 +7948,7 @@ msg_m281: .asciiz "too many open files, or not an open file"
 msg_m282: .asciiz "the file is in several pieces (READ-FILE reads it)"
 msg_m283: .asciiz "the file is not open for that"
 msg_m284: .asciiz "the directory's log is damaged or missing (range DIR)"
+msg_m285: .asciiz "the PC does not send (SERIAL-GET)"
 
 ; the keyboard: USB key codes 0 .. KBD_KEYS - 1 to characters, the US layout; first
 ; without Shift, then with it (0: no character)
@@ -8018,7 +8031,7 @@ wl_init:
 ; @last COMPUTER
         .word   w_sderase, w_layerall, 0, w_scrsave, w_gxy, w_tcol, w_scrrestore, w_clockj
         .word   0, w_sdinfo, 0, 0, w_text, w_layerxy, w_sdinit, w_sdblocks
-        .word   w_trow, w_blinkrate, w_pixfetch, w_pixstore, w_guicode, 0, w_twin, w_tstore
+        .word   w_trow, w_blinkrate, w_pixfetch, w_pixstore, w_crc32on, 0, w_twin, w_tstore
         .word   w_gcol, w_cls, w_crc32, w_pline, w_pvline, w_sdcid, w_font, w_frames
 ; @last SYSTEM
         .word   w_fheap, 0, 0, 0, 0, w_lheap, 0, 0

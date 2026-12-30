@@ -1259,6 +1259,28 @@ FORTH-WORDLIST SET-CURRENT
     ELSE DUP RECEIVE THEN
     RECEIVED @ NBLK RECEIVED @
     R> 2R> 2DUP 2>R EXT>KIND ROT 2R> (ADD) ;
+@block title="FILE: from the PC, fast" type=part
+FILE DEFINITIONS
+// GF-H ( -- a ) GET-FILE, FILE-CRC: the open file
+VARIABLE GF-H
+// GF-PUT ( a n -- ) GET-FILE: a piece into the file
+: GF-PUT ( a n -- )  GF-H @ WRITE-FILE THROW ;
+FORTH-WORDLIST SET-CURRENT
+// GET-FILE ( size "path" -- ) a file of size bytes from the PC, fast
+// (tools/put.py: SERIAL-GET); one with that path is replaced when the
+// new one is complete
+: GET-FILE ( size "path" -- )
+    DUP PARSE-NAME NEW-FILE THROW GF-H !
+    ['] GF-PUT SERIAL-GET ?DUP IF GF-H @ ABANDON THROW THEN
+    GF-H @ CLOSE-FILE THROW ;
+// FILE-CRC ( "path" -- u ) the CRC-32 of a file, read from the card
+: FILE-CRC ( "path" -- u )
+    PARSE-NAME R/O OPEN-FILE THROW GF-H !
+    131072 ALLOCATE ?DUP IF GF-H @ ABANDON THROW THEN >R  0
+    BEGIN R@ 131072 GF-H @ READ-FILE  DUP IF R> FREE DROP
+            GF-H @ ABANDON THROW THEN DROP
+        DUP WHILE R@ SWAP CRC32+ REPEAT DROP
+    R> FREE DROP  GF-H @ CLOSE-FILE THROW ;
 @block title="FILE: BMP pictures" type=part
 FILE DEFINITIONS
 // LE16 ( a -- u ) two bytes, the low one first, at any address

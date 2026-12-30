@@ -63,6 +63,7 @@ pins are the interrupt inputs).
 | `tools/reference.py` | makes `reference.md` from `forth.s`, `wordlists.fs`, `asm.fs`, `editor.fs` and `source/file.fb` |
 | `tools/card.py` | a new board and a new card in one go: the bitstream into the flash, then over the serial port the kernel, NEW-VOLUME, INSTALL, every app and the LCARS GUI (`make card PORT=COM4`; `../docs/boot-images.md`) |
 | `tools/mp3gen.py` | makes and checks the transforms (DCT, IMDCT) of `source/mp3.fb` in assembler (`make mp3gen`) |
+| `tools/put.py` | files and directories from the PC onto the card, fast (`make put`) |
 | `tools/blocks.py` | makes source blocks of a text file (`.fb`) for `RECEIVE` (`make blocks`) |
 | `source/` | FORTH source for the card, as `.fb` files: `file.fb`, the vocabulary FILE, the files and directories (blocks 512 .., the range SYSTEM: COLD loads it; `make system`); `demo.fb`, the flo32 demo (blocks 1024 .., `1024 LOAD` runs it); `mp3.fb`, the MP3 decoder (blocks 5200 .. 5261; `PLAY` and LCARS's player load it; `make mp3`); `scheme.fb`, the Scheme (blocks 5000 .., `5000 LOAD` starts it: `lisp.md`); `firefly.fb`, Firefly, a maze chase whose maze mixes text and graphics block by block (blocks 1400 .., `1400 LOAD` starts it; `preview-firefly.png`); `lander.fb`, Lunar Lander: the instruments, the pads' numbers and the messages are text cells over the graphics moonscape, the lander and its flame turned sprites (blocks 1500 .., `1500 LOAD` starts it; `preview-lander.png`); `brickfall.fb`, Brickfall, falling bricks: the well is text cells (a square is 2 x 2 cells of font 5), over a graphics background, with the tune Korobeiniki (blocks 1600 .., `1600 LOAD` starts it); `defense.fb`, City Defense, missiles over six cities: aimed with the mouse (its pointer a cross hair), the trails drawn in pixels, each ball of fire 4 sprites of a quarter disc flipped, its colour a flashing palette entry (blocks 1700 .., `1700 LOAD` starts it); `swarm.fb`, Star Swarm, an insect swarm that flies in, sways and dives: 20 sprites steered along loops by a sine table, falling stars in pixels, the panel text; the ship follows the keys or the mouse, Space or the left button fire (blocks 1800 .., `1800 LOAD` starts it); `pwm.fb`, the PCA9685 module's 16 PWM outputs on the I2C bus, servos and LEDs: `PCA-INIT PCA-HZ PWM! DUTY! SERVO SERVO-US SWEEP .PCA PCA-OFF`, the helpers in the vocabulary PCA (blocks 1900 .., `1900 LOAD` loads it and starts the module at 50 Hz; `../computer/README.md`, the PWM module); `patrol.fb`, Rim Patrol, a shooter over a blue planet: eight kinds of enemies, asteroids and a dreadnought of 6 sprites whose reactor must be open to be hit, fuel from supply beams, a gun that overheats, a drag field that slows the enemies; near stars that pass over the moons (each keeps the pixel under it), the messages in LAYER 3 cells; started from LCARS (BROWSE) it goes back there after ESC (blocks 2000 .., `2000 LOAD` starts it; `preview-patrol.png`) |
 | `tools/heads.py` | fills in and checks the headers' links and lengths in `forth.s` |
@@ -242,13 +243,14 @@ killed. A hardware reset always starts from scratch: the loader reads the kernel
 | compiling | `[ ] COMPILE, LITERAL RECURSE ['] [CHAR] POSTPONE EXIT` |
 | control | `IF ELSE THEN BEGIN UNTIL AGAIN WHILE REPEAT DO ?DO LEAVE LOOP +LOOP UNLOOP I J FOR NEXT CASE OF ENDOF ENDCASE` |
 | strings | `S" ." ABORT"` |
-| the SD card (COMPUTER) | `SD-INIT SD-INFO SD-BLOCKS SD-CSD SD-CID SD-READ SD-WRITE SD-READS SD-WRITES SD-ERASE CRC32 FONT` |
+| the SD card (COMPUTER) | `SD-INIT SD-INFO SD-BLOCKS SD-CSD SD-CID SD-READ SD-WRITE SD-READS SD-WRITES SD-ERASE CRC32 CRC32+ FONT` |
+| the fast transfer | `SERIAL-GET`; `UART-READ SERIAL-FAST` (COMPUTER) |
 | blocks | `BLOCKS BLOCK BUFFER UPDATE SAVE-BUFFERS EMPTY-BUFFERS FLUSH BLK SCR NEW-SOURCE LINE LOAD THRU \S ?\S \\S ?\\S LIST` |
 | conditional text | `[IF] [ELSE] [THEN] [DEFINED] [UNDEFINED]` (and their helpers `(SKIP) SAME-NAME? C-UPPER`) |
 | source blocks | `TITLE CHAIN SHADOW DOC INDEX EDIT BLOCK-TYPE BLOCK-TYPE@ BLOCK-FORMAT BLOCK-FORMAT@ MODIFIED@ TYPE-INDEX APPS SOURCE-BLOCK?` |
 | the volume | `NEW-VOLUME VOLUME RANGE SET-RANGE STARTUP RECEIVE RECEIVED INSTALL` |
 | files | `OPEN-FILE CREATE-FILE NEW-FILE CLOSE-FILE FLUSH-FILE READ-FILE WRITE-FILE READ-LINE WRITE-LINE FILE-SIZE FILE-POSITION REPOSITION-FILE DELETE-FILE RENAME-FILE R/O W/O R/W BIN IN-PLACE SAVE-FILE LOAD-FILE INCLUDED INCLUDE CAT` (the vocabulary FILE, from the card: `source/file.fb`; its helpers: `ALSO FILE`) |
-| directories | `DIR LS PWD CD CD.. MKDIR RMDIR RM MV CP UNDELETE CLEAN DF ADD-FILE ADD-SOURCE OPEN SET-SIZE DELETE RUN FREE-RANGE RECEIVE-FILE SHOW PLAY .FORMATS` (from there too) |
+| directories | `DIR LS PWD CD CD.. MKDIR RMDIR RM MV CP UNDELETE CLEAN DF ADD-FILE ADD-SOURCE OPEN SET-SIZE DELETE RUN FREE-RANGE RECEIVE-FILE GET-FILE FILE-CRC SHOW PLAY .FORMATS` (from there too) |
 
 **Text and graphics.** They are two layers. Each 8 x 8 block of the screen has a
 character and 64 pixels, and the character's cell says what shows, its LAYER (bits
@@ -731,7 +733,24 @@ at most. A program uses the vocabulary `MP3`:
 
 The player with a list, a bar and a spectrum is LCARS's MUSIC (`../gui/lcars/README.md`).
 
-**Files from the PC.** `make file FILE=song.mp3 PORT=COM4` makes an image of any file
+**Files from the PC, fast.** `make put FILE=song.mp3 TO=music PORT=COM4` brings a file, or a
+directory with all in it, onto the card, about 210 KB a second (13 MB in a minute) and
+of any size. FORTH shows its prompt and no terminal is open: the PC types the words itself. TO is
+the directory on the card, without a `/` in front (MINGW64 would make a path of Windows of it);
+it is made when it is not there. Spaces in names become `_`, names longer than 63 characters are cut.
+Each file is read back and compared; one that is there already with the same contents is
+left out, so a transfer that was stopped goes on when it is started again. Several at once:
+`python tools/put.py --port COM4 --to music a.mp3 b.mp3 "Some Directory"`.
+
+It is a word of the kernel, `SERIAL-GET` ( u xt -- ior ): u bytes from the PC at 2,625,000 baud
+(16 ticks a bit, the least the serial port does) in pieces of 128 KB, each with its CRC-32; a piece that
+arrived wrong comes again, and `xt` ( a n -- ) takes each. `size GET-FILE path` (FILE)
+writes them into a file, `FILE-CRC path` ( -- u ) gives a file's CRC-32. The protocol is in
+`editor.fs`. No other task runs meanwhile. When the PC stops sending the board
+gives up after some seconds (`the PC does not send`, -285), goes back to 115,200 baud, and the file is
+not in the directory.
+
+**Files from the PC, with the terminal.** `make file FILE=song.mp3 PORT=COM4` makes an image of any file
 (`build/song.mp3.img`) and starts the terminal; type `0 RECEIVE-FILE song.mp3` and the
 file goes into DATA behind the last file there (`u RECEIVE-FILE name`: into
 blocks u, u + 1, ...), with a new entry in the directory, its kind and format by the
