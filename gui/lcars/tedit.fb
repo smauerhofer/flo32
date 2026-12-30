@@ -37,7 +37,8 @@ F5 find the next, F6 mark, F7 copy, F8 cut, F9 paste, F10 to a line,
 F11 save under another name, F12 (ESC, an elbow) exit. The arrows,
 Home, End, Page Up, Page Down, Insert (insert / overwrite), Delete,
 Backspace, Tab, Enter (the new line starts below the text of the one
-before). A click puts the cursor there, the wheel scrolls.
+before). A click puts the cursor there, dragging marks, the wheel and
+the bar on the right scroll.
 
 The whole file is in memory (the FORTH heap). SAVE writes a new file
 in one go: the old one stays until the new one is complete.
@@ -56,7 +57,9 @@ VARIABLE TG                          // the column Up, Down keep, or -1
 VARIABLE TM                          // the mark, -1: none
 VARIABLE TCHG                        // changes not saved
 VARIABLE TALL   VARIABLE TROW        // to draw: all, the cursor's row
-72 CONSTANT COLS   56 CONSTANT ROWS
+VARIABLE TMM                         // the mark is the mouse's
+VARIABLE TFREE                       // the cursor may be out of sight
+70 CONSTANT COLS   56 CONSTANT ROWS
 : T@ ( p -- c )  TB @ + C@ ;
 : IN-LINE? ( p -- f )   // a character of a line there, no end
     DUP TN @ < IF T@ 10 <> ELSE DROP FALSE THEN ;
@@ -93,7 +96,9 @@ lines end with 10 (LF). A place in it is a byte's number p, 0 .. TN.
 TP the cursor, TL its line; T# the LFs (lines less one). TT TTL the
 first line shown (its byte, its number), TX the first column.
 TG the column Up and Down go for through shorter lines (-1: take the
-cursor's). TM the other end of the marked text.
+cursor's). TM the other end of the marked text; TMM: made by dragging.
+TFREE: the scroll bar has moved the text, the cursor stays where it is
+(maybe out of sight) until the next key.
 
 T@       ( p -- c ) byte p
 BOL EOL  ( p -- p' ) the start, the end of p's line (its LF, or TN)
@@ -253,6 +258,7 @@ VARIABLE TMSG   VARIABLE TMSG#
 : T-NEW ( n -- )   // a buffer for n bytes and more, nothing in it
     T-FREE  65536 + DUP ALLOCATE THROW TB ! TC !
     0 TN ! 0 TP ! 0 TL ! 0 T# ! 0 TT ! 0 TTL ! 0 TX ! -1 TG ! -1 TM !
+    FALSE TMM !  FALSE TFREE !
     0 UT !  TRUE UBRK !  FALSE TCHG !  TRUE TALL !  0 0 SAY ;
 : T-READ ( h -- )   // the file's bytes into a new buffer
     DUP FILE-SIZE THROW DROP  DUP T-NEW                   ( h n )
@@ -302,6 +308,7 @@ VARIABLE DA   VARIABLE DC            // a row's cells; the column
     0 MAX DUP TTL !  TP @ BOL  TL @ ROT - 0 ?DO UP1 LOOP TT !
     TRUE TALL ! ;
 : VIEW ( -- )   // the cursor's line and column among those shown
+    TFREE @ TT @ 0< 0= AND IF EXIT THEN
     TL @ TTL @ -                                          ( d )
     TT @ 0< IF DROP TL @ ROWS 2/ - TOP! ELSE
     DUP 0 ROWS WITHIN IF DROP ELSE
@@ -333,7 +340,10 @@ VARIABLE DA   VARIABLE DC            // a row's cells; the column
     TX @ COLS +  DC @ TX @ MAX  2DUP > IF DO DUP I PUTC LOOP
     ELSE 2DROP THEN DROP ;
 : FLASH ( f -- )   // the cursor's cell flashing (bit 14)
-    TP @ VCOL TX @ -  TL @ TTL @ -  P-CELL  DUP @ $4000 INVERT AND
+    TP @ VCOL TX @ -  TL @ TTL @ -
+    OVER 0 COLS WITHIN  OVER 0 ROWS WITHIN AND 0=
+    IF 2DROP DROP EXIT THEN
+    P-CELL  DUP @ $4000 INVERT AND
     ROT IF $4000 OR THEN SWAP ! ;
 @shadow
 TINS     insert (TRUE) or overwrite
@@ -347,7 +357,7 @@ SHOWN    ( c -- c' ) a control character is shown as a dot in the
          middle of its cell
 PUTC     ( x col -- ) a cell of the row DA, when the column is shown
 DRAW-ROW ( r p -- ) a row of the pane, from the line that starts at p
-FLASH    ( f -- ) the cursor on or off (as LEDIT's)
+FLASH    ( f -- ) the cursor on or off (as LEDIT's), when in sight
 
 @block title="TEDIT: the bars" type=part
 VARIABLE BT-CHG   VARIABLE BB-MODE   VARIABLE BB-L   VARIABLE BB-#
@@ -387,6 +397,7 @@ VARIABLE BB-C     VARIABLE BB-CHG
     TALL @ IF ALL-ROWS ELSE
         TROW @ IF TL @ TTL @ - TP @ BOL DRAW-ROW THEN THEN
     FALSE TALL !  FALSE TROW !  TRUE FLASH
+    TTL @ ROWS T# @ 1+ SB-SHOW
     TMSG# @ IF TMSG @ TMSG# @ 0 0 SAY MESSAGE THEN ;
 @shadow
 The top bar shows the path (its last 66 characters), RED while there
@@ -425,7 +436,7 @@ VARIABLE CB   VARIABLE CB#   VARIABLE CB-L     // the copy; whole lines
     TP @ BOL TP @ EOL 1+ TN @ MIN OVER - ;
 : SEL-N ( -- p n )   // the marked bytes; no mark: the line
     TM @ 0< IF LINE-SEL ELSE MARKED OVER - THEN ;
-: UNMARK ( -- )  -1 TM !  TRUE TALL ! ;
+: UNMARK ( -- )  -1 TM !  FALSE TMM !  TRUE TALL ! ;
 : CLIP! ( p n -- )   // the copy: these bytes
     DUP 1+ ALLOCATE THROW  CB @ ?DUP IF FREE DROP THEN  CB !   ( p n )
     DUP CB# !  SWAP TB @ + CB @ ROT MOVE  TM @ 0< DUP CB-L ! IF
@@ -480,17 +491,16 @@ VARIABLE CH
 : DELETE ( -- )  DEL-SEL? 0= IF TP @ 1 DEL THEN ;
 : RUBOUT ( -- )
     DEL-SEL? 0= TP @ 0<> AND IF TP @ 1- 1 DEL THEN ;
-: SCROLL ( n -- )   // the wheel: n lines, the cursor stays in sight
-    DUP 0> TTL @ ROWS + T# @ > AND IF DROP EXIT THEN
+: TOP+ ( n -- )   // the first line shown n lines on
     DUP ABS 0 ?DO                                          ( n )
         DUP 0< IF TTL @ IF -1 TTL +! TT @ UP1 TT ! THEN
         ELSE TTL @ T# @ < IF 1 TTL +! TT @ DOWN1 TT ! THEN THEN
-    LOOP DROP  TRUE TALL !
+    LOOP DROP  TRUE TALL ! ;
+: SCROLL ( n -- )   // the wheel: n lines, the cursor stays in sight
+    DUP 0> TTL @ ROWS + T# @ > AND IF DROP EXIT THEN  TOP+
+    TMM @ DUP TFREE ! IF EXIT THEN   // (not what the mouse marked)
     TL @ TTL @ < IF TTL @ TL @ - LINES THEN
     TL @ TTL @ ROWS + 1- > IF TTL @ ROWS + 1- TL @ - LINES THEN ;
-: AT-POINTER ( -- )   // a click on the text
-    TT @  MOUSE-Y @ 16 - 8 / 0 MAX 0 ?DO DOWN1 LOOP
-    MOUSE-X @ 64 - 8 / 0 MAX TX @ + AT-COL TP! ;
 : TO-LINE ( -- )
     S" LINE:" TL @ 1+ ASK# IF 1- TL @ - 0 TG ! LINES THEN ;
 CREATE OLD$ 256 ALLOT                // the path before SAVE-AS
@@ -518,14 +528,50 @@ ENTER    ( -- ) LF and the blanks and tabs the line starts with (78 at
 TYPED    ( c -- ) a character put in, or over the one there
 DEL-SEL? ( -- f ) marked text goes out (not into the copy)
 DELETE RUBOUT ( -- ) the keys Delete and Backspace
-SCROLL   ( n -- ) the lines shown n on; the last line stays in the pane
-AT-POINTER ( -- ) the cursor where the pointer is
+SCROLL   ( n -- ) the lines shown n on; the last line stays in the pane.
+         The cursor moves with them at the edge, but not when the mouse
+         has marked: the mark's end would move
 TO-LINE  ( -- ) F10    SAVE-AS ( -- ) F11: another path, which is the
          file from then on (an error: the old one again)
 OTHER?   ( a n -- f ) there is a file a n that is not the one edited
 AGAIN-READ ( -- ) F3: the file read again, the cursor on its line (it
          cannot be read: out of TEDIT)
 LEAVE-IT ( -- ) leave; with changes not saved it asks first
+
+@block title="TEDIT: the mouse" type=part
+: AT-POINTER ( -- )   // the cursor where the pointer is
+    TT @  MOUSE-Y @ 16 - 8 / 0 MAX ROWS 1- MIN 0 ?DO DOWN1 LOOP
+    MOUSE-X @ 64 - 8 / 0 MAX TX @ + AT-COL
+    DUP TP @ = IF DROP ELSE TP! THEN ;
+VARIABLE TA                          // where the button went down
+: T-CLICK ( -- )
+    TMM @ IF UNMARK THEN  AT-POINTER  TP @ TA !  240 DRAG ;
+: T-DRAG ( -- )   // from there to the pointer marked
+    MOUSE-Y @ DUP 16 < IF DROP -2 SCROLL ELSE        // above, below:
+        463 > IF 2 SCROLL THEN THEN                  // the text moves
+    FALSE TFREE !  AT-POINTER
+    TM @ 0< IF
+        TP @ TA @ <> IF TA @ TM !  TRUE TMM !  TRUE TALL ! THEN
+    ELSE TMM @ TM @ TP @ = AND IF UNMARK THEN THEN ;
+: T-BAR ( l -- )   // the scroll bar: from line l on
+    TTL @ - ?DUP IF TOP+ TRUE TFREE ! THEN ;
+: CHAR? ( x -- f )   // a key that is a character
+    DUP 32 127 WITHIN OVER 160 256 WITHIN OR SWAP 9 = OR ;
+: MOVES? ( x -- f )   // a key that moves the cursor
+    DUP K-UP K-INSERT WITHIN SWAP K-PRIOR K-F1 WITHIN OR ;
+: MARK-KEY ( x -- x )   // what the mouse marked, and a key
+    TMM @ 0= IF EXIT THEN
+    DUP CHAR? OVER ENTER? OR  OVER K-F1 8 + = CB# @ 0<> AND OR
+    IF DEL-SEL? DROP EXIT THEN  DUP MOVES? IF UNMARK THEN ;
+@shadow
+T-CLICK  ( -- ) the button down on the text: the cursor there, no mark
+         of the mouse any more (F6's stays: marked up to there)
+T-DRAG   ( -- ) the pointer moved, the button down: from the click to
+         the pointer marked (TMM). Above or below the text it scrolls
+T-BAR    ( l -- ) the scroll bar moved: the text from line l on
+MARK-KEY ( x -- x ) text the mouse has marked: a character, Enter or
+         PASTE takes its place, a key that moves the cursor ends the
+         mark. COPY, CUT, Delete and Backspace take it as F6's
 
 @block title="TEDIT: TEDIT" type=part
 CREATE T-LABELS
@@ -536,16 +582,17 @@ CREATE T-DO  ' UNDO , ' SAVE , ' AGAIN-READ , ' FIND-ASK ,
 ' FIND-NEXT , ' MARK , ' COPY , ' CUT , ' PASTE , ' TO-LINE ,
 ' SAVE-AS , ' LEAVE-IT ,
 : T-KEY ( x -- )
+    SB-EVENT IF T-BAR EXIT THEN
     DUP CLICK 100 + - DUP 0 12 WITHIN IF NIP K-F1 + ELSE DROP THEN
+    DUP K-WHEEL-UP = IF DROP -3 SCROLL EXIT THEN
+    DUP K-WHEEL-DOWN = IF DROP 3 SCROLL EXIT THEN
+    FALSE TFREE !  MARK-KEY
     DUP K-UP = IF DROP -1 LINES EXIT THEN
     DUP K-DOWN = IF DROP 1 LINES EXIT THEN
     DUP K-PRIOR = IF DROP 1 ROWS - LINES EXIT THEN
     DUP K-NEXT = IF DROP ROWS 1- LINES EXIT THEN
-    DUP K-WHEEL-UP = IF DROP -3 SCROLL EXIT THEN
-    DUP K-WHEEL-DOWN = IF DROP 3 SCROLL EXIT THEN
     -1 TG !                              // the others: a new column
-    DUP 32 127 WITHIN OVER 160 256 WITHIN OR OVER 9 = OR
-    IF TYPED EXIT THEN
+    DUP CHAR? IF TYPED EXIT THEN
     DUP K-F1 - DUP 0 12 WITHIN IF
         CELLS T-DO + @ NIP EXECUTE EXIT THEN DROP
     DUP K-LEFT = IF DROP TP @ 1- TP! EXIT THEN
@@ -556,14 +603,16 @@ CREATE T-DO  ' UNDO , ' SAVE , ' AGAIN-READ , ' FIND-ASK ,
     DUP K-DELETE = IF DROP DELETE EXIT THEN
     DUP 8 = OVER 127 = OR IF DROP RUBOUT EXIT THEN
     DUP K-INSERT = IF DROP TINS @ 0= TINS ! EXIT THEN
-    CLICK 240 + = IF AT-POINTER THEN ;
+    DUP DRAGGED 240 + = IF DROP T-DRAG EXIT THEN
+    CLICK 240 + = IF T-CLICK THEN ;
 : TE-KEY ( x -- )   // the handler
     0 PANE  FALSE FLASH  TRUE UBRK @ >R UBRK !                 ( x )
     DUP 32 256 WITHIN IF R@ UBRK ! THEN  R> DROP
     ['] T-KEY CATCH ?DUP IF NIP ERR$ SAY THEN
     G-LEAVE @ 0= IF DRAW THEN ;
 : TE-INIT ( -- )
-    ['] LEAVE-IT G-BACK !  0 PANE  64 16 576 448 240 HOT+
+    ['] LEAVE-IT G-BACK !  0 PANE  64 16 560 448 240 HOT+
+    79 2 ROWS 241 SCROLLBAR
     T-LABELS 12 EF-KEYS  1 BT-CHG !  BAR-LOW-ALL
     TRUE TALL !  DRAW ;
 0 0 ' TE-KEY ' TE-INIT ' L-EDIT SCREEN S-TEDIT  TEXT" TEDIT"  TEXT" "
@@ -588,7 +637,8 @@ T-KEY    ( x -- ) a key or a click; Up, Down, the pages and the wheel
 TE-KEY   ( x -- ) S-TEDIT's handler: the cursor off, T-KEY (an error is
          a message), DRAW. UBRK: only a character right after another
          goes into the same step of UNDO
-TE-INIT  ( -- ) the text hot (code 240), the keys (100 ..), the bars
+TE-INIT  ( -- ) the text hot (code 240), the scroll bar
+         (241), the keys (100 ..), the bars
 (EDIT)   ( -- ) the screen: alone, or over LCARS when that runs
 EDIT-FILE ( a n -- ) in FORTH: the file read (an error: THROW, nothing
          shown), edited, the memory free again

@@ -986,6 +986,67 @@ H-CR     ( -- ) and to the next row; on the last one no scrolling
 H-HEAD   ( a n -- ) a heading and an empty row
 H-END    ( -- ) blank to the end of the pane
 
+@block title="LCARS: dragging, scroll bar" type=part
+// a click on a hot area is the event CLICK + its code; while the
+// button stays down after DRAG: DRAGGED + the code
+$1000 CONSTANT CLICK   $2000 CONSTANT DRAGGED
+VARIABLE DR-CODE   VARIABLE DR-XY   VARIABLE DR-T   -1 DR-CODE !
+: DR-NOW ( -- xy )  MOUSE-X @ 16 LSHIFT MOUSE-Y @ OR ;
+: DRAG ( code -- )   // a click's handler: the pointer followed
+    DR-CODE !  DR-NOW DR-XY !  MILLIS @ DR-T ! ;
+: DRAG? ( -- x|0 )   // moved (or 60 ms later), the button still down
+    DR-CODE @ 0< IF 0 EXIT THEN
+    0 MOUSE-BUTTON? 0= IF -1 DR-CODE !  0 EXIT THEN
+    DR-NOW DR-XY @ <>  MILLIS @ DR-T @ - 60 > OR
+    IF DR-CODE @ DUP DRAG DRAGGED + ELSE 0 THEN ;
+// the scroll bar (one a screen): a column of the screen
+VARIABLE SB-X   VARIABLE SB-Y   VARIABLE SB-H   VARIABLE SB-CODE
+VARIABLE SB-TY  VARIABLE SB-TH  VARIABLE SB-N   // its slider; 0 .. N
+VARIABLE SB-T   VARIABLE SB-OFF      // the first row; where it is held
+: SCROLLBAR ( col row rows code -- )
+    DUP SB-CODE ! >R  DUP 8 * SB-H !  OVER 8 * SB-Y !
+    2 PICK 8 * SB-X !  1 SWAP ['] G-XY BLOCKS-DO
+    SB-X @ 8 - SB-Y @ 24 SB-H @ R> HOT+  -1 SB-TH !  0 SB-N ! ;
+: SB-PART ( y h c -- )
+    OVER 0> IF >R >R SB-Y @ + SB-X @ SWAP 8 R> R> G-RECT
+    ELSE DROP 2DROP THEN ;
+: SB-SHOW ( top rows n -- )   // n rows, some shown from top on
+    2DUP < 0= IF 2DROP DROP  0 SB-N !  0 SB-T !       // all shown
+        SB-TH @ IF 0 SB-TH ! 0 SB-H @ 0 SB-PART THEN EXIT THEN
+    2DUP SB-H @ -ROT */ 16 MAX >R  SWAP - SB-N !      ( top  R: th )
+    SB-N @ MIN 0 MAX DUP SB-T !  SB-H @ R@ - SB-N @ */ R>   ( ty th )
+    2DUP SB-TH @ = SWAP SB-TY @ = AND IF 2DROP EXIT THEN
+    SB-TH !  SB-TY !
+    0 SB-TY @ LAVENDER 2 SHADE SB-PART
+    SB-TY @ SB-TH @ LAVENDER FULL SB-PART
+    SB-TY @ SB-TH @ + SB-H @ OVER - LAVENDER 2 SHADE SB-PART ;
+: SB-TOP ( -- top )   // where the pointer has the slider
+    MOUSE-Y @ SB-Y @ - SB-OFF @ -                            ( y )
+    DUP SB-TY @ = IF DROP SB-T @ EXIT THEN
+    0 MAX  SB-H @ SB-TH @ - TUCK MIN SB-N @ *  OVER 2/ + SWAP / ;
+: SB-EVENT ( x -- x 0 | top -1 )   // an event of the bar
+    DUP CLICK SB-CODE @ + = IF DROP
+        MOUSE-Y @ SB-Y @ - SB-TY @ -  DUP 0 SB-TH @ WITHIN 0=
+        IF DROP SB-TH @ 2/ THEN SB-OFF !
+        SB-CODE @ DRAG  SB-TOP TRUE EXIT THEN
+    DUP DRAGGED SB-CODE @ + = IF DROP SB-TOP TRUE EXIT THEN  FALSE ;
+@shadow
+DRAG     ( code -- ) said by the handler of a click: until the button
+         is up EVENT gives DRAGGED + code when the pointer has moved,
+         and every 60 ms while it has not (to scroll on at an edge)
+SCROLLBAR ( col row rows code -- ) a screen's init: a bar in that
+         column of 8 x 8 blocks, its hot area a column wider on both
+         sides
+SB-SHOW  ( top rows n -- ) of n rows those from top on are shown (as
+         many as rows): the slider's place; nothing when all are shown.
+         Only what is another one is drawn
+SB-EVENT ( x -- x 0 | top -1 ) a handler asks it first: an event of the
+         bar gives the row that is to be the first one now. The slider
+         held moves with the pointer; a click beside it brings its
+         middle there
+SB-TOP   ( -- top ) not moved: the same row, though many rows may share
+         a pixel
+
 @block title="LCARS: events, status message" type=part
 // the status message: a pop-up at the bottom of pane 0
 VARIABLE MSG-ON  VARIABLE MSG-END
@@ -1000,7 +1061,6 @@ VARIABLE MSG-ON  VARIABLE MSG-END
     R> PANE  MILLIS @ 3000 + MSG-END !  TRUE MSG-ON ! ;
 
 // an event: a key (EKEY), or a click on a hot area: $1000 + its code
-$1000 CONSTANT CLICK
 : EVENT ( -- x )
     BEGIN
         MSG-ON @ IF MILLIS @ MSG-END @ - 0< 0= IF MSG-OFF THEN THEN
@@ -1009,6 +1069,7 @@ $1000 CONSTANT CLICK
             MOUSE-X @ MOUSE-Y @ HOT?
             DUP 0< 0= IF CLICK + MSG-OFF EXIT THEN  DROP
         THEN
+        DRAG? ?DUP IF MSG-OFF EXIT THEN
         WHEEL-KEY ?DUP IF MSG-OFF EXIT THEN
         H-TICKS  G-TICK @ ?DUP IF EXECUTE THEN
         PAUSE
@@ -1760,7 +1821,8 @@ VARIABLE BR#   VARIABLE BR-SEL   VARIABLE BR-TOP
     P-PAGE PEACH P-INK!
     ['] PWD CAPTURE$ DUP P-COLS @ - 0 MAX /STRING P-TYPE  MINT P-INK!
     BR-ALL? IF 0 P-X ! 1 P-Y ! P-COLS @ FILE-HEADS THEN
-    BR# @ 0 ?DO I BR-LINE LOOP  ['] (COUNT) CAPTURE$ STATUS! ;
+    BR# @ 0 ?DO I BR-LINE LOOP  ['] (COUNT) CAPTURE$ STATUS!
+    BR-TOP @ BR-ROWS BR# @ SB-SHOW ;
 @shadow
 BROWSE shows the current directory (CWD of FILE) in pane 0: its path,
 then a row for each entry: .. first (the directory above; not in the
@@ -1858,7 +1920,8 @@ VARIABLE BV-ON                   // pane 1 shows a text (BR-VIEW)
 : BR-SEL! ( k -- )   // select entry k, the list scrolled to it
     BR# @ 1- MIN 0 MAX  BR-SEL @ SWAP BR-SEL !        ( old )
     BR-SEL @ BR-TOP @ <  BR-SEL @ BR-TOP @ BR-ROWS + < 0= OR IF
-        DROP  BR-SEL @ BR-ROWS 2/ - 0 MAX BR-TOP !  BR-SHOW
+        DROP  BR-SEL @ BR-ROWS 2/ -
+        BR# @ BR-ROWS - MIN 0 MAX BR-TOP !  BR-SHOW
     ELSE BR-LINE BR-SEL @ BR-LINE THEN  BR-INFO ;
 : BR-NEW ( -- )  BR-SCAN BR-SHOW BR-INFO ;
 : BR-FIND ( row -- k )   // where the list has it (0: nowhere)
@@ -2016,7 +2079,12 @@ LIST-CLICK ( xt -- ) a click on the list: the row under the pointer
             BV-TOP !  BR-SEL @ BR-E BR-VIEW EXIT THEN
     THEN
     BR# @ BR-ROWS > 0= IF 3 / THEN  BR-SEL @ + BR-SEL! ;
+: BR-TOP! ( k -- )   // the list from entry k on; selected stays
+    DUP BR-TOP @ = IF DROP EXIT THEN  BR-TOP !
+    BR-ROWS 0 ?DO BR-TOP @ I + BR-LINE LOOP
+    BR-TOP @ BR-ROWS BR# @ SB-SHOW ;
 : BR-KEYS ( x -- )   // the browser's handler
+    SB-EVENT IF BR-TOP! EXIT THEN
     DUP CLICK 250 + = IF DROP ['] BR-OPEN LIST-CLICK EXIT THEN
     -1 LC-K !                  // a key between: no double-click
     DUP K-WHEEL-UP = IF DROP -3 BR-WHEEL EXIT THEN
@@ -2036,7 +2104,9 @@ LIST-CLICK ( xt -- ) a click on the list: the row under the pointer
         EXIT
     THEN DROP ;
 : BR-INIT ( -- )   // the browser's init: the list hot (code 250)
-    0 PANE  -1 LC-K !  P-PX0 16 + P-PW BR-ROWS 8 * 250 HOT+
+    0 PANE  -1 LC-K !  -2 P-COLS +!
+    0 PF @ P-COLS @ 1+ +  1 PF @ 2 +  BR-ROWS 251 SCROLLBAR
+    P-PX0 16 + P-PW BR-ROWS 8 * 250 HOT+
     BR-LAST @  0 BR-LAST !  0 BR-DONE ;
 MENU M-BROWSE
 ' BR-OPEN ITEM" OPEN"  ' BR-EDIT ITEM" EDIT"
@@ -2056,6 +2126,8 @@ M-BROWSE M-CHANGE ' BR-KEYS ' BR-INIT ' L-STACKED SCREEN S-BROWSE
     S-BROWSE SCREEN-RUN ;
 @shadow
 BR-LABEL ( k -- a n ) the name of entry k (for LETTER)
+BR-TOP!  ( k -- ) the scroll bar moved (code 251; it takes the last two
+         columns of the pane): the selected entry may be out of sight
 BR-KEYS  a click: LIST-CLICK with BR-OPEN
 BR-KEYS  ( x -- ) Up Down Page Up Page Down Home End select, Enter
          opens, Backspace goes up, Insert a new directory, Delete
@@ -2255,7 +2327,7 @@ VARIABLE G-MOUSE
     G-PALETTE FONT-COPY  0 60 TEXT-WINDOW  0 0 AT-XY
     MOUSE-FLAGS @ DUP G-MOUSE !  IF MOUSE-SHOW ELSE MOUSE-ON THEN
     0 MOUSE-CLICK? DROP  WHEEL-SKIP
-    0 CUR !  0 SEL !  0 HOTS# !  FALSE MSG-ON ! ;
+    -1 DR-CODE !  0 CUR !  0 SEL !  0 HOTS# !  FALSE MSG-ON ! ;
 : GUI-END ( -- )
     G-MOUSE @ ?DUP IF 3 = IF MOUSE-SHOW ELSE MOUSE-HIDE THEN
     ELSE MOUSE-OFF THEN

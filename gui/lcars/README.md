@@ -10,15 +10,15 @@ directories, `../../forth/source/file.fb`), which COLD loads from the card.
 (make card in ../../forth puts LCARS, LEDIT and TEDIT onto the card with everything else)
 
 make send PORT=COM4        build/lcars.blk then the terminal
-> 10000 RECEIVE            on the board: the blocks 10000 .. 10081
+> 10000 RECEIVE            on the board: the blocks 10000 .. 10083
 > 10000 LOAD               loads it and starts it (once loaded: only starts it);
                            LEDIT and TEDIT are loaded with it
 > LCARS                    starts it again
 ```
 
 The blocks 10000 .. 19999 are reserved for LCARS and the programs that belong to it:
-LCARS itself 10000 .. 10081, LEDIT (source blocks) 11000 .. 11011, TEDIT (text files)
-12000 .. 12019. **`10000 LOAD` loads all three** (about a second, 136 KB of the dictionary),
+LCARS itself 10000 .. 10083, LEDIT (source blocks) 11000 .. 11011, TEDIT (text files)
+12000 .. 12021. **`10000 LOAD` loads all three** (about a second, 136 KB of the dictionary),
 then starts LCARS; `11000 LOAD` and `12000 LOAD` without LCARS load all three too. So
 after `make send` the card needs the blocks of LEDIT and TEDIT of the same version
 (`make send-ledit`, `make send-tedit`); when one of them has no source blocks there,
@@ -92,6 +92,11 @@ first, then the directories, then the files, in BROWSE's colours.
 | image PIX | shown on the whole screen (`SHOW`), until a key or a click |
 | sound PCM | played (`PLAY`); a key stops it |
 | others | the message NO PROGRAM FOR THIS KIND |
+
+**The scroll bar** at the right side of the list (FILES and BROWSE) shows when there are
+more entries than rows: drag its slider, or click beside it to bring it there. The
+selected entry stays selected, though it may be out of sight; the next key that selects
+brings the list back to it.
 
 After a program that runs inside the GUI the list is there again with the same entry
 selected. A program of your own takes a kind with `OPENS` ( xt kind format -- ), xt ( e -- )
@@ -284,6 +289,10 @@ H-DEPTH 1 S-MINE HELPER-AT
 | `PLACE` | ( h n -- ) | the same while the screen is shown: at once; a helper moves |
 | `M-HELPER` | ( -- m ) | the menu with the button HELPER; as menu n (1 .. 3) of a screen it is for pane n: `M-HELPER 2 S-MINE MENU-AT` (`DO-HELPER` is its item's xt, for a menu of your own) |
 | `H-HEAD` `H-CR` `H-END` | ( a n -- ), ( -- ), ( -- ) | in a helper: a heading; the rest of the row blank and the next; the rest of the pane blank |
+| `DRAG` | ( code -- ) | said by the handler of a click (`CLICK` + code): while the button stays down it gets `DRAGGED` + code when the pointer moves, and every 60 ms |
+| `SCROLLBAR` | ( col row rows code -- ) | in a screen's init: a scroll bar in that column of the screen |
+| `SB-SHOW` | ( top rows n -- ) | its slider: of n rows, rows are shown from top on (all of them: no bar) |
+| `SB-EVENT` | ( x -- x 0 \| top -1 ) | in the handler, first: an event of the bar gives the first row wanted |
 | `G-BACK` | ( -- a ) | what ESC and a click on an elbow do: `BACK`; a screen's init can put its own xt there |
 | `GUI-RUN` | ( scr -- ) | the GUI with scr at the top (`LCARS` is `S-MAIN GUI-RUN`) |
 | `SCREEN-RUN` | ( scr -- ) | another screen, from inside the GUI; the one before it again after |
@@ -358,12 +367,12 @@ goes back to the console. Its words are in the vocabulary `LEDITOR`, `LEDIT` in 
 
 ## TEDIT: the text file editor
 
-`tedit.fb`, blocks 12000 .. 12019: a text file of the card's file system
+`tedit.fb`, blocks 12000 .. 12021: a text file of the card's file system
 (`../../forth/README.md`), whole in memory, in the frame of LEDIT.
 
 ```
 make send-tedit PORT=COM4       build/tedit.blk, then the terminal
-> 12000 RECEIVE                 on the board: the blocks 12000 .. 12019
+> 12000 RECEIVE                 on the board: the blocks 12000 .. 12021
 > 12000 LOAD                    loads it (LCARS and LEDIT too, not started, when not
                                 loaded); not needed after 10000 LOAD
 > TEDIT notes.txt               edits a file; a new one when it is not there
@@ -387,7 +396,11 @@ console.
 | Enter | a new line; it starts below the text of the line before |
 | Insert | insert / overwrite |
 | arrows, Home, End, Page Up, Page Down | |
-| the mouse | a click puts the cursor there (with the mark on it marks up to there); the wheel scrolls 3 lines |
+| the mouse | a click puts the cursor there (with F6's mark on it marks up to there); **dragging marks**, above and below the text it scrolls on; the wheel scrolls 3 lines |
+| the scroll bar | on the right, when the file has more than 56 lines: drag it, or click beside its slider; the cursor stays where it is until the next key |
+
+Text marked by dragging is copied, cut and deleted with the same keys as F6's; a
+character, Enter or PASTE takes its place, and an arrow or a click ends the mark.
 
 The top bar shows the path, red while there are changes not saved. The bottom bar: the
 mode, the line and how many there are, the column, the characters, the ends of lines,
@@ -417,11 +430,10 @@ the words `L-EDIT EF-KEYS BAR-AT PART SEP FIELD FIELD#W LINE| NEW? ASK#` of LCAR
 
 ## Not yet
 
-- TEDIT: long lines wrapped, marking with the mouse, replace
+- TEDIT: long lines wrapped, replace
 
 - SYSTEM and FORTH's output with whole words in the narrow panes (only `P-WORDS`
   wraps at the words' ends)
 - a program of its own in each pane, and a way to choose the pane the keys go to
-- dragging, a scroll bar
 - the status in the layouts single, mirrored and side (they have no place for it)
 - fonts of other sizes in the bars
