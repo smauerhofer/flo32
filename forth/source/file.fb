@@ -1125,9 +1125,10 @@ VARIABLE U-ROW
     2 PICK E-FORMAT C@ = >R  OVER E-KIND C@ = R> AND
     0= IF -273 THROW THEN ;
 // .ENTRY ( e -- ) a line of DIR: name, kind, format, first block,
-// blocks, bytes, when it was written
+// blocks, bytes, when it was written: 79 columns. A name of 20
+// characters or more has a line of its own
 : .ENTRY ( e -- )
-    DUP E-NAME 22 .L
+    DUP E-NAME  DUP 19 > IF TYPE CR 20 SPACES ELSE 20 .L THEN
     DUP E-KIND C@ KIND-NAME 7 .L
     DUP E-KIND C@ 3 = IF DROP EXIT THEN
     DUP E-KIND C@ OVER E-FORMAT C@ FORMAT-NAME 5 .L

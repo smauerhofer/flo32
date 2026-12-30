@@ -1184,7 +1184,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `(UNDEL)` | `( d a n -- )` | F | UNDELETE's work (not there, or its blocks were used again: -266) |
 | `(UNDELETE)` | `( a n -- )` | F | UNDELETE, the path at a n |
 | `(WRITE)` | `( a u h -- )` | F | WRITE-FILE's work |
-| `.ENTRY` | `( e -- )` | F | a line of DIR: name, kind, format, first block, blocks, bytes, when it was written |
+| `.ENTRY` | `( e -- )` | F | a line of DIR: name, kind, format, first block, blocks, bytes, when it was written: 79 columns. A name of 20 characters or more has a line of its own |
 | `.L` | `( a n w -- )` | F | a string in a field of w characters: cut, or spaces after it |
 | `/H` | `( -- n )` | F | the bytes for each: its address is the fileid |
 | `/REC` | `( -- n )` | F | a file's record: 128 bytes, in memory and in the log |
