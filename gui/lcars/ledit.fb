@@ -44,7 +44,8 @@ Ctrl-Z undoes the last change, then the one before, ...
 Ctrl-F finds, Ctrl-G again (on through the blocks that follow), Ctrl-R
 replaces in the block. Ctrl-D goes to where the word under the cursor
 is defined, Ctrl-O back. Ctrl-L writes the block and LOADs its
-program; an error: the cursor there.
+program; an error: the cursor there. Ctrl-W tells what the word under
+the cursor does.
 
 (NEED-LCARS) ( -- ) the vocabulary GUI is there (FORTH has it), or
          10000 LOAD loads LCARS: GUI-CODE is -1 meanwhile, so its last
@@ -126,7 +127,7 @@ CREATE LE-CODES
 K-F1 , K-F1 1 + , K-F1 2 + , K-F1 3 + , K-F1 4 + , K-F1 5 + ,
 K-F1 6 + , K-F1 7 + , K-F1 8 + , K-F1 9 + , K-F1 10 + , K-F1 11 + ,
 2 , 3 , 24 , 22 , 26 ,               // Ctrl-B C X V Z
-6 , 7 , 18 , 4 , 12 ,                // Ctrl-F G R D L, in the bars
+6 , 7 , 18 , 4 , 12 , 23 ,           // Ctrl-F G R D L W, in the bars
 12 CONSTANT #LE-KEYS                 // F1 .. F12
 : LE-BUTTONS ( -- )
     LE-LABELS #LE-KEYS EF-KEYS
@@ -136,38 +137,39 @@ K-F1 6 + , K-F1 7 + , K-F1 8 + , K-F1 9 + , K-F1 10 + , K-F1 11 + ,
     S" CTL Z" S" UNDO" 16 EF-BUTTON
     382 2 64 H-H 117 HOT+  448 2 64 H-H 118 HOT+
     514 2 64 H-H 119 HOT+  580 2 52 H-H 121 HOT+
-    576 466 56 H-H 120 HOT+ ;
+    526 466 56 H-H 120 HOT+  582 466 52 H-H 122 HOT+ ;
 
 // the bottom bar: its labels once, then the fields that changed
 VARIABLE LB-MODE  VARIABLE LB-ROW  VARIABLE LB-COL  VARIABLE LB-CHG
 VARIABLE LB-NEXT  VARIABLE LB-TYPE  VARIABLE LB-LANG
 : LE-BOTTOM-ALL ( -- )   // the bar, the labels; the fields after it
-    466 ORANGE BAR-AT  146 LINE|  S" LINE" 152 FIELD  212 LINE|
-    S" COLUMN" 218 FIELD  294 LINE|  S" NEXT" 300 FIELD  400 LINE|
-    450 LINE|  508 LINE|  574 LINE|  S" ^D DEF" 578 FIELD
+    466 ORANGE BAR-AT  122 LINE|  S" LINE" 128 FIELD  188 LINE|
+    S" COL" 194 FIELD  246 LINE|  S" NEXT" 252 FIELD  352 LINE|
+    402 LINE|  460 LINE|  526 LINE|  S" ^D DEF" 530 FIELD
+    582 LINE|  S" ^WORD" 586 FIELD
     1 LB-MODE !  -1 LB-ROW !  -1 LB-COL !  1 LB-CHG !
     -1 LB-NEXT !  -1 LB-TYPE !  -1 LB-LANG ! ;
 : LE-BOTTOM ( -- )   // only the fields that changed
     ED-INSERT? @ DUP LB-MODE @ <> IF DUP LB-MODE !
-        IF S" INSERT   " ELSE S" OVERWRITE" THEN 70 FIELD
+        IF S" INSERT" ELSE S" OVER  " THEN 70 FIELD
     ELSE DROP THEN
-    ED-ROW @ DUP LB-ROW @ <> IF DUP LB-ROW ! 192 FIELD# ELSE DROP THEN
-    ED-COL @ DUP LB-COL @ <> IF DUP LB-COL ! 274 FIELD# ELSE DROP THEN
-    36 HDR@ LB-NEXT NEW? IF 340 7 FIELD#W ELSE DROP THEN
-    ED-BUF 56 + C@ LB-TYPE NEW? NIP IF LE-TYPE 406 FIELD THEN
-    ED-BUF 57 + C@ LB-LANG NEW? NIP IF LE-LANG 456 FIELD THEN
+    ED-ROW @ DUP LB-ROW @ <> IF DUP LB-ROW ! 168 FIELD# ELSE DROP THEN
+    ED-COL @ DUP LB-COL @ <> IF DUP LB-COL ! 226 FIELD# ELSE DROP THEN
+    36 HDR@ LB-NEXT NEW? IF 292 7 FIELD#W ELSE DROP THEN
+    ED-BUF 56 + C@ LB-TYPE NEW? NIP IF LE-TYPE 358 FIELD THEN
+    ED-BUF 57 + C@ LB-LANG NEW? NIP IF LE-LANG 408 FIELD THEN
     ED-CHANGED? @ DUP LB-CHG @ <> IF DUP LB-CHG !
-        IF S" CHANGED" 514 FIELD
-        ELSE 514 466 56 H-H ORANGE RECT THEN
+        IF S" CHANGED" 466 FIELD
+        ELSE 466 466 56 H-H ORANGE RECT THEN
     ELSE DROP THEN ;
 
 @shadow
 LE-LABELS  the keys' labels (counted strings of 16 bytes), LE-CODES
          the keys they are: F1 .. F12
-The bottom bar: INSERT / OVERWRITE, LINE nn, COLUMN nn, NEXT n (the
+The bottom bar: INSERT / OVER(write), LINE nn, COL nn, NEXT n (the
 block LOAD goes on with), the type, the language, CHANGED, each field
 in a place of its own; only a field that changed is drawn (NEW?).
-LE-BOTTOM-ALL ( -- ) the bar, LINE, COLUMN and NEXT, the lines;
+LE-BOTTOM-ALL ( -- ) the bar, LINE, COL and NEXT, the lines;
          LB-... as nothing shown (LE-INIT)
 LE-BOTTOM ( -- ) the fields whose value changed (LB-... keep what is
          shown): the mode, the line, the column, the next block, the
@@ -751,12 +753,121 @@ LL-KEEP  ( -- ) what LOAD and the GUI's end change: the input (four
 LL-RESUME ( -- ) LE-STAY: LE-INIT does not read the block again, so the
          cursor and undo stay
 
+@block title="LEDIT: what a word does" type=part
+64 CONSTANT #WD                      // lines, 72 bytes each
+CREATE WD #WD 72 * ALLOT   VARIABLE WD#
+: WD+ ( a -- )   // a line of 72 characters
+    WD# @ #WD < IF WD WD# @ 72 * + 72 MOVE  1 WD# +! ELSE DROP THEN ;
+: L-HEAD ( l -- n )   // where the names end: at "( " or two blanks
+    DUP 72 -TRAILING NIP 1- 0 MAX 0 ?DO
+        DUP I + DUP 1+ C@ BL = SWAP C@
+        DUP [CHAR] ( = SWAP BL = OR AND IF DROP I UNLOOP EXIT THEN
+    LOOP DROP 0 ;
+: WD-IS? ( l i -- f )   // the word is at i, a whole one
+    2DUP SF-AT? IF JD-WHOLE? ELSE 2DROP FALSE THEN ;
+: WD-NAMED? ( l -- f )   // a line of a shadow block about the word
+    DUP C@ BL = IF DROP FALSE EXIT THEN
+    DUP 0 WD-IS? IF DROP TRUE EXIT THEN
+    DUP L-HEAD 0 ?DO DUP I WD-IS? IF DROP TRUE UNLOOP EXIT THEN LOOP
+    DROP FALSE ;
+: WD-FROM ( a r -- )   // line r of the text a and what goes on
+    56 SWAP DO DUP I 72 * + DUP WD+  72 +              ( a l' )
+        I 55 = IF DROP LEAVE THEN
+        DUP 72 -TRAILING NIP 0= SWAP C@ BL <> OR IF LEAVE THEN
+    LOOP DROP ;
+: WD-SHADOW ( a -- )   // what a shadow block says of the word
+    56 0 DO DUP I 72 * + WD-NAMED? IF DUP I WD-FROM THEN LOOP DROP ;
+: WD-// ( l -- f )   // a line of comment
+    DUP C@ [CHAR] / =  SWAP 1+ C@ [CHAR] / =  AND ;
+: WD-DEF ( a p -- )   // the comment above, the line that defines it
+    72 / 2DUP BEGIN DUP WHILE 2DUP 1- 72 * + WD-// WHILE 1- REPEAT
+    THEN NIP                                            ( a r r0 )
+    SWAP 1+ SWAP DO DUP I 72 * + WD+ LOOP DROP ;
+@shadow
+What Ctrl-W shows is gathered in WD, WD# lines of 72 characters.
+
+L-HEAD   ( l -- n ) line l of a shadow block starts with the names it
+         is about: up to its stack comment or two blanks (not at its
+         end); 0: neither
+WD-IS?   ( l i -- f ) as SF-AT? and JD-WHOLE?, in a line
+WD-NAMED? ( l -- f ) the word is one of these names; the first word of
+         a line always counts
+WD-FROM  ( a r -- ) a line at the left edge and those below it that
+         are indented, up to an empty one: that is how the shadow
+         blocks here describe a word
+WD-SHADOW ( a -- ) all such places in the text at a
+WD-DEF   ( a p -- ) the word is defined at place p of the text at a
+
+@block title="LEDIT: what a word does 2" type=part
+5400 CONSTANT WORDS-BLOCK            // the kernel's words, Scheme's
+: WD-PAGE ( a -- )   // what a page of them says of the word
+    56 1 DO DUP I 72 * + DUP C@ BL <> IF
+        DUP 0 WD-IS? IF OVER I WD-FROM THEN THEN DROP LOOP DROP ;
+: WD-REF ( -- )   // from the card; -1 in WD#: it is not there
+    WORDS-BLOCK DUP SF-TEXT DUP IF 60 - S" WORDS: " SAME? THEN
+    0= IF DROP -1 WD# ! EXIT THEN
+    BEGIN DUP WHILE                                          ( u )
+        DUP SF-TEXT DUP 0= IF 2DROP EXIT THEN
+        DUP 7 - C@ 1 = JD-S @ = IF DUP WD-PAGE THEN
+        28 - @ SWAP DROP
+    REPEAT DROP ;
+: WD-SHADOW# ( u -- u' )   // block u's shadow block
+    DUP ED-BLK @ = IF DROP ED-PARTNER ELSE SF-TEXT 24 - @ THEN ;
+: WD-OWN ( u p -- )   // the word is defined at p in block u
+    OVER SF-TEXT SWAP WD-DEF
+    WD-SHADOW# ?DUP IF SF-TEXT ?DUP IF WD-SHADOW THEN THEN ;
+: WD-LOADED ( -- )   // a word of the dictionary
+    JD-S @ IF WD-REF EXIT THEN
+    JD-LOADED DUP 1024 < IF DROP WD-REF EXIT THEN
+    DUP SF-TEXT ?DUP 0= IF DROP EXIT THEN
+    JD-IN DUP 0< IF DROP DUP SF-TEXT JD-FIRST THEN  WD-OWN ;
+: WD-FIND ( -- )
+    0 WD# !  ED-SHADOW? IF ED-PARTNER ELSE ED-BLK @ THEN
+    JD-NEAR DUP 0< IF DROP WD-LOADED ELSE WD-OWN THEN ;
+13 CONSTANT WD-ROWS   VARIABLE WD-Y   VARIABLE WD-H
+: WD-SHOW ( r -- )   // the box, from line r on
+    64 WD-Y @ 576 WD-H @ LAVENDER RING  F-NAMES
+    WD# @ OVER - WD-ROWS MIN 0 ?DO                           ( r )
+        DUP I + 72 * WD +  DUP 71 -TRAILING
+        68  I 8 * WD-Y @ + 8 +                    ( r l a n x y )
+        4 PICK C@ BL = IF MINT ELSE PEACH THEN GAP-TEXT  DROP
+    LOOP F-LCARS  WD-ROWS + WD# @ < IF
+        S" MORE" 592 WD-Y @ 113 + ORANGE GAP-TEXT THEN ;
+: WD-BOX ( -- )   // over the half the cursor is not in
+    WD# @ WD-ROWS > IF 128 ELSE WD# @ 2 + 8 * THEN WD-H !
+    ED-ROW @ 28 < IF 456 WD-H @ - ELSE 24 THEN WD-Y !
+    64 WD-Y @ 576 WD-H @ UNDER-SAVE
+    0 BEGIN DUP WD-SHOW  WD-ROWS 1- +  EVENT 27 <>  OVER 1+ WD# @ <
+        AND 0= UNTIL DROP  UNDER-RESTORE ;
+: (NO-WD) ( -- )  SF$ SF# @ TYPE ." : NO DESCRIPTION" ;
+: WD-SEEK ( -- )
+    JD-WORD 0= IF S" NO WORD HERE" ED-SAY EXIT THEN  WD-FIND
+    WD# @ 0> IF WD-BOX EXIT THEN
+    WD# @ 0< IF S" NO WORDS ON THE CARD (5400)" ED-SAY EXIT THEN
+    ['] (NO-WD) CAPTURE$ ED-SAY ;
+: L-WORD ( -- )  FALSE ED-TITLE? !
+    JD-B 'SF !  ['] WD-SEEK CATCH  SF-B 'SF !  THROW ;
+@shadow
+L-WORD   ( -- ) Ctrl-W: what the word at the cursor does, in a box; a
+         key or a click: the next lines if there are more, or
+         the box goes; ESC: it goes. Looked for as Ctrl-D does:
+         - defined in the program on the screen, or from a block:
+           the comment above it, its line, what the shadow block says
+         - else the blocks from 5400 (WORDS-BLOCK): the kernel's
+           words, FILE's, Scheme's names (../../forth: make words)
+WD-REF   ( -- ) their pages in the block's language (the format byte),
+         along the chain; a name can be in several vocabularies
+WD-LOADED ( -- ) a word from below block 1024 is one of FILE, which
+         the pages have
+WD-BOX   ( -- ) 13 lines at once; the last one of a page is
+         again the first of the next
+
 @block title="LEDIT: a key" type=part
 : LE-DO ( x -- )   // a key or a click, as EDIT's ED-KEY
     DUP CLICK 240 + = IF DROP LE-TEXT-CLICK EXIT THEN
     DUP CLICK 241 + = IF DROP LE-TITLE-CLICK EXIT THEN
     DUP CLICK AND IF                     // a key of the bottom bar
-        CLICK - 100 -  DUP 0 #LE-KEYS 10 + WITHIN 0= IF DROP EXIT THEN
+        CLICK - 100 -  DUP 0 #LE-KEYS 11 + WITHIN 0= IF DROP EXIT THEN
         CELLS LE-CODES + @
     THEN
     DUP DRAGGED 240 + = IF DROP LE-DRAG EXIT THEN
@@ -772,6 +883,7 @@ LL-RESUME ( -- ) LE-STAY: LE-INIT does not read the block again, so the
     DUP 4 = IF DROP L-JUMP EXIT THEN
     DUP 15 = IF DROP L-BACK EXIT THEN
     DUP 12 = IF DROP L-LOAD EXIT THEN
+    DUP 23 = IF DROP L-WORD EXIT THEN
     DUP K-F1 = IF DROP ED-TITLE? @ 0= ED-TITLE? ! EXIT THEN
     DUP K-F1 1 + = IF DROP ED-SAVE LU-SAVED EXIT THEN
     DUP K-F1 2 + = IF DROP ED-RESTORE EXIT THEN

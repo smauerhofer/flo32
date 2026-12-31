@@ -157,7 +157,7 @@ that defines it (`DEFPRIM`).
 | `sin` `cos` `tan` `asin` `acos` | n | angles in radians | 5058 |
 | `atan` | n [n2] | the angle whose tangent is n; with n2 the angle of the point (n2, n), -pi .. pi | 5058 |
 | `floor` `ceiling` `truncate` `round` | n | down, up, to 0, to the nearest (a half: the even one); a decimal number stays one: `(floor 2.5)` 2.0 | 5054 |
-| `exact` `inexact` | n | an integer of a decimal number without a fraction (else an error: round it first); a decimal number. `inexact->exact` `exact->inexact`: the same | 5054 |
+| `exact` `inexact` `inexact->exact` `exact->inexact` | n | an integer of a decimal number without a fraction (else an error: round it first); a decimal number. The names with an arrow are the older ones for the same | 5054 |
 | `integer?` `exact?` `inexact?` | x / n | has it no fraction (2.0 has none); is n an integer in the memory; a decimal number | 5054 |
 | `bitwise-and` `bitwise-ior` `bitwise-xor` | n ... | the bits combined (`(bitwise-and)` -1, the others 0) | 5044 |
 | `bitwise-not` | n | -n - 1 | 5044 |
@@ -167,7 +167,7 @@ that defines it (`DEFPRIM`).
 | `first-set-bit` | n | the number of the lowest 1 bit, -1 for 0 | 5044 |
 | `bit-set?` | k n | #t when bit k of n is 1 | 5044 |
 | `car` `cdr` | pair | its car, its cdr | 5040 |
-| `caar` `cadr` ... `cdddr`, `cadddr` `cddddr` | pair | car and cdr combined, the last letter first: `(cadr x)` is `(car (cdr x))` | 5064 |
+| `caar` `cadr` `cdar` `cddr` `caaar` `caadr` `cadar` `caddr` `cdaar` `cdadr` `cddar` `cdddr` `cadddr` `cddddr` | pair | car and cdr combined, the last letter first: `(cadr x)` is `(car (cdr x))` | 5064 |
 | `cons` | x x2 | a new pair | 5040 |
 | `set-car!` `set-cdr!` | pair x | changes the pair | 5040 |
 | `list` | x ... | a new list of them | 5040 |
@@ -224,6 +224,8 @@ that defines it (`DEFPRIM`).
 | `symbol->string` `string->symbol` | sym / s | its name (a copy); the symbol of that name (the case kept) | 5052 |
 | `number->string` | n [radix] | its digits (radix 2 .. 36, 10 without it; a decimal number always in 10) | 5052 |
 | `string->number` | s [radix] | the number it reads as (radix 2 .. 36, 10 without it), else #f | 5090 |
+| `interaction-environment` | | the global environment, for `eval` | 5100 |
+| `forth` | name x ... | runs the FORTH word name, the x on its stack: [FORTH words](#forth-words-from-scheme) | 5072 |
 | `eval` | x [env] | x evaluated in the global environment; `(interaction-environment)` for env; interpreted, but a `define` is compiled | 5132 |
 | `compile-code` | x | `#f`: from now on only interpret, `#t`: compile again | 5132 |
 | `compiled?` | x | is x a compiled procedure? | 5132 |
@@ -233,7 +235,7 @@ that defines it (`DEFPRIM`).
 | `newline` | [port] | a new line | 5154 |
 | `write-char` `write-string` | c / s [port] | a character, a string, as they are | 5154 |
 | `values` `call-with-values` | x ... / f f2 | [several values](#several-values) | 5138 |
-| `call/cc` | f | `(f k)`: [call/cc](#callcc) | 5140 |
+| `call/cc` `call-with-current-continuation` | f | `(f k)`: [call/cc](#callcc) | 5140 |
 | `load` | k | reads and evaluates the Scheme blocks from block k (its chain) | 5060 |
 | `save` | k ['name ...] | writes the kept definitions into Scheme blocks from block k on: [saving your work](#saving-your-work) | 5166 |
 | `definitions` | - | the names of the kept definitions, in order | 5160 |

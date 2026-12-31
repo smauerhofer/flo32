@@ -31,6 +31,10 @@
 #   make mp3 PORT=COM4
 #                   the MP3 decoder (source/mp3.fb) as build/mp3.blk, then the
 #                   terminal; type 5200 RECEIVE. PLAY and LCARS load it when needed
+#   make words PORT=COM4
+#                   what every word does (source/words.fb, which make reference
+#                   writes) as build/words.blk, then the terminal; type 5400 RECEIVE.
+#                   LEDIT's Ctrl-W shows it. Again after words were added
 #   make mp3gen     writes the blocks "MP3: DCT", "MP3: IMDCT ..." of source/mp3.fb
 #                   anew (tools/mp3gen.py), after checking them
 #   make fft PORT=COM4
@@ -129,8 +133,8 @@ all: $(BUILD)/forth.img
 heads:
 	$(PYTHON) tools/heads.py --fix forth.s
 
-reference: forth.s wordlists.fs asm.fs editor.fs source/file.fb tools/reference.py
-	$(PYTHON) tools/reference.py forth.s wordlists.fs asm.fs editor.fs source/file.fb reference.md
+reference: forth.s wordlists.fs asm.fs editor.fs source/file.fb lisp.md tools/reference.py
+	$(PYTHON) tools/reference.py forth.s wordlists.fs asm.fs editor.fs source/file.fb lisp.md reference.md source/words.fb
 
 $(BUILD)/forth.o: forth.s memmap.inc wordlists.fs asm.fs editor.fs tools/heads.py $(TOOLDEP)
 	mkdir -p $(BUILD)
@@ -231,6 +235,11 @@ fft:
 	$(PYTHON) tools/blocks.py --first 5300 -o $(BUILD)/fft.blk source/fft.fb
 	$(PYTHON) $(COMP)/boot_serial.py --port $(PORT) --terminal-only --send $(BUILD)/fft.blk
 
+words: reference
+	mkdir -p $(BUILD)
+	$(PYTHON) tools/blocks.py --first 5400 -o $(BUILD)/words.blk source/words.fb
+	$(PYTHON) $(COMP)/boot_serial.py --port $(PORT) --terminal-only --send $(BUILD)/words.blk
+
 mp3gen:
 	$(PYTHON) tools/mp3gen.py source/mp3.fb
 
@@ -248,7 +257,7 @@ CARD     = $(COMP)/build/fonts.bin:256 source/file.fb:512 \
            source/chess.fb:1300 source/firefly.fb:1400 source/lander.fb:1500 \
            source/brickfall.fb:1600 source/defense.fb:1700 source/swarm.fb:1800 \
            source/pwm.fb:1900 source/patrol.fb:2000 source/scheme.fb:5000 \
-           source/mp3.fb:5200 source/fft.fb:5300 source/hello.scm:6000 \
+           source/mp3.fb:5200 source/fft.fb:5300 source/words.fb:5400 source/hello.scm:6000 \
            ../gui/lcars/lcars.fb:10000 ../gui/lcars/ledit.fb:11000 ../gui/lcars/tedit.fb:12000 \
            ../gui/lcars/player.fb:13000 \
            source/entris.fb:20000 source/grenchen.fb:21000
@@ -289,5 +298,5 @@ burn: $(BUILD)/forth.img
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all heads reference test test-quick test-edit boot-serial send term install card dirs file put system mp3 mp3gen blocks fonts burn clean
+.PHONY: all heads reference test test-quick test-edit boot-serial send term install card dirs file put system mp3 words mp3gen blocks fonts burn clean
 .PRECIOUS: $(BUILD)/forth.o $(BUILD)/forth.bin

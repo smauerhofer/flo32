@@ -17,7 +17,7 @@ make send PORT=COM4        build/lcars.blk then the terminal
 ```
 
 The blocks 10000 .. 19999 are reserved for LCARS and the programs that belong to it:
-LCARS itself 10000 .. 10083, LEDIT (source blocks) 11000 .. 11031, TEDIT (text files)
+LCARS itself 10000 .. 10083, LEDIT (source blocks) 11000 .. 11035, TEDIT (text files)
 12000 .. 12029, the MP3 and WAV player 13000 .. 13023 (loaded when it is first used). **`10000 LOAD` loads the first three** (about a second, 136 KB of the dictionary),
 then starts LCARS; `11000 LOAD` and `12000 LOAD` without LCARS load all three too. So
 after `make send` the card needs the blocks of LEDIT and TEDIT of the same version
@@ -330,14 +330,14 @@ the editor.
 
 ## LEDIT: the block editor
 
-`ledit.fb`, blocks 11000 .. 11031: EDIT in an LCARS frame. The same block on the whole
+`ledit.fb`, blocks 11000 .. 11035: EDIT in an LCARS frame. The same block on the whole
 screen (the 72 x 56 characters all shown), the same keys and the same words underneath
 (the vocabulary EDITOR: `ED-BUF ED-LOAD ED-SAVE ED-TEXT-KEY ...`); only the screen and
 the questions for a number are its own.
 
 ```
 make send-ledit PORT=COM4       build/ledit.blk, then the terminal
-> 11000 RECEIVE                 on the board: the blocks 11000 .. 11031
+> 11000 RECEIVE                 on the board: the blocks 11000 .. 11035
 > 11000 LOAD                    loads it (LCARS and TEDIT too, not started, when
                                 not loaded) and edits block SCR (1024 below 1024);
                                 once loaded it only edits
@@ -346,7 +346,7 @@ make send-ledit PORT=COM4       build/ledit.blk, then the terminal
 
 The text is as far right as it goes (x 64 .. 639). The top bar: the block and its
 title; it turns red while there are changes not written. The bottom bar: INSERT /
-OVERWRITE, the line and the column, NEXT and the block `LOAD` goes on with, the type
+OVER (overwrite), the line and the column, NEXT and the block `LOAD` goes on with, the type
 (BLOCK, PART, APP, DOC), the language (FORTH or SCHEME: the block's format), CHANGED. The menu in the left bar
 (lavender, the frame orange): a button for each key, the key on the first line, what
 it does on the second (cut to 5 characters: RESTO, SHADO); a click on one is that key.
@@ -374,6 +374,7 @@ A click on the text or the title puts the cursor there.
 | Ctrl-D | go to where the word under the cursor is defined (new; a button in the bottom bar) |
 | Ctrl-O | back to where Ctrl-D was used, up to 16 times |
 | Ctrl-L | write the block and LOAD its program; an error: the cursor there (new; `^LOAD` in the top bar) |
+| Ctrl-W | what the word under the cursor does, in a box (new; `^WORD` in the bottom bar) |
 | Delete, Backspace | a character, or the marked text |
 | Insert | insert / overwrite |
 | dragging the mouse | marks |
@@ -416,6 +417,22 @@ NOT FROM A BLOCK; a word of another program that is not loaded is NOT FOUND. Whe
 several vocabularies have the word, in LCARS's blocks (10000 .. 19999) GUI's is taken, then those of
 FORTH, COMPUTER and SYSTEM, then the newest vocabulary's. From a shadow block it goes to the
 source. As with Find, changes must be written before another block comes on the screen.
+
+**What a word does.** Ctrl-W shows the word under the cursor (or left of it) in a box over the half
+of the text the cursor is not in. It finds the word as Ctrl-D does:
+
+- One defined in the program on the screen, or LOADed from a block (LCARS's words, those of another
+  program): the comment lines right above the definition, the line that defines it, and what its
+  shadow block says. There a line at the left edge counts that starts with the word, or has it among
+  the names before the stack comment or before two blanks; the lines below it that are indented belong
+  to it. So a shadow block written like the ones here is what Ctrl-W shows of your own words.
+- Any other: the blocks from 5400 have the kernel's words and those of `file.fb`, with the vocabulary, as
+  `../../forth/reference.md`, and for Scheme blocks Scheme's names. A name in several vocabularies is
+  shown for each. It takes 0.4 s. `make -C ../../forth words PORT=COM4` puts them on the card, once,
+  and again after words were added.
+
+A key or a click closes the box, or shows the next lines when it says MORE; ESC closes it. Nothing
+in the block changes.
 
 **Load.** Ctrl-L writes the block, when it was changed, and LOADs the program it belongs to: from
 the last block at or before it that has the type APP (F7), without one from this block. The
@@ -503,7 +520,7 @@ In the fields of FIND and REPLACE the first character typed replaces what was th
 the left with the cursor. On, a line of more than 69 columns is shown in several rows, broken
 behind a blank (a longer word where the row is full). Only the display changes, nothing is
 put into the file. The arrows, Home, End, the pages, the mouse and the wheel go by rows then;
-LINE and COLUMN in the bottom bar, F10 and F7 .. F9 without a mark still by the lines of the
+LINE and COL in the bottom bar, F10 and F7 .. F9 without a mark still by the lines of the
 file. The scroll bar counts bytes, not lines. It stays as it is for the next file, until
 LCARS is loaded again.
 

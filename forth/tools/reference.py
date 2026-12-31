@@ -15,6 +15,7 @@ It stops with an error when a word has no description, or a description no word.
 """
 import re
 import sys
+import textwrap
 
 # the kernel's words: name -> (stack effect, description)
 KERNEL = {
@@ -420,10 +421,84 @@ def cell(s):
     return s.replace("|", "\\|")
 
 
+# the tables of lisp.md that describe names, by their headings
+LISP_TABLES = ("The Scheme so far", "The primitives one by one", "The hardware from Scheme",
+               "Several values", "Hash tables", "String ports", "Files", "Macros",
+               "Catching errors", "Tasks from Scheme", "Saving your work",
+               "Changing a definition")
+
+
+def scheme_words(path):
+    """{name: [(how it is called, description), ...]} from the tables of lisp.md: rows
+    | `name` `name2` | arguments | what it gives | block |  and  | `(name x ...)` | what |."""
+    words, head = {}, ""
+    for line in open(path, encoding="utf-8"):
+        if line.startswith("#"):
+            head = line.lstrip("#").strip()
+        if head not in LISP_TABLES or not line.startswith("| `"):
+            continue
+        cells = [c.strip().replace("\\|", "|")
+                 for c in re.split(r"(?<!\\)\|", line.strip())[1:-1]]
+        prim = len(cells) == 4 and cells[3].isdigit()
+        text = cells[2] if prim else cells[1]
+        if len(cells) == 3 and not prim and cells[2]:   # FORTH's words for it
+            text += (" " if text else "") + "FORTH: " + cells[2]
+        text = re.sub(r"\[([^]]*)\]\(#[^)]*\)", r"\1", text).replace("`", "")
+        called = {}
+        for span in re.findall(r"`([^`]+)`", cells[0]):
+            if span.startswith("("):
+                called.setdefault(span[1:].split()[0].rstrip(")"), []).append(span)
+            else:
+                for n in span.split():
+                    called.setdefault(n, [])
+        for n, spans in called.items():
+            if re.fullmatch(r"[^\s()'`,.\"]+", n):
+                how = "  ".join(spans) or (f"({n}{' ' + cells[1] if cells[1] else ''})"
+                                           if prim and "/" not in cells[1] else
+                                           cells[1] if prim else "")
+                words.setdefault(n, []).append((how.replace("`", ""), text))
+    return words
+
+
+def pages(title, entries, first, lang):
+    """The entries (their lines) as @block sections of 56 lines, none over two of them."""
+    out, page = [], []
+    for e in entries + [None]:
+        if e is None or len(page) + len(e) > 55:
+            out += [f'@block title="{title}" type=doc lang={lang}', first] + page
+            page = []
+        page += e or []
+    return out
+
+
+def entry(head, text):
+    """A name at column 0, what goes on is indented."""
+    w = dict(width=71, break_long_words=True, break_on_hyphens=False)
+    return (textwrap.wrap(head, subsequent_indent="    ", **w)
+            + textwrap.wrap(text, initial_indent="  ", subsequent_indent="  ", **w))
+
+
+def card_words(rows, scheme, out):
+    """words.fb: the same descriptions as blocks for the card (LEDIT's Ctrl-W)."""
+    long = {"": "", "F": "", "I": ", immediate", "C": ", compile only",
+            "I C": ", immediate, compile only"}
+    fw = [entry(f"{n} ( {s} )  {v}{long[f]}", d)
+          for n, s, f, d, v in sorted(rows, key=lambda r: (r[0].upper(), r[4]))]
+    sw = [entry(f"{n} {how}", d) for n in sorted(scheme) for how, d in scheme[n]]
+    lines = ["words.fb: what every word does, for LEDIT's Ctrl-W, in blocks from 5400: Scheme's",
+             "names first (from lisp.md), then FORTH's words (as reference.md). Made by",
+             "tools/reference.py (make reference): do not change it here.",
+             "  make words PORT=COM4   then on the board:  5400 RECEIVE", ""]
+    lines += pages("WORDS: SCHEME", sw, "; what each name does: Ctrl-W in LEDIT", "scheme")
+    lines += pages("WORDS: FORTH", fw, "\\\\S what each word does: Ctrl-W in LEDIT", "forth")
+    open(out, "w", encoding="utf-8", newline="\n").write("\n".join(lines) + "\n")
+    print(f"reference: {out}: {len(sw)} for Scheme, {len(fw)} for FORTH")
+
+
 def main():
-    if len(sys.argv) < 4:
-        sys.exit("usage: reference.py forth.s editor.fs [more.fs ...] reference.md")
-    fs, eds, out = sys.argv[1], sys.argv[2:-1], sys.argv[-1]
+    if len(sys.argv) < 6:
+        sys.exit("usage: reference.py forth.s editor.fs [more.fs ...] lisp.md reference.md words.fb")
+    fs, eds, (lisp, out, card) = sys.argv[1], sys.argv[2:-3], sys.argv[-3:]
     kw = kernel_words(fs)
     missing = [n for n, _, _ in kw if n not in KERNEL]
     extra = set(KERNEL) - {n for n, _, _ in kw}
@@ -461,6 +536,7 @@ def main():
         lines.append("")
     open(out, "w", encoding="latin-1", newline="\n").write("\n".join(lines))
     print(f"reference: {len(rows)} words")
+    card_words(rows, scheme_words(lisp), card)
 
 
 if __name__ == "__main__":
