@@ -2320,10 +2320,11 @@ ESC-TABLE ( -- a )  FORTH
   EKEY's table: the keys of ESC [ n ~, n 0 .. 24 (0: none)
 ESC-WAIT ( -- f )  FORTH
   after an ESC: does another byte come (within 3 frames, 50 ms)?
-EVALUATE ( a n -- )  FORTH
-  Interpret a string; the previous input is restored after.
 @block title="WORDS: FORTH" type=doc lang=forth
 \\S what each word does: Ctrl-W in LEDIT
+EVALUATE ( a n -- )  FORTH
+  Interpret a string; the previous input is restored after, also when
+  an error ends it.
 EXC, ( u -- )  ASSEMBLER
   EXC ($4A): exception u (0 .. 255), through VEC + 4u
 EXEC, ( -- )  ASSEMBLER
@@ -2375,11 +2376,11 @@ FIND-NAME ( a n d -- row | 0 )  FILE
   the entry named a n in directory d
 FIRST-FIT ( n lo hi -- u )  FILE
   the first n free blocks in a row in lo .. hi - 1 (none: -271)
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 FIT ( n -- u )  FILE
   DATA was given out up to its end: 4 MB without a file (more in a row
   for a large one), the rest for small files; if there are none, a gap
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 FIT-AT ( -- a )  FILE
   GAP: where the last search ended
 FITS? ( n bits -- f )  ASSEMBLER
@@ -2432,11 +2433,11 @@ FRAME-WAIT ( -- )  COMPUTER
 FRAMES ( -- a )  COMPUTER
   Variable: the number of video frames since COLD (counted by the frame
   interrupt, VSYNC-RATE per second); JIFFIES is the same.
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 FREE ( a -- ior )  FORTH
   the block of ALLOCATE at a back to the FORTH heap, joined with its
   free neighbours; ior 0, else -60 (a is not a block in use)
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 FREE-PIECES ( file -- )  FILE
   the rows of a file's pieces free
 FREE-RANGE ( n kind -- u )  FORTH
@@ -2487,13 +2488,13 @@ GET-BYTES ( a -- r g b )  FILE
   24 bits, or 32 without masks
 GET-CURRENT ( -- wid )  FORTH
   the word list new definitions go into
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 GET-FILE ( size "path" -- )  FORTH
   a file of size bytes from the PC, fast (tools/put.py: SERIAL-GET);
   one with that path is replaced when the new one is complete
 GET-MASKS ( a -- r g b )  FILE
   any other pixel
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 GET-ORDER ( -- widn .. wid1 n )  ROOT
   the search order, wid1 searched first (ROOT, always searched after
   it, is not in it)
@@ -2543,14 +2544,14 @@ H-IN ( h -- a )  FILE
   IN-PLACE: written over where it is
 H-LEN ( h -- a )  FILE
   the file's length now
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 H-LOAD ( w h -- )  FILE
   the file's 32 KB number w in its buffer
 H-MODE ( h -- a )  FILE
   0 free, 1 read, 2 write, 3 both
 H-NEW ( h -- a )  FILE
   CLOSE-FILE has something to write into the log
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 H-OLD ( h -- a )  FILE
   the row of the file it takes the place of when it is closed (-1:
   none)
@@ -2600,14 +2601,14 @@ HEAP-STATS ( -- used n free big )  FORTH
   free and the largest free block's (up to a damaged block: HEAP-CHECK)
 HEAP-USED? ( b -- f )  SYSTEM
   block b is in use
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 HERE ( -- a )  FORTH
   The next free address of the dictionary.
 HERE-DIR ( -- d )  FILE
   the current directory
 HEX ( -- )  FORTH
   Set BASE to 16.
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 HI ( -- cond )  ASSEMBLER
   the condition 8: C = 1 and Z = 0: higher (unsigned >)
 HI-AT ( -- a )  FILE
@@ -2656,14 +2657,14 @@ IF, ( cond -- a )  ASSEMBLER
   with the opposite condition)
 ILEN ( x -- n )  ASSEMBLER
   the length of the instruction x, 1 .. 4 (bits 7..6 of its opcode)
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 IMM3 ( -- a )  ASSEMBLER
   LD3:'s byte 2 bit 6: $40 the offset a constant, 0 a register
 IMM8 ( n -- b )  ASSEMBLER
   a signed 8-bit constant (-128 .. 127) as a byte
 IMMEDIATE ( -- )  FORTH
   Make the newest word immediate.
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 IMPORT ( u up -- )  FILE
   the entries of the old directory block u, and of the directories
   below it, into the table, in directory up
@@ -2713,14 +2714,14 @@ INTR, ( u -- )  ASSEMBLER
   INTR ($49): interrupt u (0 .. 255), through VEC + 4u
 INV, ( -- )  ASSEMBLER
   INV ($1B): T = ~T
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 INVERT ( x -- ~x )  FORTH
   Invert all bits.
 IPSP ( -- reg )  ASSEMBLER
   register iPSP, the interrupts' PSP (stage 3)
 IPSPH ( -- reg )  ASSEMBLER
   register iPSPH (stage 3)
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 IPSPL ( -- reg )  ASSEMBLER
   register iPSPL (stage 3)
 IRQ-OFF ( line -- )  COMPUTER
@@ -2770,14 +2771,14 @@ K-HOME ( -- x )  FORTH
   the key Home
 K-INSERT ( -- x )  FORTH
   the key Insert
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 K-LEFT ( -- x )  FORTH
   the key Left
 K-NEXT ( -- x )  FORTH
   the key Page Down
 K-PRIOR ( -- x )  FORTH
   the key Page Up
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 K-RIGHT ( -- x )  FORTH
   the key Right
 K-UP ( -- x )  FORTH
@@ -2826,14 +2827,14 @@ LAYER ( n -- )  COMPUTER
   the graphics, the paper behind them. In 2 and 3 a pixel is mixed with
   what is behind it by its colour's alpha (ALPHA!; colour 0 is
   transparent).
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 LAYER-ALL ( n -- )  COMPUTER
   Give every block the LAYER n (0 .. 3, see LAYER); the characters
   stay.
 LAYER-XY ( n col row -- )  COMPUTER
   Give one 8x8 block the LAYER n (0 .. 3, see LAYER); its character
   stays.
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 LD3: ( op size sign "name" -- )  ASSEMBLER
   LDR3, STR3 ($C4, $C5) named name: ( data base off -- ), off a
   register or a constant -128 .. 127
@@ -2882,11 +2883,11 @@ LINE, ( -- )  ASSEMBLER
   the padding
 LINK ( -- a )  FORTH
   User variable: the next task's UP; the tasks are a ring through it
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 LISP-HEAP ( -- a )  SYSTEM
   Variable: the Lisp heap's start, the FORTH heap's end (LISP-LIMIT!
   moves it); it ends at $770000.
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 LISP-LIMIT! ( a -- )  SYSTEM
   Move the end of the FORTH heap and the start of the Lisp heap (CONS:
   L, HLIM; Scheme's two spaces, which take it in halves) to a: on a
@@ -2939,10 +2940,10 @@ LOG-CK ( -- a )  FILE
   the number of the last checkpoint's first block
 LOG-CRC ( -- u )  FILE
   the CRC of LOG-BUF
-LOG-GET ( q -- f )  FILE
-  block q into LOG-BUF; f: it is there, undamaged
 @block title="WORDS: FORTH" type=doc lang=forth
 \\S what each word does: Ctrl-W in LEDIT
+LOG-GET ( q -- f )  FILE
+  block q into LOG-BUF; f: it is there, undamaged
 LOG-HEAD ( -- q )  FILE
   the number of the last block (-1: no log). In this round of the log
   the numbers go up from place 0; behind the last are older ones or
@@ -2996,10 +2997,10 @@ LSL3, ( dst src1 src2 -- )  ASSEMBLER
   LSL3 ($D8): dst = src1 << src2[4:0]
 LSLI, ( n -- )  ASSEMBLER
   LSLI ($47): T = T << n (n 0 .. 31)
-LSP ( -- reg )  ASSEMBLER
-  register LSP, the Lisp stack pointer (stage 3)
 @block title="WORDS: FORTH" type=doc lang=forth
 \\S what each word does: Ctrl-W in LEDIT
+LSP ( -- reg )  ASSEMBLER
+  register LSP, the Lisp stack pointer (stage 3)
 LSPH ( -- reg )  ASSEMBLER
   register LSPH, the Lisp stack's highest (stage 3)
 LSPL ( -- reg )  ASSEMBLER
@@ -3053,10 +3054,10 @@ MINU3, ( dst src1 src2 -- )  ASSEMBLER
   MINU3 ($E2): dst = the smaller, unsigned of src1, src2
 MKDIR ( "path" -- )  FORTH
   a new directory, empty (there already: -268)
-MOD ( n1 n2 -- rem )  FORTH
-  Remainder (symmetric).
 @block title="WORDS: FORTH" type=doc lang=forth
 \\S what each word does: Ctrl-W in LEDIT
+MOD ( n1 n2 -- rem )  FORTH
+  Remainder (symmetric).
 MODIFIED@ ( u -- secs )  FORTH
   when block u was last written: the seconds since 2020-01-01 (0:
   never, or not a source block)
@@ -3109,11 +3110,11 @@ MOUSE-WHEEL? ( -- n )  COMPUTER
 MOUSE-X ( -- a )  COMPUTER
   Variable: the pointer's x, 0 .. 639 (the frame interrupt moves it; a
   store puts the pointer there)
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 MOUSE-XY! ( x y -- )  COMPUTER
   put the pointer at x y (kept on the screen by the next move)
 MOUSE-Y ( column, row )  COMPUTER
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 MOUSE@ ( -- x y buttons )  COMPUTER
   where the pointer is, and the buttons held now (bit 0 left, 1 right,
   2 middle)
@@ -3166,10 +3167,10 @@ NEW-H ( mode -- h )  FILE
 NEW-IN ( a n d -- f )  FILE
   a file still being written, in directory d, is named a n (n -1: has
   any name)
-NEW-PIECE ( row off -- )  FILE
-  one more piece for the file, from its block off on: 4 MB
 @block title="WORDS: FORTH" type=doc lang=forth
 \\S what each word does: Ctrl-W in LEDIT
+NEW-PIECE ( row off -- )  FILE
+  one more piece for the file, from its block off on: 4 MB
 NEW-ROW ( -- row )  FILE
   a free row, all 0; it is in use when its state is not 0
 NEW-SER ( -- u )  FILE
@@ -3222,10 +3223,10 @@ NUMBER? ( a n -- x -1 | 0 )  FORTH
 OF ( -- orig )  FORTH
   at run time ( x1 x2 -- | x1 ): x1 = x2: both dropped, the part up to
   ENDOF runs; else x1 stays, on to the next OF
-OFF3 ( -- a )  ASSEMBLER
-  LD3:'s offset: a register's selector or the 8-bit constant
 @block title="WORDS: FORTH" type=doc lang=forth
 \\S what each word does: Ctrl-W in LEDIT
+OFF3 ( -- a )  ASSEMBLER
+  LD3:'s offset: a register's selector or the 8-bit constant
 OFFSET ( off -- )  ASSEMBLER
   the offset of LDR3, STR3 into OFF3, IMM3: a register (not PC) or a
   constant -128 .. 127

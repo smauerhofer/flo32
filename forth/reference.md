@@ -217,7 +217,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `ESC-LETTERS` | `( -- a )` | F | EKEY's table: the keys of ESC [ c and ESC O c, c 'A' .. 'S' |
 | `ESC-TABLE` | `( -- a )` | F | EKEY's table: the keys of ESC [ n ~, n 0 .. 24 (0: none) |
 | `ESC-WAIT` | `( -- f )` | F | after an ESC: does another byte come (within 3 frames, 50 ms)? |
-| `EVALUATE` | `( a n -- )` |  | Interpret a string; the previous input is restored after. |
+| `EVALUATE` | `( a n -- )` |  | Interpret a string; the previous input is restored after, also when an error ends it. |
 | `EXECUTE` | `( xt -- )` |  | Run the word xt. |
 | `EXIT` | `( -- )` | I C | Return from the current definition. |
 | `FALSE` | `( -- 0 )` |  | The false flag. |

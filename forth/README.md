@@ -138,6 +138,9 @@ pins are the interrupt inputs).
   `stack underflow`, `division by zero`, `I compile only`, an `ABORT"` message),
   empties the stack, and FORTH goes on. An undefined opcode, a full CONS heap or an
   unexpected interrupt is a `THROW` too, with the address where it happened.
+  `EVALUATE` (so `LOAD` and `INCLUDED` too) puts the input back before it passes an error
+  on: after a `CATCH` the rest of the line or block goes on. `CATCH` itself leaves `>IN`,
+  so a name that the word had read is not read again.
 - **The SD card** is FORTH's own, and never goes into a PC: the card's 512-byte
   blocks with `SD-READ` / `SD-WRITE` (many in one go: `SD-READS`, `SD-WRITES`), and FORTH's blocks on it, of **4 KB** each (not
   the traditional 1 KB): block u is the card's blocks 8u .. 8u + 7, as many as the

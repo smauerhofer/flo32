@@ -242,7 +242,7 @@ KERNEL = {
 "'":("\"name\" -- xt","The execution token of a word (THROW -13 if not found)."),
 "WORDS":("--","List the words of the first word list of the search order."),
 "INTERPRET":("--","Interpret the current input until it ends."),
-"EVALUATE":("a n --","Interpret a string; the previous input is restored after."),
+"EVALUATE":("a n --","Interpret a string; the previous input is restored after, also when an error ends it."),
 "CATCH":("xt -- 0 | n","Run xt; 0 if it ended normally, else the THROW code, with the stack depth restored."),
 "THROW":("n --","0: nothing; else return to the innermost CATCH with n (no CATCH: the message and QUIT)."),
 "ABORT":("--","THROW -1: empty the stacks and go back to QUIT, silently."),

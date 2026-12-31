@@ -300,6 +300,7 @@ LERR_IN     = GLOBALS + $148    ; ... and >IN there (0: not known)
 UNCL_FWD    = GLOBALS + $14C    ; UNCLOSED: how many IF, WHILE of the definition wait for
                                 ; their THEN (REPEAT, ELSE) ...
 UNCL_BACK   = GLOBALS + $150    ; ... BEGIN, DO, ?DO, FOR for theirs: ; wants both 0
+LERR_EIN    = GLOBALS + $154    ; >IN in the text of the last EVALUATE that an error ended
 ; the kernel's word lists: NTHREADS cells each, the newest word of every thread (0: none);
 ; a name's thread is (length + first + last character) mod 32 (name_thread in forth.s,
 ; tools/heads.py). COLD copies them from wl_init (forth.s), in this order

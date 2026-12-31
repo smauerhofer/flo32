@@ -5979,8 +5979,14 @@ undefined:
         STR3    r0, r31, U_IN
         MOVI2   r0, -1
         STR3    r0, r31, U_SOURCEID
-        CALL    w_interpret
-        DUP
+        PUSHL   w_interpret             ; caught: the source comes back after an error too
+        CALL    w_catch                 ; ( 0 | code )
+        CMPI2   T, 0
+        B       EQ, @back
+        LDR3    r0, r31, U_IN           ; where it was, for LOAD
+        LDA     r1, LERR_EIN
+        STR     r0, r1
+@back:  DUP
         POP
         STR3    T, r31, U_SOURCEID
         POP
@@ -5990,7 +5996,7 @@ undefined:
         POP
         STR3    T, r31, U_SOURCE
         DROP
-        RET
+        B       A, w_throw              ; the error on (0: none)
 
 ; ---------------------------------------------------------------- the heaps' checks
 ; heap_init: the FORTH heap (G_HEAP .. LISP-HEAP) empty: one free block over all of
@@ -7112,18 +7118,12 @@ src_note:
 @thr:   MOVR    r0, T                   ; an error in the text: BLK as before the
         DROP                            ; LOAD, then THROW it on
         DROP
-        CALL    buf_ptrs                ; where it was, for LOAD-ERROR (r16 the buffer):
-        ADDI2   r14, SRC_HEAD
-        LDR3    r2, r31, U_IN           ; the source is this block's text: >IN
-        LDR3    r3, r31, U_SOURCE
-        CMP2    r3, r14
-        B       EQ, @rec
-        MOVI2   r2, 0                   ; else a LOAD in the text has written it
-        LDA     r1, LERR_BLK            ; already, or it was in an EVALUATE: only
-        LDR     r1, r1                  ; the block
-        CMPI2   r1, 0
+        LDA     r1, LERR_BLK            ; where it was, for LOAD-ERROR: a LOAD in the
+        LDR     r2, r1                  ; text has written it already, or this block
+        CMPI2   r2, 0                   ; and >IN, as EVALUATE has left it
         B       NE, @old
-@rec:   LDA     r1, LERR_BLK
+        LDA     r2, LERR_EIN
+        LDR     r2, r2
         LDR3    r3, r30, G_BLK
         STR     r3, r1
         STR3    r2, r1, 4
