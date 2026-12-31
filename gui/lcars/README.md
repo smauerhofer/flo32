@@ -9,6 +9,9 @@ directories, `../../forth/source/file.fb`), which COLD loads from the card.
 ```
 (make card in ../../forth puts LCARS, LEDIT, TEDIT and the MP3 and WAV player onto the card with everything else)
 
+make update PORT=COM4      LCARS, LEDIT, TEDIT and the player: the blocks that changed, nothing to type
+                           (../../forth/README.md); then COLD and 10000 LOAD on the board
+or one file at a time, by hand:
 make send PORT=COM4        build/lcars.blk then the terminal
 > 10000 RECEIVE            on the board: the blocks 10000 .. 10083
 > 10000 LOAD               loads it and starts it (once loaded: only starts it);

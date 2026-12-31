@@ -30,6 +30,7 @@ source block or the next application. The name's extension should be .scm for Sc
 --list only says what differs, and writes nothing.
 """
 import argparse
+import contextlib
 import os
 import re
 import struct
@@ -418,6 +419,55 @@ def one_file(cards, path, first, limit, only_list, force):
     return 1
 
 
+def file_items(args, who, leave_out=()):
+    """FILE:BLOCK ... as [(path, block, the next item's block)], the .fb and .scm."""
+    items = []
+    for item in args:
+        path, _, block = item.rpartition(":")
+        if not path or not block.isdigit():
+            sys.exit("%s: %s: an item is FILE:BLOCK" % (who, item))
+        items.append((path, int(block)))
+    starts, out = sorted(b for _, b in items), []
+    for path, first in items:
+        if path.endswith((".fb", ".scm")) and os.path.basename(path) not in leave_out:
+            if first % 2:
+                sys.exit("%s: %s:%d: source blocks are even" % (who, path, first))
+            out.append((path, first,
+                        min([s for s in starts if s > first] + [first + 100000])))
+    return out
+
+
+@contextlib.contextmanager
+def session(port_name, who, words=()):
+    """The board at its prompt, with WORDS and words, as a Card; they are forgotten at
+    the end. An error of the board ends the program with its message."""
+    try:
+        port = card.serial.Serial(card.boot_serial.port_name(port_name), 115200,
+                                  timeout=0.02)
+    except card.serial.SerialException as e:
+        sys.exit("%s: %s (is a terminal open on it?)" % (who, e))
+    board = card.Board(port, None, echo=False)
+    try:
+        port.write(b"\r")
+        try:
+            board.wait_prompt(5)
+        except card.BoardError:
+            sys.exit("%s: no FORTH prompt on %s" % (who, port_name))
+        board.type_line("DECIMAL")
+        try:
+            for w in WORDS + tuple(words):
+                board.type_line(w)
+            yield Card(board)
+        finally:
+            board.type_line(FORGET)
+    except card.BoardError as e:
+        sys.exit("%s: %s" % (who, e))
+    except KeyboardInterrupt:
+        sys.exit("%s: stopped" % who)
+    finally:
+        port.close()
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -427,53 +477,19 @@ def main():
                     help="also into a file that is not committed or is newer")
     ap.add_argument("items", nargs="+", metavar="FILE:BLOCK")
     a = ap.parse_args()
-    items = []
-    for item in a.items:
-        path, _, block = item.rpartition(":")
-        if not path or not block.isdigit():
-            sys.exit("fetch: %s: an item is FILE:BLOCK" % item)
-        if path.endswith((".fb", ".scm")) and os.path.basename(path) not in GENERATED:
-            if int(block) % 2:
-                sys.exit("fetch: %s: source blocks are even" % item)
-            items.append((path, int(block)))
-    starts = sorted(int(i.rpartition(":")[2]) for i in a.items)
-    try:
-        port = card.serial.Serial(card.boot_serial.port_name(a.port), 115200,
-                                  timeout=0.02)
-    except card.serial.SerialException as e:
-        sys.exit("fetch: %s (is a terminal open on it?)" % e)
-    board = card.Board(port, None, echo=False)
+    items = file_items(a.items, "fetch", GENERATED)
     written = refused = 0
-    try:
-        port.write(b"\r")
-        try:
-            board.wait_prompt(5)
-        except card.BoardError:
-            sys.exit("fetch: no FORTH prompt on %s" % a.port)
-        board.type_line("DECIMAL")
-        try:
-            for w in WORDS:
-                board.type_line(w)
-            cards = Card(board)
-            for path, first in items:
-                limit = min([s for s in starts if s > first] + [first + 100000])
-                try:
-                    if os.path.exists(path):
-                        written += one_file(cards, path, first, limit, a.list, a.force)
-                    else:
-                        print("%s:%d" % (path, first))
-                        written += new_file(cards, path, first, a.list)
-                except (Refused, blocks.Error) as e:
-                    print("  left as it is: %s" % e)
-                    refused += 1
-        finally:
-            board.type_line(FORGET)
-    except card.BoardError as e:
-        sys.exit("fetch: %s" % e)
-    except KeyboardInterrupt:
-        sys.exit("fetch: stopped")
-    finally:
-        port.close()
+    with session(a.port, "fetch") as cards:
+        for path, first, limit in items:
+            try:
+                if os.path.exists(path):
+                    written += one_file(cards, path, first, limit, a.list, a.force)
+                else:
+                    print("%s:%d" % (path, first))
+                    written += new_file(cards, path, first, a.list)
+            except (Refused, blocks.Error) as e:
+                print("  left as it is: %s" % e)
+                refused += 1
     print("fetch: %d files looked at, %d written%s" % (
         len(items), written, ", %d left as they are" % refused if refused else ""))
     if written:

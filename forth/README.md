@@ -66,6 +66,7 @@ pins are the interrupt inputs).
 | `tools/put.py` | files and directories from the PC onto the card, fast (`make put`) |
 | `tools/blocks.py` | makes source blocks of a text file (`.fb`) for `RECEIVE` (`make blocks`) |
 | `tools/fetch.py` | the other way: blocks edited on the board back into their `.fb` and `.scm` files (`make fetch`) |
+| `tools/update.py` | the changed blocks of the `.fb` and `.scm` files onto the card, nothing to type (`make update`) |
 | `source/` | FORTH source for the card, as `.fb` files: `file.fb`, the vocabulary FILE, the files and directories (blocks 512 .., the range SYSTEM: COLD loads it; `make system`); `demo.fb`, the flo32 demo (blocks 1024 .., `1024 LOAD` runs it); `mp3.fb`, the MP3 decoder (blocks 5200 .. 5261; `PLAY` and LCARS's player load it; `make mp3`); `fft.fb`, the FFT (blocks 5300 .. 5305; LCARS's player loads it; `make fft`); `words.fb`, what every word and every Scheme name does, made by `make reference`, for LEDIT's Ctrl-W (blocks 5400 .. 5559; `make words`); `scheme.fb`, the Scheme (blocks 5000 .., `5000 LOAD` starts it: `lisp.md`); `firefly.fb`, Firefly, a maze chase whose maze mixes text and graphics block by block (blocks 1400 .., `1400 LOAD` starts it; `preview-firefly.png`); `lander.fb`, Lunar Lander: the instruments, the pads' numbers and the messages are text cells over the graphics moonscape, the lander and its flame turned sprites (blocks 1500 .., `1500 LOAD` starts it; `preview-lander.png`); `brickfall.fb`, Brickfall, falling bricks: the well is text cells (a square is 2 x 2 cells of font 5), over a graphics background, with the tune Korobeiniki (blocks 1600 .., `1600 LOAD` starts it); `defense.fb`, City Defense, missiles over six cities: aimed with the mouse (its pointer a cross hair), the trails drawn in pixels, each ball of fire 4 sprites of a quarter disc flipped, its colour a flashing palette entry (blocks 1700 .., `1700 LOAD` starts it); `swarm.fb`, Star Swarm, an insect swarm that flies in, sways and dives: 20 sprites steered along loops by a sine table, falling stars in pixels, the panel text; the ship follows the keys or the mouse, Space or the left button fire (blocks 1800 .., `1800 LOAD` starts it); `pwm.fb`, the PCA9685 module's 16 PWM outputs on the I2C bus, servos and LEDs: `PCA-INIT PCA-HZ PWM! DUTY! SERVO SERVO-US SWEEP .PCA PCA-OFF`, the helpers in the vocabulary PCA (blocks 1900 .., `1900 LOAD` loads it and starts the module at 50 Hz; `../computer/README.md`, the PWM module); `patrol.fb`, Rim Patrol, a shooter over a blue planet: eight kinds of enemies, asteroids and a dreadnought of 6 sprites whose reactor must be open to be hit, fuel from supply beams, a gun that overheats, a drag field that slows the enemies; near stars that pass over the moons (each keeps the pixel under it), the messages in LAYER 3 cells; started from LCARS (BROWSE) it goes back there after ESC (blocks 2000 .., `2000 LOAD` starts it; `preview-patrol.png`) |
 | `tools/heads.py` | fills in and checks the headers' links and lengths in `forth.s` |
 
@@ -456,6 +457,19 @@ the block given to RECEIVE. Writing them puts in the version, the CRC and the ti
 block's type is 4, documentation). What was in those blocks
 is overwritten.
 
+**Only what changed, without typing.** For files that are on the card already, or new ones:
+
+    make update LIST=1 PORT=COM4      what differs, nothing is sent
+    make update PORT=COM4             all files of make card (CARD in the Makefile)
+    make update FB=source/my.fb FIRST=4900 PORT=COM4      one file, a new one too
+
+FORTH shows its prompt, no terminal is open; no RECEIVE. The blocks on the card are compared with the files
+(their headers and CRCs, some 17 s for all), those that differ go over at 2,625,000 baud and are
+read back and compared again: 38 blocks take 7 s, all in all. What FORTH has LOADed stays as it was:
+`COLD`, then `LOAD`. A file is not sent, with a message, when blocks of it were edited on the board and are not in it
+(`make fetch` first, below), when a block it needs holds other data than source text (`FORCE=1`
+overwrites both), or when it reaches into the next file's blocks.
+
 **Back from the board.** What LEDIT or EDIT changed is only on the card, until
 
     make fetch LIST=1 PORT=COM4       what differs, nothing is written
@@ -471,7 +485,7 @@ file (text, title, type, language, next; the shadow block too), and those the la
 to, u + 2 and so on (*new*). The comment in front and all other sections stay as they are.
 
 A file stays as it is, with a message, when it has changes that are not committed, or when
-other blocks of it are older on the board: send it first (`make blocks`), or `FORCE=1` takes the edited blocks
+other blocks of it are older on the board: send it first (`make update`), or `FORCE=1` takes the edited blocks
 all the same. So commit, fetch, look at `git diff`, commit. A block changed on both sides is
 the board's then: `git diff` shows what of the PC's went. A new program gets `.scm` for Scheme,
 else `.fb`; to have it in every `make fetch` and `make card`, add it to `CARD`.

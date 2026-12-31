@@ -99,11 +99,12 @@ def reply(port):
             raise card.BoardError("the board stopped answering (%r)" % c)
 
 
-def send(board, path, data):
-    """data as the file path; gives how many pieces had to go again."""
+def send(board, path, data, line=None):
+    """data as the file path, or to a line that calls SERIAL-GET for it (tools/update.py);
+    gives how many pieces had to go again."""
     port, slow, again = board.port, board.port.baudrate, 0
     board.mark()
-    port.write(("%d GET-FILE %s\r" % (len(data), path)).encode("latin-1"))
+    port.write(((line or "%d GET-FILE %s" % (len(data), path)) + "\r").encode("latin-1"))
     if data:
         board.wait_for(b" baud\r\n", 20, also=b"\n> ")
         m = re.search(rb"send fast (\d+) baud", board.text)

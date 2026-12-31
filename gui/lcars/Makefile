@@ -12,6 +12,8 @@
 #   make send-player PORT=COM4  build/player.blk (blocks 13000 ..), then the terminal: type
 #                               13000 RECEIVE (LCARS loads it when MUSIC is chosen; it needs
 #                               the decoder: make mp3 in ../../forth)
+#   make update PORT=COM4       all four onto the card, only the blocks that changed, nothing
+#                               to type on the board (../../forth/tools/update.py)
 #   make term PORT=COM4         only the terminal (FORTH already runs)
 #   make clean
 #
@@ -65,10 +67,14 @@ send-tedit: $(BUILD)/tedit.blk
 send-player: $(BUILD)/player.blk
 	$(PYTHON) $(COMP)/boot_serial.py --port $(PORT) --terminal-only --send $<
 
+update:
+	$(PYTHON) $(FORTH)/tools/update.py --port $(PORT) lcars.fb:$(FIRST) \
+		ledit.fb:$(LEDIT) tedit.fb:$(TEDIT) player.fb:$(PLAYER)
+
 term:
 	$(PYTHON) $(COMP)/boot_serial.py --port $(PORT) --terminal-only
 
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all ledit tedit player send send-ledit send-tedit send-player term clean
+.PHONY: all ledit tedit player send send-ledit send-tedit send-player update term clean

@@ -35,6 +35,13 @@
 #                   LIST=1 only says what differs. A file that is not committed, or
 #                   newer than the board's, stays as it is (FORCE=1: not). FORTH shows
 #                   its prompt, no terminal open; nothing to type on the board
+#   make update PORT=COM4 [LIST=1] [FORCE=1] [FB=source/demo.fb FIRST=1024]
+#                   the .fb and .scm files (all of CARD below, or FB at FIRST) onto the
+#                   card: only the blocks that differ, fast, each read back and checked
+#                   (tools/update.py). Nothing to type on the board: no RECEIVE; its
+#                   prompt, no terminal open. A file with blocks edited on the board is
+#                   not sent: make fetch first (FORCE=1: sent, they are overwritten).
+#                   LIST=1 only says what differs
 #   make mp3 PORT=COM4
 #                   the MP3 decoder (source/mp3.fb) as build/mp3.blk, then the
 #                   terminal; type 5200 RECEIVE. PLAY and LCARS load it when needed
@@ -286,6 +293,10 @@ fetch:
 	$(PYTHON) tools/fetch.py --port $(PORT) $(if $(LIST),--list) $(if $(FORCE),--force) \
 		$(if $(FB),$(FB):$(FIRST),$(CARD))
 
+update:
+	$(PYTHON) tools/update.py --port $(PORT) $(if $(LIST),--list) $(if $(FORCE),--force) \
+		$(if $(FB),$(FB):$(FIRST),$(CARD))
+
 dirs:
 	$(PYTHON) tools/card.py --port $(PORT) --build $(BUILD)/card --dirs-only $(DIRS) $(CARD)
 
@@ -309,5 +320,5 @@ burn: $(BUILD)/forth.img
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all heads reference test test-quick test-edit boot-serial send term install card dirs fetch file put system mp3 words mp3gen blocks fonts burn clean
+.PHONY: all heads reference test test-quick test-edit boot-serial send term install card dirs fetch update file put system mp3 words mp3gen blocks fonts burn clean
 .PRECIOUS: $(BUILD)/forth.o $(BUILD)/forth.bin
