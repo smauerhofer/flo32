@@ -3742,7 +3742,8 @@ S ( -- reg )  ASSEMBLER
   register S, the second of the parameter stack
 S" ( "ccc"" -- a n )  FORTH, immediate
   A string; compiled into a definition, or into a buffer while
-  interpreting.
+  interpreting: the last two are always there (of up to 341 characters
+  each). Longer than 1024: THROW -18.
 S-HFLIP ( -- x )  COMPUTER
   a bit of a sprite's LOOK: left and right swapped
 S-LAST ( u -- u' )  FILE

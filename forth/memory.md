@@ -68,13 +68,14 @@ it, change `SYSTEM` in `memmap.inc`.
 | `1A00 - 1BFF` | 512 B | **OPERATOR's user area** (below; UP = `$0077_1A80`) |
 | `1C00 - 1FFF` | 1 KB | free |
 | `2000 - 20FF` | 256 B | `LEAVES`: the compiler's LEAVE stack (the `LEAVE`s of the loops being compiled) |
-| `2100 - 21FF` | 256 B | `SBUF`: the string of `S"` while interpreting |
+| `2100 - 21FF` | 256 B | free (`S"`'s buffer until 2026-12-31) |
 | `2200 - 61FF` | 16 KB | `BUFS`: the four block buffers (`BLOCK`), 4 KB each |
 | `6200 - 621F` | 32 B | `BTAB`: for each buffer its block (-1: none) and its state (bit 0 changed, 2: a damaged source block) |
 | `6220 - 661F` | 1 KB | `CRC_TAB`: the CRC-32 table (`crc_init` at `COLD`) |
 | `6620 - 662F` | 16 B | `PINS`: for each buffer the `LOAD`s reading its text (pinned: not taken for another block while not 0) |
 | `6630 - 664F` | 32 B | `SNDVARS`: the sound's ring for its banks: +0 its address, +4 its size - 1, +8 head (`SND-PUT`), +12 tail (its handler, vector 18), +16 the samples played as silence (`SND-UNDER`) |
-| `6650 - 6BDF` | 1.4 KB | free for now |
+| `6650 - 6A4F` | 1 KB | `SBUF`: the strings of `S"` while interpreting, one behind the other, round and round (`SBUF_AT`): two of up to 341 characters are always there at the same time |
+| `6A50 - 6BDF` | 400 B | free for now |
 | `6BE0 - 6BFF` | 32 B | `S1VARS`: the second serial port's state: +0 its registers (`$FFFF_0100`), +4 the queue's address, +8 head (the handler), +12 tail (`UART1-KEY`), +16 `UART1-LOST` |
 | `6C00 - 6FFF` | 1 KB | `S1Q`: the second serial port's **receive queue**, a ring of 1024 bytes: its handler (vector 24) puts in, `UART1-KEY` takes out |
 | `7000 - 73FF` | 1 KB | the **interrupts' return stack** (iRSP, 256 cells; `I_RSTACK`, empty at `I_R0` = `73FC`) |
@@ -176,7 +177,8 @@ in one set. The globals stay where they were (apps use their addresses).
 | `0144` `0148` | | `LERR_BLK` `LERR_IN` | `LOAD-ERROR`: the block the last LOAD ended in with an error, and `>IN` there |
 | `014C` `0150` | | `UNCL_FWD` `UNCL_BACK` | `UNCLOSED`: the IF WHILE, and the BEGIN DO FOR, of the definition that are open |
 | `0154` | | `LERR_EIN` | `>IN` in the text of the last `EVALUATE` that an error ended (`LOAD` takes it for `LERR_IN`) |
-| `0158 - 017F` | | | free |
+| `0158` | | `SBUF_AT` | where in `SBUF` the next string of `S"` goes |
+| `015C - 017F` | | | free |
 | `0180 - 01FF` | | `FORTH-WORDLIST` | the word list FORTH: 32 cells, the newest word of each thread (`dictionary.md`) |
 | `0200 - 027F` | | `COMPUTER-WORDLIST` | the word list COMPUTER |
 | `0280 - 02FF` | | `SYSTEM-WORDLIST` | the word list SYSTEM |

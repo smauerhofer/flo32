@@ -508,8 +508,7 @@ make send-tedit PORT=COM4       build/tedit.blk, then the terminal
 > TEDIT notes.txt               edits a file; a new one when it is not there
 ```
 
-From a program: `S" notes.txt" EDIT-FILE`, or, in a definition, `S" notes.txt" 12 S" word" EDIT-AT`: in line 12 at that word
-(at the prompt a second `S"` takes the place of the first). In LCARS: BROWSE, or `TEDIT name` in the
+From a program: `S" notes.txt" EDIT-FILE`, or `S" notes.txt" 12 S" word" EDIT-AT`: in line 12 at that word. In LCARS: BROWSE, or `TEDIT name` in the
 console.
 
 | key | |

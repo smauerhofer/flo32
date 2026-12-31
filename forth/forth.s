@@ -6855,9 +6855,22 @@ c_string:
         CALL    c_call
         B       A, c_string
 @interp:
-        MOVR    r1, T                   ; interpreting: the string into SBUF
-        MOV2    r0, S
-        LDA     r2, SBUF
+        MOVR    r1, T                   ; interpreting: the string into SBUF, behind
+        MOV2    r0, S                   ; the one before; no room there: at its start
+        LDA     r4, SBUF_SIZE
+        CMP2    r4, r1
+        B       LO, @long
+        LDA     r5, SBUF_AT
+        LDR     r2, r5
+        ADD3    r3, r2, r1
+        CMP2    r4, r3
+        B       LO, @start
+        B       A, @at
+@start: MOVI2   r2, 0
+        MOV2    r3, r1
+@at:    STR     r3, r5
+        LDA     r4, SBUF
+        ADD2    r2, r4
         MOV2    S, r2
 @l:     CMPI2   r1, 0
         B       EQ, @r
@@ -6868,6 +6881,8 @@ c_string:
         DECR    r1
         B       A, @l
 @r:     RET
+@long:  PUSHL   -18                     ; too long
+        B       A, w_throw
         HEAD    w_psquote, w_j, "(S\")", 4, 0, 0
         DUP                             ; ( -- a n ): the string after the call
         MOVR    T, R

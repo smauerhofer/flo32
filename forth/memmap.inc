@@ -42,14 +42,15 @@ DRIVERS     = SYSTEM + $0C00    ; the drivers' state (keyboard, screen), 1 KB
 OPERATOR    = SYSTEM + $1A00    ; OPERATOR's user area (below), 512 bytes (its TIB, WORD,
                                 ; HOLD and PAD are at SYSTEM + $1200 .. $19FF, below)
 LEAVES      = SYSTEM + $2000    ; the LEAVE stack of the compiler: 64 cells
-SBUF        = SYSTEM + $2100    ; S" while interpreting: the string, 256 bytes
 BUFS        = SYSTEM + $2200    ; the block buffers: NBUF of 4 KB
 NBUF        = 4
 BTAB        = SYSTEM + $6200    ; for each buffer: its block (-1: none), changed (8 bytes)
 CRC_TAB     = SYSTEM + $6220    ; the CRC-32's table (256 words), made by COLD
 PINS        = SYSTEM + $6620    ; for each buffer: the LOADs reading its text (a word)
 SNDVARS     = SYSTEM + $6630    ; the sound's ring for its banks (SND_..., irq_sound), 32 bytes
-FREE0       = SYSTEM + $6650    ; free, 1.4 KB (up to S1VARS)
+SBUF        = SYSTEM + $6650    ; S" while interpreting: the strings, one behind the other
+SBUF_SIZE   = 1024              ; (SBUF_AT), round and round
+FREE0       = SYSTEM + $6A50    ; free, 400 bytes (up to S1VARS)
 S1VARS      = SYSTEM + $6BE0    ; the second serial port's state (S1_...), 32 bytes
 S1Q         = SYSTEM + $6C00    ; the second serial port's receive queue, 1024 bytes
 S1Q_SIZE    = 1024              ; (the same size as INQ: its index is round with G_QMASK)
@@ -300,6 +301,7 @@ LERR_IN     = GLOBALS + $148    ; ... and >IN there (0: not known)
 UNCL_FWD    = GLOBALS + $14C    ; UNCLOSED: how many IF, WHILE of the definition wait for
                                 ; their THEN (REPEAT, ELSE) ...
 UNCL_BACK   = GLOBALS + $150    ; ... BEGIN, DO, ?DO, FOR for theirs: ; wants both 0
+SBUF_AT     = GLOBALS + $158    ; S": where in SBUF the next string goes
 LERR_EIN    = GLOBALS + $154    ; >IN in the text of the last EVALUATE that an error ended
 ; the kernel's word lists: NTHREADS cells each, the newest word of every thread (0: none);
 ; a name's thread is (length + first + last character) mod 32 (name_thread in forth.s,

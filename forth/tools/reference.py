@@ -285,7 +285,7 @@ KERNEL = {
 "J":("-- n","The index of the next outer loop."),
 "FOR":("n --","Start a FOR ... NEXT loop: the body runs n + 1 times; R@ is the count, down to 0."),
 "NEXT":("--","End a FOR loop (UNEXT when the loop fits in a 16-byte line)."),
-"S\"":("\"ccc\"\" -- a n","A string; compiled into a definition, or into a buffer while interpreting."),
+"S\"":("\"ccc\"\" -- a n","A string; compiled into a definition, or into a buffer while interpreting: the last two are always there (of up to 341 characters each). Longer than 1024: THROW -18."),
 "(S\")":("-- a n","Run-time part of S\": the string compiled after the call."),
 ".\"":("\"ccc\"\" --","Compile a string to print."),
 "(.\")":("--","Run-time part of .\": print the string after the call."),

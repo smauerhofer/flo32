@@ -350,7 +350,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `RROTATE` | `( x u -- x' )` |  | Rotate right by u bits (u mod 32). |
 | `RSHIFT` | `( x u -- x' )` |  | Logical shift right by u bits (0s shifted in). |
 | `RUN` | `( "path" -- )` | F | a program (kind 0 .. 2; else -272): source blocks are LOADed, a text file INCLUDED; a Scheme program (format 1) by the Scheme, which is loaded first when it is not there |
-| `S"` | `( "ccc"" -- a n )` | I | A string; compiled into a definition, or into a buffer while interpreting. |
+| `S"` | `( "ccc"" -- a n )` | I | A string; compiled into a definition, or into a buffer while interpreting: the last two are always there (of up to 341 characters each). Longer than 1024: THROW -18. |
 | `S0` | `( -- a )` | F | User variable: PSP when the parameter stack is empty |
 | `S>D` | `( n -- d )` |  | Sign-extend a single to a double. |
 | `SAME-NAME?` | `( a1 n1 a2 n2 -- f )` | F | the two words are the same, small and capital letters alike |
