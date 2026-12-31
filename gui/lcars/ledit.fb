@@ -38,6 +38,8 @@ go to the shadow block, F11 set it, F12 exit, Page Up / Page Down the
 block 2 before / after, Insert insert / overwrite. ESC or a click on
 an elbow is F12. A click on the text or the title puts the cursor
 there, a click on a key in the menu on the left is that key.
+Ctrl-B marks, Ctrl-C copies, Ctrl-X cuts, Ctrl-V pastes, also from
+block to block and to and from TEDIT; dragging the mouse marks too.
 
 (NEED-LCARS) ( -- ) the vocabulary GUI is there (FORTH has it), or
          10000 LOAD loads LCARS: GUI-CODE is -1 meanwhile, so its last
@@ -115,7 +117,13 @@ CREATE LE-LABELS
 CREATE LE-CODES
 K-F1 , K-F1 1 + , K-F1 2 + , K-F1 3 + , K-F1 4 + , K-F1 5 + ,
 K-F1 6 + , K-F1 7 + , K-F1 8 + , K-F1 9 + , K-F1 10 + , K-F1 11 + ,
-12 CONSTANT #LE-KEYS
+2 , 3 , 24 , 22 ,                    // Ctrl-B C X V
+12 CONSTANT #LE-KEYS                 // F1 .. F12
+: LE-BUTTONS ( -- )
+    LE-LABELS #LE-KEYS EF-KEYS
+    S" CTL B" S" MARK" 12 EF-BUTTON  S" CTL C" S" COPY" 13 EF-BUTTON
+    S" CTL X" S" CUT" 14 EF-BUTTON
+    S" CTL V" S" PASTE" 15 EF-BUTTON ;
 
 // the bottom bar: its labels once, then the fields that changed
 VARIABLE LB-MODE  VARIABLE LB-ROW  VARIABLE LB-COL  VARIABLE LB-CHG
@@ -153,13 +161,109 @@ LE-BOTTOM ( -- ) the fields whose value changed (LB-... keep what is
          type, the language, CHANGED (its place wiped when there are
          no changes)
 
+@block title="LEDIT: copy, cut, paste" type=part
+// a place p in the text: its row * 72 + its column
+4032 CONSTANT /TEXT
+VARIABLE LM   -1 LM !                // the mark, -1: none
+VARIABLE LMM   0 LMM !               // the mouse made it
+: LP ( -- p )  ED-ROW @ 72 * ED-COL @ + ;           // the cursor
+: LP! ( p -- )  /TEXT 1- MIN  72 /MOD ED-ROW ! ED-COL ! ;
+: P>A ( p -- a )  ED-BUF 64 + + ;
+: L-MARKED ( -- p1 p2 )  LM @ LP 2DUP MIN -ROT MAX ;
+: L-UNMARK ( -- )  -1 LM !  FALSE LMM !  TRUE ED-ALL? ! ;
+// the text written anew, into OB
+CREATE OB /TEXT ALLOT
+VARIABLE O-R   VARIABLE O-C   VARIABLE O-E   // row, column, error
+: O-PUT ( c -- )
+    DUP 10 = IF DROP 1 O-R +!  0 O-C ! EXIT THEN
+    DUP 9 = IF DROP O-C @ 8 + -8 AND O-C ! EXIT THEN
+    DUP BL = OVER ED-PRINTABLE? 0= OR IF DROP 1 O-C +! EXIT THEN
+    O-C @ 71 > IF DROP 1 O-E ! EXIT THEN
+    O-R @ 55 > IF DROP 2 O-E ! EXIT THEN
+    O-R @ 72 * O-C @ + OB + C!  1 O-C +! ;
+: O-TEXT ( p1 p2 -- )   // the block's from p1 to before p2
+    SWAP ?DO I P>A C@ O-PUT  I 72 MOD 71 = IF 10 O-PUT THEN LOOP ;
+: REPLACED ( p1 p2 a n -- )   // p1 .. p2 - 1 out, a n there
+    OB /TEXT BL FILL  0 O-R !  0 O-C !  0 O-E !
+    0 4 PICK O-TEXT                                ( p1 p2 a n )
+    0 ?DO DUP I + C@ O-PUT LOOP DROP                   ( p1 p2 )
+    O-R @ 72 * O-C @ 71 MIN + -ROT                   ( p p1 p2 )
+    NIP /TEXT O-TEXT                                       ( p )
+    O-E @ ?DUP IF NIP 1 =
+        IF S" A LINE GETS TOO LONG" ELSE S" NO ROOM FOR THE LINES" THEN
+        ED-SAY EXIT THEN
+    OB 0 P>A /TEXT MOVE  LP!  ED-CHANGE  L-UNMARK ;
+@shadow
+LM LMM   the mark, and whether dragging made it; what is between it
+         and the cursor is marked (the cursor's character is not)
+O-PUT    ( c -- ) a character at O-R O-C, LF: on to the next row. A
+         blank only moves on: so lines need no cutting off at their
+         ends. A character outside the block: O-E 1 (the line is
+         full), 2 (behind line 55); what is lost by that is not taken
+REPLACED ( p1 p2 a n -- ) cut, paste and delete in one: the text up
+         to p1, a n, the text from p2 on. Fits it not, a message, and
+         everything stays as it was. Then the cursor is behind a n
+
+@block title="LEDIT: copy, cut, paste 2" type=part
+CREATE LF$ 10 C,  ALIGN
+: C-ADD ( a n -- )  TUCK CB @ CB# @ + SWAP MOVE  CB# +! ;
+: L-COPY! ( p1 p2 -- )   // into the copy
+    LM @ 0< CB-L !  2DUP SWAP - 60 + CB-NEW
+    BEGIN 2DUP < WHILE
+        OVER 72 / 1+ 72 * OVER MIN  ROT                 ( p2 e p1 )
+        DUP P>A  2 PICK ROT -                          ( p2 e a n )
+        2 PICK 72 MOD IF C-ADD ELSE          // to the line's end:
+            OVER SWAP ED-LAST C-ADD  LF$ 1 C-ADD THEN   // no blanks
+        SWAP                                              ( e p2 )
+    REPEAT 2DROP ;
+: L-SEL ( -- p1 p2 )   // the marked text; no mark: the line
+    LM @ 0< IF ED-ROW @ 72 * DUP 72 + ELSE L-MARKED THEN ;
+: L-NONE? ( p1 p2 -- p1 p2 0 | -1 )   // the cursor on the mark
+    2DUP = IF 2DROP L-UNMARK TRUE ELSE FALSE THEN ;
+: L-COPY ( -- )
+    L-SEL L-NONE? IF EXIT THEN  L-COPY!  L-UNMARK S" COPIED" ED-SAY ;
+: L-CUT ( -- )
+    L-SEL L-NONE? IF EXIT THEN  2DUP L-COPY!  LF$ 0 REPLACED ;
+: L-OUT ( -- f )   // the marked text out, not into the copy
+    L-MARKED L-NONE? IF FALSE ELSE LF$ 0 REPLACED TRUE THEN ;
+: L-PASTE ( -- )   // for marked text; lines above the cursor's line
+    CB# @ 0= IF S" NOTHING COPIED" ED-SAY EXIT THEN
+    LM @ 0< 0= IF L-MARKED ELSE
+        CB-L @ IF ED-ROW @ 72 * ELSE LP THEN DUP THEN
+    CB @ CB# @ REPLACED ;
+: L-MARK ( -- )   // on, off
+    LM @ 0< IF LP LM !  S" MARK SET" ED-SAY ELSE L-UNMARK THEN ;
+: L-MOVES? ( x -- f )   // the cursor moves, nothing else
+    DUP K-UP K-INSERT WITHIN  OVER 13 = OR  OVER 9 = OR
+    SWAP K-WHEEL-UP K-WHEEL-DOWN 1+ WITHIN OR ;
+: L-KEY ( x -- x 0 | -1 )   // a key while there is a mark; -1: done
+    LM @ 0< ED-TITLE? @ OR IF FALSE EXIT THEN
+    DUP K-DELETE = OVER 8 = OR OVER 127 = OR IF
+        L-OUT IF DROP TRUE ELSE FALSE THEN EXIT THEN
+    DUP L-MOVES? IF LMM @ IF L-UNMARK THEN FALSE EXIT THEN
+    DUP ED-PRINTABLE? LMM @ AND IF L-OUT DROP THEN
+    L-UNMARK FALSE ;
+@shadow
+L-COPY L-CUT L-PASTE L-MARK ( -- ) Ctrl-C Ctrl-X Ctrl-V Ctrl-B. The
+         copy is LCARS's CB, which TEDIT has too: the lines with a LF
+         each, without the blanks behind them
+L-OUT    ( -- f ) Delete and Backspace with a mark
+L-KEY    ( x -- x 0 | -1 ) as in TEDIT: what the mouse has marked goes
+         when a character is typed, its mark when the cursor moves;
+         Ctrl-B's mark stays then. Any other key ends a mark
+
 @block title="LEDIT: text" type=part
 // the text: green as EDIT's, the cursor's character flashing
-: LE-ATTR ( -- x )  MINT FULL 24 LSHIFT ;
+VARIABLE L-LO   VARIABLE L-HI
+: LE-ATTR ( p -- x )   // marked: black on LAVENDER
+    L-LO @ L-HI @ WITHIN
+    IF LAVENDER FULL 16 LSHIFT ELSE MINT FULL 24 LSHIFT THEN ;
 : LE-LINE ( l -- )   // line l of ED-BUF into the pane
+    LM @ 0< IF 0 0 ELSE L-MARKED THEN L-HI ! L-LO !
     DUP ED-LINE SWAP
     72 0 DO
-        OVER I + C@ 255 AND DUP BL < IF DROP BL THEN LE-ATTR OR
+        OVER I + C@ 255 AND DUP BL < IF DROP BL THEN
+        OVER 72 * I + LE-ATTR OR
         I 2 PICK P-CELL !
     LOOP 2DROP ;
 : LE-FLASH ( f -- )   // the cursor's cell flashing (FLASH, bit 14)
@@ -169,11 +273,14 @@ LE-BOTTOM ( -- ) the fields whose value changed (LB-... keep what is
 : LE-DRAW ( -- )   // what changed; EDIT's message as a pop-up
     LE-TOP LE-BOTTOM
     ED-ALL? @ IF 56 0 DO I LE-LINE LOOP  FALSE ED-ALL? !
-    ELSE LE-OLD @ LE-LINE  ED-ROW @ LE-LINE THEN
+    ELSE LE-OLD @ ED-ROW @  2DUP MIN -ROT MAX 1+ SWAP DO
+        LM @ 0< I LE-OLD @ <> AND I ED-ROW @ <> AND
+        0= IF I LE-LINE THEN LOOP THEN      // with a mark: all between
     ED-ROW @ LE-OLD !  TRUE LE-FLASH
     ED-MSG CELL+ @ IF ED-MSG 2@ SWAP MESSAGE  0 0 ED-SAY THEN ;
 @shadow
-LE-ATTR  ( -- x ) the text's colours: MINT on black, font 0
+LE-ATTR  ( p -- x ) the colours at place p: MINT on black, font 0;
+         what is marked black on LAVENDER (L-LO, L-HI)
 LE-LINE  ( l -- ) line l of ED-BUF into row l of the pane
 LE-FLASH ( f -- ) the cell at the cursor flashing or not (as EDIT's
          cursor: the cell's FLASH bit; KEY is not used, so the
@@ -199,9 +306,16 @@ LE-DRAW  ( -- ) the two bars, then the lines: all when ED-ALL? (a new
     -TRAILING TYPE  SPACE LE-LANG TYPE  SPACE SPACE
     44 HDR@ IF 52 HDR@ .STAMP ELSE S" NEVER WRITTEN" TYPE THEN ;
 : LE-INFO ( -- )  ['] (INFO) CAPTURE$ MESSAGE ;
-: LE-TEXT-CLICK ( -- )   // a click on the text: the cursor there
+: LE-POINT ( -- )   // the cursor where the pointer is
     MOUSE-X @ 64 - 8 / 0 MAX 71 MIN ED-COL !
     MOUSE-Y @ 16 - 8 / 0 MAX 55 MIN ED-ROW !  FALSE ED-TITLE? ! ;
+VARIABLE LA                          // where the button went down
+: LE-TEXT-CLICK ( -- )   // a click on the text: the cursor there
+    LMM @ IF L-UNMARK THEN  LE-POINT  LP LA !  240 DRAG ;
+: LE-DRAG ( -- )   // from there to the pointer marked
+    LE-POINT  LM @ 0< IF
+        LP LA @ <> IF LA @ LM !  TRUE LMM !  TRUE ED-ALL? ! THEN
+    ELSE LMM @ LM @ LP = AND IF L-UNMARK THEN THEN ;
 : LE-TITLE-CLICK ( -- )   // on the title: the title's cursor there
     MOUSE-X @ LE-TX - 8 / 0 MAX 31 MIN ED-TCOL !  TRUE ED-TITLE? ! ;
 @shadow
@@ -214,6 +328,7 @@ LE-EXIT  ( -- ) F12, ESC, a click on an elbow: leave; with changes
          (.STAMP)
 LE-INFO  ( -- ) F8: that as a status message (new in LEDIT)
 LE-TEXT-CLICK ( -- ) the text's cursor where the pointer is
+LE-DRAG  ( -- ) the pointer moved, the button still down
 LE-TITLE-CLICK ( -- ) the title's cursor where the pointer is
 
 @block title="LEDIT: LEDIT" type=part
@@ -221,9 +336,15 @@ LE-TITLE-CLICK ( -- ) the title's cursor where the pointer is
     DUP CLICK 240 + = IF DROP LE-TEXT-CLICK EXIT THEN
     DUP CLICK 241 + = IF DROP LE-TITLE-CLICK EXIT THEN
     DUP CLICK AND IF                     // a key of the bottom bar
-        CLICK - 100 -  DUP 0 #LE-KEYS WITHIN 0= IF DROP EXIT THEN
+        CLICK - 100 -  DUP 0 #LE-KEYS 4 + WITHIN 0= IF DROP EXIT THEN
         CELLS LE-CODES + @
     THEN
+    DUP DRAGGED 240 + = IF DROP LE-DRAG EXIT THEN
+    DUP 2 = IF DROP L-MARK EXIT THEN
+    DUP 3 = IF DROP L-COPY EXIT THEN
+    DUP 24 = IF DROP L-CUT EXIT THEN
+    DUP 22 = IF DROP L-PASTE EXIT THEN
+    L-KEY IF EXIT THEN
     DUP K-F1 = IF DROP ED-TITLE? @ 0= ED-TITLE? ! EXIT THEN
     DUP K-F1 1 + = IF DROP ED-SAVE EXIT THEN
     DUP K-F1 2 + = IF DROP ED-RESTORE EXIT THEN
@@ -247,7 +368,7 @@ LE-TITLE-CLICK ( -- ) the title's cursor where the pointer is
     LE-BLK @ ED-LOAD  TRUE ED-INSERT? !  0 LE-OLD !
     ['] LE-EXIT G-BACK !
     0 PANE  64 16 576 448 240 HOT+  LE-TX 2 256 H-H 241 HOT+
-    LE-LABELS #LE-KEYS EF-KEYS  LE-BOTTOM-ALL
+    LE-BUTTONS  LE-BOTTOM-ALL  -1 LM !  FALSE LMM !
     -1 LT-BLK !  TRUE ED-ALL? !  LE-DRAW ;
 0 0 ' LE-KEY ' LE-INIT ' L-EDIT SCREEN S-EDIT  TEXT" EDIT"  TEXT" "
 : (LEDIT) ( -- )   // as the top screen, or over LCARS when it runs
@@ -267,7 +388,7 @@ LEDITOR DEFINITIONS
 (START)
 @shadow
 LE-DO    ( x -- ) a key or a click: on the text or the title the
-         cursor there, on the bottom bar its key; then EDIT's keys
+         cursor there, on a button its key; the copy's keys, then EDIT's
          (EDITOR's words do the work: ED-SAVE ED-RESTORE ED-INS-LINE
          ED-DEL-LINE ED-NEXT-TYPE ED-FLIP ED-BACK ED-ON ED-TITLE-KEY
          ED-TEXT-KEY); F4 and F11 ask with ASK#, F8 is LE-INFO, F9

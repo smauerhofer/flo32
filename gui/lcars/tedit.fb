@@ -539,15 +539,13 @@ CREATE FS$ 64 ALLOT   VARIABLE FS#   0 FS# !
     FS# @ 0<> ;
 : FIND-ASK ( -- )
     FIND$ IF FIND-NEXT THEN ;
-VARIABLE CB   VARIABLE CB#   VARIABLE CB-L     // the copy; whole lines
-0 CB !  0 CB# !
 : LINE-SEL ( -- p n )   // the cursor's line with its LF
     TP @ BOL TP @ EOL 1+ TN @ MIN OVER - ;
 : SEL-N ( -- p n )   // the marked bytes; no mark: the line
     TM @ 0< IF LINE-SEL ELSE MARKED OVER - THEN ;
 : UNMARK ( -- )  -1 TM !  FALSE TMM !  TRUE TALL ! ;
-: CLIP! ( p n -- )   // the copy: these bytes
-    DUP 1+ ALLOCATE THROW  CB @ ?DUP IF FREE DROP THEN  CB !   ( p n )
+: CLIP! ( p n -- )   // the copy (LCARS's CB, LEDIT's too)
+    DUP 1+ CB-NEW
     DUP CB# !  SWAP TB @ + CB @ ROT MOVE  TM @ 0< DUP CB-L ! IF
         CB @ CB# @ + 1- C@ 10 <> IF
             10 CB @ CB# @ + C!  1 CB# +! THEN THEN ;
@@ -576,7 +574,7 @@ FIND-ASK ( -- ) F4: a pop-up asks what (the last one is in it)
 FIND-NEXT ( -- ) F5: the next one after the cursor, then from the
          start; small and capital letters are the same
 SEEK     ( p1 p2 -- p|-1 )
-CB CB#   the copy, in the heap; it stays from one file to the next
+CB CB#   the copy (LCARS: LEDIT has the same one)
 CB-L     it is a whole line: PASTE puts it above the cursor's line
 SEL-N    ( -- p n ) what COPY and CUT take: the marked bytes, or
          the cursor's line when nothing is marked
@@ -771,18 +769,17 @@ CREATE T-LABELS
 CREATE T-DO  ' UNDO , ' SAVE , ' AGAIN-READ , ' FIND-ASK ,
 ' FIND-NEXT , ' MARK , ' COPY , ' CUT , ' PASTE , ' TO-LINE ,
 ' SAVE-AS , ' LEAVE-IT ,
-VARIABLE TY
-: T-BUTTON ( a n a2 n2 i -- )   // one more, i the 13th ..: a n above
-    DUP 24 * 34 + TY !  >R  8 TY @ EF-W 22 100 R> + HOT+
-    8 TY @ EF-W 22 LAVENDER RECT  8 TY @ 22 + EF-W 2 SEG
-    TY @ 12 + EF-RIGHT  TY @ 2 + EF-RIGHT ;
 18 CONSTANT ^R   23 CONSTANT ^W
 : T-BUTTONS ( -- )
-    T-LABELS 12 EF-KEYS  S" CTL R" S" REPL" 12 T-BUTTON
-    S" CTL W" S" WRAP" 13 T-BUTTON ;
-: T-HOT ( x -- x' )   // a click on a button: its key
+    T-LABELS 12 EF-KEYS  S" CTL R" S" REPL" 12 EF-BUTTON
+    S" CTL W" S" WRAP" 13 EF-BUTTON ;
+: T-HOT ( x -- x' )   // a click on a button, Ctrl-B C X V: its key
     DUP CLICK 100 + - DUP 0 12 WITHIN IF NIP K-F1 + EXIT THEN
-    DUP 12 = IF 2DROP ^R EXIT THEN  13 = IF DROP ^W THEN ;
+    DUP 12 = IF 2DROP ^R EXIT THEN  13 = IF DROP ^W EXIT THEN
+    DUP 2 = IF DROP K-F1 5 + EXIT THEN
+    DUP 3 = IF DROP K-F1 6 + EXIT THEN
+    DUP 24 = IF DROP K-F1 7 + EXIT THEN
+    DUP 22 = IF DROP K-F1 8 + THEN ;
 @shadow
 T-CLICK  ( -- ) the button down on the text: the cursor there, no mark
          of the mouse any more (F6's stays: marked up to there)
@@ -795,9 +792,8 @@ MARK-KEY ( x -- x ) text the mouse has marked: a character, Enter or
          mark. COPY, CUT, Delete and Backspace take it as F6's
 T-LABELS T-DO  the keys F1 .. F12: their labels in the left bar, their
          words
-T-BUTTON ( a n a2 n2 i -- ) a button below them for a key without a
-         number: its name and what it does; code 100 + i
-T-HOT    ( x -- x' ) a click on a button is its key
+T-HOT    ( x -- x' ) a click on a button is its key; Ctrl-B Ctrl-C
+         Ctrl-X Ctrl-V, LEDIT's keys, are F6 F7 F8 F9
 
 @block title="TEDIT: TEDIT" type=part
 : T-KEY ( x -- )

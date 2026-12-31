@@ -1320,6 +1320,15 @@ VARIABLE SX  VARIABLE SY  VARIABLE SC
         OVER I 16 * + COUNT 2 PICK 12 + EF-RIGHT
         8 SWAP EF-W 22 100 I + HOT+
     LOOP DROP ;
+VARIABLE EF-Y
+: EF-BUTTON ( a n a2 n2 i -- )   // one more, i the 13th ..: a n above
+    DUP 24 * 34 + EF-Y !  >R  8 EF-Y @ EF-W 22 100 R> + HOT+
+    8 EF-Y @ EF-W 22 LAVENDER RECT  8 EF-Y @ 22 + EF-W 2 SEG
+    EF-Y @ 12 + EF-RIGHT  EF-Y @ 2 + EF-RIGHT ;
+// what COPY and CUT took, for both: CB# bytes; CB-L: whole lines
+VARIABLE CB   0 CB !   VARIABLE CB#   0 CB# !   VARIABLE CB-L
+: CB-NEW ( n -- )   // room for n bytes, nothing in it yet
+    ALLOCATE THROW  CB @ ?DUP IF FREE DROP THEN  CB !  0 CB# ! ;
 // the bar below: fields, each in a place of its own
 : NEW? ( x a -- x f )   // x is not what variable a holds: a takes it
     2DUP @ = IF DROP 0 EXIT THEN OVER SWAP ! -1 ;
@@ -1351,6 +1360,10 @@ EF-KEYS  ( labels n -- ) the keys' menu in the left bar, LAVENDER (the
          characters); each hot (codes 100 ..)
 EF-RIGHT ( a n y -- ) a button's line at y: black on LAVENDER, on the
          right (2 pixels from the bar's edge)
+EF-BUTTON ( a n a2 n2 i -- ) a button below them for a key without a
+         number: its name and what it does; code 100 + i
+CB CB# CB-L CB-NEW  the copy, in the heap, its lines with a LF each: it
+         stays from one block or file to the next, in both editors
 
 NEW?     ( x a -- x f ) x differs from what variable a holds (a takes
          it): the field shows something else now
