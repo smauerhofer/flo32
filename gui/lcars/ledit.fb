@@ -650,18 +650,28 @@ VARIABLE LL-A                        // where its words begin (0: no)
         DUP CELL+ @ ?DUP IF
             DUP LCARS'S? IF NIP NIP EXIT THEN ROT DROP SWAP THEN
         8 - REPEAT DROP ;
+: SCM-XT ( a n -- xt|0 )   // a word of Scheme's in FORTH, if loaded
+    FORTH-WORDLIST SEARCH-WORDLIST 0= IF 0 THEN ;
+: SCM? ( -- xt|0 )  S" SCM-TRY" SCM-XT ;
+: SCM-FROM ( -- a )   // where Scheme's words begin
+    SRC-LOG BEGIN 8 + DUP CELL+ @ 5002 = UNTIL @ ;
+: SCM-ABOVE? ( -- f )   // it has compiled procedures behind LL-A
+    SCM? IF S" SCM-CODE" SCM-XT EXECUTE LL-A @ U> ELSE FALSE THEN ;
 : (LL-ASK) ( -- )
     SF-U @ . ." WAS LOADED AFTER IT: FORGET IT TOO?" ;
 : LL-MAY? ( -- f )   // it can be LOADed (anew)
     LL-FIRST DUP LL-A !  0= IF TRUE EXIT THEN
     LL-U @ LCARS'S? IF
         S" LCARS USES IT: COLD, THEN LOAD" ED-SAY FALSE EXIT THEN
-    LL-OTHER ?DUP 0= IF TRUE EXIT THEN
+    LL-OTHER ?DUP 0= IF SCM-ABOVE? 0= IF TRUE EXIT THEN
+        S" SCHEME HAS CODE BEHIND IT: FORGET SCHEME?" CONFIRM?
+        DUP IF SCM-FROM LL-A ! THEN  EXIT THEN
     DUP LCARS'S? IF DROP
         S" LOADED BEFORE LCARS: COLD FIRST" ED-SAY FALSE EXIT THEN
     SF-U !  ['] (LL-ASK) CAPTURE$ CONFIRM? ;
 : LL-GONE ( a -- )   // all from address a on forgotten
-    (QUIET)
+    (QUIET)  SCM? OVER HERE WITHIN IF        // its user variables
+        S" SCM-USER" SCM-XT EXECUTE #USER ! THEN
     BEGIN OPENS# @ DUP IF 1- 12 * OPENS-TAB + @ OVER HERE WITHIN THEN
     WHILE -1 OPENS# +! REPEAT  (FORGET) ;
 : LL-POS ( n -- p )   // >IN: where the word before it begins
@@ -684,17 +694,26 @@ LL-MAY?  ( -- f ) not when LCARS or LEDIT would go too, or for the
 LL-GONE  ( a -- ) what a program may have left running is stopped; the
          kinds of files it OPENS are taken out of LCARS's list
 LL-POS   ( n -- p ) the place in ED-BUF for an error
+SCM-ABOVE? Scheme's compiled procedures are in the dictionary, no block
+         in SRC-LOG tells of them: SCM-CODE is where they end. They
+         would be gone while Scheme still has them: so Scheme goes too
 
 @block title="LEDIT: load the program 2" type=part
 ALSO SYSTEM
 CREATE LL$ 80 ALLOT                  // the error, counted
 CREATE LL-S 36 ALLOT                 // the source, CUR SEL ...
 VARIABLE LL-R                        // LOAD's ior
-: LL-ERR ( -- )  LL-R @ .ERROR ;
+VARIABLE LL-SE                       // it is one of Scheme's
+: LL-ERR ( -- )  LL-R @
+    LL-SE @ IF S" .SCM-ERROR" SCM-XT EXECUTE ELSE .ERROR THEN ;
+: LL-TEXT ( -- )   // the error's text into LL$, without its CR
+    CR  ['] LL-ERR CAPTURE$ OVER SWAP ED-LAST
+    DUP 0= IF 2DROP S" ABORTED" THEN  DUP LL$ C!  LL$ 1+ SWAP MOVE ;
 VARIABLE LL-O  CREATE LL-V 32 ALLOT  VARIABLE LL-C   // the order
-VARIABLE LL-D                        // left on the stack
+VARIABLE LL-D   VARIABLE LL-US       // left on the stack; #USER
 : LL-VOCS ( -- )
-    #ORDER @ LL-O !  CONTEXT LL-V 32 MOVE  CURRENT @ LL-C ! ;
+    #USER @ LL-US !  #ORDER @ LL-O !
+    CONTEXT LL-V 32 MOVE  CURRENT @ LL-C ! ;
 : LL-KEEP ( -- )
     UP@ 72 - @ LL-S !  UP@ 60 - LL-S 4 + 12 MOVE
     CUR @ LL-S 16 + !  SEL @ LL-S 20 + !  G-BACK @ LL-S 24 + !
@@ -709,36 +728,35 @@ VARIABLE LL-D                        // left on the stack
 : LL-ORDER ( -- )   // after an error
     LL-S @ UP@ 72 - !  LL-S 4 + UP@ 60 - 12 MOVE  0 STATE !
     LL-O @ #ORDER !  LL-V CONTEXT 32 MOVE  LL-C @ CURRENT ! ;
+: LL-UNDO ( -- )   // after an error: all it compiled, its USERs
+    LL-A @ LL-GONE  LL-US @ #USER ! ;
 : LL-RUN ( -- ior )   // forget, LOAD
     LL-A @ ?DUP IF LL-GONE  LL-VOCS THEN  HERE LL-A !
     0 $770144 !                           // no LOAD-ERROR
     DEPTH LL-D !  LL-U @ ['] LOAD CATCH LL-R !
     DEPTH LL-D @ - DUP LL-D !                // the stack as before
     DUP 0 MAX 0 ?DO NIP LOOP  0 MIN 0 SWAP ?DO 0 LOOP  LL-R @ ;
-: LL-WAIT ( -- )   // its output stays until a key or a click
-    CR ." LOADED, " HERE LL-A @ - U. ." bytes. "
-    LL-D @ ?DUP IF ." LEFT ON THE STACK: " . THEN
+: LL-KEY ( -- )   // its output stays until a key or a click
     ." A key: back to LEDIT"
     BEGIN KEY? WHILE EKEY DROP REPEAT  ANY-KEY ;
+: LL-WAIT ( -- )
+    CR ." LOADED, " HERE LL-A @ - U. ." bytes. "
+    LL-D @ ?DUP IF ." LEFT ON THE STACK: " . THEN  LL-KEY ;
+: LL-TO ( u -- f )   // to block u, where an error is (0: not known)
+    DUP 0= IF EXIT THEN
+    DUP ED-BLK @ = IF DROP TRUE EXIT THEN
+    ED-BLK @ LP ROT ED-GO? IF JB-PUSH TRUE ELSE 2DROP FALSE THEN ;
 : LL-SHOW ( -- )   // the cursor to the error
-    LOAD-ERROR OVER 0= IF 2DROP EXIT THEN  >R             ( u )
-    DUP ED-BLK @ = IF DROP TRUE ELSE
-        ED-BLK @ LP ROT ED-GO? IF JB-PUSH TRUE ELSE 2DROP FALSE THEN
-    THEN  R> SWAP IF LL-POS LP! ELSE DROP THEN ;
-: L-LOAD ( -- )
-    FALSE ED-TITLE? !
-    ED-BUF 57 + C@ IF S" SCHEME: (LOAD U) THERE" ED-SAY EXIT THEN
-    ED-CHANGED? @ IF ED-SAVE LU-SAVED ED-CHANGED? @ IF EXIT THEN THEN
-    LL-PROGRAM  LL-MAY? 0= IF EXIT THEN
+    LOAD-ERROR SWAP LL-TO IF LL-POS LP! ELSE DROP THEN ;
+: L-FORTH ( -- )   // LOAD the program
+    LL-MAY? 0= IF EXIT THEN  FALSE LL-SE !
     LL-KEEP  GUI-END  0 GUI-CODE !  LL-RUN                ( ior )
-    IF  ['] LL-ERR CAPTURE$ OVER SWAP ED-LAST    // (no CR)
-        DUP 0= IF 2DROP S" ABORTED" THEN  DUP LL$ C!  LL$ 1+ SWAP MOVE
-        LL-A @ LL-GONE  LL-ORDER  TRUE
+    IF  LL-TEXT  LL-UNDO  LL-ORDER  TRUE
     ELSE  LL-WAIT  THEN  LL-RESUME
     0 0 ED-SAY  IF LL-SHOW LL$ COUNT ED-SAY THEN ;
 PREVIOUS
 @shadow
-L-LOAD   ( -- ) Ctrl-L: this block is written when it was changed. The
+L-FORTH  ( -- ) Ctrl-L: this block is written when it was changed. The
          GUI ends as for an app, the program is LOADed and runs, if it
          starts itself; then the GUI comes back, here.
          Without an error: a key, and the words are there, until
@@ -752,6 +770,57 @@ LL-KEEP  ( -- ) what LOAD and the GUI's end change: the input (four
          search order (LL-VOCS)
 LL-RESUME ( -- ) LE-STAY: LE-INIT does not read the block again, so the
          cursor and undo stay
+
+@block title="LEDIT: load a Scheme program" type=part
+VARIABLE LS-U   VARIABLE LS-P   VARIABLE LS-E     // the error's place
+: (LS-RUN) ( -- n )   // Scheme's words when needed, the program
+    ONLY FORTH DEFINITIONS                 // room in the order
+    SCM? 0= IF ." Scheme is loaded ..." CR 5002 LOAD THEN
+    LL-U @ LL-E @ SCM? EXECUTE ;
+: LS-PLACE ( -- )   // from Scheme: where, the name it is about
+    S" SCM-ERROR" SCM-XT EXECUTE                      ( u p p2 a n )
+    63 MIN DUP SF# !  0 ?DO DUP I + C@ UPC SF$ I + C! LOOP DROP
+    LS-E !  LS-P !  LS-U ! ;
+: LS-IN ( a p2 p -- p'|-1 )   // the name in the text at a, p .. p2-1
+    ?DO DUP I SF-AT? IF DUP I 72 /MOD 72 * ROT + SWAP JD-WHOLE? IF
+        DROP I UNLOOP EXIT THEN THEN LOOP DROP -1 ;
+: LS-NAME ( -- )   // LS-U LS-P: to the name, if there is one
+    TRUE JD-S !  SF# @ 0= LS-U @ 0= OR IF EXIT THEN
+    LS-U @ SF-TEXT LS-E @ LS-P @ LS-IN DUP 0< 0= IF LS-P ! EXIT THEN
+    DROP LL-E @ LL-U @ ?DO I SF-TEXT ?DUP IF
+        /TEXT 0 LS-IN DUP 0< IF DROP ELSE
+            LS-P ! I LS-U ! LEAVE THEN THEN 2 +LOOP ;
+: (L-SCHEME) ( -- )
+    LL-KEEP  GUI-END  0 GUI-CODE !  0 LS-U !  HERE LL-A !
+    FALSE LL-SE !  ['] (LS-RUN) CATCH ?DUP IF     // Scheme itself
+        LL-R !  LL-TEXT  LL-UNDO  TRUE
+    ELSE  DUP LL-R !  IF  TRUE LL-SE !  LS-PLACE  LL-TEXT  TRUE
+        ELSE  CR ." LOADED. " LL-KEY  FALSE THEN
+    THEN  LL-ORDER  LL-RESUME
+    0 0 ED-SAY  IF LS-NAME  LS-U @ LL-TO IF LS-P @ LP! THEN
+        LL$ COUNT ED-SAY THEN ;
+: L-SCHEME ( -- )   // JD-B: the name, as Ctrl-D has it
+    JD-B 'SF !  ['] (L-SCHEME) CATCH  SF-B 'SF !  THROW ;
+: L-LOAD ( -- )
+    FALSE ED-TITLE? !
+    ED-CHANGED? @ IF ED-SAVE LU-SAVED ED-CHANGED? @ IF EXIT THEN THEN
+    LL-PROGRAM
+    LL-U @ SF-TEXT DUP IF 7 - C@ 1 = THEN
+    IF L-SCHEME ELSE L-FORTH THEN ;
+@shadow
+L-LOAD   ( -- ) Ctrl-L: the program's first block tells its language
+         (Scheme's own last blocks are Scheme, but belong to FORTH's)
+L-SCHEME ( -- ) as L-FORTH, but nothing is forgotten: a definition takes
+         the place of the older one, and SCM-TRY sees to it that the
+         app's guard does not keep the changed text from being read.
+         Scheme is loaded when it is not there (some seconds, once);
+         its REPL (SCHEME) then has the definitions. After an error
+         those before it are done
+LS-NAME  ( -- ) an error is about the whole datum at the top level that
+         was read last. When it names a variable (unbound ...), the
+         cursor goes to the name: in this datum, else the first one in
+         the program (the datum was only a call). Else to the datum's
+         beginning: that is also where a missing ) belongs to
 
 @block title="LEDIT: what a word does" type=part
 64 CONSTANT #WD                      // lines, 72 bytes each

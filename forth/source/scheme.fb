@@ -5,7 +5,7 @@ forms, closures and tail calls, the first primitives, a REPL.
   make blocks FB=source/scheme.fb FIRST=5000 PORT=COM4
   on the board:  5000 RECEIVE   then  5000 LOAD   (loads it, starts it)
 
-5000 LOAD loads the words once (blocks 5002 .. 5174; again: only
+5000 LOAD loads the words once (blocks 5002 .. 5176; again: only
 started) and starts SCHEME, the REPL: "scheme> " asks for a datum,
 ".. " for the rest of one that goes on over more lines; (exit) goes back
 to FORTH.
@@ -25,7 +25,7 @@ SCHEME is in FORTH.
 These lines, before the first @block, are a comment: they stay on the PC.
 
 @block title="Scheme" type=app next=0
-// Scheme: 5000 LOAD loads it once (5002 .. 5174), then starts the
+// Scheme: 5000 LOAD loads it once (5002 .. 5176), then starts the
 // REPL SCHEME; (exit) goes back to FORTH, or to LCARS when it was
 // started there.
 [DEFINED] GUI-AGAIN [IF] GUI-AGAIN [THEN]   // LCARS after it
@@ -34,18 +34,18 @@ DECIMAL
 SCHEME
 @shadow
 Scheme: the app's block. 5000 LOAD (or BROWSE in LCARS) loads the words
-unless SCHEME is there already (blocks 5002 .. 5174, once), then starts
+unless SCHEME is there already (blocks 5002 .. 5176, once), then starts
 the REPL. This block ends the LOAD (next=0): it loads the others itself.
 
 The heap is set up once, when the words are loaded (SCHEME-INIT, block
-5170): what was read or defined stays from one SCHEME to the next. To
+5172): what was read or defined stays from one SCHEME to the next. To
 LOAD a changed Scheme again: a new boot first, else the old words stay.
 
 @block title="Scheme: primitives" type=part
 // Scheme's words are in the vocabulary SCHEMEV; SCHEME (in FORTH)
 // starts its REPL. Here: the LISP opcodes and the tags.
 [UNDEFINED] CODE [IF] .( Scheme needs CODE: newer kernel) ABORT [THEN]
-DECIMAL
+DECIMAL   #USER @ CONSTANT SCM-USER   // for who forgets Scheme
 VOCABULARY SCHEMEV
 ALSO SCHEMEV DEFINITIONS
 
@@ -1910,23 +1910,29 @@ $770018 CONSTANT G-COL   // the cursor's column (memory.md: COL)
     DUP @ LLEN !  DUP 4 + @ LPOS !  DUP 8 + @ 'LREFILL !
     DUP 12 + @ SRC-BLK !  16 + @ SRC-LINE !  FALSE EOF? !
     0 CAP ! ;
-VARIABLE 'TOP   // EVAL-TOP (block 5132)
-VARIABLE 'LOADER   // LOADER (block 5164)
+VARIABLE 'TOP   VARIABLE 'LOADER   // EVAL-TOP 5132, LOADER 5164
+CREATE D-AT 8 ALLOT   CREATE E-AT 12 ALLOT   // the datum; an error
+: SRC-POS ( -- p )  SRC-LINE @ 1- 0 MAX 72 * LPOS @ + ;
+: A-DATUM? ( -- f )   // one more; where it begins
+    SKIP PEEKC 0< 0=  SRC-BLK @ SRC-POS D-AT 2! ;
+: E-AT! ( -- )   // the innermost load's: block, from, to before
+    E-AT @ IF EXIT THEN  D-AT 2@ E-AT 4 + !  E-AT !
+    SRC-BLK @ E-AT @ = IF SRC-POS ELSE 4032 THEN E-AT 8 + ! ;
 : LOAD-LOOP ( -- )   // each datum evaluated, to the end
-    BEGIN SKIP PEEKC 0< 0= WHILE READ 'TOP @ EXECUTE DROP REPEAT ;
+    BEGIN A-DATUM? WHILE READ 'TOP @ EXECUTE DROP REPEAT ;
 ' LOAD-LOOP 'LOADER !
 : .WHERE ( -- )  ?CR
     SRC-BLK @ 0= IF ." at the end of the text" CR EXIT THEN
     BASE @ DECIMAL  ." in block " SRC-BLK @ .
     ." line " SRC-LINE @ 1- . CR  BASE ! ;
 : SCM-BLOCKS ( u -- )   // Scheme text from block u on
-    DUP SCHEME-BLOCK DROP  SAVE-SRC
+    DUP SCHEME-BLOCK DROP  SAVE-SRC  D-AT 2@ 2>R
     SRC-BLK ! 0 SRC-LINE !  ['] BLOCK-REFILL 'LREFILL !
     FALSE EOF? !  FLUSH-LINE
     'LOADER @ CATCH ?DUP IF
-        DUP K-THROW <> GUARDS @ 0= AND IF .WHERE THEN
+        DUP K-THROW <> GUARDS @ 0= AND IF E-AT! .WHERE THEN
         RESTORE-SRC THROW THEN
-    RESTORE-SRC ;
+    RESTORE-SRC  2R> D-AT 2! ;
 : P-DEFINED? ( args -- x )   // a global variable with a value
     ARG1 DUP SYMBOL? 0= IF S" not a symbol" ERROR-WITH THEN
     SYM-VALUE @ UNBOUND <> TRUTH ;
@@ -1946,6 +1952,8 @@ SAVE-SRC RESTORE-SRC the reader's input (LBUF, LLEN, LPOS, 'LREFILL,
          (load) in a typed line goes on with the rest of the line, a
          (load) in a loaded block with the rest of its block; 4 deep
 LOAD-LOOP each datum read and evaluated, up to the end
+E-AT     where the last error was: the block (0: none), the datum's
+         place in its text, how far it was read (SCM-ERROR, 5170)
 SCM-BLOCKS ( u -- ) the text from block u on; an error says where
          (.WHERE: in block u line n; not inside a guard, which may
          catch it: GUARDS), then goes on to the REPL
@@ -3431,7 +3439,7 @@ LVAR S-OP   // the name %op
 @shadow
 AN-LAMBDA  a procedure's record; it goes into C-ALL when it is complete,
          so the inner ones come before the outer ones
-AN-APP   first the rules of block 5172 (FIND-RULE: for this primitive
+AN-APP   first the rules of block 5174 (FIND-RULE: for this primitive
          and so many arguments): the call as a loop
 AN-GOTO  (loop a ...): a jump, when it is in a tail position of the loop
          in the same procedure, with the right number of arguments; else
@@ -3954,6 +3962,7 @@ COMPILE-TOP ( -- xt ) a top-level form becomes a procedure, called
     BEGIN DUP PAIR? WHILE
         DUP CAR RECURSE IF DROP TRUE EXIT THEN CDR REPEAT DROP FALSE ;
 VARIABLE COMPILE?   TRUE COMPILE? !
+VARIABLE KEPT   0 KEPT !   // where the code that stays ends
 : POOL! ( pool n -- )  OVER POOL @ = IF POOL# ! DROP ELSE 2DROP THEN ;
 : TRY-COMPILE ( -- xt | 0 )   // L: x
     UP@ C-BUSY !  0 C-HERE !  LSP@ >R
@@ -3972,7 +3981,7 @@ VARIABLE COMPILE?   TRUE COMPILE? !
     TOP-HERE @ TOP-POOL 2@ 2>R >R  HERE >R           ( xt )
     NIL >L  0 SWAP EXECUTE                           ( v )
     D-IN HERE R> = IF R> HERE! D-OUT 2R> POOL!
-    ELSE R> 2R> 2DROP DROP THEN ;
+    ELSE HERE KEPT !  R> 2R> 2DROP DROP THEN ;
 ' EVAL-TOP 'TOP !
 : P-EVAL ( args -- v )   // (eval x): a define is compiled
     ARG1 0 COPY-CODE  DUP PAIR? IF DUP CAR SPECIAL ['] F-DEFINE =
@@ -4891,7 +4900,7 @@ LVAR V-LOADED   // the saved blocks this session has loaded or saved
     V-LOADED @ CONS V-LOADED ! THEN ;
 : LOADER ( -- )   // SCM-BLOCKS: a saved block's definitions are kept
     SRC-BLK @ SAVED? 0= IF LOAD-LOOP EXIT THEN  SRC-BLK @ >R
-    BEGIN CAP-ON SKIP PEEKC 0< 0= WHILE READ TOP-DATUM DROP REPEAT
+    BEGIN CAP-ON A-DATUM? WHILE READ TOP-DATUM DROP REPEAT
     0 CAP !  LDROP  R> LOADED ;
 ' LOADER 'LOADER !
 : EMPTY? ( u -- f )   // all its bits 0, or all 1
@@ -4972,7 +4981,7 @@ SAVE-BLOCK OLD-NEXT: where the block went on before; what a longer old
     R@ SAVE-TEXT  R> LOADED  LDROP LDROP UNSPEC ;
 ' P-SAVE 1 -1 DEFPRIM save
 
-// the rules for calls that the compiler replaces (block 5172): a list
+// the rules for calls that the compiler replaces (block 5174): a list
 // of (primitive arguments . macro); AN-APP looks them up
 : PRIMS! ( x -- )   // each name of a primitive in it: the primitive
     BEGIN DUP PAIR? WHILE
@@ -5021,6 +5030,55 @@ old one, its kept text, too. After an error in the text (edit) opens
 it again; (edit 'name) writes a new one over it.
 VERSIONS the kernel counts how often a block was written (offset 44);
          not written: nothing is evaluated
+@block title="Scheme: a program anew" type=part
+// for LEDIT's Ctrl-L: a program loaded again although its first block
+// asks (defined? 'name)
+CREATE G-TOK 64 ALLOT   VARIABLE G-N
+: TEXT-OF ( u -- a )  BLOCK 64 + ;
+: TOKEN# ( a -- n )   // the length of the token there
+    0 BEGIN 2DUP + C@ DELIM? 0= WHILE 1+ REPEAT NIP ;
+: G-IS? ( a -- f )   // it is the one in G-TOK
+    DUP TOKEN# G-N @ = IF G-TOK G-N @ ROT OVER S=
+    ELSE DROP FALSE THEN ;
+: DEFINES? ( a -- f )   // (define name or (define (name
+    DUP 8 S" (define " S= IF 8 + DUP C@ [CHAR] ( = - G-IS?
+    ELSE DROP FALSE THEN ;
+: DEFINED-IN? ( u u2 -- f )   // in one of the blocks u .. u2 - 2
+    SWAP DO I TEXT-OF 4024 0 DO
+        DUP I + C@ [CHAR] ( = IF DUP I + DEFINES? IF
+            DROP UNLOOP UNLOOP TRUE EXIT THEN THEN
+        LOOP DROP 2 +LOOP FALSE ;
+: UNGUARD ( u u2 -- )   // the names it guards itself with: no value
+    2DUP SWAP DO 4022 0 DO
+        J TEXT-OF I +  DUP 10 S" defined? '" S= IF    ( u u2 a )
+            10 + DUP TOKEN# 63 MIN DUP G-N !  G-TOK SWAP MOVE
+            2DUP DEFINED-IN? IF
+                G-TOK G-N @ FIND-SYMBOL ?DUP IF
+                    UNBOUND SWAP SYM-VALUE ! THEN THEN
+        ELSE DROP THEN
+    LOOP 2 +LOOP 2DROP ;
+FORTH-WORDLIST SET-CURRENT
+: SCM-TRY ( u u2 -- n )   // the program in the blocks u .. u2 - 2
+    L-EMPTY  0 #CTX !  0 GUARDS !  0 E-AT !  2DUP UNGUARD DROP
+    ['] SCM-BLOCKS CATCH DUP IF NIP THEN ;
+: SCM-ERROR ( -- u p p2 a n )   // where; the name it is about
+    E-AT @  E-AT 4 + @  E-AT 8 + @
+    ERR-OBJ @ DUP SYMBOL? IF SYM-NAME STR ELSE DROP 0 0 THEN ;
+: SCM-CODE ( -- a )  KEPT @ ;   // where its procedures' code ends
+SCHEMEV DEFINITIONS
+@shadow
+UNGUARD  ( u u2 -- ) an app's block loads the rest only when a name is
+         not defined?. Each name asked for so and defined in these same
+         blocks gets no value, so a changed text is read; a name of
+         another program or a primitive stays
+SCM-TRY  ( u u2 -- n ) in FORTH: (load u) of the program anew; n 0, or
+         what was thrown: .SCM-ERROR (block 5172) shows it. Nothing is
+         taken back: what came before the error is defined
+SCM-ERROR ( -- u p p2 a n ) after it, before .SCM-ERROR: the block (0:
+         not known), the datum's place in its text, how far it was
+         read, the name of an unbound variable or the like (0 0: none)
+SCM-CODE ( -- a ) the compiled procedures lie in the dictionary below
+         this address (0: none): LEDIT asks before it forgets them
 @block title="Scheme: REPL" type=part next=0
 BLK @ 2 + CONSTANT PRELUDE   // the next block is a Scheme block
 VARIABLE CONT?
@@ -5075,6 +5133,7 @@ FORTH-WORDLIST SET-CURRENT      // SCHEME into FORTH
 : SCM-FILE ( a n -- )   // (load "file") from FORTH (FILE's RUN)
     L-EMPTY  0 #CTX !  0 GUARDS !  MAKE-STRING
     ['] FILE-LOAD CATCH ?DUP IF .ERROR DROP THEN ;
+: .SCM-ERROR ( n -- )  .ERROR ;   // SCM-TRY's
 ONLY FORTH DEFINITIONS
 @shadow
 REPL-REFILL the reader's lines: "scheme> " before a datum, ".. " while
@@ -5171,4 +5230,4 @@ A lambda with other parameters is a call that finds its error itself.
   ((_ (%op f) l) (vector-for-each (lambda (x) (f x)) l))
   ((_ f l) (let ((p f)) (vector-for-each (lambda (x) (p x)) l)))))
 @shadow
-As block 5172. A call of map with more lists is the primitive's.
+As block 5174. A call of map with more lists is the primitive's.

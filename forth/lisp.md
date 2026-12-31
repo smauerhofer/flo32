@@ -4,7 +4,7 @@ The flo32 is made for FORTH, C and LISP. For LISP the processor has tagged value
 list opcodes, an allocation pointer with a heap limit that traps to the garbage
 collector, and a stack of its own for the values the collector must find. On top of
 that runs a **Scheme**, written in FORTH as an app on the SD card (`source/scheme.fb`,
-blocks 5000 .. 5175).
+blocks 5000 .. 5177).
 
 This file is the whole picture: what the hardware gives (in short; the details are in
 `../cpu/isa.md`, LISP), how to use the Scheme, and how it is built.
@@ -39,7 +39,7 @@ The Scheme needs the bitstream with the Lisp stack (LSP, LPUSH, LPOP: `../comput
     on the board:   5000 RECEIVE      (once: the blocks stay on the card)
                     5000 LOAD
 
-`5000 LOAD` loads the words once (blocks 5002 .. 5174; a second LOAD only starts it),
+`5000 LOAD` loads the words once (blocks 5002 .. 5176; a second LOAD only starts it),
 sets up the heap and starts the REPL, `SCHEME` (a word in FORTH: later just `SCHEME`):
 
     flo32 Scheme, (exit) to leave
@@ -916,7 +916,7 @@ x))) l)` 33, `(filter (lambda (x) (> x 10)) l)` 86, `(every ...)` 50, `(any ...)
 procedure is compiled, as `car` is: a `map` of your own must be defined before. At
 the prompt, a plain `(fold + 0 l)` is interpreted and calls the primitive (205 ms).
 
-The rules are macros, `syntax-rules` in the Scheme blocks 5172 and 5174, which the
+The rules are macros, `syntax-rules` in the Scheme blocks 5174 and 5176, which the
 Scheme reads when it is loaded: `(%inline! map 2 rules)` is for a call of the primitive
 `map` with 2 arguments. The names in the rules mean the primitives, whatever a program
 calls its variables. In them `(%op f)` stands for an argument that is the name of a
@@ -1071,6 +1071,20 @@ REPL shows it as always. From FORTH, `u SCM-LOAD` does the same (with the Scheme
 loaded first), `SCM-FILE` ( a n -- ) for a [file](#files), and FILE's `RUN path` uses them
 for a `.scm` program (it loads the Scheme when it is not there).
 
+**From the editor.** LEDIT's Ctrl-L in a Scheme block writes the block and loads its program
+(`../gui/lcars/README.md`, Load), the Scheme first when it is not there. The new definitions take
+the place of the old ones; an error has the cursor on it. What was defined is there in the
+REPL afterwards. LEDIT uses these FORTH words:
+
+- `SCM-TRY` ( u u2 -- n ) loads the program in the blocks u .. u2 - 2 again: n is 0 or what was
+  thrown. A guard in its first block, `(if (not (defined? 'hello)) (load 6002))`, would skip
+  the changed text. So each name asked for with `(defined? 'name)` and defined in the same
+  blocks (`(define name` or `(define (name`) loses its value first.
+- `SCM-ERROR` ( -- u p p2 a n ), before the message is shown: the block (0: not known), the place in its
+  text where the datum at the top level begins, how far it was read, and the name of the variable
+  it is about (n 0: none). `.SCM-ERROR` ( n -- ) shows the message.
+- `SCM-CODE` ( -- a ): the compiled procedures are in the dictionary below a.
+
 **Making them.** On the PC, a `.scm` file in the form `tools/blocks.py` knows
 (`@block` / `@shadow` sections) gives Scheme blocks: the language comes from the
 extension, or from `@block ... lang=scheme` in any file:
@@ -1189,8 +1203,9 @@ refuses an older one (`Scheme needs CODE: newer kernel`).
 | 5164 save | `SAVED? LOADER EMPTY? CHECK-BLOCKS EDIT-BLK TITLE! SAVE-BLOCK WRITE-BLOCKS` |
 | 5166 save, inline | `WRITE-TEXT SAVE-TEXT WRITE-DEF NAMED P-SAVE`; `PRIMS! P-INLINE P-NREV P-PROPER` (`%inline! %reverse! %list`) |
 | 5168 edit | `VERSIONS EDITED P-EDIT` |
-| 5170 REPL | `REPL REPL-ONE .ERROR`; the tests `IOTA LSUM .HEAP GC-TEST`; `SCHEME-INIT`; `SCHEME`, `SCM-LOAD` and `SCM-FILE` (in FORTH) |
-| 5172 - 5174 inline rules | Scheme text: the loops of [the library](#the-compiler), read by `SCHEME-INIT` |
+| 5170 a program anew | `UNGUARD`; in FORTH `SCM-TRY SCM-ERROR SCM-CODE`, for LEDIT's Ctrl-L |
+| 5172 REPL | `REPL REPL-ONE .ERROR`; the tests `IOTA LSUM .HEAP GC-TEST`; `SCHEME-INIT`; `SCHEME`, `SCM-LOAD` and `SCM-FILE` (in FORTH) |
+| 5174 - 5176 inline rules | Scheme text: the loops of [the library](#the-compiler), read by `SCHEME-INIT` |
 
 Each source block has a shadow block (the odd one after it) that says what its words
 do: `5003 LIST`, or `5002 EDIT` and its shadow there.

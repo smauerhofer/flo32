@@ -17,7 +17,7 @@ make send PORT=COM4        build/lcars.blk then the terminal
 ```
 
 The blocks 10000 .. 19999 are reserved for LCARS and the programs that belong to it:
-LCARS itself 10000 .. 10083, LEDIT (source blocks) 11000 .. 11035, TEDIT (text files)
+LCARS itself 10000 .. 10083, LEDIT (source blocks) 11000 .. 11037, TEDIT (text files)
 12000 .. 12029, the MP3 and WAV player 13000 .. 13023 (loaded when it is first used). **`10000 LOAD` loads the first three** (about a second, 136 KB of the dictionary),
 then starts LCARS; `11000 LOAD` and `12000 LOAD` without LCARS load all three too. So
 after `make send` the card needs the blocks of LEDIT and TEDIT of the same version
@@ -330,14 +330,14 @@ the editor.
 
 ## LEDIT: the block editor
 
-`ledit.fb`, blocks 11000 .. 11035: EDIT in an LCARS frame. The same block on the whole
+`ledit.fb`, blocks 11000 .. 11037: EDIT in an LCARS frame. The same block on the whole
 screen (the 72 x 56 characters all shown), the same keys and the same words underneath
 (the vocabulary EDITOR: `ED-BUF ED-LOAD ED-SAVE ED-TEXT-KEY ...`); only the screen and
 the questions for a number are its own.
 
 ```
 make send-ledit PORT=COM4       build/ledit.blk, then the terminal
-> 11000 RECEIVE                 on the board: the blocks 11000 .. 11035
+> 11000 RECEIVE                 on the board: the blocks 11000 .. 11037
 > 11000 LOAD                    loads it (LCARS and TEDIT too, not started, when
                                 not loaded) and edits block SCR (1024 below 1024);
                                 once loaded it only edits
@@ -373,7 +373,7 @@ A click on the text or the title puts the cursor there.
 | Ctrl-R | replace, in this block |
 | Ctrl-D | go to where the word under the cursor is defined (new; a button in the bottom bar) |
 | Ctrl-O | back to where Ctrl-D was used, up to 16 times |
-| Ctrl-L | write the block and LOAD its program; an error: the cursor there (new; `^LOAD` in the top bar) |
+| Ctrl-L | write the block and load its program, FORTH or Scheme; an error: the cursor there (new; `^LOAD` in the top bar) |
 | Ctrl-W | what the word under the cursor does, in a box (new; `^WORD` in the bottom bar) |
 | Delete, Backspace | a character, or the marked text |
 | Insert | insert / overwrite |
@@ -449,7 +449,19 @@ that was compiled after it, also words typed at the prompt. After an error all o
 forgotten. After a LOAD without one the words are there, also at the prompt. LEDIT asks first when another
 program was LOADed after it. It refuses when LCARS would go too: for a program LOADed before LCARS, and
 for the blocks 10000 .. 19999 and those below 1024 when they are LOADed; then `COLD`, and LOAD anew. Memory a program
-took from the FORTH heap stays taken until COLD. Scheme programs are not LOADed.
+took from the FORTH heap stays taken until COLD.
+
+**Load a Scheme program.** In a Scheme block Ctrl-L does the same with `(load u)`. The Scheme itself is
+loaded first when it is not there: some seconds, once. Nothing is forgotten: a new
+definition takes the place of the old one, also when the program's first block is guarded with `defined?`. After
+an error the definitions before it are done, the others are as they were. The cursor is on
+the variable, when the error is about one (`unbound variable: foo`), else at the
+beginning of the outermost `( ... )` that failed: there is also where a `)` is missing. In the REPL (`SCHEME`)
+all is there to try.
+
+The Scheme's compiled procedures lie in the dictionary too. So Ctrl-L for a FORTH program that was LOADed before
+them asks: SCHEME HAS CODE BEHIND IT: FORGET SCHEME? YES forgets the Scheme with all its
+definitions; Ctrl-L in a Scheme block loads it again.
 
 **Replace.** Ctrl-R asks what to find and what to put there (nothing: the places are taken
 out), then shows each place, from the cursor to the end of the block and on from its start: YES,
