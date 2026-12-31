@@ -463,6 +463,10 @@ The Scheme's compiled procedures lie in the dictionary too. So Ctrl-L for a FORT
 them asks: SCHEME HAS CODE BEHIND IT: FORGET SCHEME? YES forgets the Scheme with all its
 definitions; Ctrl-L in a Scheme block loads it again.
 
+**Onto the PC.** What is written here is only on the card: `make -C ../../forth fetch PORT=COM4` puts the
+edited blocks back into their `.fb` and `.scm` files (`../../forth/README.md`, Back from the board).
+Do it before a file is sent from the PC again: that overwrites them.
+
 **Replace.** Ctrl-R asks what to find and what to put there (nothing: the places are taken
 out), then shows each place, from the cursor to the end of the block and on from its start: YES,
 NO, ALL (this one and all that follow), ESC stops. With text marked it replaces all in the

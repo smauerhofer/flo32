@@ -1085,6 +1085,9 @@ REPL afterwards. LEDIT uses these FORTH words:
   it is about (n 0: none). `.SCM-ERROR` ( n -- ) shows the message.
 - `SCM-CODE` ( -- a ): the compiled procedures are in the dictionary below a.
 
+**Back to the PC.** `make fetch` puts Scheme blocks edited on the board into their `.scm` file
+(`README.md`, Back from the board).
+
 **Making them.** On the PC, a `.scm` file in the form `tools/blocks.py` knows
 (`@block` / `@shadow` sections) gives Scheme blocks: the language comes from the
 extension, or from `@block ... lang=scheme` in any file:

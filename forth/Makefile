@@ -28,6 +28,13 @@
 #                   FORTH source written here (demo.fb, tools/blocks.py: @block and
 #                   @shadow sections) as source blocks: build/demo.blk, then the
 #                   terminal; type 1024 RECEIVE: the blocks go to 1024, 1025, ...
+#   make fetch PORT=COM4 [LIST=1] [FORCE=1] [FB=source/my.fb FIRST=4900]
+#                   the other way: blocks edited on the board (LEDIT, EDIT) back into
+#                   their .fb and .scm files (tools/fetch.py), all of CARD below, or
+#                   the one file FB at FIRST; an FB that does not exist is made.
+#                   LIST=1 only says what differs. A file that is not committed, or
+#                   newer than the board's, stays as it is (FORCE=1: not). FORTH shows
+#                   its prompt, no terminal open; nothing to type on the board
 #   make mp3 PORT=COM4
 #                   the MP3 decoder (source/mp3.fb) as build/mp3.blk, then the
 #                   terminal; type 5200 RECEIVE. PLAY and LCARS load it when needed
@@ -275,6 +282,10 @@ card: $(BUILD)/forth.img $(if $(filter 0,$(SLIDES)),,$(BUILD)/entris.fnt $(BUILD
 		--kernel $(BUILD)/forth.img --volume $(VOLUME) --build $(BUILD)/card \
 		$(if $(filter 0,$(BURN)),--no-burn) $(DIRS) $(CARD_ALL)
 
+fetch:
+	$(PYTHON) tools/fetch.py --port $(PORT) $(if $(LIST),--list) $(if $(FORCE),--force) \
+		$(if $(FB),$(FB):$(FIRST),$(CARD))
+
 dirs:
 	$(PYTHON) tools/card.py --port $(PORT) --build $(BUILD)/card --dirs-only $(DIRS) $(CARD)
 
@@ -298,5 +309,5 @@ burn: $(BUILD)/forth.img
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all heads reference test test-quick test-edit boot-serial send term install card dirs file put system mp3 words mp3gen blocks fonts burn clean
+.PHONY: all heads reference test test-quick test-edit boot-serial send term install card dirs fetch file put system mp3 words mp3gen blocks fonts burn clean
 .PRECIOUS: $(BUILD)/forth.o $(BUILD)/forth.bin
