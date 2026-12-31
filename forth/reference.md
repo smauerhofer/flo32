@@ -785,7 +785,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `(EE-WAIT)` | `( -- )` | F | wait while the EEPROM writes (it does not answer then), 20 ms at most |
 | `(EXT-CTRL)` | `( x mask k -- )` | F | the bits of mask in input k's 4 bits of CTRL to x's |
 | `(HOUR>)` | `( x -- hour )` | F | the DS3231's hours register as 0 .. 23 (24-hour mode, or 12-hour with AM / PM) |
-| `(HUES)` | `( -- a )` | F | the 16 pure hues of the start palette, a cell each, $00BBGGRR |
+| `(HUES)` | `( -- a )` | F | the 16 pure hues of the start palette, a cell each, $00BBGGRR; then the 8 colours of LCARS |
 | `(I2C)` | `( cmd -- status )` | F | a command to the I2C bus (CMD); waits until it is done |
 | `(PERF%)` | `( n -- )` | F | counter n as a share of TICKS: "  12.3 %" |
 | `(PERF.)` | `( n -- )` | F | counter n, right-aligned in 12 columns |
@@ -798,7 +798,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `(SOFT-ROW)` | `( src dst -- )` | F | one row of B-W bytes, as the blitter does it |
 | `(SQW-WAIT)` | `( -- f )` | F | wait for the DS3231's next second (SQW falls), 1.25 s at most; false: no tick came (SQW not wired, or not a square wave) |
 | `(TIME!)` | `( sec min hour -- )` | F | set the clock only (TIME! sets the DS3231 too); the second starts now |
-| `(TINT)` | `( c v -- c' )` | F | a part c (0 .. 255) of a pure hue at the brightness v: up to 10 darker, from 11 on nearer to white |
+| `(TINT)` | `( c v -- c' )` | F | a part c (0 .. 255) of a pure hue at the brightness v: up to 7 darker, from 8 on nearer to white; v < 0: -v eighths of it (LCARS) |
 | `(UART1-HEAD)` | `( -- a )` | F | where the handler puts the next byte (S1VARS + 8) |
 | `(UART1-Q)` | `( -- a )` | F | the receive queue: 1024 bytes in the system area (S1Q) |
 | `(UART1-TAIL)` | `( -- a )` | F | where UART1-KEY takes the next byte (S1VARS + 12) |
@@ -931,7 +931,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `P@` | `( x y -- colour )` |  | A pixel's colour (0 outside the screen). |
 | `PAL!` | `( x n -- )` | F | colour n of the palette is x, $00BBGGRR, solid (its alpha 255) |
 | `PAL-START` | `( n1 n2 -- )` | F | the colours n1 .. n2 - 1 as at the start (0 256 PAL-START: all) |
-| `PALETTE` | `( -- a )` | F | the palette: 256 colours, a cell each, $AABBGGRR (alpha, blue, green, red), write only. At the start a colour's number is $VH: V the brightness, H the hue (0 grey, 1 red .. 4 yellow .. 7 green .. 9 cyan .. 12 blue .. 14 magenta); $00 is transparent, $0F black, $A1 the pure red, $F0 white |
+| `PALETTE` | `( -- a )` | F | the palette: 256 colours, a cell each, $AABBGGRR (alpha, blue, green, red), write only. At the start a colour's number is $VH: V the brightness, 0 .. 11, H the hue (0 grey, 1 red .. 4 yellow .. 7 green .. 9 cyan .. 12 blue .. 14 magenta); $00 is transparent, $0F black, $71 the pure red, $B0 white. $C0 .. $FF are the 8 colours of LCARS in 8 shades each (192 + 8 c + s) |
 | `PATTERN` | `( p -- a )` | F | where pattern p (0 .. 31) is in PATTERN-RAM: 16 rows of 16 bytes |
 | `PATTERN!` | `( a p -- )` | F | 256 bytes at a (16 rows of 16 colour numbers) into pattern p |
 | `PATTERN-FILL` | `( colour p -- )` | F | every pixel of pattern p the colour (0: all transparent) |

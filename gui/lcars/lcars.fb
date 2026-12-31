@@ -22,12 +22,10 @@ DECIMAL
 VOCABULARY GUI
 ALSO FILE  ALSO GUI DEFINITIONS   // FILE: the directories (BROWSE)
 
-// the colours: 8 of them, each in 8 shades (palette 16 .. 79)
+// the colours: 8 of them, each in 8 shades (palette 192 .. 255)
 0 CONSTANT ORANGE   1 CONSTANT LAVENDER   2 CONSTANT PINK
 3 CONSTANT MINT     4 CONSTANT PEACH      5 CONSTANT BLUE
 6 CONSTANT RED      7 CONSTANT YELLOW
-CREATE G-RGB  $FF9C40 , $AA99EE , $EE88AA , $88DDBB ,
-              $FFCC99 , $6688EE , $DD4444 , $FFDD66 ,
 
 // the geometry: bars, elbows (pixels)
 12 CONSTANT H-H         // a horizontal bar's height
@@ -58,10 +56,10 @@ the last block starts the GUI (LCARS).
 
 VOCABULARY GUI: all its words; LCARS (in FORTH) starts it.
 
-The colours are numbers 0 .. 7 (ORANGE .. YELLOW); G-RGB their
-RGB. The GUI puts each into the palette in 8 shades, 16 + 8 c + s
-(s 0 .. 7, 7 the full colour), for the anti-aliasing against black;
-the start's colours (dark ones) go back when it ends.
+The colours are numbers 0 .. 7 (ORANGE .. YELLOW). The palette starts
+with each of them in 8 shades, 192 + 8 c + s (s 0 .. 7, 7 the full
+colour), for the anti-aliasing against black; their RGB is in the
+kernel ((HUES), START-COLOUR).
 
 H-H      a horizontal bar is 12 high, its text 8 with 2 above, 2 below
 E-RI     the inner radius of an elbow (its outer one: as wide as the
@@ -85,20 +83,11 @@ SEL      the menu item selected: 0 .. of all items shown
 UP8 DN8  ( n -- n' ) to a multiple of 8 up, down
 
 @block title="LCARS: palette, font" type=part
-// the palette: 16 + 8 c + s, the colour c in shade s (0 .. 7)
+// the palette: 192 + 8 c + s, the colour c in shade s (0 .. 7)
 : SHADE ( c level -- n )   // level 0 .. 8 (0: black)
-    ?DUP IF 1- SWAP 8 * + 16 + ELSE DROP 0 THEN ;
+    ?DUP IF 1- SWAP 8 * + 192 + ELSE DROP 0 THEN ;
 : FULL ( c -- n )  8 SHADE ;
-: SCALE ( rgb l -- bgr )   // rgb at l/8, as the palette has it
-    >R
-    DUP 16 RSHIFT 255 AND R@ * 8 /
-    OVER 8 RSHIFT 255 AND R@ * 8 / 8 LSHIFT OR
-    SWAP 255 AND R> * 8 / 16 LSHIFT OR ;
-: G-PALETTE ( -- )
-    8 0 DO  8 0 DO
-        J CELLS G-RGB + @  I 1+ SCALE  J 8 * I + 16 + PAL!
-    LOOP LOOP ;
-: PAL-RESTORE ( -- )  16 80 PAL-START ;   // the start's colours again
+: G-PALETTE ( -- )  192 256 PAL-START ;  // if a program changed them
 
 // the LCARS font: font 4 (the panes' text, and read once for the
 // bars' text: FONT-RAM is slow)
@@ -115,10 +104,7 @@ VARIABLE P-FONT   VARIABLE G-SET        // the one the panes, GLYPH use
 SHADE    ( c level -- n ) the palette's number of colour c at
          level/8 of its brightness (level 0: black, 0)
 FULL     ( c -- n ) colour c itself
-SCALE    ( rgb l -- bgr ) an RGB colour at l/8, as a palette entry:
-         $00BBGGRR (red in bits 7 .. 0)
-G-PALETTE  ( -- ) the 64 shades into the palette (16 .. 79)
-PAL-RESTORE ( -- ) the same entries as the computer starts with
+G-PALETTE  ( -- ) the 64 shades (192 .. 255) as at the start
 L-FONT   4: the LCARS font, which the computer starts with in font 4
          (tall narrow capitals like the screens' type, the small
          letters small capitals; ../../display/tools/lcars_font.py)
@@ -2466,7 +2452,7 @@ VARIABLE IMG-K   VARIABLE IMG-XT     // the picture's place in the list
         DUP -28 <> IF ?DUP IF ERR$ IMG-SAY THEN 0 THEN
     REPEAT                                                    ( ior )
     BEGIN KEY? WHILE EKEY DROP REPEAT
-    0 256 PAL-START G-PALETTE  REDRAW  IMG-K @ BR-U @ SWAP BR-DONE ;
+    0 256 PAL-START  REDRAW  IMG-K @ BR-U @ SWAP BR-DONE ;
 ' AS-IMAGE IMG-XT !
 @shadow
 AS-IMAGE FILE's SHOW, which puts the picture's palette in place: after
@@ -2661,7 +2647,7 @@ VARIABLE G-MOUSE
 : GUI-END ( -- )
     G-MOUSE @ ?DUP IF 3 = IF MOUSE-SHOW ELSE MOUSE-HIDE THEN
     ELSE MOUSE-OFF THEN
-    PAL-RESTORE  TEXT  0 60 TEXT-WINDOW ;   // PAGE: blank, cursor top
+    TEXT  0 60 TEXT-WINDOW ;   // PAGE: blank, cursor top
 VARIABLE G-TOP   VARIABLE G-AGAIN
 : MAIN ( -- )   // the top screen; after an app its page first
     G-TOP @ CUR !  G-SEL @ SEL !  ['] BACK G-BACK !

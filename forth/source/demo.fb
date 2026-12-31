@@ -81,7 +81,7 @@ RND      ( n -- u ) a random number 0 .. n-1 (a linear congruential
     0 ?DO DUP 0 ?DO 2 PICK I + 2 PICK J + T-XY LOOP LOOP
     DROP 2DROP ;
 : LABEL ( a n -- )   // the bottom row: text, white on dark grey
-    59 T-ROW  $F0 $30 INK  0 59 80 1 BLANKS  59 CTR ;
+    59 T-ROW  $B0 $20 INK  0 59 80 1 BLANKS  59 CTR ;
 : FRESH ( -- )   // a new picture: all graphics, black, no text
     FALSE D-SKIP !  0 LAYER  0 60 TEXT-WINDOW  CLS CLG  GRAPHIC ;
 : COL+ ( -- c )  LC @ 1+ DUP LC !  240 MOD 16 + ;
@@ -109,9 +109,10 @@ FRESH    ( -- ) a new picture: the text window all 60 rows, text and
          the blocks text)
 COL+     ( -- c ) the next colour (16 .. 255: all but the blacks)
 
-The palette: colour $VH has the brightness V and the hue H: 0 grey, 1
-red, 4 yellow, 7 green, 9 cyan, 12 blue, 14 magenta; V 10 is the pure
-colour, above it is paler. $00 transparent, $0F black, $F0 white.
+The palette: colour $VH has the brightness V, 0 .. 11, and the hue H:
+0 grey, 1 red, 4 yellow, 7 green, 9 cyan, 12 blue, 14 magenta; V 7 is
+the pure colour, above it is paler. $00 transparent, $0F black, $B0
+white; $C0 .. $FF LCARS's 8 colours in 8 shades each.
 
 @block title="flo32 demo: circles, title" type=part
 // circles (the midpoint algorithm), the title picture
@@ -137,20 +138,20 @@ colour, above it is paler. $00 transparent, $0F black, $F0 white.
     FRESH
     60 0 DO   // 60 rectangles, one inside the other
         I 4 * K !  K @ K @ 640 K @ 2* - 480 K @ 2* -
-        I 15 MOD $A1 + P-RECT
+        I 15 MOD $71 + P-RECT
         1 TICK  SKIP? IF LEAVE THEN
     LOOP
     12 19 56 22 T-AREA  0 0 INK 12 19 56 22 BLANKS
-    $E4 0 INK  S" m p 3 2" 22 CTR
-    $F0 0 INK
+    $A4 0 INK  S" f l o 3 2" 22 CTR
+    $B0 0 INK
     S" a 32-bit computer of its own, on a Tang Nano 20K" 25 CTR
-    $CA 0 INK
+    $9A 0 INK
     S" 640 x 480 pixels, 256 colours, 80 x 60 characters" 27 CTR
     S" text and graphics mixed, in blocks of 8 x 8 pixels" 28 CTR
-    $D6 0 INK
+    $96 0 INK
     S" written in FORTH: source blocks 1024 .. on the card" 32 CTR
     S" (these letters are text blocks inside the picture)" 33 CTR
-    $70 0 INK  S" a key: the next picture      ESC: the end" 38 CTR
+    $50 0 INK  S" a key: the next picture      ESC: the end" 38 CTR
     600 TICK ;
 @shadow
 PLOT     ( dx dy -- ) the point at CX + dx, CY + dy in the colour CC
@@ -170,10 +171,10 @@ S-TITLE  the title: 60 rectangles drawn one a frame (P-RECT), then
     2DUP 16 * + >R  SWAP 40 * 2 +  SWAP 27 * 48 +  36 24 R> G-RECT ;
 : S-PALETTE ( -- )
     FRESH  0 0 80 6 T-AREA
-    $F0 0 INK  S" the palette: 256 colours" 1 CTR
-    $B0 0 INK
+    $B0 0 INK  S" the palette: 256 colours" 1 CTR
+    $80 0 INK
     S" down: the brightness (the high 4 bits)" 3 CTR
-    S" across: the hue (the low 4 bits), first the greys" 4 CTR
+    S" across: the hue (the low 4 bits); the last 4 rows: LCARS" 4 CTR
     16 0 DO
         16 0 DO I J SWATCH LOOP
         1 TICK  SKIP? IF LEAVE THEN
@@ -234,7 +235,7 @@ S-BOXES    600 boxes at random, 4 a frame: 3 of 4 filled (G-RECT),
     THEN BY ! ;
 : S-SPLIT ( -- )
     FRESH  40 20 T-WINDOW     // rows 40 .. 59 text, the window
-    0 0 640 320 $A6 P-RECT     // around the picture (rows 0 .. 39)
+    0 0 640 320 $76 P-RECT     // around the picture (rows 0 .. 39)
     100 BX !  50 BY !  3 DX !  2 DY !  0 LN !
     1200 0 DO
         BX @ BY @ 24 24 0 G-RECT  STEP-X STEP-Y
@@ -258,11 +259,11 @@ S-SPLIT  T-WINDOW makes the rows 40 .. 59 text and the text window,
 // sprites: their patterns, drawn pixel by pixel (PATTERN-PIXEL!)
 CREATE SPX 32 CELLS ALLOT   CREATE SPY 32 CELLS ALLOT   // places
 CREATE SVX 32 CELLS ALLOT   CREATE SVY 32 CELLS ALLOT   // speeds
-CREATE HUES  $A1 , $A7 , $AC , $A4 , $AE , $A9 ,  // red green blue ...
+CREATE HUES  $71 , $77 , $7C , $74 , $7E , $79 ,  // red green blue ...
 : SQ ( n -- n*n )  DUP * ;
 : BALL-PIX ( c col row -- colour )   // a pixel of a ball of colour c
     2* 15 - SWAP 2* 15 -                          ( c dy dx )
-    2DUP 6 + SQ SWAP 6 + SQ + 12 < IF 2DROP DROP $F0 EXIT THEN // shine
+    2DUP 6 + SQ SWAP 6 + SQ + 12 < IF 2DROP DROP $B0 EXIT THEN // shine
     SQ SWAP SQ +                                  ( c d )
     DUP 225 < 0= IF 2DROP 0 EXIT THEN             // outside: clear
     170 > IF DROP $0F THEN ;                       // the rim: black
@@ -280,8 +281,8 @@ CREATE HUES  $A1 , $A7 , $AC , $A4 , $AE , $A9 ,  // red green blue ...
     S" +#########++"      9 R@ (PROW)
     S"  +####++"         10 R@ (PROW)
     S"   ++++"           11 R@ (PROW)
-    $A2 0 7 R@ PATTERN-PIXEL!  $A2 0 8 R@ PATTERN-PIXEL!   // flame
-    $A4 0 6 R@ PATTERN-PIXEL!  $A4 0 9 R@ PATTERN-PIXEL!
+    $72 0 7 R@ PATTERN-PIXEL!  $72 0 8 R@ PATTERN-PIXEL!   // flame
+    $74 0 6 R@ PATTERN-PIXEL!  $74 0 9 R@ PATTERN-PIXEL!
     R> DROP ;
 : SPEED ( -- v )  7 RND 3 -  ?DUP 0= IF 2 THEN ;   // -3 .. 3, not 0
 : SP-SETUP ( -- )   // sprites 1 .. 20 balls (1 .. 4 big), 21 .. 24
@@ -337,8 +338,8 @@ SP-SETUP the patterns, then sprites 1 .. 24 at random places with
 : S-SPRITES ( -- )
     FRESH
     S" sprites: 32 of 16 x 16 in hardware; sprite 0 is the mouse" LABEL
-    300 0 DO 640 RND 472 RND 15 RND 1+ 16 * P! LOOP   // stars
-    20 20 40 7 T-AREA  $F0 $5E INK  20 20 40 7 BLANKS     // a text box
+    300 0 DO 640 RND 472 RND 11 RND 1+ 16 * P! LOOP   // stars
+    20 20 40 7 T-AREA  $B0 $4E INK  20 20 40 7 BLANKS     // a text box
     S" balls that touch change their colour" 22 CTR
     S" they fly in front of text and pixels" 24 CTR
     MOUSE-ON  SP-SETUP  COLLISIONS 2DROP
@@ -368,17 +369,17 @@ S-SPRITES  stars (P!) and a text box (T-AREA) under them, the mouse
 // two layers: each text cell says how it mixes with the graphics
 : UNDER ( -- )   // rows 0 .. 58: text under the graphics (LAYER 2)
     2 LAYER  59 0 DO
-        I 15 MOD $C1 + 0 INK  0 I AT
+        I 15 MOD $91 + 0 INK  0 I AT
         8 0 DO S" LAYER TWO " TXT LOOP
     LOOP  0 LAYER ;
 : IN-FRONT ( -- )   // letters over the graphics (LAYER 3)
     3 LAYER
-    $F0 0 INK  S"  LAYER 3: this is in front of the graphics " 18 CTR
-    $E4 0 INK  BLINK
+    $B0 0 INK  S"  LAYER 3: this is in front of the graphics " 18 CTR
+    $A4 0 INK  BLINK
     S"  this blinks: the graphics show through " 22 CTR
     -BLINK  0 LAYER ;
 : BOX-AT ( c -- )  >R  BX @ BY @ 96 72 R> G-RECT ;
-$AB CONSTANT GLASS      // the box's colour: its alpha changes
+$7B CONSTANT GLASS      // the box's colour: its alpha changes
 : SHADOWS ( -- )   // the 15 blacks $01 .. $0F, darker and darker
     16 1 DO  I 40 * 8 -  400 32 48 I G-RECT  LOOP ;
 : S-LAYERS ( -- )
@@ -413,7 +414,7 @@ S-LAYERS the box is a glass: ALPHA! changes its colour's alpha each
 // every 8 x 8 block text or graphics, both kept; DEMO
 : TEXT-FILL ( -- )   // every text cell, while the blocks show pixels
     1 LAYER  60 0 DO                        // each row's first 6 cells
-        0 I AT  I 15 MOD $A1 + 0 INK
+        0 I AT  I 15 MOD $71 + 0 INK
         6 0 DO S" flo32 " DROP I + C@ CH LOOP
     LOOP
     6 BEGIN DUP 80 < WHILE                  // then doubled by the

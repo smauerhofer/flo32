@@ -258,7 +258,7 @@ of them can be replaced by a `define` of its name.
 
 The arguments are fixnums, in the order of the FORTH word (`reference.md`, COMPUTER);
 a wrong number of them, or one that is not a number, is an error. x 0 .. 639, y
-0 .. 479; a colour 0 .. 255 ($VH: V the brightness, H the hue; `PALETTE`). Blocks
+0 .. 479; a colour 0 .. 255 ($VH: V the brightness 0 .. 11, H the hue; from 192 on LCARS's; `PALETTE`). Blocks
 5066 .. 5070.
 
 | primitive | what | FORTH |

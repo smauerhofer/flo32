@@ -181,24 +181,32 @@ $FFFF8000 CONSTANT FONT-RAM
 // IRQ_LINE, +$2C IRQ_CTRL, +$30 IRQ_STATUS, +$34 LINE, +$38 SCROLL
 $FFFFC000 CONSTANT VIDEO-IO
 // PALETTE ( -- a ) the palette: 256 colours, a cell each, $AABBGGRR (alpha, blue,
-// green, red), write only. At the start a colour's number is $VH: V the brightness, H
-// the hue (0 grey, 1 red .. 4 yellow .. 7 green .. 9 cyan .. 12 blue .. 14 magenta);
-// $00 is transparent, $0F black, $A1 the pure red, $F0 white
+// green, red), write only. At the start a colour's number is $VH: V the brightness, 0 ..
+// 11, H the hue (0 grey, 1 red .. 4 yellow .. 7 green .. 9 cyan .. 12 blue .. 14
+// magenta); $00 is transparent, $0F black, $71 the pure red, $B0 white. $C0 .. $FF are
+// the 8 colours of LCARS in 8 shades each (192 + 8 c + s)
 $FFFFC400 CONSTANT PALETTE
-// (HUES) ( -- a ) the 16 pure hues of the start palette, a cell each, $00BBGGRR
+// (HUES) ( -- a ) the 16 pure hues of the start palette, a cell each, $00BBGGRR; then
+// the 8 colours of LCARS
 CREATE (HUES)
     $FFFFFF , $0000FF , $0055FF , $00AAFF ,  $00FFFF , $00FFAA , $00FF55 , $00FF00 ,
     $80FF00 , $FFFF00 , $FFAA00 , $FF5500 ,  $FF0000 , $FF0080 , $FF00FF , $8000FF ,
-// (TINT) ( c v -- c' ) a part c (0 .. 255) of a pure hue at the brightness v: up to 10
-// darker, from 11 on nearer to white
+    $409CFF , $EE99AA , $AA88EE , $BBDD88 ,  $99CCFF , $EE8866 , $4444DD , $66DDFF ,
+// (TINT) ( c v -- c' ) a part c (0 .. 255) of a pure hue at the brightness v: up to 7
+// darker, from 8 on nearer to white; v < 0: -v eighths of it (LCARS)
 : (TINT) ( c v -- c' )
-    DUP 11 < IF * 10 / ELSE 10 - OVER 255 SWAP - * 7 / + THEN ;
+    DUP 0< IF NEGATE * 8 / EXIT THEN
+    DUP 8 < IF * 7 / ELSE 7 - OVER 255 SWAP - * 5 * 28 / + THEN ;
 // START-COLOUR ( n -- x ) colour n as the palette starts with it, $AABBGGRR (as
 // ../display/tools/make_palette.py)
 : START-COLOUR ( n -- x )
     255 AND  DUP 16 < IF 17 * 24 LSHIFT EXIT THEN    // black, the alpha 0 .. 255
-    DUP 4 RSHIFT  SWAP 15 AND                        ( v h )
-    ?DUP 0= IF 17 * $010101 * $FF000000 OR EXIT THEN // a grey
+    DUP 192 < IF
+        DUP 4 RSHIFT  SWAP 15 AND                    ( v h )
+        ?DUP 0= IF 255 * 11 / $010101 * $FF000000 OR EXIT THEN   // a grey
+    ELSE
+        DUP 7 AND 1+ NEGATE  SWAP 192 - 3 RSHIFT 16 +            // LCARS
+    THEN
     CELLS (HUES) + @  SWAP >R                        ( x  R: v )
     DUP 255 AND R@ (TINT)
     OVER 8 RSHIFT 255 AND R@ (TINT) 8 LSHIFT OR
@@ -1635,34 +1643,34 @@ VARIABLE ED-Y
 : ED-COLOURS ( ink paper -- )  16 LSHIFT SWAP 24 LSHIFT OR ED-ATTR ! ;
 // The text (the 56 lines and the title) stays green on black; the areas around it
 // each have a pastel colour of their own (PALETTE: $VH, brightness and hue):
-//   $A6 green  $FB pastel blue  $FC lavender  $F2 peach  $F4 pale yellow
-//   $FF pink  $F9 pale cyan  $DB periwinkle  $30 dark grey  0 black
+//   $76 green  $BB pastel blue  $BC lavender  $B2 peach  $B4 pale yellow
+//   $BF pink  $B9 pale cyan  $9B periwinkle  $20 dark grey  0 black
 // ED-NORMAL ( -- ) write in green on black (the text and the title)
-: ED-NORMAL ( -- )  $A6 0 ED-COLOURS ;
+: ED-NORMAL ( -- )  $76 0 ED-COLOURS ;
 // ED-HEAD ( -- ) write in black on pastel blue (the header's labels)
-: ED-HEAD ( -- )  0 $FB ED-COLOURS ;
+: ED-HEAD ( -- )  0 $BB ED-COLOURS ;
 // ED-ALERT ( -- ) write in black on pink (CHANGED in the header)
-: ED-ALERT ( -- )  0 $FF ED-COLOURS ;
+: ED-ALERT ( -- )  0 $BF ED-COLOURS ;
 // ED-RULE ( -- ) write in lavender on black (the ruler)
-: ED-RULE ( -- )  $FC 0 ED-COLOURS ;
+: ED-RULE ( -- )  $BC 0 ED-COLOURS ;
 // ED-NUM ( -- ) write in peach on black (the line numbers)
-: ED-NUM ( -- )  $F2 0 ED-COLOURS ;
+: ED-NUM ( -- )  $B2 0 ED-COLOURS ;
 // ED-MARK ( -- ) write in black on pale yellow (the cursor's column and line marked)
-: ED-MARK ( -- )  0 $F4 ED-COLOURS ;
+: ED-MARK ( -- )  0 $B4 ED-COLOURS ;
 // ED-FRAME ( -- ) write in periwinkle on black (the bars around the text)
-: ED-FRAME ( -- )  $DB 0 ED-COLOURS ;
+: ED-FRAME ( -- )  $9B 0 ED-COLOURS ;
 // ED-STAT ( -- ) write in pale cyan on dark grey (the status row)
-: ED-STAT ( -- )  $F9 $30 ED-COLOURS ;
+: ED-STAT ( -- )  $B9 $20 ED-COLOURS ;
 // ED-BRIGHT ( -- ) write in pale yellow on dark grey (the status row's messages)
-: ED-BRIGHT ( -- )  $F4 $30 ED-COLOURS ;
+: ED-BRIGHT ( -- )  $B4 $20 ED-COLOURS ;
 // ED-INPUT ( -- ) write in green on dark grey (a number typed in the status row)
-: ED-INPUT ( -- )  $A6 $30 ED-COLOURS ;
+: ED-INPUT ( -- )  $76 $20 ED-COLOURS ;
 // ED-KEYNUM ( -- ) write in pink on black (a function key's number)
-: ED-KEYNUM ( -- )  $FF 0 ED-COLOURS ;
+: ED-KEYNUM ( -- )  $BF 0 ED-COLOURS ;
 // ED-KEYNAME ( -- ) write in black on lavender (a function key's name)
-: ED-KEYNAME ( -- )  0 $FC ED-COLOURS ;
+: ED-KEYNAME ( -- )  0 $BC ED-COLOURS ;
 // ED-GAP ( -- ) write on black (the gaps between the function keys)
-: ED-GAP ( -- )  $FC 0 ED-COLOURS ;
+: ED-GAP ( -- )  $BC 0 ED-COLOURS ;
 // ED-AT ( col row -- ) write there next
 : ED-AT ( col row -- )  ED-Y ! ED-X ! ;
 // ED-EMIT ( c -- ) the character c at ED-X ED-Y (a control code as a space; past
@@ -2160,7 +2168,7 @@ FORTH-WORDLIST SET-CURRENT
     OPERATOR BEGIN LINK HIS @ DUP OPERATOR <> WHILE DUP HALT REPEAT DROP
     0 SCREEN !  0 SERIAL !  0 KEYS !  0 GUI-CODE !
     MOUSE-OFF  (QUIET)
-    $A6000000 COLOURS !  TEXT  0 60 TEXT-WINDOW CLS
+    $76000000 COLOURS !  TEXT  0 60 TEXT-WINDOW CLS
     DECIMAL  ONLY FORTH DEFINITIONS
     ." flo32 FORTH, warm: " UNUSED U. ." bytes free" CR
     0 UP@ 32 - !  ABORT ;                 // no CATCH: the stacks empty, QUIT

@@ -95,10 +95,10 @@ RND      ( n -- u ) a random number 0 .. n-1 (a linear congruential
 
 @block title="Entris: colours" type=part
 // the brand's colours: palette 16 .. 47 navy, 48 .. 79 silver, each
-// dark to light (+ 0 .. 31), 80 .. 146 below; RESTORE: as before
+// dark to light (+ 0 .. 31), 80 .. 149 below; RESTORE: as before
 16 CONSTANT NAVY       48 CONSTANT SILVER
-$F0 CONSTANT WHITE    $CA CONSTANT SKY      $B3 CONSTANT GOLD
-$93 CONSTANT OCHRE    $A1 CONSTANT RED      140 CONSTANT GREEN
+$B0 CONSTANT WHITE    $9A CONSTANT SKY      147 CONSTANT GOLD
+148 CONSTANT OCHRE    149 CONSTANT RED      140 CONSTANT GREEN
 
 : RGB ( r g b -- x )  16 LSHIFT SWAP 8 LSHIFT OR OR ;  // $00BBGGRR
 CREATE RGBS 256 CELLS ALLOT        // the palette as the show has it
@@ -110,7 +110,7 @@ CREATE RGBS 256 CELLS ALLOT        // the palette as the show has it
 : SILVER-I ( i -- x )
     >R  40 240 R@ MIX  46 243 R@ MIX  56 248 R> MIX  RGB ;
 
-: RESTORE ( -- )  16 147 PAL-START ;      // the show's entries again
+: RESTORE ( -- )  16 150 PAL-START ;      // the show's entries again
 : DEFAULTS ( -- )   // RGBS: the palette as the computer starts it
     256 0 DO I START-COLOUR I MIRROR LOOP ;
 // the colours of the letters' smooth edges: steps from a ground to a
@@ -131,26 +131,28 @@ CREATE LETTERS  WHITE , SKY , GOLD ,
     LOOP LOOP ;
 CREATE FLESH  $A8C8F0 , $7CA0D8 , $1C2C48 , $1E4A94 , $4C4CC0 ,
     $44248C ,                    // 141 .. 146: the portraits
+    $24B6FF , $0099E5 , $0000FF ,          // GOLD OCHRE RED
 : BRAND ( -- )   // the two ramps into the palette (and RGBS)
     DEFAULTS
     32 0 DO
         I NAVY-I NAVY I + COLOUR!  I SILVER-I SILVER I + COLOUR!
-    LOOP  $00B200 GREEN COLOUR!  EDGES
-    6 0 DO FLESH I CELLS + @  141 I + COLOUR! LOOP ;
+    LOOP  $00B200 GREEN COLOUR!
+    9 0 DO FLESH I CELLS + @  141 I + COLOUR! LOOP  EDGES ;
 @shadow
 The palette (../display/tools/make_palette.py): colour $VH has the
 brightness V and the hue H (0 grey); an entry is $AABBGGRR (red in the
 low byte, the alpha in the high one: PAL! makes it 255, solid).
 
-The show borrows the entries 16 .. 146: 16 .. 79 for its own two
+The show borrows the entries 16 .. 149: 16 .. 79 for its own two
 ramps of 32 colours, the brand's navy blue and a brushed silver:
 NAVY + 0 .. 31     #040C1E .. #2860B4, dark to light
 SILVER + 0 .. 31   #282E38 .. #F0F3F8
 80 .. 139 the letters' edges (EDGES): 5 steps from each of four navies
 to WHITE SKY GOLD;  140 GREEN;  141 .. 146 FLESH, the portraits' skin,
-its shade, two browns for the hair, lips and the jacket
+its shade, two browns for the hair, lips and the jacket;  147 .. 149
+GOLD OCHRE RED;
 and at the end puts the start's colours back (RESTORE).
-WHITE SKY GOLD OCHRE RED  the palette's, for the rest
+WHITE SKY  the palette's, for the rest
 
 RGB      ( r g b -- x ) a palette entry
 RGBS     the palette as the show has it, for the smooth letters (they
@@ -163,7 +165,7 @@ EDGE     ( ground letter -- ) the 5 colours between two others into
          PART-I ( i shift -- v ) a part of it
 EDGES    ( -- ) all of them: the start's palette has no soft colours
          between the grounds and the letters
-RESTORE  ( -- ) the entries 16 .. 146 as the computer starts them
+RESTORE  ( -- ) the entries 16 .. 149 as the computer starts them
 DEFAULTS ( -- ) RGBS as make_palette.py has the palette
 BRAND    ( -- ) RGBS, and both ramps into the palette and RGBS
 

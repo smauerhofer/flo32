@@ -44,11 +44,11 @@ ALSO FLY DEFINITIONS                 // the game's words into FLY
 
 $770C00 CONSTANT KEYS-HELD     // the keyboard's last report (DRIVERS)
 5 CONSTANT FF-FONT             // font 5: the maze, the big letters
-$9B CONSTANT WALL-C             // the hedge's palette entry (borrowed)
+$6B CONSTANT WALL-C             // the hedge's palette entry (borrowed)
 $005AC828 CONSTANT WALL-RGB    // the hedge: green ($00BBGGRR)
 $00FFFFFF CONSTANT FLASH-RGB   // the hedge when a level is cleared
-$FF CONSTANT DOOR-C   $F4 CONSTANT SEED-C   $B3 CONSTANT LAMP-C
-$B5 CONSTANT GLOW-C   $30 CONSTANT PP      // PP: the panel's paper
+$BF CONSTANT DOOR-C   $B4 CONSTANT SEED-C   $83 CONSTANT LAMP-C
+$85 CONSTANT GLOW-C   $20 CONSTANT PP      // PP: the panel's paper
 
 VARIABLE SEED   VARIABLE QUIT?   VARIABLE PAUSED  VARIABLE MUTE
 VARIABLE SCORE  VARIABLE HI      VARIABLE LIVES   VARIABLE LEVEL
@@ -474,12 +474,12 @@ VARIABLE BODY  VARIABLE LEGS  VARIABLE FACE   // a spider's colours
     CASE
       [CHAR] B OF BODY @ ENDOF  [CHAR] L OF LEGS @ ENDOF
       [CHAR] D OF LEGS @ ENDOF  [CHAR] E OF FACE @ ENDOF
-      [CHAR] W OF $F0 ENDOF     [CHAR] K OF $0F ENDOF
-      [CHAR] Y OF GLOW-C ENDOF  [CHAR] G OF $85 ENDOF
-      [CHAR] A OF $FB ENDOF     [CHAR] H OF $53 ENDOF
-      [CHAR] R OF $D1 ENDOF     [CHAR] S OF $81 ENDOF
-      [CHAR] N OF $77 ENDOF      [CHAR] O OF $83 ENDOF
-      [CHAR] P OF $EE ENDOF     $B0 SWAP
+      [CHAR] W OF $B0 ENDOF     [CHAR] K OF $0F ENDOF
+      [CHAR] Y OF GLOW-C ENDOF  [CHAR] G OF $65 ENDOF
+      [CHAR] A OF $BB ENDOF     [CHAR] H OF $43 ENDOF
+      [CHAR] R OF $91 ENDOF     [CHAR] S OF $61 ENDOF
+      [CHAR] N OF $57 ENDOF      [CHAR] O OF $63 ENDOF
+      [CHAR] P OF $AE ENDOF     $80 SWAP
     ENDCASE ;
 : PPLOT ( ch x y -- )   // a pixel of pattern PAT (turned: y, 15 - x)
     TURN? @ IF SWAP 15 SWAP - THEN
@@ -497,11 +497,11 @@ VARIABLE DK
     8 0 DO   // sparks flying out
       I 2* CELLS SPARKS + @  DK @ 2 + * 10 / 7 +
       I 2* 1+ CELLS SPARKS + @  DK @ 2 + * 10 / 7 +
-      2DUP 16 U< SWAP 16 U< AND IF $F0 -ROT PAT @ PATTERN-PIXEL!
+      2DUP 16 U< SWAP 16 U< AND IF $B0 -ROT PAT @ PATTERN-PIXEL!
       ELSE 2DROP THEN
     LOOP ;
-CREATE BODIES  $A1 , $EE , $A9 , $B2 ,    // the hunter .. the wanderer
-CREATE LIMBS    $51 , $7E , $59 , $63 ,
+CREATE BODIES  $71 , $AE , $79 , $82 ,    // the hunter .. the wanderer
+CREATE LIMBS    $41 , $5E , $49 , $53 ,
 : PATTERNS ( -- )
     FALSE TURN? !  0 PNEW FLY-A  1 PNEW FLY-B
     TRUE TURN? !   2 PNEW FLY-A  3 PNEW FLY-B  FALSE TURN? !
@@ -510,9 +510,9 @@ CREATE LIMBS    $51 , $7E , $59 , $63 ,
       I CELLS BODIES + @ BODY !  I CELLS LIMBS + @ LEGS !
       I 2* 10 + PNEW SPI-A  I 2* 11 + PNEW SPI-B
     LOOP
-    $AC BODY !  $5C LEGS !  $F2 FACE !
+    $7C BODY !  $4C LEGS !  $B2 FACE !
     18 PNEW SPI-A SCARED   19 PNEW SPI-B SCARED
-    $F0 BODY !  $B0 LEGS !  $A1 FACE !
+    $B0 BODY !  $80 LEGS !  $71 FACE !
     20 PNEW SPI-A SCARED   21 PNEW SPI-B SCARED
     22 PNEW EYES  TRUE TURN? !  23 PNEW EYES  FALSE TURN? !
     24 PNEW BERRY  25 PNEW FLOWER  26 PNEW SHROOM  27 PNEW ACORN ;
@@ -581,10 +581,10 @@ PLAY-TUNE ( a -- ) start a tune (0 TUNE ! stops it)
 : CH ( c -- )  CX @ CY @ PUT  1 CX +! ;
 : TXT ( a n -- )  0 ?DO DUP I + C@ CH LOOP DROP ;
 : CTR ( a n row -- )  OVER 2/ 68 SWAP - SWAP AT TXT ;
-: BLANK-ROW ( row -- )  56 SWAP AT  $F0 PP INK  24 0 DO BL CH LOOP ;
+: BLANK-ROW ( row -- )  56 SWAP AT  $B0 PP INK  24 0 DO BL CH LOOP ;
 : NUM ( n -- a n )  S>D <# #S #> ;
-: SHOW-NUM ( n row -- )  DUP BLANK-ROW  $D6 PP INK  >R NUM R> CTR ;
-: MSG ( a n -- )  57 BLANK-ROW  $E4 PP INK  57 CTR ;
+: SHOW-NUM ( n row -- )  DUP BLANK-ROW  $96 PP INK  >R NUM R> CTR ;
+: MSG ( a n -- )  57 BLANK-ROW  $A4 PP INK  57 CTR ;
 : SHOW-SCORE ( -- )  SCORE @ 10 SHOW-NUM ;
 : SHOW-HI ( -- )     HI @ 15 SHOW-NUM ;
 : SHOW-LEVEL ( -- )  LEVEL @ 26 SHOW-NUM ;
@@ -598,13 +598,13 @@ PLAY-TUNE ( a -- ) start a tune (0 TUNE ! stops it)
 : PANEL ( -- )
     60 0 DO I BLANK-ROW LOOP
     GLOW-C PP FF-FONT PEN!  S" FIREFLY" 61 2 BIG-TXT
-    $70 PP INK  S" on the flo32" 5 CTR
-    $F0 PP INK   S" SCORE" 8 CTR  S" HIGH SCORE" 13 CTR
+    $50 PP INK  S" on the flo32" 5 CTR
+    $B0 PP INK   S" SCORE" 8 CTR  S" HIGH SCORE" 13 CTR
     S" LIVES" 18 CTR  S" LEVEL" 24 CTR
-    $E9 PP INK   S" THE SPIDERS" 29 CTR
-    $F0 PP INK   63 33 AT S" HUNTER" TXT    63 37 AT S" AMBUSHER" TXT
+    $A9 PP INK   S" THE SPIDERS" 29 CTR
+    $B0 PP INK   63 33 AT S" HUNTER" TXT    63 37 AT S" AMBUSHER" TXT
     63 41 AT S" FLANKER" TXT   63 45 AT S" WANDERER" TXT
-    $B0 PP INK  57 48 AT S" ARROWS, W A S D  MOVE" TXT
+    $80 PP INK  57 48 AT S" ARROWS, W A S D  MOVE" TXT
     57 50 AT S" SPACE, ENTER    START" TXT
     57 52 AT S" P  PAUSE    M  SOUND" TXT
     57 54 AT S" ESC              QUIT" TXT ;
@@ -951,14 +951,14 @@ CREATE LIM3 0 , 0 , 0 ,     CREATE LIMD 7 , 17 , 32 ,
 : BONUS-STEP ( -- )   // the bonus under the nest, at x 112, y 140
     BON-T @ 0= IF EXIT THEN  -1 BON-T +!
     PY @ 140 =  PX @ 112 - ABS 6 <  AND IF
-      BONUS-PTS DUP ADD-SCORE  112 140 $EE POP  0 BON-T !
+      BONUS-PTS DUP ADD-SCORE  112 140 $AE POP  0 BON-T !
       1600 150 SND
     THEN ;
 : CAUGHT ( -- )  3 STAGE !  0 WAIT-T ! ;
 : SPIDER-CAUGHT ( -- )   // the firefly catches spider G
     FALSE GF ]G !  3 GS ]G !
     200 CHAIN-N @ 3 MIN LSHIFT  DUP ADD-SCORE  1 CHAIN-N +!
-    GX ]G @ GY ]G @ $A9 POP  60 FREEZE !  1500 120 SND ;
+    GX ]G @ GY ]G @ $79 POP  60 FREEZE !  1500 120 SND ;
 : TOUCH ( -- )   // the firefly and a spider out on one tile
     4 0 DO I G !
       GS ]G @ 2 =  GX ]G @ TILE PX @ TILE = AND
@@ -1056,7 +1056,7 @@ SHOW-STAGE   fading (4): the patterns 4 .. 9; level cleared (5): only
     0 G !  92 GY ]G !  2 GS ]G !  2 GD ]G !       // the hunter: out
     0 PHASE !  0 PHASE-T !  0 FRIGHT-T !  0 FREEZE !  0 IDLE !
     0 DOTS-N !  0 BON-T !  POP-OFF
-    S" READY!" $E4 MAZE-MSG  0 STAGE !  120 WAIT-T ! ;
+    S" READY!" $A4 MAZE-MSG  0 STAGE !  120 WAIT-T ! ;
 : NEW-LEVEL ( -- )
     MAZE COUNT-SEEDS  0 EATEN !  FALSE DIED? !  DRAW-MAZE  SHOW-LEVEL ;
 : PLAY-STEP ( -- )   // stage 1: a frame of the chase
@@ -1075,7 +1075,7 @@ SHOW-STAGE   fading (4): the patterns 4 .. 9; level cleared (5): only
     1 WAIT-T +!  WAIT-T @ 100 < IF EXIT THEN
     -1 LIVES +!  SHOW-LIVES
     LIVES @ 1 < IF
-      S" GAME OVER" $A1 MAZE-MSG  6 STAGE !  0 WAIT-T ! EXIT
+      S" GAME OVER" $71 MAZE-MSG  6 STAGE !  0 WAIT-T ! EXIT
     THEN
     TRUE DIED? !  START-LIFE ;
 : CLEAR-STEP ( -- )   // stage 5: the level cleared, the hedge flashes

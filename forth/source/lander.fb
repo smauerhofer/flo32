@@ -47,10 +47,10 @@ ALSO LUNAR DEFINITIONS               // the game's words into LUNAR
 
 $770C00 CONSTANT KEYS-HELD     // the keyboard's last report (DRIVERS)
 5 CONSTANT LL-FONT             // font 5: arrows, gauge, big letters
-$AB CONSTANT BEACON-C          // a palette entry borrowed: the beacons
-$40 CONSTANT GROUND-C  $B0 CONSTANT RIDGE-C  $30 CONSTANT DUST-C
-$60 CONSTANT LIT-C
-$A4 CONSTANT PAD-C     $4C CONSTANT HUD-P    // HUD-P the panel's paper
+$7B CONSTANT BEACON-C          // a palette entry borrowed: the beacons
+$30 CONSTANT GROUND-C  $80 CONSTANT RIDGE-C  $20 CONSTANT DUST-C
+$50 CONSTANT LIT-C
+$74 CONSTANT PAD-C     $3C CONSTANT HUD-P    // HUD-P the panel's paper
 4096 CONSTANT ONE              // a pixel: places in 1/4096 pixel
 20 CONSTANT THRUST             // the engine (gravity: 6 + the level)
 20 CONSTANT SAFE-V  15 CONSTANT SAFE-H  10 CONSTANT SOFT-V  // 0.1 m/s
@@ -225,7 +225,7 @@ MBUF MLEN M0 M+ M# M$  a message put together from pieces: start it,
       640 RND  DUP H@ 3 +  DUP 480 SWAP - RND +
       2 RND IF DUST-C ELSE LIT-C THEN P!
     LOOP ;
-CREATE STAR-CS  $F0 , $E0 , $B0 , $80 ,
+CREATE STAR-CS  $B0 , $A0 , $80 , $60 ,
 : STARS ( -- )
     160 0 DO
       640 RND  DUP H@ 40 - RND 32 +  STAR-CS 4 RND ]P @  P!
@@ -233,14 +233,14 @@ CREATE STAR-CS  $F0 , $E0 , $B0 , $80 ,
 : EARTH ( -- )   // half lit, seas, land, clouds
     15 -14 DO 15 -14 DO
       I DUP * J DUP * + 196 < IF
-        I 5 > IF $4C ELSE
-          3 RND IF $AA ELSE $77 THEN  9 RND 0= IF DROP $F0 THEN
+        I 5 > IF $3C ELSE
+          3 RND IF $7A ELSE $57 THEN  9 RND 0= IF DROP $B0 THEN
         THEN  I 560 +  J 72 +  ROT P!
       THEN
     LOOP LOOP ;
 VARIABLE QX  VARIABLE QY
 : BEACON ( x y -- )   // a pole with a light at the end of a pad
-    QY ! QX !  QX @ QY @ 6 - QY @ 1- $80 P-VLINE
+    QY ! QX !  QX @ QY @ 6 - QY @ 1- $60 P-VLINE
     QX @ 1- QY @ 8 - 3 2 BEACON-C G-RECT ;
 : PAD-ENDS ( i -- x0 x1 y )
     DUP PAD-X SWAP ]P @  OVER PAD-W SWAP ]P @ OVER + 1-
@@ -258,7 +258,7 @@ VARIABLE QX  VARIABLE QY
       PAD-M I ]P @ [CHAR] 0 + -ROT PUT-T
     LOOP ;
 : HELP ( -- )   // row 59: the keys, on the ground
-    $80 GROUND-C 0 PEN!  0 59 AT 80 BLANKS
+    $60 GROUND-C 0 PEN!  0 59 AT 80 BLANKS
     2 59 AT  S" LEFT RIGHT / A D  TURN    UP W SPACE  ENGINE" TXT
     S"     P PAUSE   M SOUND   ESC QUIT" TXT ;
 @shadow
@@ -440,12 +440,12 @@ CREATE IMGS 48 256 * ALLOT        // the images 0 .. 47, 256 bytes each
 : IMG-PIXEL! ( colour c r i -- )  IMG SWAP 16 * + + C! ;
 : COLOUR ( ch -- n )   // a picture's character as a palette entry
     CASE
-      [CHAR] W OF $C0 ENDOF  [CHAR] C OF $AA ENDOF
-      [CHAR] S OF $80 ENDOF  [CHAR] G OF $B3 ENDOF
-      [CHAR] O OF $B2 ENDOF  [CHAR] L OF $B0 ENDOF
-      [CHAR] N OF $50 ENDOF  [CHAR] F OF $A0 ENDOF
-      [CHAR] Y OF $A4 ENDOF  [CHAR] H OF $F0 ENDOF
-      [CHAR] R OF $A2 ENDOF  $B0 SWAP
+      [CHAR] W OF $90 ENDOF  [CHAR] C OF $7A ENDOF
+      [CHAR] S OF $60 ENDOF  [CHAR] G OF $83 ENDOF
+      [CHAR] O OF $82 ENDOF  [CHAR] L OF $80 ENDOF
+      [CHAR] N OF $40 ENDOF  [CHAR] F OF $70 ENDOF
+      [CHAR] Y OF $74 ENDOF  [CHAR] H OF $B0 ENDOF
+      [CHAR] R OF $72 ENDOF  $80 SWAP
     ENDCASE ;
 : SPLOT ( ch x y -- )  16 * + SRC +  SWAP COLOUR SWAP C! ;
 : SNEW ( -- )  SRC 256 0 FILL  ['] SPLOT 'PLOT ! ;
@@ -494,7 +494,7 @@ TURN     ( i k -- ) image i: SRC turned by k x 15 degrees (clockwise
 
 @block title="Lunar Lander: patterns" type=part
 // the images 0 .. 12 the lander, 13 .. 38 the flame, 40 .. 47 boom
-CREATE FIRE-CS  $F0 , $A4 , $A3 , $A2 , $A1 , $71 ,
+CREATE FIRE-CS  $B0 , $74 , $73 , $72 , $71 , $51 ,
 VARIABLE FR
 : FIREBALL ( f -- )   // image 40 + f: a ball of fire, radius 3 + 2 f
     DUP 40 +  DUP RP !  0 SWAP IMG-FILL  2* 3 + FR !
@@ -546,28 +546,28 @@ PATTERNS ( -- ) all the images: 13 x 3 turned pictures (a moment at
 @block title="Lunar Lander: the panel" type=part
 // rows 0 .. 3: the instruments; messages over the sky
 : INK ( ink -- )  HUD-P 0 PEN! ;
-: HUD-ROW ( row -- )  0 SWAP AT  $F0 INK  80 BLANKS ;
-: MSG ( a n -- )  3 HUD-ROW  $E4 INK  3 CENTRE ;
+: HUD-ROW ( row -- )  0 SWAP AT  $B0 INK  80 BLANKS ;
+: MSG ( a n -- )  3 HUD-ROW  $A4 INK  3 CENTRE ;
 : SAY ( a n row ink -- )  0 0 PEN!  SKY-TXT ;     // over the sky
 : BIG-MSG ( a n ink -- )  0 LL-FONT PEN!  DUP 40 SWAP - 12 BIG-TXT ;
 : UNSAY ( -- )  12 G-ROW  13 G-ROW  15 G-ROW  17 G-ROW ;
-: SHOW-SCORE ( -- )  9 1 AT  $F0 INK  SCORE @ N6 TXT ;
-: SHOW-HI ( -- )     70 0 AT  $F0 INK  HI @ N6 TXT ;
-: SHOW-LEVEL ( -- )  40 0 AT  $F0 INK  LEVEL @ NUM 3 RJ ;
+: SHOW-SCORE ( -- )  9 1 AT  $B0 INK  SCORE @ N6 TXT ;
+: SHOW-HI ( -- )     70 0 AT  $B0 INK  HI @ N6 TXT ;
+: SHOW-LEVEL ( -- )  40 0 AT  $B0 INK  LEVEL @ NUM 3 RJ ;
 : ADD-SCORE ( n -- )
     SCORE +!  SHOW-SCORE  SCORE @ HI @ > IF SCORE @ HI ! SHOW-HI THEN ;
 : HUD ( -- )   // the panel's labels
     4 0 DO I HUD-ROW LOOP
-    $E4 INK  2 0 AT S" LUNAR LANDER" TXT
-    $70 INK S"   on the flo32" TXT
-    $B0 INK 34 0 AT S" LEVEL" TXT  58 0 AT S" HIGH SCORE" TXT
+    $A4 INK  2 0 AT S" LUNAR LANDER" TXT
+    $50 INK S"   on the flo32" TXT
+    $80 INK 34 0 AT S" LEVEL" TXT  58 0 AT S" HIGH SCORE" TXT
     2 1 AT S" SCORE" TXT  18 1 AT S" TIME" TXT  32 1 AT S" FUEL" TXT
     2 2 AT S" ALTITUDE" TXT  21 2 AT S" HORIZONTAL" TXT
     47 2 AT S" VERTICAL" TXT
-    $B0 INK  17 2 AT S" m" TXT  38 2 AT S" m/s" TXT  62 2 AT S" m/s" TXT
+    $80 INK  17 2 AT S" m" TXT  38 2 AT S" m/s" TXT  62 2 AT S" m/s" TXT
     SHOW-SCORE SHOW-HI SHOW-LEVEL ;
 : TITLE ( -- )
-    UNSAY  S" LUNAR LANDER" $E4 BIG-MSG  S" on the flo32" 15 $70 SAY ;
+    UNSAY  S" LUNAR LANDER" $A4 BIG-MSG  S" on the flo32" 15 $50 SAY ;
 @shadow
 The panel is 4 text rows (T-ROW 0 .. 3) on navy:
   row 0  LUNAR LANDER on the flo32, LEVEL, HIGH SCORE
@@ -595,7 +595,7 @@ HUD      the whole panel;  TITLE the title over the sky
 : M/S ( n10 col ink -- )   // a speed: 5 cells, one decimal
     INK 2 AT  S>D <# # [CHAR] . HOLD #S #>  5 RJ ;
 : ARROW-AT ( c col ink -- )  HUD-P LL-FONT PEN!  2 AT CH ;
-: SAFE-INK ( n10 limit -- ink )  > IF $D1 ELSE $D6 THEN ;
+: SAFE-INK ( n10 limit -- ink )  > IF $91 ELSE $96 THEN ;
 : H-SPEED ( -- )
     VX @ ABS V10  DUP SAFE-H SAFE-INK >R  32 R@ M/S
     VX @ ABS V10 0= IF 0 ELSE VX @ 0< IF 2 ELSE 1 THEN THEN
@@ -605,17 +605,17 @@ HUD      the whole panel;  TITLE the title over the sky
     VY @ ABS V10 0= IF 0 ELSE VY @ 0< IF 3 ELSE 4 THEN THEN
     66 R> ARROW-AT ;
 : FUEL-INK ( -- ink )
-    FUEL @ 150 < IF $D1 ELSE FUEL @ 300 < IF $E4 ELSE $D6 THEN THEN ;
+    FUEL @ 150 < IF $91 ELSE FUEL @ 300 < IF $A4 ELSE $96 THEN THEN ;
 : GAUGE ( -- )   // 25 cells, 200 pixels: 2000 units full
-    FUEL-INK $30 LL-FONT PEN!  FUEL @ 150 < IF BLINKING THEN
+    FUEL-INK $20 LL-FONT PEN!  FUEL @ 150 < IF BLINKING THEN
     38 1 AT  FUEL @ 0 MAX 10 / 200 MIN
     25 0 DO  DUP I 8 * - 0 MAX 8 MIN 16 + CH  LOOP DROP
-    $F0 INK 64 1 AT  FUEL @ 0 MAX NUM 5 RJ ;
+    $B0 INK 64 1 AT  FUEL @ 0 MAX NUM 5 RJ ;
 : CLOCK. ( -- )   // the flight's time, m:ss
-    $F0 INK 24 1 AT  FTIME @ 60 / 60 /MOD  NUM TXT
+    $B0 INK 24 1 AT  FTIME @ 60 / 60 /MOD  NUM TXT
     [CHAR] : CH  S>D <# # # #> TXT  BL CH ;
 : INSTRUMENTS ( -- )
-    GAUGE CLOCK.  $F0 INK 11 2 AT ALT NUM 5 RJ  H-SPEED V-SPEED ;
+    GAUGE CLOCK.  $B0 INK 11 2 AT ALT NUM 5 RJ  H-SPEED V-SPEED ;
 @shadow
 1 metre is 4 pixels; a frame 1/60 s.
 V10      ( v -- n ) a speed in 1/4096 pixel a frame as 0.1 m/s: v x 60
@@ -751,11 +751,11 @@ VARIABLE PADI  VARIABLE PTS  VARIABLE SOFT  VARIABLE LOST
     SOFT @ IF 100 ELSE 50 THEN  DUP FUEL +!
     PAD-M PADI @ ]P @ *  DUP PTS !  ADD-SCORE
     SOFT @ IF S" THE EAGLE HAS LANDED" EAGLE-TUNE
-    ELSE S" LANDED" LAND-TUNE THEN  PLAY-TUNE  $D6 BIG-MSG
+    ELSE S" LANDED" LAND-TUNE THEN  PLAY-TUNE  $96 BIG-MSG
     M0  SOFT @ IF S" PERFECT LANDING   " M+ THEN
     S" x" M+  PAD-M PADI @ ]P @ M#  S"  PAD   " M+  PTS @ M#
     S"  POINTS   +" M+  SOFT @ IF 100 ELSE 50 THEN M#  S"  FUEL" M+
-    M$ 15 $E4 SAY  NEXT-MSG
+    M$ 15 $A4 SAY  NEXT-MSG
     2 STAGE !  0 WAIT-T !  TRUE GO-WAS ! ;
 CREATE DBX 8 CELLS ALLOT   CREATE DBY 8 CELLS ALLOT   // the pieces
 CREATE DVX 8 CELLS ALLOT   CREATE DVY 8 CELLS ALLOT
@@ -767,11 +767,11 @@ VARIABLE D   : ]D ( a -- a' )  D @ CELLS + ;
       5600 RND 2800 - DVX ]D !  3700 RND 1200 + NEGATE DVY ]D !
     LOOP ;
 : CRASH ( why -- )
-    FALSE BURN !  0 TUNE !  BLAST  S" CRASHED" $D1 BIG-MSG
-    REASON 15 $E4 SAY
+    FALSE BURN !  0 TUNE !  BLAST  S" CRASHED" $91 BIG-MSG
+    REASON 15 $A4 SAY
     FUEL @ 0 MAX 200 MIN DUP LOST !  NEGATE FUEL +!
     LOST @ IF M0 LOST @ M# S"  FUEL UNITS LOST" M+ M$
-    ELSE S" OUT OF FUEL" THEN  17 $B0 SAY
+    ELSE S" OUT OF FUEL" THEN  17 $80 SAY
     FUEL @ 0> IF NEXT-MSG ELSE S" " MSG THEN
     3 STAGE !  0 WAIT-T !  TRUE GO-WAS ! ;
 @shadow
@@ -854,7 +854,7 @@ SHOW-STAGE  crashed (3): fire and pieces; game over (4): the pieces
     HIDE  59 4 DO I G-ROW LOOP
     0 32 640 448 0 G-RECT
     GROUND STARS EARTH DRAW-GROUND PADS LABELS HELP
-    START-POS  SHOW-LEVEL  S" GET READY" 15 $E4 SAY  S" " MSG
+    START-POS  SHOW-LEVEL  S" GET READY" 15 $A4 SAY  S" " MSG
     0 STAGE !  90 WAIT-T ! ;
 : FLY-STEP ( -- )   // stage 1: a frame of flight
     STEER ENGINE WARN MOVE-LEM
@@ -862,7 +862,7 @@ SHOW-STAGE  crashed (3): fire and pieces; game over (4): the pieces
 : GO? ( -- f )   // Space or Enter, once the stage had a second
     GO-KEY? GO-WAS EDGE?  WAIT-T @ 60 > AND ;
 : GAME-END ( -- )
-    UNSAY  S" GAME OVER" $D1 BIG-MSG  OVER-TUNE PLAY-TUNE
+    UNSAY  S" GAME OVER" $91 BIG-MSG  OVER-TUNE PLAY-TUNE
     4 STAGE !  0 WAIT-T ! ;
 : STEP ( -- )   // a frame of the game, by its stage
     STAGE @ CASE

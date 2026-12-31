@@ -163,17 +163,27 @@ are solid (a sprite's transparent pixels are still its colour number 0). The alp
 belongs to the colour, so one store into the palette fades everything drawn in it.
 
 At the start (`../display/tools/make_palette.py`, `palette0` in `boot.s`, FORTH's
-`START-COLOUR`; until 2026-12-22 the C64's 16 colours, a 6 x 6 x 6 cube and 24 greys) a
-colour's number is `$VH`, the brightness V and the hue H:
+`START-COLOUR`; until 2026-12-22 the C64's 16 colours, a 6 x 6 x 6 cube and 24 greys) the
+number of the first 192 colours is `$VH`, the brightness V (0 .. 11) and the hue H:
 
 | H | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | A | B | C | D | E | F |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | hue | grey | red | vermilion | orange | yellow | lime | PET green | green | spring | cyan | sky | azure | blue | violet | magenta | rose |
 
-- V 1 .. 10 goes from dark to the pure colour (`$A1` pure red), V 11 .. 15 on towards
-  white (`$F1` a pale red); the greys are 17 V: `$F0` is white.
+- V 1 .. 7 goes from dark to the pure colour (`$71` pure red), V 8 .. 11 on towards
+  white (`$B1` a pale red); the greys are 255 V / 11: `$B0` is white.
 - V 0 would be 16 times black, so there the low digit is the alpha: `$00` transparent,
   `$01` .. `$0E` shadows, darker and darker, `$0F` solid black. All others are solid.
+- `$C0` .. `$FF` are the 8 colours of the LCARS GUI (`../gui/lcars`) in 8 shades each,
+  192 + 8 c + s, s 0 .. 7 from dark to the full colour: `$C7` orange, `$CF` lavender,
+  `$D7` pink, `$DF` mint, `$E7` peach, `$EF` blue, `$F7` red, `$FF` yellow.
+
+Until 2026-12-31 V went from 0 to 15 (`$A1` pure red, `$F0` white) and the GUI borrowed
+`$10` .. `$4F`. An old number's hue digit stays, its brightness digit becomes:
+
+| old | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | A | B | C | D | E | F |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| new | 0 | 1 | 2 | 2 | 3 | 4 | 5 | 5 | 6 | 6 | 7 | 8 | 9 | 9 | A | B |
 
 The video unit reads the pixel's colour and the text's in the same tick, so it has the
 palette twice (2 block RAMs, before 1), and mixes them in the next tick on three
@@ -633,7 +643,7 @@ The PET's screen codes (fonts 1 and 2):
 | `$40 - $7F` | the 64 graphics characters: lines, corners, blocks, card suits, circles, π, checkerboards | `$41 - $5A` A .. Z; `$5E $5F $69 $7A` a checkerboard, two striped triangles, a check mark; the rest as font 1 |
 | `$80 - $FF` | the same, inverted: reverse video | the same, inverted |
 
-The boot loader and FORTH write green (ink `$A6`, `$55FF00`) on black (paper 0),
+The boot loader and FORTH write green (ink `$76`, `$55FF00`) on black (paper 0),
 as on the PET, in font 0: `putc` puts the byte into the cell as it is, so the screen
 shows small letters and the Latin-1 characters. FORTH's cursor swaps a cell's ink and
 paper.

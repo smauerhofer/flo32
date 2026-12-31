@@ -302,15 +302,17 @@ y 0 .. 479, one byte each, a colour of the palette. What lies outside is left ou
 | `G-RECT` | ( x y w h colour -- ) | a filled rectangle (by the blitter, waited for; without one, a row at a time with `FILL`) |
 
     > 50 10 T-WINDOW  CLG                       // text in rows 50 .. 59, graphics above
-    > 0 0 639 399 $A6 P-LINE  0 639 200 $B0 P-HLINE
-    > 'A' 0 0 $A6 0 T!                           // in row 0, which shows pixels now
+    > 0 0 639 399 $76 P-LINE  0 639 200 $80 P-HLINE
+    > 'A' 0 0 $76 0 T!                           // in row 0, which shows pixels now
     > 0 T-ROW                                    // ... so make it text
 
-**The colours.** A colour's number is `$VH`: V the brightness (0 .. 15), H the hue (0
+**The colours.** A colour's number is `$VH`: V the brightness (0 .. 11), H the hue (0
 grey, 1 red, 3 orange, 4 yellow, 7 green, 9 cyan, 12 blue, 14 magenta; the table is in
-`../computer/README.md`). V 10 is the pure colour, below it is darker, above it paler:
-`$A1` red, `$51` dark red, `$E1` pale red. `$F0` is white, `$0F` black, `$00`
-transparent, `$01` .. `$0E` black shadows. FORTH writes in `$A6`.
+`../computer/README.md`). V 7 is the pure colour, below it is darker, above it paler:
+`$71` red, `$41` dark red, `$A1` pale red. `$B0` is white, `$0F` black, `$00`
+transparent, `$01` .. `$0E` black shadows. `$C0` .. `$FF` are the 8 colours of LCARS in 8
+shades each (192 + 8 c + s, s 7 the full colour). FORTH writes in `$76`. A program written
+before 2026-12-31 (V 0 .. 15, `$F0` white): the table in `../computer/README.md`.
 
 | word | stack | what |
 |---|---|---|
@@ -322,7 +324,7 @@ transparent, `$01` .. `$0E` black shadows. FORTH writes in `$A6`.
 
 A half transparent blue box over a text:
 
-    > 2 LAYER-ALL  CLG  128 $AB ALPHA!  40 40 200 100 $AB G-RECT
+    > 2 LAYER-ALL  CLG  128 $7B ALPHA!  40 40 200 100 $7B G-RECT
 
 **The blitter** (`../display/blitter.v`, `../computer/README.md`) fills and copies
 rectangles of bytes in the screen's region by itself: a rectangle is w bytes wide
@@ -980,7 +982,7 @@ the ones it shows with `PATTERN!` when they change (Lunar Lander does so for its
 `PATTERN!` (256 bytes from memory) or `GRAB` (16 x 16 pixels of the graphics):
 
 ```
-0 0 16 16 0 G-RECT  2 2 12 12 196 G-RECT  5 5 6 6 226 G-RECT  // red, yellow (in PIXEL-RAM,
+0 0 16 16 0 G-RECT  2 2 12 12 113 G-RECT  5 5 6 6 116 G-RECT  // red, yellow (in PIXEL-RAM,
 0 0 5 GRAB                       // shown or not) into pattern 5
 100 80 5 1 SPRITE                // sprite 1 shows it at 100 80
 S-X2 S-Y2 OR 1 SPRITE-SET        // twice as big

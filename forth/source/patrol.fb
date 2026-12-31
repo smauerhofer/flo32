@@ -181,12 +181,12 @@ BIG-CH BIG-TXT BIG-MSG  a big letter in PEN, a string, a string in the
 CREATE SRC 256 ALLOT
 : COLOUR ( ch -- n )
     CASE
-      [CHAR] W OF $F0 ENDOF  [CHAR] R OF $A1 ENDOF
-      [CHAR] O OF $A2 ENDOF  [CHAR] Y OF $A4 ENDOF
-      [CHAR] G OF $A7 ENDOF  [CHAR] C OF $D9 ENDOF
-      [CHAR] P OF $BE ENDOF  [CHAR] V OF $6E ENDOF
-      [CHAR] S OF $90 ENDOF  [CHAR] D OF $50 ENDOF
-      $B0 SWAP
+      [CHAR] W OF $B0 ENDOF  [CHAR] R OF $71 ENDOF
+      [CHAR] O OF $72 ENDOF  [CHAR] Y OF $74 ENDOF
+      [CHAR] G OF $77 ENDOF  [CHAR] C OF $99 ENDOF
+      [CHAR] P OF $8E ENDOF  [CHAR] V OF $5E ENDOF
+      [CHAR] S OF $60 ENDOF  [CHAR] D OF $40 ENDOF
+      $80 SWAP
     ENDCASE ;
 : DOT ( ch x y -- )   // into SRC, unless it is .
     16 * + SRC +  OVER [CHAR] . = IF 2DROP ELSE
@@ -285,7 +285,7 @@ VARIABLE RR   VARIABLE RP
     16 0 DO 16 0 DO
       I 2* 15 - DUP *  J 2* 15 - DUP * +  RR @ DUP * - ABS
       RR @ 4 * 4 + <  3 RND 0<> AND IF
-        2 RND IF $A4 ELSE $B2 THEN  I J RP @ PATTERN-PIXEL!
+        2 RND IF $74 ELSE $82 THEN  I J RP @ PATTERN-PIXEL!
       THEN
     LOOP LOOP ;
 @shadow
@@ -433,18 +433,18 @@ DREAD   the whole picture;  EYE-SHUT the lines 8 .. 15 of the middle
       THEN
     LOOP 2DROP ;
 : MOON ( x y r -- )   // lit from the left
-    2 PICK 2 PICK 2 PICK $42 DISC
-    2 PICK 3 - 2 PICK 2 - 2 PICK 4 - $62 DISC
-    2 PICK 8 - 2 PICK 5 - 2 PICK 12 - $82 DISC  2DROP DROP ;
+    2 PICK 2 PICK 2 PICK $32 DISC
+    2 PICK 3 - 2 PICK 2 - 2 PICK 4 - $52 DISC
+    2 PICK 8 - 2 PICK 5 - 2 PICK 12 - $62 DISC  2DROP DROP ;
 : PLANET ( -- )   // the limb of the blue planet below
     448 0 DO
       I 224 - DUP * 2600 / 456 +                         ( y )
-      I OVER 479 $4C P-VLINE  I OVER DUP 4 + $7C P-VLINE
-      I SWAP $D9 P!
+      I OVER 479 $3C P-VLINE  I OVER DUP 4 + $5C P-VLINE
+      I SWAP $99 P!
     LOOP ;
 CREATE SN-X 40 CELLS ALLOT  CREATE SN-Y 40 CELLS ALLOT
 CREATE SN-U 40 CELLS ALLOT   // what is under each star
-CREATE STAR-CS  $60 , $B0 , $F0 ,
+CREATE STAR-CS  $50 , $80 , $B0 ,
 : STARS-ON ( -- )
     40 0 DO
       SN-X I ]P @ SN-Y I ]P @  2DUP P@ SN-U I ]P !
@@ -452,7 +452,7 @@ CREATE STAR-CS  $60 , $B0 , $F0 ,
     LOOP ;
 : SPACE-DRAWN ( -- )   // the field drawn
     0 0 448 480 0 G-RECT
-    110 0 DO 448 RND 450 RND $40 P! LOOP                 // far stars
+    110 0 DO 448 RND 450 RND $30 P! LOOP                 // far stars
     90 110 46 MOON  365 250 17 MOON  PLANET
     40 0 DO 448 RND SN-X I ]P !  450 RND SN-Y I ]P ! LOOP
     STARS-ON ;
@@ -488,33 +488,33 @@ STARS    each frame: every near star off in the opposite order (two on
 VARIABLE BOSS   VARIABLE BOSS-HP   VARIABLE BOSS-MAX
 : INK ( ink -- )  PANEL-P 0 PEN! ;
 : ROW-TXT ( a n row ink -- )  INK PANEL-X 1+ SWAP AT TXT ;
-: SHOW-N ( n row -- )  PANEL-X 1+ SWAP AT  $F0 INK  NUM 21 RJ ;
+: SHOW-N ( n row -- )  PANEL-X 1+ SWAP AT  $B0 INK  NUM 21 RJ ;
 : SHOW-SCORE ( -- )   SCORE @ 10 SHOW-N ;
 : SHOW-BEST ( -- )    BEST @ 13 SHOW-N ;
 : SHOW-SECTOR ( -- )   SECTOR-N @ 16 SHOW-N ;
 : SHOW-SHIPS ( -- )    SHIPS @ 19 SHOW-N ;
 : SHOW-STREAK ( -- )  STREAK @ 22 SHOW-N ;
 : SHOW-DRAG ( -- )
-    DRAG-T @ IF S" drag field on " $D9 ELSE
-      DRAG @ IF S" DRAG ready     " $A7
-      ELSE S" drag used      " $70 THEN
+    DRAG-T @ IF S" drag field on " $99 ELSE
+      DRAG @ IF S" DRAG ready     " $77
+      ELSE S" drag used      " $50 THEN
     THEN 33 SWAP ROW-TXT ;
 : GAUGE ( n row ink -- )   // n of 21 cells filled
     -ROT  PANEL-X 1+ SWAP AT                             ( ink n )
     21 0 DO
-      DUP I > IF OVER ELSE $3C THEN  $F0 SWAP 0 PEN!  BL CH
+      DUP I > IF OVER ELSE $2C THEN  $B0 SWAP 0 PEN!  BL CH
     LOOP 2DROP ;
 : SHOW-FUEL ( -- )
     FUEL @ 21 * FUEL-MAX 1- + FUEL-MAX /  26
-    FUEL @ 250 < IF $A1 ELSE $A9 THEN GAUGE ;
+    FUEL @ 250 < IF $71 ELSE $79 THEN GAUGE ;
 : SHOW-HEAT ( -- )
     HEAT @ 21 * HEAT-MAX /  30
-    BLOCKED @ IF $A1 ELSE $A3 THEN GAUGE ;
+    BLOCKED @ IF $71 ELSE $73 THEN GAUGE ;
 : SHOW-BOSS ( -- )
     BOSS @ IF
-      S" DREADNOUGHT" 35 $A1 ROW-TXT
-      BOSS-HP @ 21 * BOSS-MAX @ 1- + BOSS-MAX @ /  36 $AE GAUGE
-    ELSE 37 35 DO PANEL-X 1+ I AT $F0 INK 21 BLANKS LOOP THEN ;
+      S" DREADNOUGHT" 35 $71 ROW-TXT
+      BOSS-HP @ 21 * BOSS-MAX @ 1- + BOSS-MAX @ /  36 $7E GAUGE
+    ELSE 37 35 DO PANEL-X 1+ I AT $B0 INK 21 BLANKS LOOP THEN ;
 : ADD-SCORE ( n -- )
     SCORE +!  SHOW-SCORE
     SCORE @ BEST @ > IF SCORE @ BEST ! SHOW-BEST THEN
@@ -539,26 +539,26 @@ ADD-SCORE ( n -- ) points, the best, a new ship at EXTRA
 @block title="Rim Patrol: panel 2" type=part
 // the panel drawn
 : PANEL ( -- )
-    60 0 DO PANEL-X I AT  $F0 INK  24 BLANKS LOOP
-    $D9 PANEL-P SF PEN!  65 1 AT S" RIM" BIG-TXT
+    60 0 DO PANEL-X I AT  $B0 INK  24 BLANKS LOOP
+    $99 PANEL-P SF PEN!  65 1 AT S" RIM" BIG-TXT
     62 4 AT S" PATROL" BIG-TXT
-    S" SCORE" 9 $A9 ROW-TXT       S" BEST" 12 $A9 ROW-TXT
-    S" SECTOR" 15 $A9 ROW-TXT      S" SHIPS LEFT" 18 $A9 ROW-TXT
-    S" STREAK x" 21 $A9 ROW-TXT   S" FUEL" 25 $A9 ROW-TXT
-    S" GUN HEAT" 29 $A9 ROW-TXT
-    S" scout  20   intcp 30" 38 $E7 ROW-TXT
-    S" mine   40   raider50" 39 $E7 ROW-TXT
-    S" sentry 70   convoy35" 40 $E7 ROW-TXT
-    S" lancer 60   ghost 80" 41 $E7 ROW-TXT
-    S" rock   10" 42 $E7 ROW-TXT
-    S" Refuel in the beam" 44 $D9 ROW-TXT
-    S" KEYS" 46 $F4 ROW-TXT
-    S" LEFT RIGHT A D  move" 48 $F0 ROW-TXT
-    S" SPACE UP W      fire" 49 $F0 ROW-TXT
-    S" E DOWN    drag field" 50 $F0 ROW-TXT
-    S" MOUSE move,fire,drag" 51 $F0 ROW-TXT
-    S" P pause      M sound" 52 $F0 ROW-TXT
-    S" ESC quit" 53 $F0 ROW-TXT
+    S" SCORE" 9 $79 ROW-TXT       S" BEST" 12 $79 ROW-TXT
+    S" SECTOR" 15 $79 ROW-TXT      S" SHIPS LEFT" 18 $79 ROW-TXT
+    S" STREAK x" 21 $79 ROW-TXT   S" FUEL" 25 $79 ROW-TXT
+    S" GUN HEAT" 29 $79 ROW-TXT
+    S" scout  20   intcp 30" 38 $A7 ROW-TXT
+    S" mine   40   raider50" 39 $A7 ROW-TXT
+    S" sentry 70   convoy35" 40 $A7 ROW-TXT
+    S" lancer 60   ghost 80" 41 $A7 ROW-TXT
+    S" rock   10" 42 $A7 ROW-TXT
+    S" Refuel in the beam" 44 $99 ROW-TXT
+    S" KEYS" 46 $B4 ROW-TXT
+    S" LEFT RIGHT A D  move" 48 $B0 ROW-TXT
+    S" SPACE UP W      fire" 49 $B0 ROW-TXT
+    S" E DOWN    drag field" 50 $B0 ROW-TXT
+    S" MOUSE move,fire,drag" 51 $B0 ROW-TXT
+    S" P pause      M sound" 52 $B0 ROW-TXT
+    S" ESC quit" 53 $B0 ROW-TXT
     SHOW-SCORE SHOW-BEST SHOW-SECTOR SHOW-SHIPS SHOW-STREAK
     SHOW-DRAG SHOW-FUEL SHOW-HEAT SHOW-BOSS ;
 @shadow
@@ -892,7 +892,7 @@ BOSS-HIT 5 points times the streak if the eye is open; else the bolt
 : BOLTS ( -- )  3 0 DO B-Y I ]P @ 0< 0= IF I BOLT-STEP THEN LOOP ;
 : LOSE ( a n -- )   // the ship is lost: why
     FALSE ALIVE !  2 STAGE !  0 WAIT-T !  SPITS-NONE  1 STREAK!
-    24 $F4 SAY  90 700 SND ;
+    24 $B4 SAY  90 700 SND ;
 : SPAT? ( -- f )   // a spit on the ship
     8 0 DO S-VY I ]P @ IF
       S-X I ]P @ 8 ARSHIFT SHIP-X @ 12 NEAR?
@@ -985,16 +985,16 @@ SPRITES  1 the ship (lost: fire), 2 .. 4 the bolts, 5 .. 12 the spits,
     WAVE @ 5 = IF S"  - ASTEROIDS" M+ THEN
     WAVE @ 6 = IF S"  - DREADNOUGHT" M+  BOSS-NEW THEN
     WAVE @ 5 < IF S"  - WAVE " M+ WAVE @ 1+ M# THEN
-    M$ 24 $F0 SAY  0 GO-STAGE ;
+    M$ 24 $B0 SAY  0 GO-STAGE ;
 : NEW-SECTOR ( -- )
     1 SECTOR-N +!  SHOW-SECTOR  0 WAVE !  TRUE DRAG !
     0 DRAG-T !  SHOW-DRAG
-    NEW-WAVE  UNSAY S" SECTOR" 20 $D9 BIG-MSG
-    M0 SECTOR-N @ M# M$ 24 $F0 SAY ;
+    NEW-WAVE  UNSAY S" SECTOR" 20 $99 BIG-MSG
+    M0 SECTOR-N @ M# M$ 24 $B0 SAY ;
 : WAVE-DONE ( -- )
     1 WAVE +!  WAVE @ 7 < IF NEW-WAVE EXIT THEN
     FUEL @ ADD-SCORE  FUEL-MAX FUEL !
-    S" FUEL LEFT: BONUS" 24 $A7 SAY  1000 400 SND  4 GO-STAGE ;
+    S" FUEL LEFT: BONUS" 24 $77 SAY  1000 400 SND  4 GO-STAGE ;
 : REFIT ( -- )   // a new ship; who is low goes back to the top
     224 SHIP-X !  TRUE ALIVE !  FUEL-MAX FUEL !  0 HEAT !
     FALSE BLOCKED !  BOLTS-NONE  90 SPIT-T !
@@ -1016,7 +1016,7 @@ SPRITES  1 the ship (lost: fire), 2 .. 4 the bolts, 5 .. 12 the spits,
       1 OF PLAY ENDOF
       2 OF ENEMIES BOLTS  WAIT-T @ 110 > IF  UNSAY
              -1 SHIPS +!  SHOW-SHIPS  SHIPS @ 1 < IF
-               S" GAME OVER" 24 $A1 BIG-MSG  3 GO-STAGE
+               S" GAME OVER" 24 $71 BIG-MSG  3 GO-STAGE
              ELSE REFIT 1 GO-STAGE THEN THEN ENDOF
       3 OF ENEMIES  WAIT-T @ 240 > IF TRUE GAME-OVER ! THEN ENDOF
       4 OF KEYS GUN BOLTS  WAIT-T @ 110 > IF NEW-SECTOR THEN ENDOF
@@ -1026,7 +1026,7 @@ SPRITES  1 the ship (lost: fire), 2 .. 4 the bolts, 5 .. 12 the spits,
 : CONTROLS ( -- )   // ESC, P and M; the typed characters dropped
     DRAIN  $29 HELD? IF TRUE QUIT? ! THEN
     $13 P-WAS PRESSED? IF  PAUSED @ 0= DUP PAUSED !
-      IF S" PAUSED" 34 $F4 SAY ELSE 56 0 DO I 34 G-XY LOOP THEN THEN
+      IF S" PAUSED" 34 $B4 SAY ELSE 56 0 DO I 34 G-XY LOOP THEN THEN
     $10 M-WAS PRESSED? IF MUTE @ 0= MUTE ! THEN ;
 : FRAME ( -- )   // the sprites first, in the vertical blank
     FRAME-WAIT  PAUSED @ 0= IF SPRITES THEN
@@ -1065,7 +1065,7 @@ CONTROLS ESC, P, M;  FRAME the sprites as the last step left them (the
 : GO-KEY? ( -- f )  $2C HELD? $28 HELD? OR ;   // Space, Enter
 : ATTRACT ( -- f )   // true: a game; false: ESC
     QUIT? @ IF FALSE EXIT THEN
-    S" PRESS SPACE OR CLICK" 32 $F4 SAY  TRUE GO-WAS !
+    S" PRESS SPACE OR CLICK" 32 $B4 SAY  TRUE GO-WAS !
     0 MOUSE-CLICK? DROP
     BEGIN FRAME-WAIT DRAIN  1 TICK +!  STARS
       $29 HELD? IF FALSE EXIT THEN
@@ -1081,7 +1081,7 @@ CONTROLS ESC, P, M;  FRAME the sprites as the last step left them (the
     0 DRAG-T !
     FUEL-MAX FUEL !  0 HEAT !  FALSE BLOCKED !  FALSE ALIVE !  0 TICK !
     NOBODY  SPACE-DRAWN PANEL
-    S" RIM" 18 $D9 BIG-MSG  S" PATROL" 21 $D9 BIG-MSG ;
+    S" RIM" 18 $99 BIG-MSG  S" PATROL" 21 $99 BIG-MSG ;
 : (RIM) ( -- )
     SETUP  BEGIN ATTRACT WHILE UNSAY GAME NOBODY SPRITES REPEAT ;
 : END-GAME ( -- )

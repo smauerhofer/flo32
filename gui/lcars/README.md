@@ -176,10 +176,10 @@ before is not kept.
   bar is 8 x + 4 wide for labels of x characters, 2 pixels on each side, 20 at least.
   Black lines (2 pixels) cut the bars into pieces.
 - **Smooth corners**: each pixel of a round edge counts which of 16 points (4 x 4)
-  lie inside, and is drawn in that share of its colour. The GUI puts its 8 colours
-  into the palette in 8 shades each, 16 + 8 c + s, the shades towards black
-  (the start palette's dark colours, `$10` .. `$4F`); the entries are as at the start
-  again when it ends.
+  lie inside, and is drawn in that share of its colour. The GUI's 8 colours are in
+  the start palette in 8 shades each, 192 + 8 c + s (`$C0` .. `$FF`), the shades towards
+  black; the other 192 colours (`../../computer/README.md`) are free for the screens. After
+  a program or a picture that changed the palette the GUI puts the start's back.
 - An **elbow** is a box of (bar width + 12) x 24: the outer corner round with the bar's
   width (24 at most), the inner one with 12, turned any of four ways.
 - **The panes** are whole 8 x 8 blocks, text or graphics. A text pane has its own cursor

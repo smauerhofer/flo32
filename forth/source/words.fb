@@ -1040,7 +1040,8 @@ zero? (zero? n)
   the DS3231's hours register as 0 .. 23 (24-hour mode, or 12-hour with
   AM / PM)
 (HUES) ( -- a )  COMPUTER
-  the 16 pure hues of the start palette, a cell each, $00BBGGRR
+  the 16 pure hues of the start palette, a cell each, $00BBGGRR; then
+  the 8 colours of LCARS
 (I2C) ( cmd -- status )  COMPUTER
   a command to the I2C bus (CMD); waits until it is done
 (IMPORT) ( row old up -- )  FILE
@@ -1149,8 +1150,8 @@ zero? (zero? n)
 (TIME!) ( sec min hour -- )  COMPUTER
   set the clock only (TIME! sets the DS3231 too); the second starts now
 (TINT) ( c v -- c' )  COMPUTER
-  a part c (0 .. 255) of a pure hue at the brightness v: up to 10
-  darker, from 11 on nearer to white
+  a part c (0 .. 255) of a pure hue at the brightness v: up to 7
+  darker, from 8 on nearer to white; v < 0: -v eighths of it (LCARS)
 (TRIM) ( a wid -- )  SYSTEM
   the word list without its words from address a on
 (UART1-HEAD) ( -- a )  COMPUTER
@@ -3401,9 +3402,10 @@ PAL-START ( n1 n2 -- )  COMPUTER
 PALETTE ( -- a )  COMPUTER
   the palette: 256 colours, a cell each, $AABBGGRR (alpha, blue, green,
   red), write only. At the start a colour's number is $VH: V the
-  brightness, H the hue (0 grey, 1 red .. 4 yellow .. 7 green .. 9 cyan
-  .. 12 blue .. 14 magenta); $00 is transparent, $0F black, $A1 the
-  pure red, $F0 white
+  brightness, 0 .. 11, H the hue (0 grey, 1 red .. 4 yellow .. 7 green
+  .. 9 cyan .. 12 blue .. 14 magenta); $00 is transparent, $0F black,
+  $71 the pure red, $B0 white. $C0 .. $FF are the 8 colours of LCARS in
+  8 shades each (192 + 8 c + s)
 PARSE ( c "ccc<c>" -- a n )  FORTH
   The input up to the delimiter c (or the end).
 PARSE-NAME ( "name" -- a n )  FORTH
