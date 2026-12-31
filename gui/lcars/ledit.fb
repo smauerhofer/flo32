@@ -40,6 +40,7 @@ an elbow is F12. A click on the text or the title puts the cursor
 there, a click on a key in the menu on the left is that key.
 Ctrl-B marks, Ctrl-C copies, Ctrl-X cuts, Ctrl-V pastes, also from
 block to block and to and from TEDIT; dragging the mouse marks too.
+Ctrl-Z undoes the last change, then the one before, ...
 
 (NEED-LCARS) ( -- ) the vocabulary GUI is there (FORTH has it), or
          10000 LOAD loads LCARS: GUI-CODE is -1 meanwhile, so its last
@@ -117,13 +118,14 @@ CREATE LE-LABELS
 CREATE LE-CODES
 K-F1 , K-F1 1 + , K-F1 2 + , K-F1 3 + , K-F1 4 + , K-F1 5 + ,
 K-F1 6 + , K-F1 7 + , K-F1 8 + , K-F1 9 + , K-F1 10 + , K-F1 11 + ,
-2 , 3 , 24 , 22 ,                    // Ctrl-B C X V
+2 , 3 , 24 , 22 , 26 ,               // Ctrl-B C X V Z
 12 CONSTANT #LE-KEYS                 // F1 .. F12
 : LE-BUTTONS ( -- )
     LE-LABELS #LE-KEYS EF-KEYS
     S" CTL B" S" MARK" 12 EF-BUTTON  S" CTL C" S" COPY" 13 EF-BUTTON
     S" CTL X" S" CUT" 14 EF-BUTTON
-    S" CTL V" S" PASTE" 15 EF-BUTTON ;
+    S" CTL V" S" PASTE" 15 EF-BUTTON
+    S" CTL Z" S" UNDO" 16 EF-BUTTON ;
 
 // the bottom bar: its labels once, then the fields that changed
 VARIABLE LB-MODE  VARIABLE LB-ROW  VARIABLE LB-COL  VARIABLE LB-CHG
@@ -252,6 +254,67 @@ L-KEY    ( x -- x 0 | -1 ) as in TEDIT: what the mouse has marked goes
          when a character is typed, its mark when the cursor moves;
          Ctrl-B's mark stays then. Any other key ends a mark
 
+@block title="LEDIT: undo" type=part
+// the block as it was before each of the last changes, in a ring: its
+// 4096 bytes and the 5 variables of LU-V
+64 CONSTANT #LU   4116 CONSTANT /LU
+CREATE LU  #LU /LU * ALLOT
+CREATE LU-V  ED-COL , ED-ROW , ED-TCOL , ED-TITLE? , ED-CHANGED? ,
+VARIABLE LU0   VARIABLE LUN          // the oldest one, how many
+VARIABLE LUK                         // the last change's kind
+VARIABLE LU-B  VARIABLE LU-U         // the block; this key was undo
+: LU-SLOT ( i -- a )  LU0 @ + #LU MOD /LU * LU + ;
+: LU-NEW ( -- )  0 LU0 !  0 LUN !  0 LUK ! ;     // nothing to undo
+: LU-PRE ( -- )   // before a key: all into the slot behind the last
+    ED-BLK @ LU-B !  FALSE LU-U !
+    LUN @ LU-SLOT  ED-BUF OVER 4096 MOVE  4096 +
+    5 0 DO LU-V I CELLS + @ @  OVER I CELLS + !  LOOP DROP ;
+: LU= ( a1 a2 n -- f )   // n bytes (cells) alike
+    0 DO 2DUP I + @ SWAP I + @ <> IF
+        2DROP FALSE UNLOOP EXIT THEN 4 +LOOP 2DROP TRUE ;
+: LU-SAME? ( a -- f )   // ED-BUF is as in a (not the version, date)
+    DUP 56 + @ ED-BUF 56 + @ XOR $FFFF AND IF DROP FALSE EXIT THEN
+    DUP 4 + ED-BUF 4 + 40 LU= 0= IF DROP FALSE EXIT THEN
+    64 + ED-BUF 64 + 4032 LU= ;
+: LU-KEEP ( -- )   // that slot stays; the ring full: the oldest goes
+    LUN @ #LU 1- = IF LU0 @ 1+ #LU MOD LU0 ! ELSE 1 LUN +! THEN ;
+: LU-KIND ( x -- k )   // 1 .. 3: a row of such keys is one step
+    LM @ 0< 0= IF DROP 0 EXIT THEN
+    DUP ED-PRINTABLE? IF DROP 1 EXIT THEN
+    DUP 8 = OVER 127 = OR IF DROP 2 EXIT THEN
+    K-DELETE = IF 3 ELSE 0 THEN ;
+: LU-POST ( k -- )   // after a key of kind k
+    LU-U @ IF DROP 0 LUK ! EXIT THEN
+    ED-BLK @ LU-B @ <> IF DROP LU-NEW EXIT THEN
+    LUN @ LU-SLOT LU-SAME? IF LUK @ <> IF 0 LUK ! THEN EXIT THEN
+    DUP 0= OVER LUK @ <> OR IF LU-KEEP THEN  LUK ! ;
+: LU-SAVED ( -- )   // after F2: none of them is what the card has
+    ED-CHANGED? @ IF EXIT THEN
+    LUN @ 0 ?DO TRUE I LU-SLOT 4112 + ! LOOP ;
+: L-UNDO ( -- )
+    TRUE LU-U !
+    LUN @ 0= IF S" NOTHING TO UNDO" ED-SAY EXIT THEN
+    -1 LUN +!  LUN @ LU-SLOT
+    DUP 4 + ED-BUF 4 + 40 MOVE  DUP 56 + ED-BUF 56 + 2 MOVE
+    DUP 64 + ED-BUF 64 + 4032 MOVE  4096 +
+    5 0 DO DUP I CELLS + @  LU-V I CELLS + @ !  LOOP DROP
+    L-UNMARK ;
+@shadow
+Undo without a word about it in the words that change the block: LE-KEY
+keeps the block before each key and compares it after it.
+LU       64 slots; the one behind the last is LU-PRE's, so 63 steps
+LU-PRE   ( -- ) before a key   LU-POST ( k -- ) after it: something is
+         changed: the slot stays. Characters typed one after the other
+         are one step, so are Backspaces and Deletes (LUK, the kind);
+         a key that takes marked text out is a step of its own.
+         Another block on the screen: nothing to undo any more
+LU-SAME? ( a -- f ) the title, next and shadow block, type, language
+         and text; the version, CRC and date are F2's and stay
+LU-SAVED ( -- ) F2: going back from here is a change again
+L-UNDO   ( -- ) Ctrl-Z: the last change back, the cursor where it was;
+         ED-CHANGED? too: back at what the card has, nothing to write.
+         F3 can be undone as well
+
 @block title="LEDIT: text" type=part
 // the text: green as EDIT's, the cursor's character flashing
 VARIABLE L-LO   VARIABLE L-HI
@@ -336,7 +399,7 @@ LE-TITLE-CLICK ( -- ) the title's cursor where the pointer is
     DUP CLICK 240 + = IF DROP LE-TEXT-CLICK EXIT THEN
     DUP CLICK 241 + = IF DROP LE-TITLE-CLICK EXIT THEN
     DUP CLICK AND IF                     // a key of the bottom bar
-        CLICK - 100 -  DUP 0 #LE-KEYS 4 + WITHIN 0= IF DROP EXIT THEN
+        CLICK - 100 -  DUP 0 #LE-KEYS 5 + WITHIN 0= IF DROP EXIT THEN
         CELLS LE-CODES + @
     THEN
     DUP DRAGGED 240 + = IF DROP LE-DRAG EXIT THEN
@@ -344,9 +407,10 @@ LE-TITLE-CLICK ( -- ) the title's cursor where the pointer is
     DUP 3 = IF DROP L-COPY EXIT THEN
     DUP 24 = IF DROP L-CUT EXIT THEN
     DUP 22 = IF DROP L-PASTE EXIT THEN
+    DUP 26 = IF DROP L-UNDO EXIT THEN
     L-KEY IF EXIT THEN
     DUP K-F1 = IF DROP ED-TITLE? @ 0= ED-TITLE? ! EXIT THEN
-    DUP K-F1 1 + = IF DROP ED-SAVE EXIT THEN
+    DUP K-F1 1 + = IF DROP ED-SAVE LU-SAVED EXIT THEN
     DUP K-F1 2 + = IF DROP ED-RESTORE EXIT THEN
     DUP K-F1 3 + = IF DROP
         S" NEXT BLOCK (0: NONE)" 36 HDR@ 36 LE-SET EXIT THEN
@@ -363,9 +427,10 @@ LE-TITLE-CLICK ( -- ) the title's cursor where the pointer is
     DUP K-NEXT = IF DROP ED-ON EXIT THEN
     DUP K-INSERT = IF DROP ED-INSERT? @ 0= ED-INSERT? ! EXIT THEN
     ED-TITLE? @ IF ED-TITLE-KEY ELSE ED-TEXT-KEY THEN ;
-: LE-KEY ( x -- )  FALSE LE-FLASH  0 0 ED-SAY  LE-DO  LE-DRAW ;
+: LE-KEY ( x -- )  FALSE LE-FLASH  0 0 ED-SAY
+    LU-PRE  DUP LU-KIND >R  LE-DO  R> LU-POST  LE-DRAW ;
 : LE-INIT ( -- )   // the block LE-BLK, the bars, the text
-    LE-BLK @ ED-LOAD  TRUE ED-INSERT? !  0 LE-OLD !
+    LE-BLK @ ED-LOAD  LU-NEW  TRUE ED-INSERT? !  0 LE-OLD !
     ['] LE-EXIT G-BACK !
     0 PANE  64 16 576 448 240 HOT+  LE-TX 2 256 H-H 241 HOT+
     LE-BUTTONS  LE-BOTTOM-ALL  -1 LM !  FALSE LMM !
@@ -393,7 +458,8 @@ LE-DO    ( x -- ) a key or a click: on the text or the title the
          ED-DEL-LINE ED-NEXT-TYPE ED-FLIP ED-BACK ED-ON ED-TITLE-KEY
          ED-TEXT-KEY); F4 and F11 ask with ASK#, F8 is LE-INFO, F9
          ED-NEXT-LANG (the language: FORTH or Scheme), F12 LE-EXIT
-LE-KEY   ( x -- ) S-EDIT's handler: LE-DO, then LE-DRAW
+LE-KEY   ( x -- ) S-EDIT's handler: LE-DO, then LE-DRAW; LU-PRE and
+         LU-POST around it for undo
 LE-INIT  ( -- ) S-EDIT's init: the block into ED-BUF (ED-LOAD), insert
          mode, ESC and the elbows LE-EXIT (G-BACK), the text and the
          title hot (codes 240, 241), the keys' menu, the bars (the

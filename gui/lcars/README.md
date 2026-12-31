@@ -17,7 +17,7 @@ make send PORT=COM4        build/lcars.blk then the terminal
 ```
 
 The blocks 10000 .. 19999 are reserved for LCARS and the programs that belong to it:
-LCARS itself 10000 .. 10083, LEDIT (source blocks) 11000 .. 11015, TEDIT (text files)
+LCARS itself 10000 .. 10083, LEDIT (source blocks) 11000 .. 11017, TEDIT (text files)
 12000 .. 12029, the MP3 and WAV player 13000 .. 13023 (loaded when it is first used). **`10000 LOAD` loads the first three** (about a second, 136 KB of the dictionary),
 then starts LCARS; `11000 LOAD` and `12000 LOAD` without LCARS load all three too. So
 after `make send` the card needs the blocks of LEDIT and TEDIT of the same version
@@ -330,14 +330,14 @@ the editor.
 
 ## LEDIT: the block editor
 
-`ledit.fb`, blocks 11000 .. 11015: EDIT in an LCARS frame. The same block on the whole
+`ledit.fb`, blocks 11000 .. 11017: EDIT in an LCARS frame. The same block on the whole
 screen (the 72 x 56 characters all shown), the same keys and the same words underneath
 (the vocabulary EDITOR: `ED-BUF ED-LOAD ED-SAVE ED-TEXT-KEY ...`); only the screen and
 the questions for a number are its own.
 
 ```
 make send-ledit PORT=COM4       build/ledit.blk, then the terminal
-> 11000 RECEIVE                 on the board: the blocks 11000 .. 11015
+> 11000 RECEIVE                 on the board: the blocks 11000 .. 11017
 > 11000 LOAD                    loads it (LCARS and TEDIT too, not started, when
                                 not loaded) and edits block SCR (1024 below 1024);
                                 once loaded it only edits
@@ -367,6 +367,7 @@ A click on the text or the title puts the cursor there.
 | Page Up / Page Down | the block 2 before / after (not with changes) |
 | Ctrl-B | the mark, on and off: what is between it and the cursor is marked (new, as the next three) |
 | Ctrl-C Ctrl-X Ctrl-V | copy, cut, paste: the marked text, or the whole line when nothing is marked |
+| Ctrl-Z | undo: the last change back, then the one before (new) |
 | Delete, Backspace | a character, or the marked text |
 | Insert | insert / overwrite |
 | dragging the mouse | marks |
@@ -375,14 +376,21 @@ A click on the text or the title puts the cursor there.
 **Copy and paste.** The copy stays when another block comes on the screen (Page Up, Page Down,
 F4, F10) and when LEDIT is left, until LCARS is loaded again. TEDIT has the same copy, so text
 goes from a block into a file and back; there Ctrl-B, Ctrl-C, Ctrl-X and Ctrl-V do the same as
-F6 .. F9. A whole line (copied without a mark) is pasted above the cursor's line, other text
+F6 .. F9, and Ctrl-Z as F1. A whole line (copied without a mark) is pasted above the cursor's line, other text
 at the cursor, and in the place of marked text. To move whole lines, put the cursor in column
 0, Ctrl-B, go down so many lines, Ctrl-X.
 
 A block has 56 lines of 72 characters. When a paste, or a cut that joins two lines, does not
 fit, nothing is changed and LEDIT says NO ROOM FOR THE LINES or A LINE GETS TOO LONG; no text
-is pushed out of the block. A tab goes to the next multiple of 8. There is no undo here: F3
-restores the block from the card. EDIT, the editor of the kernel, has no copy and paste.
+is pushed out of the block. A tab goes to the next multiple of 8. EDIT, the editor of the kernel,
+has no copy and paste and no undo.
+
+**Undo.** Ctrl-Z takes back the last 63 steps: the text, the title, the type, the language, the
+next and the shadow block. Characters typed one after the other are one step, and so are
+Backspaces and Deletes. F3 (the block from the card) can be undone too, and undo goes back past
+F2: the block is then CHANGED again. Back at what the card has, CHANGED goes out. The steps are
+those of the block on the screen: with another block, or out of LEDIT, they are forgotten.
+There is no redo.
 
 As in TEDIT, what the mouse has marked is replaced by a character typed, and an arrow ends the
 mark; Ctrl-B's mark stays while the cursor moves, any other key ends it.
@@ -416,6 +424,7 @@ console.
 | F6 | the mark, on and off: what is between it and the cursor is marked |
 | F7 F8 F9 | copy, cut, paste: the marked text, or the whole line when nothing is marked. The copy stays for the next file, and LEDIT has it too |
 | Ctrl-B, Ctrl-C Ctrl-X Ctrl-V | LEDIT's keys for F6, F7 F8 F9 |
+| Ctrl-Z | LEDIT's key for F1 |
 | F10 | go to a line |
 | F11 | save under another name, which is the file from then on |
 | F12, ESC, an elbow | exit; with changes not saved a confirmation first |
