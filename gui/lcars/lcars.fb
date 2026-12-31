@@ -2056,7 +2056,7 @@ CREATE BQ$  80 ALLOT   CREATE BD$ 64 ALLOT  0 BD$ C!
 : BR-CUR ( -- row|0 )   // the selected entry (none, ..: 0)
     BR# @ IF BR-SEL @ BR-U @ 0 MAX ELSE 0 THEN ;
 : BR-DONE ( row ior -- )   // the list anew, that row selected; an
-    >R BR-SCAN BR-FIND BR-SHOW BR-SEL!          // error's text
+    >R MSG-OFF  BR-SCAN BR-FIND BR-SHOW BR-SEL!  // error's text
     R> ?DUP IF ERR$ MESSAGE THEN ;
 12000 CONSTANT TEDIT-BLK         // TEDIT, the text editor
 : EDIT-XT ( -- xt )   // EDIT-FILE; TEDIT loaded when it is not there
@@ -2128,7 +2128,7 @@ BR-DONE  ( row ior -- ) after a change: the list anew, that entry
 : BR-COPY ( -- )
     BR-CUR ?DUP 0= IF EXIT THEN  E E-NAME
     S" THE COPY'S NAME:" 2OVER ASK$
-    IF ['] (COPY) BR-DO2 ELSE 2DROP 2DROP THEN ;
+    IF S" COPYING" MESSAGE  ['] (COPY) BR-DO2 ELSE 2DROP 2DROP THEN ;
 : BR-DELTREE ( row -- )   // a directory with something in it
     DUP TREE-FILES                                         ( row n )
     0 ZM# !  S" DELETE WITH " ZM+  DUP ZM.

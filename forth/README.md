@@ -684,7 +684,8 @@ a directory's with `/` after it (`LS` alone: the current directory). `PWD` its p
 path` takes an empty one away, `RMTREE path` one with all that is in it, at once and without asking
 (not when a file in it is open: -280, then nothing is deleted; `UNDELETE` does not bring back what was in it), `RM path` a file or an empty directory, `DELETE path` a
 file. `MV from to` gives an entry another name or another directory, `CP from to` copies a
-file. `DF` says how many files there are and how much room.
+file, or a directory with all that is in it: `to` must then be new (-268) and not in the directory
+itself (-266). After an error or a Ctrl-C the unfinished copy is deleted again; it takes about 1 s for 1 MB. `DF` says how many files there are and how much room.
 
 **Back again, and tidy.** `UNDELETE path` brings back the file deleted last under that
 path (or replaced: `MV` the new one away first), as long as its blocks were not used

@@ -126,7 +126,7 @@ above): a picture is shown, a sound played, an MP3 or WAV starts the player, blo
 **Opened again (one more double-click), or with EDIT, a text goes into the editor TEDIT** (below; loaded with
 LCARS), and after it BROWSE comes back with the file
 selected. Its menu: OPEN, EDIT, UP, ROOT, BACK. The second
-menu, F6 .. F11, changes things: NEW TEXT (a name, then the editor), NEW DIR (the key Insert too), RENAME, COPY, DELETE (the key
+menu, F6 .. F11, changes things: NEW TEXT (a name, then the editor), NEW DIR (the key Insert too), RENAME, COPY (a directory with all that is in it), DELETE (the key
 Delete too; it asks first; a directory goes with all that is in it, and the question says how many files that are: UNDELETE does not bring those back) and UNDELETE, which offers the name deleted last. A name is
 typed into a pop-up (`ASK$`): Enter takes it, ESC does not. The current directory changes with it (`DIR`, `CD` see it). Pane
 1 shows the details of the selected entry (`FILE-DETAILS` ( row -- )): name, path, kind,

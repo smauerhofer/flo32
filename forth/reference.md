@@ -1,6 +1,6 @@
 # flo32 FORTH word reference
 
-Every word, 1469 in all, by vocabulary: FORTH (419), ASSEMBLER (317), COMPUTER (278), EDITOR (102), FILE (297), ROOT (11), SYSTEM (45).
+Every word, 1476 in all, by vocabulary: FORTH (419), ASSEMBLER (317), COMPUTER (278), EDITOR (102), FILE (304), ROOT (11), SYSTEM (45).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `wordlists.fs`, `asm.fs`, `editor.fs` and `source/file.fb`
@@ -171,7 +171,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `COMPUTER-WORDLIST` | `( -- wid )` |  | The word list COMPUTER: the hardware's words (the screen, the SD card, the fonts, the frame counter, the clock, the device addresses); searched after FORTH. |
 | `CONSTANT` | `( x "name" -- )` |  | Make a constant. |
 | `COUNT` | `( c-addr -- a n )` |  | The text and length of a counted string. |
-| `CP` | `( "from" "to" -- )` | F | a file's copy |
+| `CP` | `( "from" "to" -- )` | F | a copy of a file, or of a directory with all that is in it (then "to" must be new: -268) |
 | `CR` | `( -- )` |  | Output a new line (CR LF). |
 | `CREATE` | `( "name" -- )` |  | Make a word that pushes the address of its data field. |
 | `CREATE-FILE` | `( a n fam -- fileid ior )` | F | a new file whose size is not known: it grows by 4 MB, what is too much is free when it is closed |
@@ -1163,15 +1163,17 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## FILE
 
-297 words.
+304 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
 | `#H` | `( -- n )` | F | how many files can be open at once |
 | `(ADD)` | `( u n len kind format d a n' -- )` | F | a new entry named a n' in directory d: blocks u .. u + n - 1, len bytes, that kind and format |
 | `(CLOSE)` | `( h -- )` | F | CLOSE-FILE's work |
-| `(COPY)` | `( a1 n1 a2 n2 -- )` | F | the file of path 1 also under path 2 |
+| `(COPY)` | `( a1 n1 a2 n2 -- )` | F | the file or the directory of path 1, with all that is in it, also under path 2 |
 | `(CP)` | `( buf from to -- )` | F | all bytes of an open file into another one, through a buffer of 128 KB; its kind, format and two cells |
+| `(CPF)` | `( a n h -- )` | F | the open file h also under the path a n; h is closed |
+| `(CPTREE)` | `( a n row -- )` | F | the directory also under the path a n, which is new (else -268) and not in the directory itself (else -266). An error, a Ctrl-C: what was copied is deleted again |
 | `(CREATE)` | `( size a n mode -- h )` | F | a new file; size -1: not known. One that has the name already stays until this one is closed |
 | `(DEL)` | `( a n -- )` | F | DELETE-FILE's |
 | `(FLUSH)` | `( h -- )` | F | FLUSH-FILE's work |
@@ -1244,8 +1246,13 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `CAPACITY` | `( n row -- )` | F | the file has room for n blocks |
 | `CHECKPOINT` | `( -- )` | F | all records again, so MOUNT begins here. Until its last block is written the one before counts |
 | `CLASH` | `( u n -- u' )` | F | of the files with blocks in u .. u + n - 1 one: the block behind it (0: they are free) |
+| `CN!` | `( a n -- )` | F | a name into CN$ (the table may move: NEW-ROW) |
+| `CN$` | `( -- a )` | F | CP: the name of the entry being copied (counted) |
 | `COMMIT` | `( -- )` | F | the records in LOG-BUF onto the card: from now on it is so; a checkpoint when the log since the last has grown long |
 | `COW` | `( h -- )` | F | before the first change of a file that is there: its bytes into a new row of blocks; the old ones are the file until the new ones are complete (CLOSE-FILE) |
+| `CP-ALL` | `( d1 d2 -- )` | F | all that is in directory d1 also in d2 |
+| `CP-ONE` | `( d row -- )` | F | the file also in directory d |
+| `CP-SUB` | `( d -- row )` | F | a new directory named CN$ in directory d |
 | `CUT-BOX` | `( b b' -- )` | F | box b in two, the upper part is b' |
 | `CUT5` | `( u -- u' )` | F | 8 bits to 5 |
 | `CWD` | `( -- a )` | F | the current directory's row |

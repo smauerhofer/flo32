@@ -1007,14 +1007,15 @@ FILE DEFINITIONS
     BEGIN 2DUP 131072 SWAP READ-FILE THROW DUP WHILE
         2 PICK SWAP R@ WRITE-FILE THROW
     REPEAT 2DROP DROP  R> DROP ;
-// (COPY) ( a1 n1 a2 n2 -- ) the file of path 1 also under path 2
-: (COPY) ( a1 n1 a2 n2 -- )
-    2SWAP R/O OPEN-FILE THROW >R
+// (CPF) ( a n h -- ) the open file h also under the path a n; h is
+// closed
+: (CPF) ( a n h -- )
+    >R
     R@ H-LEN @ -ROT NEW-FILE ?DUP IF R> ABANDON THROW THEN
     131072 ALLOCATE ?DUP IF
         NIP SWAP ABANDON R> ABANDON THROW THEN        ( to buf )
     2DUP SWAP R@ SWAP ['] (CP) CATCH ?DUP IF
-        >R 2DROP DROP FREE DROP ABANDON 2R> ABANDON THROW THEN
+        >R 2DROP DROP FREE DROP ABANDON R> R> ABANDON THROW THEN
     FREE THROW  CLOSE-FILE  R> CLOSE-FILE THROW THROW ;
 // U-REC ( -- a ) UNDELETE: the record found
 CREATE U-REC  /REC ALLOT
@@ -1118,6 +1119,85 @@ VARIABLE U-ROW
         SEG-T @ I CELLS + @ 0= IF
             I 1024 * D-LO @ + 8 * 8192 SD-ERASE DROP THEN
     LOOP ;
+@block title="FILE: RMTREE" type=part
+FILE DEFINITIONS
+// TREE ( d xt -- ) xt ( row -- ) for all that is in directory d and
+// in the directories in it, a directory after what is in it
+: TREE ( d xt -- )
+    >R 0 BEGIN OVER NEXT-IN DUP WHILE                       ( d row )
+        DUP DIR? IF DUP R@ RECURSE THEN  DUP R@ EXECUTE
+    REPEAT 2DROP  R> DROP ;
+// TR-N ( -- a ) TREE-FILES: how many so far
+VARIABLE TR-N
+// TR-COUNT ( row -- ) TREE-FILES: one more, when it is a file
+: TR-COUNT ( row -- )  DIR? 0= IF 1 TR-N +! THEN ;
+// TREE-FILES ( d -- n ) how many files RMTREE would delete
+: TREE-FILES ( d -- n )  0 TR-N !  ['] TR-COUNT TREE  TR-N @ ;
+// ?TR-FREE ( row -- ) RMTREE: the entry can go: it is not open, and in
+// a directory no file is being written (else -280)
+: ?TR-FREE ( row -- )
+    ?CLOSED DUP DIR? IF
+        0 -1 ROT NEW-IN IF -280 THROW THEN ELSE DROP THEN ;
+// TR-DEL ( row -- ) the entry away, up to 30 of them in a block of the
+// log
+: TR-DEL ( row -- )
+    DUP E E-MORE @ LOG# @ + 29 >  LOG# @ 0<> AND IF 1 LOG-WRITE THEN
+    DEL-ROW ;
+// CWD-OUT ( d -- ) the current directory is not in d, nor d itself
+: CWD-OUT ( d -- )
+    CWD @ BEGIN DUP WHILE
+        2DUP = IF DIR-UP CWD ! DROP EXIT THEN  DIR-UP
+    REPEAT 2DROP ;
+// (RMTREE) ( row -- ) RMTREE's work. Nothing is deleted when one of
+// the files is open; a Ctrl-C waits until all is done
+: (RMTREE) ( row -- )
+    DUP DIR? 0= IF (RM) EXIT THEN
+    DUP ['] ?TR-FREE TREE  DUP ?TR-FREE  DUP CWD-OUT
+    BREAK-OFF  DUP ['] TR-DEL TREE  TR-DEL COMMIT  BREAK-ON ;
+FORTH-WORDLIST SET-CURRENT
+// RMTREE ( "path" -- ) a directory away with all that is in it, at
+// once and without asking; not a directory: -266. UNDELETE does not
+// bring back what was in it
+: RMTREE ( "path" -- )
+    PARSE-NAME FIND DUP DIR? 0= IF -266 THROW THEN (RMTREE) ;
+@block title="FILE: directories copied" type=part
+FILE DEFINITIONS
+// CN$ ( -- a ) CP: the name of the entry being copied (counted)
+CREATE CN$  64 ALLOT
+// CN! ( a n -- ) a name into CN$ (the table may move: NEW-ROW)
+: CN! ( a n -- )  DUP CN$ C!  CN$ 1+ SWAP MOVE ;
+// CP-SUB ( d -- row ) a new directory named CN$ in directory d
+: CP-SUB ( d -- row )
+    CWD !  CN$ COUNT (MKDIR)  CN$ COUNT CWD @ FIND-NAME ;
+// CP-ONE ( d row -- ) the file also in directory d
+: CP-ONE ( d row -- )
+    E DUP E-NAME CN!  E-UP @ CWD !
+    CN$ COUNT R/O OPEN-FILE THROW                          ( d h )
+    SWAP CWD !  CN$ COUNT ROT (CPF) ;
+// CP-ALL ( d1 d2 -- ) all that is in directory d1 also in d2
+: CP-ALL ( d1 d2 -- )
+    0 BEGIN 2 PICK NEXT-IN DUP WHILE                  ( d1 d2 row )
+        DUP DIR? IF
+            DUP E E-NAME CN!  OVER CP-SUB  OVER SWAP RECURSE
+        ELSE 2DUP CP-ONE THEN
+    REPEAT 2DROP DROP ;
+// (CPTREE) ( a n row -- ) the directory also under the path a n, which
+// is new (else -268) and not in the directory itself (else -266). An
+// error, a Ctrl-C: what was copied is deleted again
+: (CPTREE) ( a n row -- )
+    >R ?FREE                                               ( d a n )
+    2 PICK BEGIN DUP R@ = IF -266 THROW THEN DUP WHILE DIR-UP
+    REPEAT DROP  CN! CP-SUB                                ( new )
+    R> OVER ['] CP-ALL CATCH ?DUP IF                 ( new x x ior )
+        NIP NIP  FS-TAB @ IF SWAP (RMTREE) ELSE NIP THEN  THROW
+    THEN DROP ;
+// (COPY) ( a1 n1 a2 n2 -- ) the file or the directory of path 1, with
+// all that is in it, also under path 2
+: (COPY) ( a1 n1 a2 n2 -- )
+    2SWAP 2DUP FIND DUP DIR? 0= IF                ( a2 n2 a1 n1 row )
+        DROP R/O OPEN-FILE THROW (CPF) EXIT THEN
+    NIP NIP  CWD @ >R  ['] (CPTREE) CATCH                 ( .. ior )
+    DUP IF >R 2DROP DROP R> THEN  R> CWD !  THROW ;
 @block title="FILE: a directory sorted" type=part
 // NAME< ( a1 n1 a2 n2 -- f ) the first name comes before the second:
 // by the alphabet, small letters as large ones; equal: 0
@@ -1248,7 +1328,8 @@ FORTH-WORDLIST SET-CURRENT
 // MV ( "from" "to" -- ) an entry gets another path
 : MV ( "from" "to" -- )
     PARSE-NAME PARSE-NAME (MV) ;
-// CP ( "from" "to" -- ) a file's copy
+// CP ( "from" "to" -- ) a copy of a file, or of a directory with all
+// that is in it (then "to" must be new: -268)
 : CP ( "from" "to" -- )
     PARSE-NAME PARSE-NAME (COPY) ;
 // CAT ( "path" -- ) a text file on the screen
@@ -1876,47 +1957,6 @@ FORTH-WORDLIST SET-CURRENT
         8 +
     REPEAT DROP
     R> BASE ! ;
-@block title="FILE: RMTREE" type=part
-FILE DEFINITIONS
-// TREE ( d xt -- ) xt ( row -- ) for all that is in directory d and
-// in the directories in it, a directory after what is in it
-: TREE ( d xt -- )
-    >R 0 BEGIN OVER NEXT-IN DUP WHILE                       ( d row )
-        DUP DIR? IF DUP R@ RECURSE THEN  DUP R@ EXECUTE
-    REPEAT 2DROP  R> DROP ;
-// TR-N ( -- a ) TREE-FILES: how many so far
-VARIABLE TR-N
-// TR-COUNT ( row -- ) TREE-FILES: one more, when it is a file
-: TR-COUNT ( row -- )  DIR? 0= IF 1 TR-N +! THEN ;
-// TREE-FILES ( d -- n ) how many files RMTREE would delete
-: TREE-FILES ( d -- n )  0 TR-N !  ['] TR-COUNT TREE  TR-N @ ;
-// ?TR-FREE ( row -- ) RMTREE: the entry can go: it is not open, and in
-// a directory no file is being written (else -280)
-: ?TR-FREE ( row -- )
-    ?CLOSED DUP DIR? IF
-        0 -1 ROT NEW-IN IF -280 THROW THEN ELSE DROP THEN ;
-// TR-DEL ( row -- ) the entry away, up to 30 of them in a block of the
-// log
-: TR-DEL ( row -- )
-    DUP E E-MORE @ LOG# @ + 29 >  LOG# @ 0<> AND IF 1 LOG-WRITE THEN
-    DEL-ROW ;
-// CWD-OUT ( d -- ) the current directory is not in d, nor d itself
-: CWD-OUT ( d -- )
-    CWD @ BEGIN DUP WHILE
-        2DUP = IF DIR-UP CWD ! DROP EXIT THEN  DIR-UP
-    REPEAT 2DROP ;
-// (RMTREE) ( row -- ) RMTREE's work. Nothing is deleted when one of
-// the files is open; a Ctrl-C waits until all is done
-: (RMTREE) ( row -- )
-    DUP DIR? 0= IF (RM) EXIT THEN
-    DUP ['] ?TR-FREE TREE  DUP ?TR-FREE  DUP CWD-OUT
-    BREAK-OFF  DUP ['] TR-DEL TREE  TR-DEL COMMIT  BREAK-ON ;
-FORTH-WORDLIST SET-CURRENT
-// RMTREE ( "path" -- ) a directory away with all that is in it, at
-// once and without asking; not a directory: -266. UNDELETE does not
-// bring back what was in it
-: RMTREE ( "path" -- )
-    PARSE-NAME FIND DUP DIR? 0= IF -266 THROW THEN (RMTREE) ;
 @block title="FILE: ZIP archives" type=part
 FILE DEFINITIONS
 // ZIP-SHOW ( -- a ) ZIP-UNPACK: an xt that is told of each entry
