@@ -13,14 +13,14 @@ make update PORT=COM4      LCARS, LEDIT, TEDIT and the player: the blocks that c
                            (../../forth/README.md); then COLD and 10000 LOAD on the board
 or one file at a time, by hand:
 make send PORT=COM4        build/lcars.blk then the terminal
-> 10000 RECEIVE            on the board: the blocks 10000 .. 10083
+> 10000 RECEIVE            on the board: the blocks 10000 .. 10099
 > 10000 LOAD               loads it and starts it (once loaded: only starts it);
                            LEDIT and TEDIT are loaded with it
 > LCARS                    starts it again
 ```
 
 The blocks 10000 .. 19999 are reserved for LCARS and the programs that belong to it:
-LCARS itself 10000 .. 10083, LEDIT (source blocks) 11000 .. 11037, TEDIT (text files)
+LCARS itself 10000 .. 10099, LEDIT (source blocks) 11000 .. 11037, TEDIT (text files)
 12000 .. 12029, the MP3 and WAV player 13000 .. 13023 (loaded when it is first used). **`10000 LOAD` loads the first three** (about a second, 136 KB of the dictionary),
 then starts LCARS; `11000 LOAD` and `12000 LOAD` without LCARS load all three too. So
 after `make send` the card needs the blocks of LEDIT and TEDIT of the same version
@@ -93,11 +93,19 @@ first, then the directories, then the files, both sorted by name as in BROWSE an
 | app (FB, SCM) | `RUN`: source blocks or a text file, FORTH or Scheme (which is loaded when needed) |
 | text (all but DOCX, PDF) | TEDIT |
 | source, part, doc (blocks) | LEDIT, at the first block |
-| image PIX, BMP, PNG, JPEG | shown on the whole screen (`SHOW`), in the middle, until a key or a click; a progressive JPEG cannot be read |
+| image PIX, BMP, PNG, JPEG | shown on the whole screen (`SHOW`), in the middle; the keys go on to the next picture, see below; a progressive JPEG cannot be read |
 | sound PCM | played (`PLAY`); a key or a click stops it |
 | sound MP3, WAV | the player MUSIC, which starts with this file; BACK leads to the list again |
 | ZIP | asks, then unpacks it into a directory with its name beside it (FILE's `UNZIP`; Ctrl-C ends it), which is then selected. Files that are there already stay |
 | others | the message NO PROGRAM FOR THIS KIND |
+
+**From picture to picture.** While a picture is shown, Right, Down, Page Down, the space bar or
+the wheel down shows the next picture of the list, and Left, Up, Page Up or the wheel up the one
+before; other files are passed over, and at the ends the picture stays. The one shown stays until
+the next has been read, with READING and its name in the bottom line; a picture that cannot be
+read says why there, and the keys go on from it. Keys pressed meanwhile are taken together, so
+several pictures can be passed without reading them. Any other key (Esc) or a click leads back to
+the list, with the last picture selected; Ctrl-C ends the reading, too.
 
 **The scroll bar** at the right side of the list (FILES and BROWSE) shows when there are
 more entries than rows: drag its slider, or click beside it to bring it there. The

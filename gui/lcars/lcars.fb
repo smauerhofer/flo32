@@ -2418,14 +2418,74 @@ CREATE OPENS-TAB  #OPENS 3 * CELLS ALLOT
 : ANY-KEY ( -- )   // or a click; it is dropped
     BEGIN PAUSE KEY? 0 MOUSE-CLICK? OR UNTIL
     BEGIN KEY? WHILE EKEY DROP REPEAT ;
+@shadow
+OPENS    ( xt kind format -- ) files of that kind and format (-1: any)
+         are opened by xt ( e -- ), e the entry's record. A program of
+         its own says so after LCARS is loaded:  ALSO GUI
+         ' MY-VIEWER 17 5 OPENS  PREVIOUS   (GIF). The last one counts
+OPENER   ( e -- xt|0 ) the xt for an entry; AS-ANY ( e -- ) runs it
+AS-APP   an app (block "browse 3"): run after the GUI
+AS-BLOCKS source, part, doc: LEDIT; AS-TEXT: TEDIT; after both the list
+         with the same entry selected
+CMD-NOW  ( -- ior ) SHOW and PLAY read the name from their line
+
+@block title="LCARS: pictures" type=part
+VARIABLE IMG-K   VARIABLE IMG-XT     // the picture's place in the list
+: IMG? ( k -- f )   // is a picture there?
+    BR-E DUP IF OPENER IMG-XT @ = THEN ;
+: IMG-STEP ( d -- )   // to the next one down (1), up (-1), if any
+    IMG-K @ BEGIN OVER + DUP 0 BR# @ WITHIN WHILE
+        DUP IMG? IF IMG-K ! DROP EXIT THEN
+    REPEAT 2DROP ;
+: IMG-DIR ( x -- d )   // a key, the wheel: 1 next, -1 before, 0 else
+    DUP K-RIGHT = OVER K-DOWN = OR OVER K-NEXT = OR OVER BL = OR
+    OVER K-WHEEL-DOWN = OR IF DROP 1 EXIT THEN
+    DUP K-LEFT = OVER K-UP = OR OVER K-PRIOR = OR
+    SWAP K-WHEEL-UP = OR ;
+: IMG-KEY ( -- d )   // waits for one; a click: 0
+    BEGIN PAUSE  0 MOUSE-CLICK? IF 0 EXIT THEN
+        KEY? IF EKEY ELSE WHEEL-KEY THEN ?DUP UNTIL  IMG-DIR ;
+: IMG-MORE ( -- f )   // waits: another picture (IMG-K), or the end
+    BEGIN IMG-K @
+        BEGIN IMG-KEY ?DUP 0= IF DROP FALSE EXIT THEN
+            IMG-STEP  KEY? 0= UNTIL
+    IMG-K @ <> UNTIL  TRUE ;
+: IMG-SAY ( a n -- )   // a text and the name, below in the picture
+    0 ZM# !  ZM+  S" : " ZM+  IMG-K @ BR-E E-NAME ZM+
+    0 59 80 1 ['] G-XY BLOCKS-DO  $FFFFFF 255 PAL!
+    ZM# @ 0 ?DO ZM$ I + C@ $FF000000 OR
+        4720 I + CELLS TEXT-RAM + ! LOOP ;
 : IMG-CLEAR ( -- )   // the whole screen for the picture
     MSG-OFF  0 0 80 60 ['] G-XY BLOCKS-DO  0 0 640 480 0 G-RECT ;
-: AS-IMAGE ( e -- )   // SHOW, the whole screen, until a key or click
-    BR-CUR SWAP S" SHOW " CMD!  S" READING THE PICTURE" MESSAGE
-    ['] IMG-CLEAR SHOW-FIRST !  CMD-NOW  0 SHOW-FIRST !
-    DUP -2 = IF DROP -280 THEN                 // JPEG-SHOW's ABORT"
-    DUP 0= IF ANY-KEY THEN
-    0 256 PAL-START G-PALETTE  REDRAW BR-DONE ;
+: IMG-READ ( -- ior )   // SHOW
+    IMG-K @ BR-E S" SHOW " CMD!  ['] IMG-CLEAR SHOW-FIRST !
+    CMD-NOW  0 SHOW-FIRST !
+    DUP -2 = IF DROP -280 THEN ;               // JPEG-SHOW's ABORT"
+: AS-IMAGE ( e -- )   // SHOW, the whole screen; the keys go on
+    DROP  BR-SEL @ IMG-K !  S" READING THE PICTURE" MESSAGE  WHEEL-SKIP
+    IMG-READ BEGIN DUP 0= IF IMG-MORE ELSE FALSE THEN WHILE     ( 0 )
+        DROP  S" READING" IMG-SAY  IMG-READ
+        DUP -28 <> IF ?DUP IF ERR$ IMG-SAY THEN 0 THEN
+    REPEAT                                                    ( ior )
+    BEGIN KEY? WHILE EKEY DROP REPEAT
+    0 256 PAL-START G-PALETTE  REDRAW  IMG-K @ BR-U @ SWAP BR-DONE ;
+' AS-IMAGE IMG-XT !
+@shadow
+AS-IMAGE FILE's SHOW, which puts the picture's palette in place: after
+         it the start's colours and the GUI's again. The picture is in
+         the middle; the list stays until it has been read (IMG-CLEAR)
+Right, down, Page Down, the space bar, the wheel down: the next picture
+of the list; left, up, Page Up, the wheel up: the one before. At the
+ends the picture stays. Keys that are waiting are taken together, so
+several can be passed without reading them. Any other key or a click:
+the list, with the last picture selected.
+
+IMG-SAY  ( a n -- ) while the next one is read, and when it cannot be:
+         the one before stays, and the keys go on from there. White for
+         the text is colour 255 of the picture's palette. Ctrl-C ends
+         the reading and the pictures
+
+@block title="LCARS: files, opened" type=part
 : AS-SOUND ( e -- )
     S" PLAY " CMD!  S" PLAYING, A KEY OR A CLICK STOPS IT" MESSAGE
     CMD-NOW
@@ -2448,20 +2508,8 @@ VARIABLE MUSIC-ROW   0 MUSIC-ROW !   // the file it is to play first
 ' AS-IMAGE 17 4 OPENS    ' AS-NONE 16 6 OPENS   // PDF
 ' AS-MUSIC 18 2 OPENS    ' AS-MUSIC 18 3 OPENS  // WAV, MP3
 @shadow
-OPENS    ( xt kind format -- ) files of that kind and format (-1: any)
-         are opened by xt ( e -- ), e the entry's record. A program of
-         its own says so after LCARS is loaded:  ALSO GUI
-         ' MY-VIEWER 17 5 OPENS  PREVIOUS   (GIF). The last one counts
-OPENER   ( e -- xt|0 ) the xt for an entry; AS-ANY ( e -- ) runs it
-AS-APP   an app (block "browse 3"): run after the GUI
-AS-BLOCKS source, part, doc: LEDIT; AS-TEXT: TEDIT; after both the list
-         with the same entry selected
-AS-IMAGE FILE's SHOW, which puts the picture's palette in place: after
-         it the start's colours and the GUI's again. The picture is in
-         the middle; the list stays until it has been read (IMG-CLEAR)
 AS-SOUND FILE's PLAY: it returns at the end or at a key; the GUI waits
 AS-MUSIC the player of MP3 and WAV (13000 .., player.fb) with that file
-CMD-NOW  ( -- ior ) SHOW and PLAY read the name from their line
 
 @block title="LCARS: files, ZIP" type=part
 : AS-ZIP ( e -- )   // asks, then unpacks it; its directory selected
