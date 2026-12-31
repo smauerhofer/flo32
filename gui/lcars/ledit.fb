@@ -40,7 +40,8 @@ an elbow is F12. A click on the text or the title puts the cursor
 there, a click on a key in the menu on the left is that key.
 Ctrl-B marks, Ctrl-C copies, Ctrl-X cuts, Ctrl-V pastes, also from
 block to block and to and from TEDIT; dragging the mouse marks too.
-Ctrl-Z undoes the last change, then the one before, ...
+Ctrl-Z undoes the last change, then the one before, ...; Ctrl-Y
+brings them back.
 Ctrl-F finds, Ctrl-G again (on through the blocks that follow), Ctrl-R
 replaces in the block. Ctrl-D goes to where the word under the cursor
 is defined, Ctrl-O back. Ctrl-L writes the block and LOADs its
@@ -127,14 +128,19 @@ CREATE LE-CODES
 K-F1 , K-F1 1 + , K-F1 2 + , K-F1 3 + , K-F1 4 + , K-F1 5 + ,
 K-F1 6 + , K-F1 7 + , K-F1 8 + , K-F1 9 + , K-F1 10 + , K-F1 11 + ,
 2 , 3 , 24 , 22 , 26 ,               // Ctrl-B C X V Z
-6 , 7 , 18 , 4 , 12 , 23 ,           // Ctrl-F G R D L W, in the bars
+6 , 7 , 18 , 4 , 12 , 23 , 25 ,      // Ctrl-F G R D L W; Y
 12 CONSTANT #LE-KEYS                 // F1 .. F12
+: LE-HALF ( a n a2 n2 x c -- )   // half a button: a n above, code c
+    >R >R  R@ 418 21 22 LAVENDER RECT
+    R@ 3 + 430 LAVENDER BAR-TEXT  R@ 3 + 420 LAVENDER BAR-TEXT
+    R> 418 21 22 R> HOT+ ;
 : LE-BUTTONS ( -- )
     LE-LABELS #LE-KEYS EF-KEYS
     S" CTL B" S" MARK" 12 EF-BUTTON  S" CTL C" S" COPY" 13 EF-BUTTON
     S" CTL X" S" CUT" 14 EF-BUTTON
     S" CTL V" S" PASTE" 15 EF-BUTTON
-    S" CTL Z" S" UNDO" 16 EF-BUTTON
+    S" ^Z" S" UN" 8 116 LE-HALF  S" ^Y" S" RE" 31 123 LE-HALF
+    29 418 2 22 SEG  8 440 44 2 SEG
     382 2 64 H-H 117 HOT+  448 2 64 H-H 118 HOT+
     514 2 64 H-H 119 HOT+  580 2 52 H-H 121 HOT+
     526 466 56 H-H 120 HOT+  582 466 52 H-H 122 HOT+ ;
@@ -165,7 +171,8 @@ VARIABLE LB-NEXT  VARIABLE LB-TYPE  VARIABLE LB-LANG
 
 @shadow
 LE-LABELS  the keys' labels (counted strings of 16 bytes), LE-CODES
-         the keys they are: F1 .. F12
+         the keys they are: F1 .. F12, then code 112 on. Undo and redo
+         (^Z UN, ^Y RE) share a button's place: LE-HALF
 The bottom bar: INSERT / OVER(write), LINE nn, COL nn, NEXT n (the
 block LOAD goes on with), the type, the language, CHANGED, each field
 in a place of its own; only a field that changed is drawn (NEW?).
@@ -269,15 +276,16 @@ L-KEY    ( x -- x 0 | -1 ) as in TEDIT: what the mouse has marked goes
 
 @block title="LEDIT: undo" type=part
 // the block as it was before each of the last changes, in a ring: its
-// 4096 bytes and the 5 variables of LU-V
-64 CONSTANT #LU   4116 CONSTANT /LU
+// 4096 bytes, the 5 variables of LU-V, the first 4 after the change
+64 CONSTANT #LU   4132 CONSTANT /LU
 CREATE LU  #LU /LU * ALLOT
 CREATE LU-V  ED-COL , ED-ROW , ED-TCOL , ED-TITLE? , ED-CHANGED? ,
 VARIABLE LU0   VARIABLE LUN          // the oldest one, how many
+VARIABLE LUR                         // undone: behind them, for redo
 VARIABLE LUK                         // the last change's kind
 VARIABLE LU-B  VARIABLE LU-U         // the block; this key was undo
 : LU-SLOT ( i -- a )  LU0 @ + #LU MOD /LU * LU + ;
-: LU-NEW ( -- )  0 LU0 !  0 LUN !  0 LUK ! ;     // nothing to undo
+: LU-NEW ( -- )  0 LU0 !  0 LUN !  0 LUR !  0 LUK ! ;
 : LU-PRE ( -- )   // before a key: all into the slot behind the last
     ED-BLK @ LU-B !  FALSE LU-U !
     LUN @ LU-SLOT  ED-BUF OVER 4096 MOVE  4096 +
@@ -300,18 +308,25 @@ VARIABLE LU-B  VARIABLE LU-U         // the block; this key was undo
     LU-U @ IF DROP 0 LUK ! EXIT THEN
     ED-BLK @ LU-B @ <> IF DROP LU-NEW EXIT THEN
     LUN @ LU-SLOT LU-SAME? IF LUK @ <> IF 0 LUK ! THEN EXIT THEN
-    DUP 0= OVER LUK @ <> OR IF LU-KEEP THEN  LUK ! ;
+    DUP 0= OVER LUK @ <> OR IF LU-KEEP THEN  LUK !  0 LUR !
+    LUN @ 1- LU-SLOT 4116 +                 // the cursor after it
+    4 0 DO LU-V I CELLS + @ @  OVER I CELLS + !  LOOP DROP ;
 : LU-SAVED ( -- )   // after F2: none of them is what the card has
     ED-CHANGED? @ IF EXIT THEN
-    LUN @ 0 ?DO TRUE I LU-SLOT 4112 + ! LOOP ;
+    LUN @ LUR @ + 1+ 0 DO TRUE I LU-SLOT 4112 + ! LOOP ;
+: LU-CELLS ( a n -- )   // n of LU-V from a
+    0 DO DUP I CELLS + @  LU-V I CELLS + @ !  LOOP DROP ;
+: LU-GET ( n -- )   // n steps on (-1: back), the block as it was there
+    DUP LUN +!  NEGATE LUR +!  LUN @ LU-SLOT
+    DUP 4 + ED-BUF 4 + 40 MOVE  DUP 56 + ED-BUF 56 + 2 MOVE
+    DUP 64 + ED-BUF 64 + 4032 MOVE  4096 + 5 LU-CELLS  L-UNMARK ;
 : L-UNDO ( -- )
     TRUE LU-U !
-    LUN @ 0= IF S" NOTHING TO UNDO" ED-SAY EXIT THEN
-    -1 LUN +!  LUN @ LU-SLOT
-    DUP 4 + ED-BUF 4 + 40 MOVE  DUP 56 + ED-BUF 56 + 2 MOVE
-    DUP 64 + ED-BUF 64 + 4032 MOVE  4096 +
-    5 0 DO DUP I CELLS + @  LU-V I CELLS + @ !  LOOP DROP
-    L-UNMARK ;
+    LUN @ IF -1 LU-GET ELSE S" NOTHING TO UNDO" ED-SAY THEN ;
+: L-REDO ( -- )
+    TRUE LU-U !
+    LUR @ 0= IF S" NOTHING TO REDO" ED-SAY EXIT THEN
+    1 LU-GET  LUN @ 1- LU-SLOT 4116 + 4 LU-CELLS ;
 @shadow
 Undo without a word about it in the words that change the block: LE-KEY
 keeps the block before each key and compares it after it.
@@ -327,6 +342,9 @@ LU-SAVED ( -- ) F2: going back from here is a change again
 L-UNDO   ( -- ) Ctrl-Z: the last change back, the cursor where it was;
          ED-CHANGED? too: back at what the card has, nothing to write.
          F3 can be undone as well
+L-REDO   ( -- ) Ctrl-Y: the change undone last once more, the cursor
+         where it was after it. LU-PRE has put the block into the slot
+         behind before each Ctrl-Z: LUR such slots, until a change
 
 @block title="LEDIT: text" type=part
 // the text: green as EDIT's, the cursor's character flashing
@@ -936,7 +954,7 @@ WD-BOX   ( -- ) 13 lines at once; the last one of a page is
     DUP CLICK 240 + = IF DROP LE-TEXT-CLICK EXIT THEN
     DUP CLICK 241 + = IF DROP LE-TITLE-CLICK EXIT THEN
     DUP CLICK AND IF                     // a key of the bottom bar
-        CLICK - 100 -  DUP 0 #LE-KEYS 11 + WITHIN 0= IF DROP EXIT THEN
+        CLICK - 100 -  DUP 0 #LE-KEYS 12 + WITHIN 0= IF DROP EXIT THEN
         CELLS LE-CODES + @
     THEN
     DUP DRAGGED 240 + = IF DROP LE-DRAG EXIT THEN
@@ -945,6 +963,7 @@ WD-BOX   ( -- ) 13 lines at once; the last one of a page is
     DUP 24 = IF DROP L-CUT EXIT THEN
     DUP 22 = IF DROP L-PASTE EXIT THEN
     DUP 26 = IF DROP L-UNDO EXIT THEN
+    DUP 25 = IF DROP L-REDO EXIT THEN
     DUP 18 = IF DROP L-REPL EXIT THEN
     L-KEY IF EXIT THEN
     DUP 6 = IF DROP L-FIND EXIT THEN

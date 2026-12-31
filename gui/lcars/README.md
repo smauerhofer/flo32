@@ -367,7 +367,8 @@ A click on the text or the title puts the cursor there.
 | Page Up / Page Down | the block 2 before / after (not with changes) |
 | Ctrl-B | the mark, on and off: what is between it and the cursor is marked (new, as the next three) |
 | Ctrl-C Ctrl-X Ctrl-V | copy, cut, paste: the marked text, or the whole line when nothing is marked |
-| Ctrl-Z | undo: the last change back, then the one before (new) |
+| Ctrl-Z | undo: the last change back, then the one before (new; `^Z UN` in the menu) |
+| Ctrl-Y | redo: what Ctrl-Z took back, step by step (new; `^Y RE` beside it) |
 | Ctrl-F | find: a pop-up asks what (new, as the next two; the three are buttons in the top bar) |
 | Ctrl-G | find the next one, in this block and in those that follow |
 | Ctrl-R | replace, in this block |
@@ -397,7 +398,10 @@ next and the shadow block. Characters typed one after the other are one step, an
 Backspaces and Deletes. F3 (the block from the card) can be undone too, and undo goes back past
 F2: the block is then CHANGED again. Back at what the card has, CHANGED goes out. The steps are
 those of the block on the screen: with another block, or out of LEDIT, they are forgotten.
-There is no redo.
+
+**Redo.** Ctrl-Y brings back what Ctrl-Z took away, as many steps as were undone, with the cursor where it was
+after each change. Moving the cursor, marking, copying and F2 keep the steps; the next change to the block
+drops them. TEDIT has undo, but no redo.
 
 **Find.** Ctrl-F and Ctrl-G go to the next place after the cursor. After the last one in the block
 the search goes on in the block 2 further, as Page Down does (source blocks from a source
