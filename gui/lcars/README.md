@@ -404,7 +404,7 @@ those of the block on the screen: with another block, or out of LEDIT, they are 
 
 **Redo.** Ctrl-Y brings back what Ctrl-Z took away, as many steps as were undone, with the cursor where it was
 after each change. Moving the cursor, marking, copying and F2 keep the steps; the next change to the block
-drops them. TEDIT has undo, but no redo.
+drops them. TEDIT has the same key.
 
 **Find.** Ctrl-F and Ctrl-G go to the next place after the cursor. After the last one in the block
 the search goes on in the block 2 further, as Page Down does (source blocks from a source
@@ -506,6 +506,7 @@ console.
 | key | |
 |---|---|
 | F1 | undo, again: the change before that (typing in one go is one change) |
+| Ctrl-Y | redo: what F1 took back, change by change (new; `CTL Y REDO` in the menu) |
 | F2 | save |
 | F3 | read the file again (with changes it asks first) |
 | F4 F5 | find (small and capital letters alike), find the next; at the end it goes on from the start |
@@ -564,6 +565,10 @@ open in 0.6 seconds.
 
 The undo log is 64 KB: when it is full the oldest changes are forgotten, and a piece of more
 than 32 KB taken out cannot be put back with F1 (after CUT: with PASTE).
+
+**Redo**, Ctrl-Y, brings back all that F1 took away, one change at a time. Moving the cursor, marking, copying and
+saving keep it; the next change to the text drops it. It has a log of its own of the same size, so the
+same holds: more than 32 KB put in at once and undone does not come again with Ctrl-Y (PASTE has it).
 
 LEDIT and TEDIT share their frame, the bars' text and fields and the pop-up for a number:
 the words `L-EDIT EF-KEYS BAR-AT PART SEP FIELD FIELD#W LINE| NEW? ASK#` of LCARS (`10000 DOC`).

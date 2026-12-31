@@ -32,11 +32,11 @@ TEDIT ( "path" -- ) edits a text file; EDIT-FILE ( a n -- ) does the
 same with the path as a string (BROWSE calls it). A path that is not
 there is a new file, made by the first SAVE.
 
-F1 undo, F2 save, F3 the file again as it is on the card, F4 find,
-F5 find the next, F6 mark, F7 copy, F8 cut, F9 paste, F10 to a line,
-F11 save under another name, F12 (ESC, an elbow) exit, Ctrl-R replace,
-Ctrl-W word wrap on and off. The arrows,
-Home, End, Page Up, Page Down, Insert (insert / overwrite), Delete,
+F1 undo, Ctrl-Y redo, F2 save, F3 the file again as it is on the card,
+F4 find, F5 find the next, F6 mark, F7 copy, F8 cut, F9 paste, F10 to
+a line, F11 save under another name, F12 (ESC, an elbow) exit, Ctrl-R
+replace, Ctrl-W word wrap on and off. The arrows, Home, End, Page Up,
+Page Down, Insert (insert / overwrite), Delete,
 Backspace, Tab, Enter (the new line starts below the text of the one
 before). A click puts the cursor there, dragging marks, the wheel and
 the bar on the right scroll.
@@ -201,8 +201,11 @@ T-WHOLE  ( p -- ) TB has another text: what is known of it counted
 // the undo log: for text taken out its bytes, then n, p, 2; for text
 // put in n, p, 1; a whole text before REPLACE: its TN, TC, then its
 // address, p, 3. With 256: it goes with the record before it
-65536 CONSTANT U-SIZE   CREATE TU  U-SIZE ALLOT
-VARIABLE UT   VARIABLE UBRK          // bytes used; a new record next
+65536 CONSTANT U-SIZE   CREATE U-LOGS  U-SIZE 2* ALLOT
+VARIABLE U-A   U-LOGS U-A !          // the log; the other one, REDO's
+VARIABLE U-B   U-LOGS U-SIZE + U-B !
+: TU ( -- a )  U-A @ ;   VARIABLE UBRK   // UBRK: a new record next
+VARIABLE UT   VARIABLE RT   0 RT !   // bytes used, in the other one
 0 UT !   VARIABLE UJ   0 UJ !        // 256: the next one goes with it
 : U-TOP ( -- a )  TU UT @ + 12 - ;
 : U-REC ( k -- k' )   // where the record that ends at k starts
@@ -215,6 +218,8 @@ VARIABLE UT   VARIABLE UBRK          // bytes used; a new record next
         IF @ FREE THEN DROP  U-REC
     REPEAT DROP ;
 : U-NONE ( -- )  UT @ U-FREE  0 UT ! ;
+: U-SWAP ( -- )  U-A @ U-B @ U-A ! U-B !  UT @ RT @ UT ! RT ! ;
+: NO-REDO ( -- )  RT @ IF U-SWAP U-NONE U-SWAP THEN ;
 : U-OLD ( -- k )   // the older half: up to a whole step of UNDO
     UT @ DUP BEGIN                                       ( k e )
         DUP IF DUP U-REC UT @ SWAP - U-SIZE 2/ < ELSE FALSE THEN
@@ -239,16 +244,16 @@ VARIABLE UT   VARIABLE UBRK          // bytes used; a new record next
     DUP U-ROOM 0= IF 2DROP EXIT THEN
     OVER TB @ +  TU UT @ +  2 PICK MOVE
     DUP 3 + -4 AND UT +!  SWAP 2 U-PUSH ;
-: INS ( a n -- )  DUP ROOM  TP @ OVER U-INS  TP @ INS-RAW ;
+: INS ( a n -- )  DUP ROOM  TP @ OVER U-INS  NO-REDO  TP @ INS-RAW ;
 : DEL ( p n -- )
     OVER TN @ SWAP - MIN  DUP 1 < IF 2DROP EXIT THEN
-    2DUP U-DEL DEL-RAW ;
+    2DUP U-DEL NO-REDO DEL-RAW ;
 : U-SNAP ( -- )   // TB is given to the log (another one comes)
     8 U-ROOM DROP  TN @ TU UT @ + !  TC @ TU UT @ + 4 + !  8 UT +!
     TB @ TP @ 3 U-PUSH ;
 : U-BACK ( a p -- )   // the text at a again; TN, TC in the log
-    TB @ FREE DROP  SWAP TB !
-    TU UT @ + DUP @ TN !  4 + @ TC !  T-WHOLE ;
+    TU UT @ + DUP @ SWAP 4 + @                      ( a p tn tc )
+    U-SWAP U-SNAP U-SWAP  TC !  TN !  SWAP TB !  T-WHOLE ;
 @shadow
 The undo log TU, 64 KB: a record is n, p and what was done (1 text in,
 2 text out: its bytes are before the record, up to a multiple of 4).
@@ -257,6 +262,9 @@ before it (UJ, for REPLACE: out and in). 3: a whole text, kept in the
 heap as it was (U-SNAP); U-FREE gives it back when it leaves the log.
 A full log loses its older half; text of more than 32 KB taken out
 cannot be put back (the log is empty then; CUT keeps it for PASTE).
+The other log is REDO's, made the same way: UNDO1 writes there what
+brings its record back. U-SWAP: each takes the other's place, so REDO
+is UNDO1 too. INS, DEL and REPLACE's ALL empty it (NO-REDO).
 U-INS    ( p n -- ) characters typed one after the other are one
          record (until another key: UBRK)
 U-DEL    ( p n -- ) the bytes that go, into the log
@@ -336,7 +344,8 @@ TF$      the file's path (counted, 255 at most)
 @block title="TEDIT: open, save" type=part
 VARIABLE TMSG   VARIABLE TMSG#
 : SAY ( a n -- )  TMSG# ! TMSG ! ;    // a message, after drawing
-: T-FREE ( -- )  TB @ ?DUP IF FREE DROP  0 TB ! THEN  U-NONE ;
+: T-FREE ( -- )  TB @ ?DUP IF FREE DROP  0 TB ! THEN
+    U-NONE  NO-REDO ;
 : T-NEW ( n -- )   // a buffer for n bytes and more, nothing in it
     T-FREE  65536 + DUP ALLOCATE THROW TB ! TC !
     0 TN ! 0 TP ! 0 TL ! 0 T# ! 0 TT ! 0 TTL ! 0 TX ! -1 TG ! -1 TM !
@@ -559,16 +568,6 @@ CREATE FS$ 64 ALLOT   VARIABLE FS#   0 FS# !
     CB-L @ IF TP @ BOL TP! THEN  CB @ CB# @ INS ;
 : MARK ( -- )   // F6: on, off
     TM @ 0< IF TP @ TM ! S" MARK SET" SAY ELSE UNMARK THEN ;
-: UNDO1 ( -- f )   // a record; f: the one before goes with it
-    U-TOP 8 + @ 256 AND >R
-    U-TOP @  U-TOP 4 + @  U-TOP 8 + @ 255 AND             ( n p t )
-    UT @ U-REC UT !
-    DUP 3 = IF DROP U-BACK ELSE
-    1 = IF SWAP DEL-RAW ELSE TU UT @ + -ROT INS-RAW THEN THEN
-    R> 0<> ;
-: UNDO ( -- )
-    UT @ 0= IF S" NOTHING TO UNDO" SAY EXIT THEN
-    BEGIN UNDO1 UT @ 0<> AND WHILE REPEAT ;
 @shadow
 FIND-ASK ( -- ) F4: a pop-up asks what (the last one is in it)
 FIND-NEXT ( -- ) F5: the next one after the cursor, then from the
@@ -581,8 +580,6 @@ SEL-N    ( -- p n ) what COPY and CUT take: the marked bytes, or
 MARK     ( -- ) F6: the mark at the cursor, then all that moves the
          cursor (a click too) marks up to it; F6 again: no mark
 COPY CUT PASTE ( -- ) F7 F8 F9
-UNDO     ( -- ) F1: the last change back (its record taken from the
-         log); again: the one before
 
 @block title="TEDIT: replace" type=part
 CREATE RS$ 64 ALLOT   VARIABLE RS#   0 RS# !   // what comes there
@@ -608,7 +605,8 @@ VARIABLE R-A   VARIABLE R-D   VARIABLE R-P   // the new text, its
     R-COUNT DUP 0= IF EXIT THEN
     RS# @ FS# @ - OVER *  TN @ + 65536 +
     DUP ALLOCATE THROW R-A !                          ( k room )
-    R-FILL  U-SNAP  TC !  R-A @ TB !  R-D @ TN !  R-P @ T-WHOLE ;
+    R-FILL  U-SNAP  NO-REDO
+    TC !  R-A @ TB !  R-D @ TN !  R-P @ T-WHOLE ;
 : R-ONE ( p -- )
     DUP TP!  FS# @ DEL  RS# @ IF
         RS# @ ROOM  256 UJ !  RS$ RS# @ INS THEN ;
@@ -636,7 +634,23 @@ R-ONE    ( p -- ) one: out and in, one step of UNDO (UJ)
 R-SEEK   ( -- p|-1 ) the next one to ask for
 R-DONE   ( p k d -- ) that one is done, or left as it is (d 0)
 
-@block title="TEDIT: replace 2" type=part
+@block title="TEDIT: undo, redo, replace 2" type=part
+: UNDO1 ( -- f )   // a record; f: the one before goes with it
+    U-TOP 8 + @ 256 AND >R
+    U-TOP @  U-TOP 4 + @  U-TOP 8 + @ 255 AND             ( n p t )
+    DUP 2 = IF 2 PICK ROOM THEN
+    UT @ U-REC UT !
+    DUP 3 = IF DROP U-BACK ELSE  >R 2DUP SWAP R>        ( n p p n t )
+    1 = IF U-SWAP U-DEL U-SWAP  SWAP DEL-RAW
+    ELSE U-SWAP U-INS U-SWAP  TU UT @ + -ROT INS-RAW THEN THEN
+    R> 0<> ;
+: U-STEP ( -- )   // the last change back, into the other log
+    0 UJ !  BEGIN UNDO1 UT @ 0<> AND WHILE 256 UJ ! REPEAT  0 UJ ! ;
+: UNDO ( -- )
+    UT @ IF U-STEP ELSE S" NOTHING TO UNDO" SAY THEN ;
+: REDO ( -- )
+    RT @ 0= IF S" NOTHING TO REDO" SAY EXIT THEN
+    U-SWAP  ['] U-STEP CATCH  U-SWAP  THROW ;
 MENU M-REPL
 ' DROP ITEM" YES"  ' DROP ITEM" NO"  ' DROP ITEM" ALL"  END-MENU
 : R-ASK ( p -- i )   // the place marked; 0 yes, 1 no, 2 all, -1 stop
@@ -665,6 +679,11 @@ MENU M-REPL
     WRAP @ 0= WRAP !  0 TX !  TRUE TALL !
     TT @ 0< 0= IF TT @ VBOL TT! THEN ;
 @shadow
+UNDO1    ( -- f ) the last record taken from the log, the text changed
+         back, the opposite record into the other log. The room first:
+         a THROW changes nothing
+UNDO     ( -- ) F1: the last change back; again: the one before
+REDO     ( -- ) Ctrl-Y: what UNDO took back last comes again
 REPL     ( -- ) Ctrl-R: what to find, what to put there (nothing: the
          places are taken out). With a mark all in the marked text at
          once; else each is shown marked and a pop-up asks: YES, NO,
@@ -769,13 +788,15 @@ CREATE T-LABELS
 CREATE T-DO  ' UNDO , ' SAVE , ' AGAIN-READ , ' FIND-ASK ,
 ' FIND-NEXT , ' MARK , ' COPY , ' CUT , ' PASTE , ' TO-LINE ,
 ' SAVE-AS , ' LEAVE-IT ,
-18 CONSTANT ^R   23 CONSTANT ^W
+18 CONSTANT ^R   23 CONSTANT ^W   25 CONSTANT ^Y
 : T-BUTTONS ( -- )
     T-LABELS 12 EF-KEYS  S" CTL R" S" REPL" 12 EF-BUTTON
-    S" CTL W" S" WRAP" 13 EF-BUTTON ;
+    S" CTL W" S" WRAP" 13 EF-BUTTON
+    S" CTL Y" S" REDO" 14 EF-BUTTON ;
 : T-HOT ( x -- x' )   // a click on a button, Ctrl-B C .. : its key
     DUP CLICK 100 + - DUP 0 12 WITHIN IF NIP K-F1 + EXIT THEN
-    DUP 12 = IF 2DROP ^R EXIT THEN  13 = IF DROP ^W EXIT THEN
+    DUP 12 = IF 2DROP ^R EXIT THEN  DUP 13 = IF 2DROP ^W EXIT THEN
+    14 = IF DROP ^Y EXIT THEN
     DUP 26 = IF DROP K-F1 EXIT THEN
     DUP 6 = OVER 7 = OR IF 3 - K-F1 + EXIT THEN
     DUP 2 = IF DROP K-F1 5 + EXIT THEN
@@ -815,6 +836,7 @@ T-HOT    ( x -- x' ) a click on a button is its key; Ctrl-B Ctrl-C
         CELLS T-DO + @ NIP EXECUTE EXIT THEN DROP
     DUP ^R = IF DROP REPL EXIT THEN
     DUP ^W = IF DROP T-WRAP EXIT THEN
+    DUP ^Y = IF DROP REDO EXIT THEN
     DUP K-LEFT = IF DROP TP @ 1- TP! EXIT THEN
     DUP K-RIGHT = IF DROP TP @ 1+ TP! EXIT THEN
     DUP K-HOME = IF DROP TP @ VBOL TP! EXIT THEN
