@@ -10,6 +10,9 @@
   python boot_serial.py --port COM4 --terminal      after the image: a terminal, what
                                                     you type goes to the board
   python boot_serial.py --port COM4 --terminal-only only the terminal
+  python boot_serial.py --port COM4 --hush          only make the board stop sending:
+                                                    make flash and make burn do it
+                                                    first (see hush below)
   ... --terminal-only --send FILE                   in the terminal: whenever the board
                                                     says "send the image" (the loader,
                                                     FORTH's RECEIVE or INSTALL), FILE
@@ -49,6 +52,50 @@ QUIT_KEY = "\x1d"                       # Ctrl-]
 def port_name(p):
     m = re.fullmatch(r"/dev/ttyS(\d+)", p)
     return "COM%d" % (int(m.group(1)) + 1) if m else p
+
+
+def hush(port, wait=8.0):
+    """The board made quiet, before openFPGALoader starts it again: the board's USB
+    chip (the BL616) does both, and its serial side stops for good (until the USB cable
+    is out and in again) when the board is sending at that moment. A board that says
+    nothing gets nothing; else Ctrl-C, FORTH's break, until it is silent for 0.5 s.
+    False: it goes on sending."""
+    start = last = time.time()
+    tried = None
+    while time.time() - start < wait:
+        now = time.time()
+        if port.read(65536):
+            last = time.time()
+            if tried is None or now - tried > 1.5:
+                port.write(b"\x03")
+                tried = now
+        elif now - last > 0.5:
+            return True
+    return False
+
+
+HUSH_FAILED = ("the board goes on sending: loading it now would silence its USB serial "
+               "port until the cable is out and in again. Press S1 (reset), then try again")
+
+
+def hush_only(name):
+    """--hush: 0 when the board is quiet, or when nobody can tell (no such port, or a
+    terminal has it)."""
+    try:
+        port = serial.Serial(port_name(name), 115200, timeout=0.05, write_timeout=2)
+    except (serial.SerialException, OSError) as e:
+        print("boot_serial: %s not looked at, is the board sending? (%s)" % (name, e))
+        return 0
+    try:
+        if hush(port):
+            return 0
+    except serial.SerialException as e:
+        print("boot_serial: %s: %s" % (name, e))
+        return 0
+    finally:
+        port.close()
+    print("boot_serial: " + HUSH_FAILED)
+    return 1
 
 
 def show(data):
@@ -174,9 +221,14 @@ def main():
     ap.add_argument("--terminal", action="store_true",
                     help="after the image: a terminal (what you type goes to the board)")
     ap.add_argument("--terminal-only", action="store_true", help="only the terminal")
+    ap.add_argument("--hush", action="store_true",
+                    help="only make the board stop sending")
     ap.add_argument("--send", metavar="FILE",
                     help="in the terminal: FILE whenever the board asks for an image")
     a = ap.parse_args()
+
+    if a.hush:
+        return hush_only(a.port)
 
     port = serial.Serial(port_name(a.port), a.baud, timeout=0.05)
     port.reset_input_buffer()
@@ -194,6 +246,9 @@ def main():
         return 0
 
     if not a.no_load:
+        if not hush(port):
+            print("boot_serial: " + HUSH_FAILED)
+            return 1
         r = subprocess.run(["openFPGALoader", "-b", "tangnano20k", a.bitstream])
         if r.returncode != 0:
             return r.returncode

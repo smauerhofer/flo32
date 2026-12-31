@@ -252,6 +252,17 @@ Loading from the serial port, the loader writes the `loading ...` line to the sc
 while the image comes in and to the serial port only once it is all there (without
 the dots): the board's USB serial bridge (the BL616) loses bytes to the PC while the
 PC sends. The screen keeps what the loader wrote; FORTH goes on below it.
+
+**COM4 silent for good?** The same chip loads and resets the FPGA (JTAG). When that
+happens while the board is sending, its serial side stops, in both directions, and only
+the USB cable out and in again brings it back: not a reset, not opening the port again,
+not another baud rate (tried 2026-12-31). A long listing alone does no harm, nor does a
+terminal closed in the middle of it. So `make flash`, `burn`, `os-burn`, `boot-serial`
+and `make card` first make the board quiet: `boot_serial.py --hush` listens, and sends
+Ctrl-C (FORTH's break) while something comes. If the board goes on sending they stop
+before they load anything: press S1 (it does not go through the USB chip) and try again;
+`make flash HUSH=` leaves the step out. Before an `openFPGALoader` typed by hand, stop a
+running listing with Ctrl-C.
 An undefined opcode, an exception or an interrupt in the loader itself: it says so on
 the screen and the serial port, and stops.
 

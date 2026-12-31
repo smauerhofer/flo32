@@ -23,6 +23,8 @@ RD_NEG ?= 0
 SEED   ?=
 PORT   ?= COM4
 PYTHON ?= python
+# the board must not be sending when it is loaded (../computer/boot_serial.py, hush)
+HUSH   ?= $(PYTHON) ../computer/boot_serial.py --port $(PORT) --hush
 
 BUILD   = build/$(MHZ)_io$(IOREG)_neg$(RD_NEG)$(if $(SEED),_seed$(SEED))
 DEVICE  = GW2AR-LV18QN88C8/I7
@@ -50,6 +52,7 @@ $(BUILD)/top.fs: $(BUILD)/top_pnr.json
 	gowin_pack -d $(FAMILY) -o $@ $<
 
 flash: $(BUILD)/top.fs
+	$(HUSH)
 	openFPGALoader -b tangnano20k $<
 
 term:

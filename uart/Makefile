@@ -9,6 +9,10 @@
 # In the computer, uart.v goes behind the I/O decoder, with the pins from uart.cst.
 
 BUILD  ?= build
+PORT   ?= COM4
+PYTHON ?= python
+# the board must not be sending when it is loaded (../computer/boot_serial.py, hush)
+HUSH   ?= $(PYTHON) ../computer/boot_serial.py --port $(PORT) --hush
 DEVICE  = GW2AR-LV18QN88C8/I7
 FAMILY  = GW2A-18C
 FREQ    = 27
@@ -49,6 +53,7 @@ $(BUILD)/%.fs: $(BUILD)/%_pnr.json
 	gowin_pack -d $(FAMILY) -o $@ $<
 
 flash-%: $(BUILD)/%.fs
+	$(HUSH)
 	openFPGALoader -b tangnano20k $<
 
 clean:

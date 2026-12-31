@@ -4650,6 +4650,7 @@ brk_on: LDR3    r1, r31, U_NOBRK        ; ( -- ): ends one BREAK-OFF; uses r1
         STR3    r0, r30, G_BRKTO
         B       A, cursor_off
         HEAD    w_type, w_emit, "TYPE", 4, 0, 0
+        CALL    need2
         CMPI2   T, 0                    ; ( a n -- )
         B       LE, @done
 @l:     OVER
@@ -4660,6 +4661,17 @@ brk_on: LDR3    r1, r31, U_NOBRK        ; ( -- ): ends one BREAK-OFF; uses r1
         B       NE, @l
 @done:  DROP
         DROP
+        RET
+; need2 ( a n -- a n ): THROW -4 when they are not both there. Without it TYPE and DUMP on
+; an empty stack took an n from below it and sent memory without end. Uses r0, r1
+need2:  MOV2    r0, T
+        MOV2    r1, S
+        DROP                            ; the hardware's check: only a pop has it
+        DROP
+        DUP
+        MOV2    T, r1
+        DUP
+        MOV2    T, r0
         RET
         HEAD    w_cr, w_pemit, "CR", 2, 0, 0
         PUSHL   13
@@ -5368,6 +5380,7 @@ hexdot: LDR3    r0, r31, U_BASE
 @none:  DROP
         RET
         HEAD    w_dump, w_sharps, "DUMP", 4, 0, 0
+        CALL    need2
         LDR3    r0, r31, U_BASE         ; ( a n -- ): bytes in hex
         DUP
         MOVR    T, r0

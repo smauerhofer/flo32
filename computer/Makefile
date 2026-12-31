@@ -93,6 +93,9 @@ OS_FLASH = 0x400000
 OS_IMG  ?= ../forth/build/forth.img
 PORT    ?= COM4
 PYTHON  ?= python
+# before the board is loaded over USB: it must not be sending (boot_serial.py, hush);
+# HUSH= leaves it out
+HUSH    ?= $(PYTHON) boot_serial.py --port $(PORT) --hush
 # boot-serial: how long to wait for the boot loader to ask for the image (s)
 WAIT    ?= 30
 
@@ -194,12 +197,15 @@ $(BUILD)/top.fs: $(BUILD)/top_pnr.json
 	gowin_pack -d $(FAMILY) --mspi_as_gpio -o $@ $<
 
 flash: $(BUILD)/top.fs
+	$(HUSH)
 	openFPGALoader -b tangnano20k $<
 
 burn: $(BUILD)/top.fs
+	$(HUSH)
 	openFPGALoader -b tangnano20k -f $<
 
 os-burn: $(OS_IMG)
+	$(HUSH)
 	openFPGALoader -b tangnano20k --external-flash -o $(OS_FLASH) --file-type bin $<
 
 os-send: $(OS_IMG)

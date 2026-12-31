@@ -207,6 +207,7 @@ class Board:
 
     def void_flash_kernel(self, erase_bin):
         """A kernel image in the flash at $400000 made void: its first 4 KB $FF."""
+        self.hush()
         open(erase_bin, "wb").write(b"\xff" * 4096)
         cmd = [self.loader, "-b", "tangnano20k", "--external-flash", "-o", "0x400000",
                "--file-type", "bin", erase_bin]
@@ -216,7 +217,12 @@ class Board:
             raise BoardError("openFPGALoader failed (%d) on the flash at $400000"
                              % r.returncode)
 
+    def hush(self):
+        if not boot_serial.hush(self.port):
+            raise BoardError(boot_serial.HUSH_FAILED)
+
     def fpga(self, bitstream, burn=False):
+        self.hush()
         cmd = [self.loader, "-b", "tangnano20k"] + (["-f"] if burn else []) + [bitstream]
         print("card: %s" % " ".join(cmd))
         r = subprocess.run(cmd)

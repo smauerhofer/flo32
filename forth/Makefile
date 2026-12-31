@@ -133,6 +133,7 @@ PORT    ?= COM4
 FIRST   ?= 1024
 WAIT    ?= 30
 COMP     = ../computer
+HUSH    ?= $(PYTHON) $(COMP)/boot_serial.py --port $(PORT) --hush
 OS_FLASH = 0x400000
 
 CPU = ../cpu/cpu.v ../cpu/irqc.v ../cpu/perf.v \
@@ -348,6 +349,7 @@ $(BUILD)/grenchen.pic: tools/grenchen_pics.py
 	$(PYTHON) tools/grenchen_pics.py $@
 
 burn: $(BUILD)/forth.img
+	$(HUSH)
 	openFPGALoader -b tangnano20k --external-flash -o $(OS_FLASH) --file-type bin $<
 
 clean:
