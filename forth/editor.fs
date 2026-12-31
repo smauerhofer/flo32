@@ -1023,12 +1023,12 @@ CREATE MOUSE-SEEN  0 , 0 , 0 ,
 // WHEEL-SEEN ( -- a ) Variable: MOUSE-WHEEL as far as MOUSE-WHEEL? has given it
 VARIABLE WHEEL-SEEN
 
-// (PROW) ( a n row p -- ) a row of pattern p from the string a n: # white ($F0), + black
+// (PROW) ( a n row p -- ) a row of pattern p from the string a n: # white ($B0), + black
 // ($0F), anything else left as it is
 : (PROW) ( a n row p -- )
     2SWAP 16 MIN 0 ?DO                          ( row p a )
         DUP I + C@
-        DUP 35 = $F0 AND  SWAP 43 = $0F AND  OR // # $F0, + $0F, else 0
+        DUP 35 = $B0 AND  SWAP 43 = $0F AND  OR // # $B0, + $0F, else 0
         ?DUP IF I 4 PICK 4 PICK PATTERN-PIXEL! THEN
     LOOP  DROP 2DROP ;
 // (PMASK) ( mask colour row p -- ) the pixels of a row of pattern p in the colour:
@@ -1050,7 +1050,7 @@ CREATE (ARROW)
     0 OVER PATTERN-FILL
     16 0 DO
         I 2* CELLS (ARROW) +                    ( p a )
-        DUP @  $F0 I 4 PICK (PMASK)             // white
+        DUP @  $B0 I 4 PICK (PMASK)             // white
         CELL+ @  $0F I 3 PICK (PMASK)           // black
     LOOP  DROP ;
 // MOUSE-POINTER ( p hx hy -- ) sprite 0 the pointer: pattern p, its pixel hx hy (column,

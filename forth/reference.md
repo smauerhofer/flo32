@@ -790,7 +790,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `(PERF%)` | `( n -- )` | F | counter n as a share of TICKS: "  12.3 %" |
 | `(PERF.)` | `( n -- )` | F | counter n, right-aligned in 12 columns |
 | `(PMASK)` | `( mask colour row p -- )` | F | the pixels of a row of pattern p in the colour: those whose bit is 1 in mask, bit 15 the column 0 |
-| `(PROW)` | `( a n row p -- )` | F | a row of pattern p from the string a n: # white ($F0), + black ($0F), anything else left as it is |
+| `(PROW)` | `( a n row p -- )` | F | a row of pattern p from the string a n: # white ($B0), + black ($0F), anything else left as it is |
 | `(RTC-BUF!)` | `( sec min hour day month year -- )` | F | a time and a date into RTC-BUF, as the DS3231's registers 0 .. 6 (24-hour mode; the day of the week 1 Monday .. 7 Sunday; the years 2000 .. 2199) |
 | `(S11)` | `( u -- n )` | F | the low 11 bits of u, signed |
 | `(SND-STEREO)` | `( -- a )` | F | Variable: STEREO was on before SND-START (SND-STOP restores it) |

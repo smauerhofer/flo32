@@ -1090,7 +1090,7 @@ zero? (zero? n)
 (POS) ( h -- u )  FILE
   FILE-POSITION's
 (PROW) ( a n row p -- )  COMPUTER
-  a row of pattern p from the string a n: # white ($F0), + black ($0F),
+  a row of pattern p from the string a n: # white ($B0), + black ($0F),
   anything else left as it is
 (PWD) ( d -- )  FILE
   the path of directory d below the root: /name/name
