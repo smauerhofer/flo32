@@ -1,17 +1,20 @@
-player.fb: MUSIC, the MP3 player of LCARS, in source blocks from 13000.
+player.fb: MUSIC, the player of LCARS for MP3 and WAV files, in source
+blocks from 13000.
 
   make player                 build/player.blk (PLAYER 13000)
   make send-player PORT=COM4  then the terminal
   on the board:  13000 RECEIVE   then  13000 LOAD   (loads it)
   MUSIC starts it; LCARS does with MUSIC in its main menu and with a
-  double-click on an MP3 file, and loads 13000 when needed.
+  double-click on an MP3 or WAV file, and loads 13000 when needed.
 
-The decoder is ../../forth/source/mp3.fb (blocks 5200 ..), loaded too.
+The decoder is ../../forth/source/mp3.fb (blocks 5200 ..), the FFT for
+the spectrum of WAV files ../../forth/source/fft.fb (blocks 5300 ..):
+both are loaded too.
 
 These lines, before the first @block, are a comment: they stay here.
 
-@block title="MUSIC: MP3 player" type=app
-// MUSIC plays the MP3 files of a directory, in LCARS. 13000 LOAD
+@block title="MUSIC: the player" type=app
+// MUSIC plays the MP3 and WAV files of a directory. 13000 LOAD
 // loads it (LCARS first, not started, when it is not loaded).
 [DEFINED] MUSIC [IF] \\S [THEN]               // loaded: done
 DECIMAL
@@ -22,9 +25,9 @@ DECIMAL
     10000 ['] LOAD CATCH  R> GUI-CODE !  THROW ;
 (NEED-LCARS)
 @shadow
-The list above: the directories and MP3 files of the current directory,
-the one playing YELLOW. A double-click or Enter plays a file (goes into
-a directory), then those behind it, one after the other.
+The list above: the directories, MP3 and WAV files of the current
+directory, the one playing YELLOW. A double-click or Enter plays a
+file (goes into a directory), then those behind it.
 
 Below: title, performer, album (the ID3 tag; without one the file's
 name), the rate, the bits; the bar: a click on it goes on there; the
@@ -44,7 +47,7 @@ A task of its own decodes, about 26 ms of sound at a time, into a ring
 of 1.3 s: so the page may take its time to draw.
 
 @block title="MUSIC: the sound" type=part
-5200 LOAD                            // the decoder, when not loaded
+5200 LOAD  5300 LOAD                 // decoder, FFT, when not loaded
 VOCABULARY JUKEBOX                   // the player's words
 ALSO FILE ALSO MP3 ALSO GUI ALSO JUKEBOX DEFINITIONS
 VARIABLE J-STATE   0 J-STATE !       // 0 stopped, 1 plays, 2 pause
@@ -64,15 +67,111 @@ CODE LOUDEST ( a n -- l )   // of n lines; l: 2 for each doubling
     R5 1 MOVI2,  R3 R5 AND2,  R5 32 MOVI2,  R5 R4 SUB2,
     R5 R5 ADD2,  R5 R3 ADD2,  T R5 MOVR,  RET,
 END-CODE
-: J-SPEC ( sample -- a )  SAMPLES / 127 AND 16 * J-SPECS + ;
+VARIABLE J-WAV   0 J-WAV !           // the WAV file, 0: an MP3 plays
+VARIABLE WV-N                        // a step's samples of it
+: J-N ( -- n )  J-WAV @ IF WV-N @ ELSE SAMPLES THEN ;
+: J-SPEC ( sample -- a )  J-N / 127 AND 16 * J-SPECS + ;
 : J-LISTEN ( -- )   // the frame just decoded: its bars
     M-DONE @ 1- J-SPEC
     16 0 DO  EDGES I + DUP C@ SWAP 1+ C@ OVER -       ( a from n )
         SWAP CELLS 0 X[ + SWAP LOUDEST
         I 2/ + 32 -  0 MAX 12 MIN  OVER I + C!  LOOP DROP ;
+@shadow
+J-SPECS  16 bytes for each of the last 128 frames (or steps of a WAV
+         file): what is decoded now is heard up to 1.3 s later, and
+         its bars are shown then
+EDGES    the lines (of 576: 38 Hz each at 44.1 kHz) a bar is of
+LOUDEST  ( a n -- l ) twice the bits of the largest, and 1 when the
+         next bit is set: 3 dB a step
+J-LISTEN the bars, 0 .. 12; the high ones a little raised
+
+@block title="MUSIC: WAV files" type=part
+1024 CONSTANT #FFT   41 CONSTANT WV-LOW
+VARIABLE WV-MEM   0 WV-MEM !         // #FFT numbers, then the samples
+VARIABLE WV-FROM                     // the sound's place in the file
+CREATE WV-P 5 CELLS ALLOT            // for WV-CELLS
+CREATE WV-EDGES   1 C, 2 C, 3 C, 4 C, 5 C, 6 C, 9 C, 12 C, 18 C, 25 C,
+    36 C, 50 C, 70 C, 100 C, 140 C, 178 C, 227 C,  ALIGN
+: WV-PCM ( -- a )  WV-MEM @ #FFT 8 * + ;           // stereo cells
+: WV-RAW ( -- a )  WV-PCM WV-N @ CELLS + 4 + ;     // as in the file
+: WV-RATE ( -- )   // RESAMP's step: nothing from before
+    RS 20 0 FILL  M-RATE @ 65536 SAMPLE-RATE */ RS 4 + !
+    SND-VARS RS 16 + ! ;
+: WV-SIZE ( -- n )   // a step: about 1/20 s
+    M-RATE @ DUP 24001 < IF DROP 1024 EXIT THEN
+    DUP 48001 < IF DROP 2048 EXIT THEN
+    96001 < IF 4096 ELSE 8192 THEN ;
+: WV-CLOSE ( -- )
+    J-WAV @ ?DUP IF CLOSE-FILE DROP  0 J-WAV ! THEN
+    WV-MEM @ ?DUP IF FREE DROP  0 WV-MEM ! THEN ;
+: WV-USE ( h -- )   // an open WAV file is the one
+    DUP J-WAV !  DUP WAV-HEAD  FILE-POSITION THROW DROP WV-FROM !
+    W-RATE @ M-RATE !  W-CH @ M-CH !  0 M-DONE !
+    W-LEFT @ W-FRAME @ / M-TOTAL !
+    W-RATE @ W-FRAME @ * 125 / M-KBPS !
+    WV-SIZE WV-N !  WV-N @ W-FRAME @ 4 + * 8200 + ALLOCATE THROW
+    WV-MEM !
+    WV-P  W-FRAME @ OVER !  W-BITS @ 3 RSHIFT  W-CH @ 1 > AND
+    OVER 4 + !  W-BITS @ 8 = DUP $80 AND 2 PICK 8 + !
+    0= $FF AND SWAP 12 + !  WV-RATE ;
+CODE WV-CELLS ( from to n -- )   // from: a sample's high byte - 1
+    R2 T MOVR,  DROP,  R1 T MOVR,  DROP,  R0 T MOVR,  DROP,
+    R3 WV-P LDA,  R4 R3 0 LDR3,  R5 R3 4 LDR3,  R6 R3 8 LDR3,
+    R7 R3 12 LDR3,  R8 8 MOVI2,  R9 16 MOVI2,  R5 R0 ADD2,  R2 DECR,
+    BEGIN,  R10 R0 0 LDRB3,  R11 R0 1 LDRB3,  R10 R7 AND2,
+        R11 R6 XOR2,  R11 R8 LSL2,  R10 R11 OR2,  R0 R4 ADD2,
+        R12 R5 0 LDRB3,  R13 R5 1 LDRB3,  R12 R7 AND2,
+        R13 R6 XOR2,  R13 R8 LSL2,  R12 R13 OR2,  R5 R4 ADD2,
+        R12 R9 LSL2,  R10 R12 OR2,  R10 R1 STR,  R1 INCWR,
+    R2 SWAP NEXT,  RET,
+END-CODE
+CODE WV-SPREAD ( from to n -- )   // stereo cells to complex numbers
+    R2 T MOVR,  DROP,  R1 T MOVR,  DROP,  R0 T MOVR,  DROP,
+    R8 3 MOVI2,  R2 DECR,
+    BEGIN,  R3 R0 0 LDRSH3,  R4 R0 2 LDRSH3,  R0 INCWR,
+        R3 R8 LSL2,  R4 R8 LSL2,  R3 R1 0 STR3,  R4 R1 4 STR3,
+        R1 8 ADDI2,
+    R2 SWAP NEXT,  RET,
+END-CODE
+@shadow
+Any WAV file that PLAY plays (FILE's WAV-HEAD). M-RATE M-CH M-TOTAL
+M-DONE are used as for an MP3, so the page shows both alike.
+WV-P      the bytes from sample to sample, from left to right (0: one
+          channel), 8 bits: $80 and 0, else 0 and $FF: 8 bits have no
+          sign and no low byte
+WV-CELLS  the two highest bytes of a sample, left and right (its first
+          two channels), as one cell of the ring
+WV-SPREAD left is the real part, right the imaginary part: one FFT for
+          both. 3 bits more: they take up what the FFT rounds away
+WV-EDGES  the lines of the FFT (43 Hz each at 44.1 kHz) a bar is of:
+          the frequencies are those of EDGES
+WV-RATE   as MP3's QUIET does
+
+@block title="MUSIC: WAV files 2, the task" type=part
+: WV-LISTEN ( n -- )   // the step just read, n samples: its bars
+    WV-MEM @ #FFT 8 * 0 FILL
+    WV-PCM WV-MEM @ ROT #FFT MIN WV-SPREAD
+    WV-MEM @ #FFT  2DUP FFT-HANN  2DUP FFT  FFT-LINES
+    M-DONE @ 1- J-SPEC
+    16 0 DO  WV-EDGES I + DUP C@ SWAP 1+ C@ OVER -    ( a from n )
+        SWAP CELLS WV-MEM @ + SWAP LOUDEST
+        I 2/ + WV-LOW -  0 MAX 12 MIN  OVER I + C!  LOOP DROP ;
+: WV-STEP ( -- f )   // the next samples into the ring; 0: the end
+    M-TOTAL @ M-DONE @ - WV-N @ MIN 0 MAX                      ( n )
+    DUP IF WV-RAW OVER W-FRAME @ * J-WAV @ READ-FILE THROW
+        W-FRAME @ / MIN THEN
+    DUP 0= IF EXIT THEN
+    WV-RAW W-BITS @ 3 RSHIFT + 2 -  WV-PCM 2 PICK WV-CELLS
+    DUP M-DONE +!  DUP WV-LISTEN  WV-PCM SWAP RESAMP  TRUE ;
+: WV-SEEK ( n -- )   // on from sample n
+    0 MAX M-TOTAL @ MIN  DUP M-DONE !
+    W-FRAME @ * WV-FROM @ + 0 J-WAV @ REPOSITION-FILE THROW  WV-RATE ;
 : J-STEP ( -- )   // a frame into the ring
+    J-WAV @ IF WV-STEP 0= IF FALSE J-ON ! THEN EXIT THEN
     MP3-FRAME IF J-LISTEN MP3-OUT ELSE FALSE J-ON ! THEN ;
-: J-ROOM? ( -- f )  SND-ROOM 4000 < 0= ;
+: J-ROOM? ( -- f )   // for a frame
+    J-WAV @ IF WV-N @ SAMPLE-RATE M-RATE @ */ 8 + ELSE 4000 THEN
+    SND-ROOM > 0= ;
 : J-WORK ( -- )   // when there is room for one; three when not much
     J-ON @ J-STATE @ 1 = AND 0= IF EXIT THEN               // is left
     /RING 4 / SND-ROOM - 8192 < IF 3 ELSE 1 THEN 0 DO
@@ -85,25 +184,23 @@ TASK J-TASK
 The task J-TASK never gives way within a frame (nothing in it PAUSEs),
 so the page may open, seek and close the file: it is always between
 two frames then. J-LINES PAUSEs: a long list takes its time.
-J-SPECS  16 bytes for each of the last 128 frames: what is decoded now
-         is heard up to 1.3 s later, and its bars are shown then
-EDGES    the lines (of 576: 38 Hz each at 44.1 kHz) a bar is of
-LOUDEST  ( a n -- l ) twice the bits of the largest, and 1 when the
-         next bit is set: 3 dB a step
-J-LISTEN the bars, 0 .. 12; the high ones a little raised
+WV-LISTEN the first 1024 samples of a step: 23 ms of 46 at 44.1 kHz;
+          the FFT with its window and lines takes 10 ms
+WV-LOW    the bars are as high as those of the same sound as an MP3
 
 @block title="MUSIC: play, pause, seek" type=part
 : J-RING! ( -- )  J-RING @ /RING SND-START ;
 : J-CLOSE ( -- )   // silence, the file closed
-    FALSE J-ON !  0 J-STATE !  SND-STOP  MP3-CLOSE ;
+    FALSE J-ON !  0 J-STATE !  SND-STOP  MP3-CLOSE WV-CLOSE ;
 : J-ON-FROM ( -- )   // SND-START, the ring's head and tail in J-AT
     J-RING!  J-AT SND-VARS 8 + 8 MOVE  1 J-STATE ! ;
 : J-BEGIN ( -- )   // 8 frames into the empty ring, then the sound
     J-RING! SND-STOP  TRUE J-ON !
     8 0 DO J-ON @ J-ROOM? AND IF J-STEP THEN LOOP
     SND-VARS 8 + J-AT 8 MOVE  J-ON-FROM ;
-: J-PLAY ( h -- )   // an open file from its begin on
-    J-SPECS 2048 0 FILL  0 J-ERR !  MP3-USE  J-BEGIN ;
+: J-PLAY ( h f -- )   // an open file from its begin on; f: a WAV
+    J-SPECS 2048 0 FILL  0 J-ERR !  IF WV-USE ELSE MP3-USE THEN
+    J-BEGIN ;
 : J-PAUSE ( -- )   // the ring kept; or on again where it was
     J-STATE @ 1 = IF
         SND-STOP  SND-VARS 8 + J-AT 8 MOVE  2 J-STATE !
@@ -114,7 +211,7 @@ J-LISTEN the bars, 0 .. 12; the high ones a little raised
     J-STATE @ IF M-DONE @ J-QUEUED - 0 MAX ELSE 0 THEN ;
 : J-SEEK ( n -- )   // on from sample n
     J-STATE @ 0= IF DROP EXIT THEN
-    MP3-SEEK  J-BEGIN ;
+    J-WAV @ IF WV-SEEK ELSE MP3-SEEK THEN  J-BEGIN ;
 : J-SKIP ( seconds -- )
     J-STATE @ IF M-RATE @ * J-POS + J-SEEK ELSE DROP THEN ;
 : J-OVER? ( -- f )   // the file's end has been heard
@@ -142,7 +239,7 @@ VARIABLE J-TO                        // the one written
     OVER C@ >R 1 /STRING  R> DUP 0 > SWAP 3 < AND
     IF J-16BIT ELSE J-8BIT THEN ;
 @shadow
-J-BEGIN  0.2 s are in the ring before the first is heard: so the page
+J-BEGIN  0.2 s or more are in the ring before it sounds: so the page
          may be drawn at once without a gap
 J-PAUSE  SND-STOP leaves the ring as it is; SND-START empties it, so
          its head and tail are put back: not a sample is lost
@@ -187,10 +284,11 @@ VARIABLE T-V   VARIABLE T-A   VARIABLE T-E    // version, now, end
     0 0 R> REPOSITION-FILE THROW ;
 VARIABLE J-FILE   0 J-FILE !          // the row (FILE) of the one open
 VARIABLE J-NAMED                      // no title: the file's name
+: WAV? ( e -- f )  E-FORMAT C@ 2 = ;   // of the sounds in the list
 : J-OPEN ( row -- )   // play this file from its begin on
-    J-CLOSE  DUP J-FILE !  E E-NAME
+    J-CLOSE  DUP J-FILE !  E DUP WAV? >R  E-NAME
     R/O OPEN-FILE THROW  DUP ['] J-TAG? CATCH
-    ?DUP IF NIP SWAP CLOSE-FILE DROP THROW THEN  J-PLAY
+    ?DUP IF NIP SWAP CLOSE-FILE DROP THROW THEN  R> J-PLAY
     0 J-TAG C@ 0= DUP J-NAMED ! IF
         J-FILE @ E E-NAME 60 MIN  0 J-TAG 2DUP C!  1+ SWAP MOVE THEN ;
 @shadow
@@ -208,9 +306,9 @@ CREATE J-LENS  #BR CELLS ALLOT       // of the list's entries, seconds:
 CREATE J-HEAD  4096 64 + ALLOT       // the file's bytes looked at
 VARIABLE J-AT0                       // their place in it
 CREATE J-VARS  V1 , M-RATE , M-KBPS , M-CH , SIZE , HKEY , CRC ,
-    MODE , EXT , SFI ,
-10 CONSTANT #J-VARS   CREATE J-KEPT  #J-VARS CELLS ALLOT
-: J-KEEP ( -- )   // the decoder's header
+    MODE , EXT , SFI ,  W-CH , W-RATE , W-BITS , W-LEFT , W-FRAME ,
+15 CONSTANT #J-VARS   CREATE J-KEPT  #J-VARS CELLS ALLOT
+: J-KEEP ( -- )   // what plays: its header
     #J-VARS 0 DO J-VARS I CELLS + @ @  J-KEPT I CELLS + ! LOOP ;
 : J-GIVE ( -- )   // and back
     #J-VARS 0 DO J-KEPT I CELLS + @  J-VARS I CELLS + @ ! LOOP ;
@@ -238,8 +336,10 @@ CREATE J-VARS  V1 , M-RATE , M-KBPS , M-CH , SIZE , HKEY , CRC ,
     DUP 0= IF NIP EXIT THEN
     SWAP OVER J-HEAD - -  SWAP J-FRAMES                   ( len n|0 )
     ?DUP IF NIP SAMPLES M-RATE @ */ ELSE M-KBPS @ 125 * / THEN ;
+: W-SECS ( h -- s )  WAV-HEAD  W-LEFT @ W-FRAME @ / W-RATE @ / ;
 : J-ROW-SECS ( row -- s )
-    E E-NAME R/O OPEN-FILE THROW  DUP >R  ['] J-SECS CATCH
+    E DUP WAV? IF ['] W-SECS ELSE ['] J-SECS THEN  SWAP   ( xt e )
+    E-NAME R/O OPEN-FILE THROW  DUP >R  SWAP CATCH
     IF DROP 0 THEN  R> CLOSE-FILE DROP ;
 : J-MEASURE ( k -- )   // entry k's time
     J-KEEP  DUP BR-U @ ['] J-ROW-SECS CATCH IF DROP 0 THEN
@@ -252,12 +352,14 @@ CREATE J-VARS  V1 , M-RATE , M-KBPS , M-CH , SIZE , HKEY , CRC ,
 The time is found as the decoder does (MP3-USE): the frames the first
 one tells ("Xing", "Info"), else the bytes by the bits a second. At
 most two reads of 4 KB a file: the tag's begin, the sound's.
-J-KEEP J-GIVE  HDR! is the decoder's: its variables are put back, and
+A WAV file's header tells its bytes.
+J-KEEP J-GIVE  the variables of what plays are put back, and
          nothing PAUSEs between, so what plays does not notice
 
 @block title="MUSIC: the list" type=part
-// the list: BROWSE's words, with only directories and MP3 files
-: J-MP3? ( row -- f )  E DUP E-KIND C@ 18 = SWAP E-FORMAT C@ 3 = AND ;
+// the list: BROWSE's words, with only directories, MP3 and WAV
+: J-MP3? ( row -- f )   // one of these files
+    E DUP E-KIND C@ 18 = SWAP E-FORMAT C@ DUP 2 = SWAP 3 = OR AND ;
 : J-SCAN ( -- )
     0 BR# !  J-LENS #BR CELLS 255 FILL  ROOT? 0= IF -1 BR-ADD THEN
     2 0 DO  BR# @ BR-FROM !
@@ -344,7 +446,8 @@ CREATE J-HIGH 16 ALLOT                  // how high they are
             2 J-TAG COUNT P-COLS @ P-X @ - 0 MAX MIN P-TYPE THEN
         2 J-AT-ROW  LAVENDER P-INK!  M-RATE @ P-. S"  HZ, " P-TYPE
         M-CH @ 1 = IF S" MONO" ELSE S" STEREO" THEN P-TYPE
-        S" , " P-TYPE M-KBPS @ P-. S"  KBIT/S" P-TYPE  MINT P-INK!
+        S" , " P-TYPE J-WAV @ IF W-BITS @ P-. S"  BITS" ELSE
+            M-KBPS @ P-. S"  KBIT/S" THEN P-TYPE  MINT P-INK!
     ELSE LAVENDER P-INK! S" NOTHING PLAYS" P-TYPE MINT P-INK! THEN
     J-TIMES J-VOLUME  0 PANE ;
 @shadow
@@ -496,7 +599,7 @@ M-PLAYER M-VOLUME ' J-KEYS ' J-INIT ' L-STACKED SCREEN S-MUSIC
     TEXT" MUSIC"  TEXT" STOPPED"
 : J-PAGE ( -- )  S-MUSIC GUI-CODE @ IF SCREEN-RUN ELSE GUI-RUN THEN ;
 FORTH-WORDLIST SET-CURRENT
-// MUSIC ( -- ) the MP3 player, inside LCARS or alone
+// MUSIC ( -- ) the MP3 and WAV player, inside LCARS or alone
 : MUSIC ( -- )
     HERE-DIR DROP                    // (no volume on the card: THROW)
     /RING ALLOCATE THROW J-RING !  J-DECODES

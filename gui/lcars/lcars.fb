@@ -2228,7 +2228,7 @@ CREATE OPENS-TAB  #OPENS 3 * CELLS ALLOT
     MSG-OFF ?DUP IF ERR$ MESSAGE THEN ;
 13000 CONSTANT MUSIC-BLK
 VARIABLE MUSIC-ROW   0 MUSIC-ROW !   // the file it is to play first
-: DO-MUSIC ( -- )   // the MP3 player, loaded the first time
+: DO-MUSIC ( -- )   // the MP3 and WAV player, loaded the first time
     S" MUSIC" FORTH-WORDLIST SEARCH-WORDLIST 0= IF
         S" LOADING THE PLAYER" MESSAGE  MUSIC-BLK LOAD
         S" MUSIC" FORTH-WORDLIST SEARCH-WORDLIST 0= IF -13 THROW THEN
@@ -2240,8 +2240,8 @@ VARIABLE MUSIC-ROW   0 MUSIC-ROW !   // the file it is to play first
 ' AS-TEXT 16 -1 OPENS    ' AS-NONE 16 5 OPENS   // DOCX,
 ' AS-NONE 16 6 OPENS                            // PDF
 ' AS-IMAGE 17 1 OPENS    ' AS-SOUND 18 1 OPENS  // PIX, PCM
-' AS-IMAGE 17 2 OPENS    ' AS-SOUND 18 2 OPENS  // BMP, WAV
-' AS-MUSIC 18 3 OPENS                           // MP3
+' AS-IMAGE 17 2 OPENS                           // BMP
+' AS-MUSIC 18 2 OPENS    ' AS-MUSIC 18 3 OPENS  // WAV, MP3
 @shadow
 OPENS    ( xt kind format -- ) files of that kind and format (-1: any)
          are opened by xt ( e -- ), e the entry's record. A program of
@@ -2255,7 +2255,7 @@ AS-IMAGE FILE's SHOW, which puts the picture's palette in place: after
          it the start's colours and the GUI's again. The picture is in
          the middle; the list stays until it has been read (IMG-CLEAR)
 AS-SOUND FILE's PLAY: it returns at the end or at a key; the GUI waits
-AS-MUSIC the MP3 player (blocks 13000 .., player.fb) with that file
+AS-MUSIC the player of MP3 and WAV (13000 .., player.fb) with that file
 CMD-NOW  ( -- ior ) SHOW and PLAY read the name from their line
 
 @block title="LCARS: files 2" type=part

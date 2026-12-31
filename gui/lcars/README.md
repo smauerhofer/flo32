@@ -7,7 +7,7 @@ keyboard and the mouse alike. All of it is FORTH: `lcars.fb`, source blocks from
 directories, `../../forth/source/file.fb`), which COLD loads from the card.
 
 ```
-(make card in ../../forth puts LCARS, LEDIT, TEDIT and the MP3 player onto the card with everything else)
+(make card in ../../forth puts LCARS, LEDIT, TEDIT and the MP3 and WAV player onto the card with everything else)
 
 make send PORT=COM4        build/lcars.blk then the terminal
 > 10000 RECEIVE            on the board: the blocks 10000 .. 10083
@@ -18,7 +18,7 @@ make send PORT=COM4        build/lcars.blk then the terminal
 
 The blocks 10000 .. 19999 are reserved for LCARS and the programs that belong to it:
 LCARS itself 10000 .. 10083, LEDIT (source blocks) 11000 .. 11011, TEDIT (text files)
-12000 .. 12029, the MP3 player 13000 .. 13019 (loaded when it is first used). **`10000 LOAD` loads the first three** (about a second, 136 KB of the dictionary),
+12000 .. 12029, the MP3 and WAV player 13000 .. 13023 (loaded when it is first used). **`10000 LOAD` loads the first three** (about a second, 136 KB of the dictionary),
 then starts LCARS; `11000 LOAD` and `12000 LOAD` without LCARS load all three too. So
 after `make send` the card needs the blocks of LEDIT and TEDIT of the same version
 (`make send-ledit`, `make send-tedit`); when one of them has no source blocks there,
@@ -63,7 +63,7 @@ The main menu starts the programs:
 | **SYSTEM** | delta | the processor, the memory, the date and time, how long it runs, the temperature of the RTC board's DS3231 in degrees Celsius, the card (time, seconds up and temperature new each second); the helpers TASKS and MEMORY |
 | **BROWSE** | stacked | the files and directories, the entry selected below; edit a text, new text, new directory, rename, copy, delete, undelete |
 | **FILES** | single | the current directory, all of a file in one line; a click selects, a double-click opens |
-| **MUSIC** | stacked | the MP3 player (below) |
+| **MUSIC** | stacked | the MP3 and WAV player (below) |
 | **FORTH** | open | the console |
 | **LAYOUTS** | each | shows the 20 layouts with their panes' sizes, for who writes a program: NEXT, PREV, LIST (a pop-up menu), MENUS (a menu at the other elbows too, or none). It changes no other program |
 | **SCAN** | closed | graphics |
@@ -91,8 +91,8 @@ first, then the directories, then the files, both sorted by name as in BROWSE an
 | text (all but DOCX, PDF) | TEDIT |
 | source, part, doc (blocks) | LEDIT, at the first block |
 | image PIX, BMP | shown on the whole screen (`SHOW`), in the middle, until a key or a click |
-| sound PCM, WAV | played (`PLAY`); a key or a click stops it |
-| sound MP3 | the player MUSIC, which starts with this file; BACK leads to the list again |
+| sound PCM | played (`PLAY`); a key or a click stops it |
+| sound MP3, WAV | the player MUSIC, which starts with this file; BACK leads to the list again |
 | others | the message NO PROGRAM FOR THIS KIND |
 
 **The scroll bar** at the right side of the list (FILES and BROWSE) shows when there are
@@ -118,7 +118,7 @@ GUI-AGAIN [THEN]` is their first line; Chess, with a GUI screen of its own, says
 its `GUI-RUN`, which clears it. After the others FORTH's prompt comes. A **text** (TXT, UTF8, MD, DOC) shows its first lines in
 pane 1, and the wheel scrolls it there, 3 lines a click; over the list the wheel selects
 the next entry. **Another file** goes to the program for its kind, as in FILES (the table
-above): a picture is shown, a sound played, an MP3 starts the player, blocks go into LEDIT.
+above): a picture is shown, a sound played, an MP3 or WAV starts the player, blocks go into LEDIT.
 **Opened again (one more double-click), or with EDIT, a text goes into the editor TEDIT** (below; loaded with
 LCARS), and after it BROWSE comes back with the file
 selected. Its menu: OPEN, EDIT, UP, ROOT, BACK. The second
@@ -451,21 +451,23 @@ than 32 KB taken out cannot be put back with F1 (after CUT: with PASTE).
 LEDIT and TEDIT share their frame, the bars' text and fields and the pop-up for a number:
 the words `L-EDIT EF-KEYS BAR-AT PART SEP FIELD FIELD#W LINE| NEW? ASK#` of LCARS (`10000 DOC`).
 
-## MUSIC: the MP3 player
+## MUSIC: the MP3 and WAV player
 
-`player.fb`, blocks 13000 .. 13019. MUSIC in the main menu, or an MP3 opened in FILES or
-BROWSE, loads it the first time (with the decoder, about a second); `MUSIC` starts it from FORTH too.
+`player.fb`, blocks 13000 .. 13023. MUSIC in the main menu, or an MP3 or WAV file opened in FILES or
+BROWSE, loads it the first time (with the decoder and the FFT, about a second); `MUSIC` starts it from FORTH too.
 
 ```
 make mp3 PORT=COM4              in ../../forth: the decoder, then the terminal
 > 5200 RECEIVE                  on the board
+make fft PORT=COM4              the FFT
+> 5300 RECEIVE
 make send-player PORT=COM4      build/player.blk, then the terminal
 > 13000 RECEIVE
 > 13000 LOAD                    after LCARS; only needed for MUSIC at the prompt
 ```
 
-Above is the current directory, only its directories and MP3 files, both sorted by name, the one playing YELLOW.
-The columns are name, kind, type, bytes and TIME, the playing time (`-`: no MP3 sound found). It is read from each
+Above is the current directory, only its directories, MP3 and WAV files, all sorted by name, the one playing YELLOW.
+The columns are name, kind, type, bytes and TIME, the playing time (`-`: no sound found). An MP3's is read from each
 file's begin, as the decoder does: the frames its first frame tells, else its bytes by its bits a second. The
 rows shown get theirs one after the other, about 14 a second; while a file plays the sound comes first, so
 in another directory it takes a second or two for each.
@@ -488,6 +490,13 @@ with the time, the volume, and the spectrum of what is heard, in 16 bars.
 A task decodes into a ring of 1.3 seconds (256 KB of the FORTH heap, while the page is there). At
 320 kbit/s decoding takes 91 % of the processor, so the ring fills slowly there. The tag's
 letters outside ASCII are shown as `?`.
+
+**WAV files** are all those that `PLAY` takes (8 to 32 bits, 1 to 8 channels, the first two heard). They
+come in steps of about 1/20 s; the first 1,024 samples of each step go through the FFT
+(`../../forth/source/fft.fb`), left as the real, right as the imaginary parts, so one FFT does for both. The
+16 bars stand for the same frequencies as an MP3's and are as high (compared on the same song). This takes 44 % of the
+processor at 44.1 kHz with 16 bits, 77 % at 96 kHz with 24 bits. At 192 kHz with 24 bits it is too much: the
+sound has gaps. PLAYing from FORTH is as before, without a picture.
 
 ## Not yet
 

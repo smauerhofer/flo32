@@ -1,0 +1,190 @@
+fft.fb: the FFT of the flo32, in source blocks from 5300.
+
+  make fft PORT=COM4      build/fft.blk, then the terminal
+  on the board:  5300 RECEIVE   then  5300 LOAD   (loads it)
+
+FFT splits a sound (or any row of measured values) into its
+frequencies. MUSIC, the player of LCARS (../../gui/lcars/player.fb),
+draws the spectrum of WAV files with it. 5300 DOC tells how to use it.
+
+These lines, before the first @block, are a comment: they stay here.
+
+@block title="FFT" type=app
+// 5300 LOAD loads the FFT: FFT IFFT FFT-HANN FFT-LINES
+[DEFINED] FFT [IF] \\S [THEN]                  // loaded: done
+DECIMAL
+VOCABULARY FFTS   ALSO FFTS DEFINITIONS
+// W^k = cos - i sin of k/4096 of a turn, 31 bits behind the point, for
+// k = 1, 2, 4, .. 1024; from these all 2048 in TWID
+CREATE TWOS
+2147481121 , -3294197 , 2147473542 , -6588387 , 2147443222 ,
+-13176712 , 2147321946 , -26352928 , 2146836866 , -52701887 ,
+2144896910 , -105372028 , 2137142927 , -210490206 , 2106220352 ,
+-418953276 , 1984016189 , -821806413 , 1518500250 , -1518500250 , 0 ,
+-2147483648 ,
+CREATE TWID  2048 8 * ALLOT
+: Q* ( a b -- c )  M* 1 LSHIFT SWAP 31 RSHIFT OR ;
+VARIABLE A-RE   VARIABLE A-IM   VARIABLE B-RE   VARIABLE B-IM
+: W* ( -- re im )   // A times B
+    A-RE @ B-RE @ Q*  A-IM @ B-IM @ Q* -
+    A-RE @ B-IM @ Q*  A-IM @ B-RE @ Q* + ;
+: TWIDDLES ( -- )   // W^k = W^(its highest bit) * W^(the rest)
+    2147483647 TWID !  0 TWID 4 + !
+    2048 1 DO
+        I LOG2 8 * TWOS +  DUP @ A-RE !  4 + @ A-IM !
+        I 1 I LOG2 LSHIFT -  8 * TWID +  DUP @ B-RE !  4 + @ B-IM !
+        W*  I 8 * TWID + DUP >R 4 + !  R> !
+    LOOP ;
+TWIDDLES
+: ?SIZE ( n -- n )   // 4, 8, 16 .. 4096; others: -24
+    DUP PCNT 1 =  OVER 4 4097 WITHIN AND  0= IF -24 THROW THEN ;
+@shadow
+FFT       ( a n -- ) n complex numbers at a, in place: a cell for the
+          real part, one for the imaginary part each; n: 4, 8, 16 ..
+          4096. Number k of the result is the frequency k/n of the
+          sample rate; those above n/2 are the negative ones
+IFFT      ( a n -- ) the way back, divided by n
+FFT-HANN  ( a n -- ) the window of Hann, before FFT: a tone between
+          two lines does not spread over all the others then
+FFT-LINES ( a n -- ) after FFT: n/2 cells at a, how strong each line is
+The results grow with n, they are not made smaller: a value times n
+must stay below 2^31 (16-bit samples with n = 1024: 5 bits to spare).
+For the most exact result use these bits: samples times 8 or 16.
+
+Two real rows at once: one as the real, one as the imaginary parts
+(left and right). FFT-LINES adds their powers:
+sqrt(|X(k)|^2 + |X(n-k)|^2). A sine of height A in one of them: its
+line is about A * n * 0.7 (with FFT-HANN 0.35).
+
+    CREATE SAMPLES 1024 8 * ALLOT        // fill the cells, then
+    SAMPLES 1024 FFT-HANN  SAMPLES 1024 FFT  SAMPLES 1024 FFT-LINES
+
+@block title="FFT: the transform" type=part
+CODE REVERSED ( a n -- )   // number i changed with i's bits reversed
+    R1 T MOVR,  DROP,  R0 T MOVR,  DROP,  R2 R1 CLZ,  R2 INCR,
+    R9 3 MOVI2,  R1 DECR,
+    BEGIN,  R3 R1 RBIT,  R3 R2 LSR2,  R3 R1 CMP2,  LO IF,
+            R4 R1 R9 LSL3,  R4 R0 ADD2,  R3 R9 LSL2,  R3 R0 ADD2,
+            R5 R4 0 LDR3,  R6 R4 4 LDR3,  R7 R3 0 LDR3,  R8 R3 4 LDR3,
+            R7 R4 0 STR3,  R8 R4 4 STR3,  R5 R3 0 STR3,  R6 R3 4 STR3,
+        THEN,
+    R1 SWAP NEXT,  RET,
+END-CODE
+CODE FOURS ( a n -- )   // the first two stages: no multiplication
+    R1 T MOVR,  DROP,  R0 T MOVR,  DROP,  R2 2 MOVI2,  R1 R2 LSR2,
+    R1 DECR,
+    BEGIN,  R2 R0 0 LDR3,  R3 R0 4 LDR3,  R4 R0 8 LDR3,
+        R5 R0 12 LDR3,  R6 R0 16 LDR3,  R7 R0 20 LDR3,
+        R8 R0 24 LDR3,  R9 R0 28 LDR3,
+        R10 R2 R4 ADD3,  R11 R3 R5 ADD3,  R2 R4 SUB2,  R3 R5 SUB2,
+        R12 R6 R8 ADD3,  R13 R7 R9 ADD3,  R6 R8 SUB2,  R7 R9 SUB2,
+        R4 R10 R12 ADD3,  R4 R0 0 STR3,  R4 R11 R13 ADD3,  R4 R0 4 STR3,
+        R4 R2 R7 ADD3,  R4 R0 8 STR3,  R4 R3 R6 SUB3,  R4 R0 12 STR3,
+        R10 R12 SUB2,  R10 R0 16 STR3,  R11 R13 SUB2,  R11 R0 20 STR3,
+        R2 R7 SUB2,  R2 R0 24 STR3,  R3 R6 ADD2,  R3 R0 28 STR3,
+        R0 32 ADDI2,
+    R1 SWAP NEXT,  RET,
+END-CODE
+CODE STAGES ( a n -- )   // the others; S and T kept in R26 R27
+    R1 T MOVR,  DROP,  R0 T MOVR,  DROP,  R26 S MOV2,  R27 T MOVR,
+    R9 3 MOVI2,  R1 R9 LSL2,  R4 R1 MOV2,  R1 R0 ADD2,
+    R2 32 MOVI2,  R3 4096 LDA,  R24 TWID LDA,  R25 1 MOVI2,
+    BEGIN,  R2 R4 CMP2,  LO WHILE,                // R2: half a group
+        R5 R0 MOV2,
+        BEGIN,  R5 R1 CMP2,  LO WHILE,            // a group
+            R6 R5 R2 ADD3,  R7 R24 MOV2,  R8 R2 R9 LSR3,  R8 DECR,
+            BEGIN,  R10 R6 0 LDR3,  R11 R6 4 LDR3,
+                R12 R7 0 LDR3,  R13 R7 4 LDR3,  R7 R3 ADD2,
+                T R10 MOVR,  S R12 MOV2,  SMUL,  R14 S MOV2,
+                T R11 MOVR,  S R13 MOV2,  SMUL,  R14 S SUB2,
+                T R10 MOVR,  S R13 MOV2,  SMUL,  R15 S MOV2,
+                T R11 MOVR,  S R12 MOV2,  SMUL,  R15 S ADD2,
+                R15 INCR,  R14 R14 ADD2,  R15 R15 ADD2,
+                R16 R5 0 LDR3,  R17 R5 4 LDR3,
+                R18 R16 R14 ADD3,  R19 R17 R15 ADD3,
+                R16 R14 SUB2,  R17 R15 SUB2,
+                R18 R5 0 STR3,  R19 R5 4 STR3,
+                R16 R6 0 STR3,  R17 R6 4 STR3,
+                R5 8 ADDI2,  R6 8 ADDI2,
+            R8 SWAP NEXT,
+            R5 R6 MOV2,
+        REPEAT,
+        R2 R25 LSL2,  R3 R25 LSR2,
+    REPEAT,
+    S R26 MOV2,  T R27 MOVR,  RET,
+END-CODE
+@shadow
+Decimation in time, radix 2. REVERSED puts number i where its index
+with the bits reversed says: RBIT, one instruction, then a shift by
+32 - log2(n), which is CLZ(n) + 1.
+FOURS     two stages in one: their factors are 1 and -i only
+STAGES    each further stage joins two halves (R5, R6) of 4, 8, ..
+          numbers: p + W q, p - W q. SMUL's high word of a factor with
+          31 bits behind the point is half the product: doubled at the
+          end, so a stage is wrong by 2 at most. SMUL rounds down: a
+          difference of two is right on average, a sum gets 1 more
+
+@block title="FFT: the window, the lines" type=part
+CODE HANN ( a n -- )   // n/2 is left as it is, 0 made 0
+    R1 T MOVR,  DROP,  R0 T MOVR,  DROP,  R26 S MOV2,  R27 T MOVR,
+    R2 0 MOVI2,  R2 R0 0 STR3,  R2 R0 4 STR3,
+    R9 3 MOVI2,  R3 R1 R9 LSL3,  R3 R0 ADD2,             // from the end
+    R4 R1 CLZ,  R5 31 MOVI2,  R5 R4 SUB2,  R6 32768 LDA,  R6 R5 LSR2,
+    R7 TWID LDA,  R8 $7FFFFFFF LDA,  R10 1 MOVI2,
+    R1 R10 LSR2,  R1 -2 ADDI2,
+    BEGIN,  R0 8 ADDI2,  R3 -8 ADDI2,  R7 R6 ADD2,
+        R11 R7 LDR,  R11 R8 R11 SUB3,  R11 R10 LSR2,
+        T R11 MOVR,  S R0 0 LDR3,  SMUL,  R12 S S ADD3,  R12 R0 0 STR3,
+        T R11 MOVR,  S R0 4 LDR3,  SMUL,  R12 S S ADD3,  R12 R0 4 STR3,
+        T R11 MOVR,  S R3 0 LDR3,  SMUL,  R12 S S ADD3,  R12 R3 0 STR3,
+        T R11 MOVR,  S R3 4 LDR3,  SMUL,  R12 S S ADD3,  R12 R3 4 STR3,
+    R1 SWAP NEXT,
+    S R26 MOV2,  T R27 MOVR,  RET,
+END-CODE
+ALSO ASSEMBLER
+: MAG, ( d s -- )   // d = sqrt(d*d + s*s), 3 % wrong at most
+    2DUP R20 -ROT MIN3,  OVER >R  OVER SWAP MAX3,  R>        ( d )
+    R21 OVER R9 LSR3,  R21 OVER R21 SUB3,  R20 R10 LSR2,
+    R21 R20 ADD2,  R21 MAX2, ;
+PREVIOUS
+CODE STRENGTHS ( a n -- )
+    R1 T MOVR,  DROP,  R0 T MOVR,  DROP,  R9 3 MOVI2,  R10 1 MOVI2,
+    R2 R0 MOV2,  R3 R0 MOV2,                 // k: from R2, to R3
+    R4 R1 R9 LSL3,  R4 R0 ADD2,              // n - k
+    R1 R10 LSR2,  R1 DECR,
+    R5 R2 0 LDR3,  R6 R2 4 LDR3,             // 0 is its own n - k
+    BEGIN,  R7 R2 0 LDR3,  R8 R2 4 LDR3,  R2 8 ADDI2,
+        R5 R5 ABS,  R6 R6 ABS,  R7 R7 ABS,  R8 R8 ABS,
+        R5 R6 MAG,  R7 R8 MAG,  R5 R7 MAG,
+        R5 R3 0 STR3,  R3 4 ADDI2,
+        R4 -8 ADDI2,  R5 R4 0 LDR3,  R6 R4 4 LDR3,
+    R1 SWAP NEXT,  RET,
+END-CODE
+CODE TURNED ( a n u -- )   // real and imaginary changed, / 2^u
+    R2 T MOVR,  DROP,  R1 T MOVR,  DROP,  R0 T MOVR,  DROP,
+    R3 1 MOVI2,  R3 R2 LSL2,  R4 1 MOVI2,  R3 R4 LSR2,  R1 DECR,
+    BEGIN,  R5 R0 0 LDR3,  R6 R0 4 LDR3,  R5 R3 ADD2,  R6 R3 ADD2,
+        R5 R2 ASR2,  R6 R2 ASR2,  R6 R0 0 STR3,  R5 R0 4 STR3,
+        R0 8 ADDI2,
+    R1 SWAP NEXT,  RET,
+END-CODE
+: (FFT) ( a n -- )  2DUP REVERSED  2DUP FOURS  STAGES ;
+FORTH-WORDLIST SET-CURRENT
+// FFT ( a n -- ) n complex numbers (4 .. 4096, a power of 2) in place
+: FFT ( a n -- )  ?SIZE (FFT) ;
+// IFFT ( a n -- ) the way back, divided by n
+: IFFT ( a n -- )
+    ?SIZE  2DUP 0 TURNED  2DUP (FFT)  DUP LOG2 TURNED ;
+// FFT-HANN ( a n -- ) the window of Hann over them, before FFT
+: FFT-HANN ( a n -- )  ?SIZE HANN ;
+// FFT-LINES ( a n -- ) after FFT: n/2 cells, how strong each line is
+: FFT-LINES ( a n -- )  ?SIZE STRENGTHS ;
+PREVIOUS DEFINITIONS
+@shadow
+HANN      sample i times (1 - cos(2 pi i/n)) / 2; i and n - i have the
+          same factor. The cosines are those of TWID
+STRENGTHS writes line k over number k/2, which has been read by then
+TURNED    the way back is the FFT with real and imaginary parts
+          changed, before and after
+MAG,      the larger, or 7/8 of it and half of the smaller: a line is
+          up to 6 % too low, 2 % too high

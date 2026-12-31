@@ -33,6 +33,9 @@
 #                   terminal; type 5200 RECEIVE. PLAY and LCARS load it when needed
 #   make mp3gen     writes the blocks "MP3: DCT", "MP3: IMDCT ..." of source/mp3.fb
 #                   anew (tools/mp3gen.py), after checking them
+#   make fft PORT=COM4
+#                   the FFT (source/fft.fb) as build/fft.blk, then the terminal; type
+#                   5300 RECEIVE. LCARS's player loads it when needed
 #   make system PORT=COM4
 #                   the system's source blocks (source/file.fb: the vocabulary FILE,
 #                   the directories) as build/file.blk, then the terminal; type
@@ -223,6 +226,11 @@ mp3:
 	$(PYTHON) tools/blocks.py --first 5200 -o $(BUILD)/mp3.blk source/mp3.fb
 	$(PYTHON) $(COMP)/boot_serial.py --port $(PORT) --terminal-only --send $(BUILD)/mp3.blk
 
+fft:
+	mkdir -p $(BUILD)
+	$(PYTHON) tools/blocks.py --first 5300 -o $(BUILD)/fft.blk source/fft.fb
+	$(PYTHON) $(COMP)/boot_serial.py --port $(PORT) --terminal-only --send $(BUILD)/fft.blk
+
 mp3gen:
 	$(PYTHON) tools/mp3gen.py source/mp3.fb
 
@@ -240,7 +248,7 @@ CARD     = $(COMP)/build/fonts.bin:256 source/file.fb:512 \
            source/chess.fb:1300 source/firefly.fb:1400 source/lander.fb:1500 \
            source/brickfall.fb:1600 source/defense.fb:1700 source/swarm.fb:1800 \
            source/pwm.fb:1900 source/patrol.fb:2000 source/scheme.fb:5000 \
-           source/mp3.fb:5200 source/hello.scm:6000 \
+           source/mp3.fb:5200 source/fft.fb:5300 source/hello.scm:6000 \
            ../gui/lcars/lcars.fb:10000 ../gui/lcars/ledit.fb:11000 ../gui/lcars/tedit.fb:12000 \
            ../gui/lcars/player.fb:13000 \
            source/entris.fb:20000 source/grenchen.fb:21000
