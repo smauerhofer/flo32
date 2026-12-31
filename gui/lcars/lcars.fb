@@ -2125,10 +2125,15 @@ BR-DONE  ( row ior -- ) after a change: the list anew, that entry
     BR-CUR ?DUP 0= IF EXIT THEN  E E-NAME
     S" ITS NEW NAME:" 2OVER ASK$
     IF ['] (MV) BR-DO2 ELSE 2DROP 2DROP THEN ;
+: CP-TELL ( i n -- )   // CP-SHOW's: before each file
+    0 ZM# !  S" COPYING, FILE " ZM+  SWAP ZM.  S"  OF " ZM+  ZM.
+    ZM$ ZM# @ MESSAGE ;
 : BR-COPY ( -- )
     BR-CUR ?DUP 0= IF EXIT THEN  E E-NAME
     S" THE COPY'S NAME:" 2OVER ASK$
-    IF S" COPYING" MESSAGE  ['] (COPY) BR-DO2 ELSE 2DROP 2DROP THEN ;
+    IF S" COPYING" MESSAGE  ['] CP-TELL CP-SHOW !
+        ['] (COPY) BR-DO2  ['] 2DROP CP-SHOW !
+    ELSE 2DROP 2DROP THEN ;
 : BR-DELTREE ( row -- )   // a directory with something in it
     DUP TREE-FILES                                         ( row n )
     0 ZM# !  S" DELETE WITH " ZM+  DUP ZM.
@@ -2159,6 +2164,7 @@ VARIABLE LC-K   VARIABLE LC-T        // the last click: entry, when
     DUP BR-SEL @ = IF DROP ELSE BR-SEL! THEN ;   // (a text shown stays)
 @shadow
 BR-DO1, BR-DO2: a word of FILE with one or two names run, then BR-DONE
+CP-TELL  ( i n -- ) the message while a directory is copied
 BR-MKDIR BR-RENAME BR-COPY BR-DELETE BR-UNDEL ( -- ) the items of the
          menu M-CHANGE. DELETE asks first (CONFIRM?), for a directory
          that is not empty (BR-DELTREE) with the number of all files

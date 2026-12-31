@@ -984,8 +984,8 @@ zero? (zero? n)
   the open file h also under the path a n; h is closed
 (CPTREE) ( a n row -- )  FILE
   the directory also under the path a n, which is new (else -268) and
-  not in the directory itself (else -266). An error, a Ctrl-C: what was
-  copied is deleted again
+  not in the directory itself (else -266), if there is room (else
+  -271). An error, a Ctrl-C: what was copied is deleted again
 (CREATE) ( size a n mode -- h )  FILE
   a new file; size -1: not known. One that has the name already stays
   until this one is closed
@@ -1346,6 +1346,8 @@ zero? (zero? n)
   Print the cell at a.
 ?CLOSED ( row -- row )  FILE
   no open file has it (else -280)
+?CP-ROOM ( d -- )  FILE
+  there are blocks enough for a copy of directory d (else -271)
 ?DO ( limit start -- )  FORTH, immediate, compile only
   As DO, but skip the loop if start = limit.
 ?DUP ( x -- 0 | x x )  FORTH
@@ -1362,10 +1364,10 @@ zero? (zero? n)
 ?NAME ( a n -- a n )  FILE
   a name for a new entry: not empty, not . or .. (-16), up to 63
   characters, else -19
-?NOT-DIR ( row -- row )  FILE
-  not a directory (else -269)
 @block title="WORDS: FORTH" type=doc lang=forth
 \\S what each word does: Ctrl-W in LEDIT
+?NOT-DIR ( row -- row )  FILE
+  not a directory (else -269)
 ?NOT-NEW ( d a n -- d a n )  FILE
   no file still being written has that name in d (else -280)
 ?ONE-S3 ( x1 x2 -- x1 x2 )  ASSEMBLER
@@ -1418,10 +1420,10 @@ ADD-SOURCE ( u -- )  FORTH
   its language the format, blocks u .. S-LAST, shadow blocks counted
   (not a source block: -259, no title: -16, the name there already:
   -268)
-ADD2, ( dst src -- )  ASSEMBLER
-  ADD2 ($90): dst = dst + src
 @block title="WORDS: FORTH" type=doc lang=forth
 \\S what each word does: Ctrl-W in LEDIT
+ADD2, ( dst src -- )  ASSEMBLER
+  ADD2 ($90): dst = dst + src
 ADD3, ( dst src1 src2 -- )  ASSEMBLER
   ADD3 ($D0): dst = src1 + src2
 ADDI2, ( reg n -- )  ASSEMBLER
@@ -1473,11 +1475,11 @@ ANY-OPEN? ( -- f )  FILE
   some file is open
 APPS ( from to -- )  FORTH
   the applications (source blocks of type 2) from .. to
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 AREG ( x -- sel )  ASSEMBLER
   an address register of LDR, STR: r0 .. r31, T, S, R, L, PC, PSP, RSP,
   FP
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 ARSHIFT ( x u -- x' )  FORTH
   Arithmetic shift right by u bits (the sign shifted in).
 ASL, ( -- )  ASSEMBLER
@@ -1834,10 +1836,23 @@ COW ( h -- )  FILE
 CP ( "from" "to" -- )  FORTH
   a copy of a file, or of a directory with all that is in it (then "to"
   must be new: -268)
+CP-ADD ( row -- )  FILE
+  CP-BLKS: a file more
 CP-ALL ( d1 d2 -- )  FILE
   all that is in directory d1 also in d2
+CP-BLKS ( -- a )  FILE
+  CP: how many blocks the copy of a directory needs
+CP-I ( -- a )  FILE
+  CP: which file it is at
+CP-N ( -- a )  FILE
+  CP: of how many
+CP-NEXT ( -- )  FILE
+  CP: the next file is begun
 CP-ONE ( d row -- )  FILE
   the file also in directory d
+CP-SHOW ( -- a )  FILE
+  CP of a directory: its word ( i n -- ) is run before each file, file
+  i of n; 2DROP: nothing is shown
 CP-SUB ( d -- row )  FILE
   a new directory named CN$ in directory d
 CPU-HZ ( -- u )  COMPUTER
@@ -1858,6 +1873,8 @@ CS ( -- cond )  ASSEMBLER
   the condition 2: C = 1
 CSUB, ( -- )  ASSEMBLER
   CSUB ($14): T = T - S if no borrow
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 CURRENT ( -- a )  SYSTEM
   User variable: the word list new definitions go into (GET-CURRENT,
   SET-CURRENT).
@@ -1870,8 +1887,6 @@ CUT-BOX ( b b' -- )  FILE
   box b in two, the upper part is b'
 CUT5 ( u -- u' )  FILE
   8 bits to 5
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 CWD ( -- a )  FILE
   the current directory's row
 CWD-OUT ( d -- )  FILE
@@ -1914,6 +1929,8 @@ DATE>DAYS ( day month year -- days )  COMPUTER
   the days since 2020-01-01 of a date
 DATE@ ( -- day month year )  COMPUTER
   the date
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 DAYS ( -- a )  COMPUTER
   Variable: the date, the days since 2020-01-01 (0 at COLD); + 1 when
   CLOCK goes from 23:59:59 to 00:00:00.
@@ -1927,8 +1944,6 @@ DECR, ( reg -- )  ASSEMBLER
   DECR ($44): reg = reg - 1
 DECW, ( -- )  ASSEMBLER
   DECW ($2B): T = T - 4
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 DECWR, ( reg -- )  ASSEMBLER
   DECWR ($44): reg = reg - 4
 DEFINITIONS ( -- )  ROOT
@@ -1970,6 +1985,8 @@ DL-AT ( -- a )  FILE
   SORTED: its list of rows (ALLOCATEd; 0: none)
 DL-FROM ( -- a )  FILE
   SORTED: the first one of this kind
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 DMAX ( d1 d2 -- d )  FORTH
   the larger double (signed)
 DMIN ( d1 d2 -- d )  FORTH
@@ -1983,8 +2000,6 @@ DOC ( u -- )  FORTH
 DOES> ( -- )  FORTH, immediate, compile only
   In a defining word: the code after it becomes the run-time action of
   the words it CREATEs.
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 DRIP, ( -- )  ASSEMBLER
   DRIP ($09): pop into T; S stays
 DROP ( x -- )  FORTH
@@ -2026,6 +2041,8 @@ E-OFF ( e -- a )  FILE
   a piece: the block of the file it begins with
 E-ROW ( e -- a )  FILE
   in the log: the row it has in memory
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 E-SER ( e -- a )  FILE
   a record's serial number: no other file ever has it
 E-STATE ( e -- a )  FILE
@@ -2040,8 +2057,6 @@ E-W ( e -- a )  FILE
   second
 ED-#HOTS ( -- a )  EDITOR
   how many of ED-HOTS are filled
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 ED-.0R ( u w -- )  EDITOR
   u in w decimal digits, with leading 0s
 ED-.R ( u w -- )  EDITOR
@@ -2082,6 +2097,8 @@ ED-CLICK ( -- x )  EDITOR
   a click where the pointer is: on the title (row 0) or a line of the
   text (rows 2 .. 57) the cursor there (x 0); on a function key of the
   bottom row (or PgUp, Dn) that key, x; anywhere else nothing (x 0)
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 ED-COL ( -- a )  EDITOR
   the cursor in the text: its column, 0 .. 71
 ED-COLOURS ( ink paper -- )  EDITOR
@@ -2096,8 +2113,6 @@ ED-DEL-LINE ( -- )  EDITOR
   F6: the cursor's line out, the lines below one up
 ED-DONE? ( -- a )  EDITOR
   true: EDIT ends
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 ED-DRAW ( -- )  EDITOR
   draw what changed: the rows around the text always, the lines all or
   only the cursor's (and the one it left)
@@ -2139,6 +2154,8 @@ ED-HOT ( col x -- )  EDITOR
   a click from column col to ED-X (not including it) presses key x
 ED-HOT@ ( col -- x )  EDITOR
   the key a click at column col of the bottom row presses (0: none)
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 ED-HOTS ( -- a )  EDITOR
   the bottom row's places a click presses a key at: 14 of 3 cells, the
   first column, the column after the last, the key (ED-KEYS fills it)
@@ -2151,8 +2168,6 @@ ED-INSERT? ( -- a )  EDITOR
   true: a character goes in before the cursor, false: over it
 ED-K-CLICK ( -- x )  EDITOR
   what ED-WAIT gives for a click of the left button (no key's code)
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 ED-KEY ( x -- )  EDITOR
   a key: a click (ED-K-CLICK; on the bottom row its key), the function
   keys, Insert, Page Up / Down, then the title's or the text's keys
@@ -2195,6 +2210,8 @@ ED-NEXT-TYPE ( -- )  EDITOR
   application, 4 documentation, 0 again (3 is a directory's)
 ED-NORMAL ( -- )  EDITOR
   write in green on black (the text and the title)
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 ED-NUM ( -- )  EDITOR
   write in peach on black (the line numbers)
 ED-OLDROW ( -- a )  EDITOR
@@ -2208,8 +2225,6 @@ ED-PRINTABLE? ( x -- f )  EDITOR
   a character that goes into the text (32 .. 126, 160 .. 255)
 ED-PUT ( c -- )  EDITOR
   a character at the cursor (inserted or over it), the cursor on
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 ED-RESTORE ( -- )  EDITOR
   F3: the block again as it is on the card (the changes lost)
 ED-ROW ( -- a )  EDITOR
@@ -2251,6 +2266,8 @@ ED-TEXT-KEY ( x -- )  EDITOR
   a key for the text
 ED-TITLE ( -- a )  EDITOR
   the title in ED-BUF (32 characters)
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 ED-TITLE-COL ( -- a )  EDITOR
   the screen column of the title's first character (ED-HEADER sets it)
 ED-TITLE-KEY ( x -- )  EDITOR
@@ -2264,8 +2281,6 @@ ED-TYPE-NAME ( n -- a n )  EDITOR
 ED-WAIT ( -- x )  EDITOR
   the next key (EKEY), or ED-K-CLICK for a click of the left button; or
   a click of the wheel (WHEEL-KEY); the cursor flashes meanwhile
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 ED-X ( -- a )  EDITOR
   where the editor writes next: the column
 ED-Y ( -- a )  EDITOR
@@ -2307,6 +2322,8 @@ EMIT ( c -- )  FORTH
   Output a character through the task's 'EMIT vector (default (EMIT)).
 EMPTY-BUFFERS ( -- )  FORTH
   Forget all buffers, changed or not.
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 EMPTY-RUN ( k -- s )  FILE
   k empty 4 MB in a row, by SEG-T: the first one's number (-1: none)
 EMPTY? ( d -- f )  FILE
@@ -2320,8 +2337,6 @@ END-INLINE ( -- )  ASSEMBLER
   of it)
 ENDCASE ( 0 orig .. -- )  FORTH
   at run time ( x -- ): the end of the CASE; x (no OF matched) dropped
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 ENDOF ( orig -- orig' )  FORTH
   the end of an OF's part: on after the ENDCASE
 ENTER ( d a n -- row )  FILE
@@ -2363,6 +2378,8 @@ EXT ( a n -- a' n' )  FILE
   a name's extension: what is after its last . (n' 0: none)
 EXT-CTRL! ( x k -- )  COMPUTER
   input k's 4 bits of CTRL: bit 0 EN, 1 LEVEL, 2 POL, 3 FILTER
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 EXT-FILTER ( f k -- )  COMPUTER
   input k debounced (f true) or not
 EXT-IO ( -- a )  COMPUTER
@@ -2375,8 +2392,6 @@ EXT-MODE ( mode k -- )  COMPUTER
   edge, 2 the level low, 3 the level high
 EXT: ( b1 "name" -- )  ASSEMBLER
   an EXT instruction ($7F) with byte 1 b1 named name
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 EXT>KIND ( a n -- kind format )  FILE
   the kind and the format of a file name, by its extension in FORMATS;
   one that is not there: binary, not known (21 0)
@@ -2419,6 +2434,8 @@ FLUSH-FILE ( fileid -- ior )  FORTH
   as CLOSE-FILE, but it stays open
 FM/MOD ( d n -- rem quot )  FORTH
   Signed divide, floored (rounded toward minus infinity).
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 FMT, ( kind format "name" -- )  FILE
   a record of FORMATS: the kind, the format, the name (a file's
   extension, up to 5 characters)
@@ -2430,8 +2447,6 @@ FONT-ADDR ( f -- a )  COMPUTER
 FONT-RAM ( -- a )  COMPUTER
   the font RAM: fonts 0 .. 7, 2 KB each, font f at FONT-RAM + 2048 f (4
   .. 7 blank at the start, free for programs)
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 FOR ( n -- )  FORTH, immediate, compile only
   Start a FOR ... NEXT loop: the body runs n + 1 times; R@ is the
   count, down to 0.
@@ -2464,6 +2479,8 @@ FRAMES ( -- a )  COMPUTER
 FREE ( a -- ior )  FORTH
   the block of ALLOCATE at a back to the FORTH heap, joined with its
   free neighbours; ior 0, else -60 (a is not a block in use)
+FREE-BLKS ( -- n )  FILE
+  the blocks of DATA no file has, wherever they are
 FREE-PIECES ( file -- )  FILE
   the rows of a file's pieces free
 FREE-RANGE ( n kind -- u )  FORTH
@@ -2473,6 +2490,8 @@ FREE-ROW ( row -- )  FILE
   the row is free
 FREG ( x -- sel )  ASSEMBLER
   a register of the register file: r0 .. r31, T, S, R, L
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 FS-BAD ( -- a )  FILE
   MOUNT: the damaged blocks it left out
 FS-FREE ( -- a )  FILE
@@ -2487,8 +2506,6 @@ FS-TAB ( -- a )  FILE
   the table's address (0: not mounted)
 G-COL ( col -- )  COMPUTER
   Make a column of blocks show graphics.
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 G-RECT ( x y w h colour -- )  COMPUTER
   a filled rectangle: x y its top left corner, w h its size; the
   blitter fills it (BFILL, waited for), else FILL a row at a time
@@ -2530,6 +2547,8 @@ GF-H ( -- a )  FILE
   GET-FILE, FILE-CRC: the open file
 GF-PUT ( a n -- )  FILE
   GET-FILE: a piece into the file
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 GIVE-BACK ( end end' -- )  FILE
   blocks given out up to end are needed only up to end': they are free
   again when nothing came behind them
@@ -2543,8 +2562,6 @@ GRAPHIC ( -- )  COMPUTER
   Make the whole screen show graphics (every block): 1 LAYER-ALL. After
   CLS, not before: CLS and every character written make their blocks
   text again.
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 GROW ( row -- )  FILE
   4 MB more for the file: right behind it if nothing is there, else a
   new piece
@@ -2587,6 +2604,8 @@ H-ROW ( h -- a )  FILE
   its row in the table
 H-TAB ( -- a )  FILE
   the open files
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 H-WIN ( h -- a )  FILE
   which 32 KB of the file are in it (-1: none)
 HALT ( task -- )  FORTH
@@ -2600,8 +2619,6 @@ HEAP-BYTES ( u -- n )  SYSTEM
 HEAP-CHECK ( -- b | 0 )  FORTH
   the first block of the FORTH heap whose header is not whole (0: none,
   the heap is sound)
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 HEAP-FIND ( a -- prev b true | false )  SYSTEM
   the block whose data is at a, and the block before it (0: none);
   false when a is no block's data or the heap is damaged
@@ -2643,6 +2660,8 @@ HIS ( task user -- a )  FORTH
   that task's copy of a user variable: TIMER BASE HIS @
 HLIM ( -- reg )  ASSEMBLER
   register HLIM, the heap limit of CONS (stage 3)
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 HOLD ( c -- )  FORTH
   Add a character in front of the number being converted (<# ... #>).
 HS ( -- cond )  ASSEMBLER
@@ -2657,8 +2676,6 @@ I2C-IO ( -- a )  COMPUTER
   0 SECIE: SECF interrupts, line 15)
 I2C-LAST ( -- b )  COMPUTER
   the last byte from the device (NACK), then a STOP
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 I2C-PUT ( b -- f )  COMPUTER
   a byte to the device; true: it answered (ACK)
 I2C-READ ( a n reg dev -- f )  COMPUTER
@@ -2700,6 +2717,8 @@ IN-BLOCKS? ( e -- u f )  FILE
 IN-BUF ( u h -- off k )  FILE
   k of u bytes from the position on are in the buffer, from its byte
   off (it is loaded)
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 IN-DATA? ( e -- f )  FILE
   its blocks are in DATA
 IN-PLACE ( fam -- fam' )  FORTH
@@ -2714,8 +2733,6 @@ INCLUDE ( "path" -- )  FORTH
   INCLUDED, the path after it
 INCLUDED ( a n -- )  FORTH
   FORTH text in a file: each line interpreted (up to 255 characters)
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 INCR, ( reg -- )  ASSEMBLER
   INCR ($44): reg = reg + 1
 INCW, ( -- )  ASSEMBLER
@@ -2753,6 +2770,8 @@ IPSPL ( -- reg )  ASSEMBLER
 IRQ-OFF ( line -- )  COMPUTER
   keep interrupt line 0 .. 15 from interrupting (its MASK bit 0); the
   device still asks (PENDING)
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 IRQ-ON ( line -- )  COMPUTER
   let interrupt line 0 .. 15 interrupt (its MASK bit 1; the device must
   enable its interrupt too). The lines: 0 display line, 1 frame, 2
@@ -2770,8 +2789,6 @@ IRSPL ( -- reg )  ASSEMBLER
   register iRSPL (stage 3)
 J ( -- n )  FORTH, compile only
   The index of the next outer loop.
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 JIFFIES ( -- a )  COMPUTER
   Variable: the jiffies since COLD, one each vertical sync (the frame
   interrupt); the same as FRAMES.
@@ -2809,6 +2826,8 @@ K-RIGHT ( -- x )  FORTH
   the key Right
 K-UP ( -- x )  FORTH
   the key Up, as EKEY gives it
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 K-WHEEL-DOWN ( -- x )  FORTH
   the same, downwards
 K-WHEEL-UP ( -- x )  FORTH
@@ -2826,8 +2845,6 @@ KEY-DELAY ( -- a )  COMPUTER
 KEY-RATE ( -- a )  COMPUTER
   Variable: the ms between the repeats of a held key (33 at COLD: 30 a
   second)
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 KEY? ( -- f )  FORTH
   True if a character is waiting in the input queue.
 KEYS ( -- a )  FORTH
@@ -2866,6 +2883,8 @@ LD3: ( op size sign "name" -- )  ASSEMBLER
   register or a constant -128 .. 127
 LD: ( op size sign "name" -- )  ASSEMBLER
   LDR, STR ($84, $85) named name: ( data addr -- )
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 LDA, ( reg x -- )  ASSEMBLER
   reg (r0 .. r31) = x, any 32-bit value: MOVI2, or else DUP, LIT, MOVR,
   DROP,: T and the stacks are as they were
@@ -2883,8 +2902,6 @@ LDRH3, ( data base off -- )  ASSEMBLER
   LDRH3 ($C4): data = the halfword at base + off
 LDRSB, ( data addr -- )  ASSEMBLER
   LDRSB ($84): data = the byte at addr, sign-extended
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 LDRSB3, ( data base off -- )  ASSEMBLER
   LDRSB3 ($C4): data = the byte at base + off, sign-extended
 LDRSH, ( data addr -- )  ASSEMBLER
@@ -2921,6 +2938,8 @@ LISP-LIMIT! ( a -- )  SYSTEM
   both heaps are empty (else THROW -279, -274): for the startup block.
   COLD sets the build's split back ($570000: 3.5 MB FORTH heap, 2 MB
   Lisp heap).
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 LISP-USED ( -- u size n )  FORTH
   the Lisp heap: the bytes CONS (and Scheme's ALLOC) took of size; n 1:
   the whole heap is one space (HLIM at its end), n 2: Scheme's, the
@@ -2940,8 +2959,6 @@ LITERAL ( x -- )  FORTH, immediate, compile only
   Compile x as a literal.
 LITH, ( u -- )  ASSEMBLER
   LITH ($45): T bits 31..24 = u (0 .. 255), the rest of T stays
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 LIVE? ( row -- f )  FILE
   a file or a directory, or a piece of a file
 LO ( -- cond )  ASSEMBLER
@@ -2978,6 +2995,8 @@ LOG-ID ( -- a )  FILE
   the log's number, as in block 0
 LOG-LBA ( q -- lba )  FILE
   where block q is on the card
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 LOG-LO ( -- a )  FILE
   the log's first block
 LOG-MAGIC ( -- x )  FILE
@@ -2997,8 +3016,6 @@ LOG2 ( u -- n )  FORTH
   The number of the highest 1 bit, 31 - CLZ (-1 for 0).
 LOOP ( -- )  FORTH, immediate, compile only
   Add 1 to the index; loop until it reaches the limit.
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 LOUDNESS ( -- a )  COMPUTER
   the height of TONE's square wave: 0 .. 32767 (8000 at COLD)
 LPOP, ( -- )  ASSEMBLER
@@ -3035,6 +3052,8 @@ LSR, ( -- )  ASSEMBLER
   LSR ($23): T >> 1, 0 in
 LSR2, ( dst src -- )  ASSEMBLER
   LSR2 ($99): dst = dst >> (0s in) src[4:0]
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 LSR3, ( dst src1 src2 -- )  ASSEMBLER
   LSR3 ($D9): dst = src1 >> (0s in) src2[4:0]
 LSRI, ( n -- )  ASSEMBLER
@@ -3053,8 +3072,6 @@ MARG ( -- a )  FILE
   SCAN-BOX: the pixels by their red, green, blue
 MAX ( n1 n2 -- n )  FORTH
   The larger (signed).
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 MAX2, ( dst src -- )  ASSEMBLER
   MAX2 ($A1): dst = the larger, signed of dst, src
 MAX3, ( dst src1 src2 -- )  ASSEMBLER
@@ -3090,6 +3107,8 @@ MODIFIED@ ( u -- secs )  FORTH
 MONO ( -- )  COMPUTER
   the queue and the sample memory take mono samples, each for left and
   right: as at COLD
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 MOUNT ( -- )  FILE
   the table from the card, if it is not there yet: every word for files
   begins with it
@@ -3109,8 +3128,6 @@ MOUSE-CLICK? ( n -- f )  COMPUTER
 MOUSE-CLICKS ( -- a )  COMPUTER
   three cells: the presses of the left, right and middle button,
   counted by the frame interrupt
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 MOUSE-FLAGS ( -- a )  COMPUTER
   Variable: bit 0 the mouse is followed, bit 1 sprite 0 is the pointer;
   MOUSE-ON, MOUSE-SHOW, MOUSE-HIDE and MOUSE-OFF set it
@@ -3146,6 +3163,8 @@ MOUSE@ ( -- x y buttons )  COMPUTER
   2 middle)
 MOV2, ( dst src -- )  ASSEMBLER
   MOV2 ($8C): dst = src, any two registers
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 MOVE ( from to n -- )  FORTH
   Copy n bytes; correct even if the areas overlap.
 MOVE-FILE ( buf row -- )  FILE
@@ -3165,8 +3184,6 @@ MULS, ( -- )  ASSEMBLER
   MULS ($1D): one step of a 32 x 32 multiply
 MV ( "from" "to" -- )  FORTH
   an entry gets another path
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 NAME< ( a1 n1 a2 n2 -- f )  FILE
   the first name comes before the second: by the alphabet, small
   letters as large ones; equal: 0
@@ -3201,6 +3218,8 @@ NEW-ROW ( -- row )  FILE
   a free row, all 0; it is in use when its state is not 0
 NEW-SER ( -- u )  FILE
   a new serial number
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 NEW-SOURCE ( u -- )  FORTH
   Make block u a new, blank source block (the magic, the header
   cleared); sets SCR.
@@ -3221,8 +3240,6 @@ NEXT3, ( reg a -- )  ASSEMBLER
   NEXT3 ($C8): NEXT2, with a 16-bit offset
 NIP ( a b -- b )  FORTH
   Remove the second item.
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 NIP, ( -- )  ASSEMBLER
   NIP ($07): pop into S; T stays
 NL ( -- a )  FILE
@@ -3258,6 +3275,8 @@ OFFSET ( off -- )  ASSEMBLER
   constant -128 .. 127
 ONLY ( -- )  ROOT
   the search order the minimum: FORTH, then COMPUTER
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 OP1 ( b0 -- )  ASSEMBLER
   a 1-byte instruction
 OP1: ( b0 "name" -- )  ASSEMBLER
@@ -3277,8 +3296,6 @@ OPERATOR ( -- task )  FORTH
   the task COLD makes: the interpreter on the screen and the serial
   port; its user area is in the system area, at SYSTEM + $1A00
   (memmap.inc; until 2026-12-15 at SYSTEM + $1000)
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 OR ( x1 x2 -- x3 )  FORTH
   Bitwise or.
 OR, ( -- )  ASSEMBLER
@@ -3314,6 +3331,8 @@ P-RECT ( x y w h colour -- )  COMPUTER
 P-VLINE ( x y0 y1 colour -- )  COMPUTER
   Draw a vertical line from y0 to y1 (either order), clipped to the
   screen.
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 P@ ( x y -- colour )  COMPUTER
   A pixel's colour (0 outside the screen).
 PAD ( -- a )  FORTH
@@ -3333,8 +3352,6 @@ PALETTE ( -- a )  COMPUTER
   pure red, $F0 white
 PARSE ( c "ccc<c>" -- a n )  FORTH
   The input up to the delimiter c (or the end).
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 PARSE-NAME ( "name" -- a n )  FORTH
   The next blank-delimited word of the input (length 0 at the end).
 PATH ( a n -- d a' n' )  FILE
@@ -3370,6 +3387,8 @@ PERF-IO ( -- a )  COMPUTER
   JUMPS, +28 LOADS, +32 STORES, +36 FORWARDS, +40 SBWAIT
 PERF-START ( -- )  COMPUTER
   every counter to 0, and counting
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 PERF-STOP ( -- )  COMPUTER
   stop counting; the counts stay (PERF@, .PERF)
 PERF@ ( n -- u )  COMPUTER
@@ -3387,8 +3406,6 @@ PIXEL-RAM ( -- a )  COMPUTER
   the pixels: 480 lines of 640 bytes, x y at PIXEL-RAM + 640 y + x
 PL ( -- cond )  ASSEMBLER
   the condition 5: N = 0
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 PLAY ( "path" -- )  FORTH
   a sound, through a ring of 64 KB and the banks (SND-START), so
   without gaps; a key or a click stops it. PCM, the flo32's own format:
@@ -3427,6 +3444,8 @@ PUSH, ( -- )  ASSEMBLER
   PUSH ($0A): push R, R = T
 PUSHF, ( -- )  ASSEMBLER
   PUSHF ($38): push R, R = ST
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 PUSHS, ( -- )  ASSEMBLER
   PUSHS ($0C): push R, R = S
 PWD ( -- )  FORTH
@@ -3444,8 +3463,6 @@ R0 ( -- reg )  ASSEMBLER
   register r0
 R0 ( -- a )  FORTH
   User variable: RSP when the return stack is empty
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 R1 ( -- reg )  ASSEMBLER
   register r1
 R10 ( -- reg )  ASSEMBLER
@@ -3484,6 +3501,8 @@ R25 ( -- reg )  ASSEMBLER
   register r25
 R26 ( -- reg )  ASSEMBLER
   register r26
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 R27 ( -- reg )  ASSEMBLER
   register r27
 R28 ( -- reg )  ASSEMBLER
@@ -3500,8 +3519,6 @@ R4 ( -- reg )  ASSEMBLER
   register r4
 R5 ( -- reg )  ASSEMBLER
   register r5
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 R6 ( -- reg )  ASSEMBLER
   register r6
 R7 ( -- reg )  ASSEMBLER
@@ -3540,6 +3557,8 @@ RECEIVE-FILE ( u "path" -- )  FORTH
   a file from the PC (an image of it, as RECEIVE) into blocks u, u + 1,
   ... (u 0: in DATA), and a new entry for it; kind and format by its
   extension
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 RECEIVED ( -- a )  FORTH
   Variable: the length in bytes of the last RECEIVE's payload (a
   multiple of 4: the image pads it).
@@ -3556,8 +3575,6 @@ REL ( a n -- off )  ASSEMBLER
   bytes laid down next
 RELEASE ( facility -- )  FORTH
   free the facility, if the running task owns it
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 RENAME-FILE ( a1 n1 a2 n2 -- ior )  FORTH
   the entry of path 1 gets path 2
 REPEAT ( -- )  FORTH, immediate, compile only
@@ -3596,6 +3613,8 @@ ROL2, ( dst src -- )  ASSEMBLER
   ROL2 ($9B): dst = dst rotated left by src[4:0]
 ROL3, ( dst src1 src2 -- )  ASSEMBLER
   ROL3 ($DB): dst = src1 rotated left by src2[4:0]
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 ROLC, ( -- )  ASSEMBLER
   ROLC ($26): T rotated left through C
 ROLI, ( n -- )  ASSEMBLER
@@ -3612,8 +3631,6 @@ ROOT-DIR ( -- d )  FILE
   the root directory
 ROOT-ROW ( -- )  FILE
   row 0: the root directory
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 ROOT-WORDLIST ( -- wid )  ROOT
   The word list ROOT: the search order's words (FORTH ONLY ALSO
   PREVIOUS DEFINITIONS ORDER WORDS ...); (FIND) always searches it
@@ -3652,6 +3669,8 @@ RTC! ( sec min hour day month year -- f )  COMPUTER
   did not answer
 RTC-ADDR ( -- dev )  COMPUTER
   the DS3231's I2C address
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 RTC-BUF ( -- a )  COMPUTER
   8 bytes: the DS3231's registers, as RTC@ and RTC! move them
 RTC-C! ( x i -- )  COMPUTER
@@ -3669,8 +3688,6 @@ RTC-LOAD ( -- )  COMPUTER
 RTC-LOST? ( -- f )  COMPUTER
   the DS3231's oscillator stopped since its time was set (OSF: no
   battery, or a new one), so its time is wrong
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 RTC-SQW ( -- )  COMPUTER
   the DS3231's SQW a 1 Hz square wave (CONTROL 0: the oscillator runs
   on the battery too, no alarm interrupts)
@@ -3709,6 +3726,8 @@ S-Y2 ( -- x )  COMPUTER
   a bit of a sprite's LOOK: twice as high (each pixel 2 high: 32 lines)
 S0 ( -- a )  FORTH
   User variable: PSP when the parameter stack is empty
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 S1-BUTTON ( -- )  COMPUTER
   S1 a button for BUTTON?, no longer the reset (S1-RESET: the reset
   again; until then only a new bitstream or power brings the reset
@@ -3724,8 +3743,6 @@ S>D ( n -- d )  FORTH
   Sign-extend a single to a double.
 SAME-NAME? ( a1 n1 a2 n2 -- f )  FORTH
   the two words are the same, small and capital letters alike
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 SAMPLE ( n -- )  COMPUTER
   one sample, -32768 .. 32767, into the sound's queue, for left and
   right, in MONO or STEREO; waits while the queue is full (SOUND-ON
@@ -3766,6 +3783,8 @@ SCREEN-SAVE ( a -- )  COMPUTER
   The whole screen into 19,224 bytes at a: the text (60 rows of 80
   cells with their LAYERs), the text window and its scroll, the cursor,
   the colours.
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 SD-BLOCKS ( -- u )  COMPUTER
   The card's capacity in 512-byte blocks (0: no card).
 SD-CID ( -- addr )  COMPUTER
@@ -3781,8 +3800,6 @@ SD-INIT ( -- ior )  COMPUTER
   Start the card (again, e.g. after changing it).
 SD-IO ( -- a )  COMPUTER
   the microSD card: +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 SD-IO! ( a u n -- )  FILE
   n blocks from u on, read or written (X-WR)
 SD-READ ( addr lba -- ior )  COMPUTER
@@ -3823,6 +3840,8 @@ SET-CURRENT ( wid -- )  FORTH
 SET-ORDER ( widn .. wid1 n -- )  ROOT
   the search order wid1 .. widn (n -1: the minimum, FORTH COMPUTER;
   more than 8: search-order overflow, -49)
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 SET-RANGE ( u n "name" -- )  FORTH
   Add or change a range of the volume.
 SET-SIZE ( w h "path" -- )  FORTH
@@ -3838,8 +3857,6 @@ SETC, ( -- )  ASSEMBLER
   SETC ($7F $01): C = 1
 SETE, ( -- )  ASSEMBLER
   SETE ($7F $09): E = 1
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 SETN, ( -- )  ASSEMBLER
   SETN ($7F $05): N = 1
 SETV, ( -- )  ASSEMBLER
@@ -3878,6 +3895,8 @@ SHOW ( "path" -- )  FORTH
   is made smaller to fit
 SHOW-BMP ( h -- )  FILE
   the picture of an open BMP file
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 SHOW-BOXES ( -- )  FILE
   a palette for the colours in T-HIST, then the picture in T-PIX drawn
   (PNG pictures too)
@@ -3895,8 +3914,6 @@ SHOW-TRUE ( -- )  FILE
   a picture of 16 bits a pixel or more
 SIDE ( b -- n c )  FILE
   its longest side (0: one colour), which (0 .. 2)
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 SIGN ( n -- )  FORTH
   Add a '-' if n is negative.
 SKIP, ( -- )  ASSEMBLER
@@ -3934,6 +3951,8 @@ SND-STOP ( -- )  COMPUTER
   the banks stopped (PLAY, their interrupt off), MONO again if it was
 SND-UNDER ( -- n )  COMPUTER
   the samples played as silence since SND-START: the ring was empty
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 SND-VARS ( -- a )  COMPUTER
   the ring's state (SNDVARS): +0 its address, +4 its size - 1, +8 its
   head (SND-PUT), +12 its tail (the handler), +16 the samples of
@@ -3949,8 +3968,6 @@ SORT-KIND ( d f -- )  FILE
 SORTED ( d -- a n )  FILE
   the n rows of the entries in directory d: its directories, then the
   others, each by name. UNSORT when done
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 SOUND-IO ( -- a )  COMPUTER
   the sound: +0 DATA, +4 STATUS, +8 CTRL (bit 0 the speaker, bit 4
   HDMI, bit 5 stereo), +12 DIV, +16 TONE, +20 LEN, +24 BSTATUS, +28
@@ -3991,6 +4008,8 @@ SPEAKER ( -- n )  COMPUTER
   for SOUND-TO: the board's speaker
 SPRITE ( x y p n -- )  COMPUTER
   sprite n shows pattern p at x y: on, not flipped, not enlarged
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 SPRITE-CLEAR ( x n -- )  COMPUTER
   the bits x of sprite n's LOOK cleared
 SPRITE-IO ( -- a )  COMPUTER
@@ -4005,8 +4024,6 @@ SPRITE-OFF ( n -- )  COMPUTER
   hide sprite n
 SPRITE-ON ( n -- )  COMPUTER
   show sprite n
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 SPRITE-PATTERN ( p n -- )  COMPUTER
   sprite n shows pattern p (the rest of its LOOK stays)
 SPRITE-POS ( n -- a )  COMPUTER
@@ -4047,6 +4064,8 @@ STATE ( -- a )  FORTH
   User variable: 0 interpreting, -1 compiling.
 STATUS ( -- a )  FORTH
   User variable: 1 the task is awake, 0 asleep (WAKE, SLEEP, STOP)
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 STEP ( a n d -- d' )  FILE
   from directory d to the one named a n in it: .. the one above, . or
   nothing d itself (no such directory: -266)
@@ -4061,8 +4080,6 @@ STOP ( -- )  FORTH
   Put the running task to sleep and PAUSE; it runs again after WAKE.
 STOP? ( -- f )  FILE
   a key or a click ends the sound
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 STOPPED ( -- a )  FILE
   STOP?: it was TRUE
 STR, ( data addr -- )  ASSEMBLER
@@ -4103,6 +4120,8 @@ T! ( c row col ink paper -- )  COMPUTER
   AT-XY.
 T-ADD ( -- a )  FILE
   CUT5: what is added
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 T-COL ( col -- )  COMPUTER
   Make a column of blocks (all 60 rows) show text.
 T-DRAW ( pix lut a w h -- )  FILE
@@ -4118,8 +4137,6 @@ T-LUT ( -- a )  FILE
   a byte for each of them: the number in the palette
 T-MASKS ( -- a )  FILE
   16, 32 bits: the masks of red, green, blue
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 T-PIX ( -- a )  FILE
   the pixels shown, a cell each: such a colour
 T-ROW ( row -- )  COMPUTER
@@ -4158,6 +4175,8 @@ TEXT ( -- )  COMPUTER
 TEXT-RAM ( -- a )  COMPUTER
   the text: 60 rows of 80 cells, row r column c at TEXT-RAM + (80 r +
   c) * 4 (write-through: what is stored there shows)
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 TEXT-WINDOW ( top rows -- )  COMPUTER
   Make rows top .. top+rows-1 the text window, the rows that scroll (in
   hardware); then PAGE. Rows outside it keep their text and do not
@@ -4173,8 +4192,6 @@ THROW ( n -- )  FORTH
   message and QUIT).
 THRU ( u1 u2 -- )  FORTH
   LOAD blocks u1 to u2.
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 TIDY ( -- )  FILE
   (TIDY) with its table and buffer; it ends without an error when there
   is no empty 4 MB to move files to
@@ -4215,6 +4232,8 @@ TR-N ( -- a )  FILE
 TREE ( d xt -- )  FILE
   xt ( row -- ) for all that is in directory d and in the directories
   in it, a directory after what is in it
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 TREE-FILES ( d -- n )  FILE
   how many files RMTREE would delete
 TRIM ( row n -- )  FILE
@@ -4229,8 +4248,6 @@ TUCK ( a b -- b a b )  FORTH
   Copy the top item below the second.
 TUCK, ( -- )  ASSEMBLER
   TUCK ($08): push T; S and T stay
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 TYPE ( a n -- )  FORTH
   Output a string.
 TYPE-INDEX ( from to n -- )  FORTH
@@ -4270,6 +4287,8 @@ UART-IO ( -- a )  COMPUTER
 UART-READ ( a n ticks -- left )  COMPUTER
   n bytes from the serial port to a, by polling (turn its interrupt off
   first); left of them did not come: none came for that many ticks
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 UART1-BAUD ( u -- )  COMPUTER
   its speed: u baud (DIV = CPU-HZ / u, rounded, 16 at least: up to
   2,625,000 baud); waits until everything is sent first
@@ -4285,8 +4304,6 @@ UART1-FLUSH ( -- )  COMPUTER
 UART1-IO ( -- a )  COMPUTER
   the second serial port (RX pin 20, TX pin 26): +0 DATA, +4 STATUS, +8
   DIV, +12 CTRL
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 UART1-KEY ( -- c )  COMPUTER
   the next byte from the receive queue; waits for it, the other tasks
   run meanwhile
@@ -4325,6 +4342,8 @@ UNCLOSED ( -- a )  SYSTEM
   them to 0, ; wants them 0 (THROW -22), and a THEN, LOOP ... with none
   open is THROW -286. A word that compiles several AGAINs for one BEGIN
   corrects them.
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 UNDELETE ( "path" -- )  FORTH
   the last file deleted under that path, or that SAVE-FILE and the like
   replaced, back again: possible until
@@ -4341,8 +4360,6 @@ UNTIL ( f -- )  FORTH, immediate, compile only
   Loop back to BEGIN until f is true.
 UNTIL, ( a cond -- )  ASSEMBLER
   back to a while the condition does not hold (out when it holds)
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 UNUSED ( -- u )  FORTH
   Bytes left in the dictionary.
 UNZIP ( "path" -- )  FORTH
@@ -4382,6 +4399,8 @@ VOL ( -- a )  FILE
   the volume block, block 0 (not a volume: -262)
 VOLUME ( -- )  FORTH
   Print the volume: its name, the startup block, the ranges.
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 VS ( -- cond )  ASSEMBLER
   the condition 6: V = 1
 VSYNC-RATE ( -- a )  COMPUTER
@@ -4397,8 +4416,6 @@ W-END ( -- a )  FILE
   and behind the last
 W-FMT ( -- )  FILE
   the chunk "fmt " at BM-HDR + 8
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 W-FRAME ( -- a )  FILE
   WAV-HEAD: the bytes of a sample of all channels
 W-L ( -- a )  FILE
@@ -4439,6 +4456,8 @@ WAV-HEAD ( h -- )  FILE
 WHEEL-DIV ( -- a )  FORTH
   Variable: WHEEL-KEY: so many clicks of the wheel are a step (2; with
   1 each of them is)
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 WHEEL-KEY ( -- x )  FORTH
   a step of the wheel as K-WHEEL-UP or K-WHEEL-DOWN (0: none). The
   first click after a rest, or the other way, is one; then every
@@ -4454,8 +4473,6 @@ WHEEL-SEEN ( -- a )  COMPUTER
   Variable: MOUSE-WHEEL as far as MOUSE-WHEEL? has given it
 WHEEL-SKIP ( -- )  COMPUTER
   the clicks of the wheel up to now forgotten
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 WHILE ( f -- )  FORTH, immediate, compile only
   In BEGIN ... WHILE ... REPEAT: leave the loop when f is false.
 WHILE, ( a1 cond -- a2 a1 )  ASSEMBLER
@@ -4496,6 +4513,8 @@ XORR, ( dst src -- )  ASSEMBLER
   XORR ($56): dst = dst ^ src; one of them T
 ZIP-LS ( "path" -- )  FORTH
   what is in a ZIP archive: the bytes of each
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 ZIP-SHOW ( -- a )  FILE
   ZIP-UNPACK: an xt that is told of each entry ( e x -- ); 0: they are
   listed
@@ -4510,8 +4529,6 @@ ZIP-SHOW ( -- a )  FILE
   Compile a character as a literal.
 [DEFINED] ( "name" -- f )  FORTH
   name is found in the search order
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 [ELSE] ( -- )  FORTH
   the end of [IF]'s true part: the text skipped up to its [THEN]
 [IF] ( f -- )  FORTH

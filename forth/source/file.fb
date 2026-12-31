@@ -1160,8 +1160,35 @@ FORTH-WORDLIST SET-CURRENT
 // bring back what was in it
 : RMTREE ( "path" -- )
     PARSE-NAME FIND DUP DIR? 0= IF -266 THROW THEN (RMTREE) ;
-@block title="FILE: directories copied" type=part
+@block title="FILE: is there room" type=part
 FILE DEFINITIONS
+// FREE-BLKS ( -- n ) the blocks of DATA no file has, wherever they are
+: FREE-BLKS ( -- n )
+    D-HI @ D-LO @ -  FS-ROWS @ 1 ?DO
+        I E DUP E-STATE C@ IF DUP IN-DATA? IF
+            E-COUNT @ - ELSE DROP THEN
+        ELSE DROP THEN
+    LOOP ;
+// CP-BLKS ( -- a ) CP: how many blocks the copy of a directory needs
+VARIABLE CP-BLKS
+// CP-ADD ( row -- ) CP-BLKS: a file more
+: CP-ADD ( row -- )
+    DUP DIR? IF DROP ELSE E E-LEN @ NBLK CP-BLKS +! THEN ;
+// ?CP-ROOM ( d -- ) there are blocks enough for a copy of directory d
+// (else -271)
+: ?CP-ROOM ( d -- )
+    0 CP-BLKS !  ['] CP-ADD TREE
+    CP-BLKS @ FREE-BLKS > IF -271 THROW THEN ;
+// CP-SHOW ( -- a ) CP of a directory: its word ( i n -- ) is run
+// before each file, file i of n; 2DROP: nothing is shown
+VARIABLE CP-SHOW  ' 2DROP CP-SHOW !
+// CP-I ( -- a ) CP: which file it is at
+VARIABLE CP-I
+// CP-N ( -- a ) CP: of how many
+VARIABLE CP-N
+// CP-NEXT ( -- ) CP: the next file is begun
+: CP-NEXT ( -- )  1 CP-I +!  CP-I @ CP-N @ CP-SHOW @ EXECUTE ;
+@block title="FILE: directories copied" type=part
 // CN$ ( -- a ) CP: the name of the entry being copied (counted)
 CREATE CN$  64 ALLOT
 // CN! ( a n -- ) a name into CN$ (the table may move: NEW-ROW)
@@ -1171,7 +1198,7 @@ CREATE CN$  64 ALLOT
     CWD !  CN$ COUNT (MKDIR)  CN$ COUNT CWD @ FIND-NAME ;
 // CP-ONE ( d row -- ) the file also in directory d
 : CP-ONE ( d row -- )
-    E DUP E-NAME CN!  E-UP @ CWD !
+    CP-NEXT  E DUP E-NAME CN!  E-UP @ CWD !
     CN$ COUNT R/O OPEN-FILE THROW                          ( d h )
     SWAP CWD !  CN$ COUNT ROT (CPF) ;
 // CP-ALL ( d1 d2 -- ) all that is in directory d1 also in d2
@@ -1182,12 +1209,14 @@ CREATE CN$  64 ALLOT
         ELSE 2DUP CP-ONE THEN
     REPEAT 2DROP DROP ;
 // (CPTREE) ( a n row -- ) the directory also under the path a n, which
-// is new (else -268) and not in the directory itself (else -266). An
-// error, a Ctrl-C: what was copied is deleted again
+// is new (else -268) and not in the directory itself (else -266), if
+// there is room (else -271). An error, a Ctrl-C: what was copied is
+// deleted again
 : (CPTREE) ( a n row -- )
     >R ?FREE                                               ( d a n )
     2 PICK BEGIN DUP R@ = IF -266 THROW THEN DUP WHILE DIR-UP
-    REPEAT DROP  CN! CP-SUB                                ( new )
+    REPEAT DROP  R@ ?CP-ROOM  0 CP-I !  R@ TREE-FILES CP-N !
+    CN! CP-SUB                                             ( new )
     R> OVER ['] CP-ALL CATCH ?DUP IF                 ( new x x ior )
         NIP NIP  FS-TAB @ IF SWAP (RMTREE) ELSE NIP THEN  THROW
     THEN DROP ;
@@ -1943,7 +1972,8 @@ FORTH-WORDLIST SET-CURRENT
         I E DUP IN-DATA? IF E-COUNT @ + ELSE DROP THEN
     THEN LOOP
     CR SWAP U. ." files and directories, " 256 / U. ." MB in DATA"
-    CR D-HI @ HI-AT @ - 256 / U. ." MB free behind them"
+    CR D-HI @ HI-AT @ - 256 / U. ." MB free behind them, "
+    FREE-BLKS 256 / U. ." MB in all"
     CR ." log " LOG-SEQ @ U. ." , checkpoint " LOG-CK @ U.
     FS-BAD @ IF FS-BAD @ U. ." blocks damaged" THEN  CR
     R> BASE ! ;

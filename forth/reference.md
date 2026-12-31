@@ -1,6 +1,6 @@
 # flo32 FORTH word reference
 
-Every word, 1476 in all, by vocabulary: FORTH (419), ASSEMBLER (317), COMPUTER (278), EDITOR (102), FILE (304), ROOT (11), SYSTEM (45).
+Every word, 1484 in all, by vocabulary: FORTH (419), ASSEMBLER (317), COMPUTER (278), EDITOR (102), FILE (312), ROOT (11), SYSTEM (45).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `wordlists.fs`, `asm.fs`, `editor.fs` and `source/file.fb`
@@ -1163,7 +1163,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## FILE
 
-304 words.
+312 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -1173,7 +1173,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `(COPY)` | `( a1 n1 a2 n2 -- )` | F | the file or the directory of path 1, with all that is in it, also under path 2 |
 | `(CP)` | `( buf from to -- )` | F | all bytes of an open file into another one, through a buffer of 128 KB; its kind, format and two cells |
 | `(CPF)` | `( a n h -- )` | F | the open file h also under the path a n; h is closed |
-| `(CPTREE)` | `( a n row -- )` | F | the directory also under the path a n, which is new (else -268) and not in the directory itself (else -266). An error, a Ctrl-C: what was copied is deleted again |
+| `(CPTREE)` | `( a n row -- )` | F | the directory also under the path a n, which is new (else -268) and not in the directory itself (else -266), if there is room (else -271). An error, a Ctrl-C: what was copied is deleted again |
 | `(CREATE)` | `( size a n mode -- h )` | F | a new file; size -1: not known. One that has the name already stays until this one is closed |
 | `(DEL)` | `( a n -- )` | F | DELETE-FILE's |
 | `(FLUSH)` | `( h -- )` | F | FLUSH-FILE's work |
@@ -1204,6 +1204,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `/REC` | `( -- n )` | F | a file's record: 128 bytes, in memory and in the log |
 | `>S-NAME` | `( a -- a' n )` | F | a title (32 characters at a) as a name in S-NAME: without the spaces at its end, the others and / as - |
 | `?CLOSED` | `( row -- row )` | F | no open file has it (else -280) |
+| `?CP-ROOM` | `( d -- )` | F | there are blocks enough for a copy of directory d (else -271) |
 | `?FORMAT` | `( e kind format -- e )` | F | record e is of that kind and format (else -273) |
 | `?FREE` | `( a n -- d a' n' )` | F | a path for a new entry: the name is good and not there yet (-268), nor being written (-280) |
 | `?H` | `( h -- h )` | F | an open file (else -281) |
@@ -1250,8 +1251,14 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `CN$` | `( -- a )` | F | CP: the name of the entry being copied (counted) |
 | `COMMIT` | `( -- )` | F | the records in LOG-BUF onto the card: from now on it is so; a checkpoint when the log since the last has grown long |
 | `COW` | `( h -- )` | F | before the first change of a file that is there: its bytes into a new row of blocks; the old ones are the file until the new ones are complete (CLOSE-FILE) |
+| `CP-ADD` | `( row -- )` | F | CP-BLKS: a file more |
 | `CP-ALL` | `( d1 d2 -- )` | F | all that is in directory d1 also in d2 |
+| `CP-BLKS` | `( -- a )` | F | CP: how many blocks the copy of a directory needs |
+| `CP-I` | `( -- a )` | F | CP: which file it is at |
+| `CP-N` | `( -- a )` | F | CP: of how many |
+| `CP-NEXT` | `( -- )` | F | CP: the next file is begun |
 | `CP-ONE` | `( d row -- )` | F | the file also in directory d |
+| `CP-SHOW` | `( -- a )` | F | CP of a directory: its word ( i n -- ) is run before each file, file i of n; 2DROP: nothing is shown |
 | `CP-SUB` | `( d -- row )` | F | a new directory named CN$ in directory d |
 | `CUT-BOX` | `( b b' -- )` | F | box b in two, the upper part is b' |
 | `CUT5` | `( u -- u' )` | F | 8 bits to 5 |
@@ -1296,6 +1303,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `FMT,` | `( kind format "name" -- )` | F | a record of FORMATS: the kind, the format, the name (a file's extension, up to 5 characters) |
 | `FORMAT-NAME` | `( kind format -- a n )` | F | the name of a format: - for 0, ? for one that is not in FORMATS |
 | `FORMATS` | `( -- a )` | F | the kinds and formats: 8 bytes each (FMT,), up to a kind of 255. The first name of a format is the one DIR shows. |
+| `FREE-BLKS` | `( -- n )` | F | the blocks of DATA no file has, wherever they are |
 | `FREE-PIECES` | `( file -- )` | F | the rows of a file's pieces free |
 | `FREE-ROW` | `( row -- )` | F | the row is free |
 | `FS-BAD` | `( -- a )` | F | MOUNT: the damaged blocks it left out |
