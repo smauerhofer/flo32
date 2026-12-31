@@ -1189,6 +1189,7 @@ character on it is a file's name (N-FONT), this time only.
     DUP -269 = IF DROP S" A DIRECTORY" EXIT THEN
     DUP -270 = IF DROP S" NOT EMPTY" EXIT THEN
     DUP -273 = IF DROP S" CANNOT READ THIS FORMAT" EXIT THEN
+    DUP -280 = IF DROP S" A PROGRESSIVE JPEG: NOT READ" EXIT THEN
     DUP -271 = IF DROP S" NO ROOM" EXIT THEN
     DUP -16 = OVER -19 = OR IF DROP S" NOT A NAME" EXIT THEN
     DUP -1 = OVER -2 = OR IF DROP S" ABORTED" EXIT THEN
@@ -1916,11 +1917,14 @@ BR-TEXT  xt ( e -- a n ): a row's name. BR-HEAD xt ( -- ) prints the top
 : D-BITS ( n -- )  S" , " P-TYPE P-. S"  BITS" P-TYPE ;
 : D-IMAGE ( e -- )
     S" SIZE" D-ITEM
-    DUP E-FORMAT C@ 2 4 WITHIN IF
-        DUP E-FORMAT C@ 2 = IF ['] BMP-HEAD ELSE ['] PNG-HEAD THEN
-        D-HEAD 0= IF S" NOT KNOWN" P-TYPE EXIT THEN
+    DUP E-FORMAT C@ 2 5 WITHIN IF
+        DUP DUP E-FORMAT C@ DUP 2 = IF DROP ['] BMP-HEAD ELSE
+        3 = IF ['] PNG-HEAD ELSE ['] JPEG-HEAD THEN THEN
+        D-HEAD 0= IF DROP S" NOT KNOWN" P-TYPE EXIT THEN
         BM-W @ P-. S"  X " P-TYPE BM-H @ P-. S"  PIXELS" P-TYPE
-        BM-BITS @ D-BITS EXIT THEN  
+        BM-BITS @ D-BITS
+        E-FORMAT C@ 4 = J-KIND @ $C2 = AND
+        IF S" , PROGRESSIVE" P-TYPE THEN EXIT THEN
     DUP E-W @ 0= IF DROP S" NOT SET" P-TYPE EXIT THEN
     DUP E-W @ P-. S"  X " P-TYPE E-H @ P-. S"  PIXELS" P-TYPE ;
 : D-SOUND ( e -- )   // how long PLAY plays it
@@ -1949,9 +1953,9 @@ P-BYTES  ( u -- ) a number of bytes, from 1024 on in KB or MB too
 D-BLOCKS ( row -- ) the blocks: how many (ROOM), the first and the last
          (or how many pieces), the area: SOURCE (LOAD, LIST) or DATA
 D-PROGRAM ( e -- ) for source, part, app, doc: source blocks or a text
-D-IMAGE  ( e -- ) width x height (PIX: SET-SIZE; BMP, PNG: its head)
+D-IMAGE  ( e -- ) width x height (PIX: SET-SIZE; else its head)
 D-SOUND  ( e -- ) minutes:seconds; WAV: its rate, channels, bits too
-D-HEAD   ( e xt -- f ) FILE's BMP-HEAD, PNG-HEAD or WAV-HEAD
+D-HEAD   ( e xt -- f ) FILE's BMP-HEAD, ..., WAV-HEAD
 D-DIR    ( row -- ) how many entries, the bytes of the files in it (not
          of those in its directories)
 
@@ -2419,6 +2423,7 @@ CREATE OPENS-TAB  #OPENS 3 * CELLS ALLOT
 : AS-IMAGE ( e -- )   // SHOW, the whole screen, until a key or click
     BR-CUR SWAP S" SHOW " CMD!  S" READING THE PICTURE" MESSAGE
     ['] IMG-CLEAR SHOW-FIRST !  CMD-NOW  0 SHOW-FIRST !
+    DUP -2 = IF DROP -280 THEN                 // JPEG-SHOW's ABORT"
     DUP 0= IF ANY-KEY THEN
     0 256 PAL-START G-PALETTE  REDRAW BR-DONE ;
 : AS-SOUND ( e -- )
@@ -2438,9 +2443,9 @@ VARIABLE MUSIC-ROW   0 MUSIC-ROW !   // the file it is to play first
 ' AS-APP 2 -1 OPENS      ' AS-BLOCKS 0 -1 OPENS
 ' AS-BLOCKS 1 -1 OPENS   ' AS-BLOCKS 4 -1 OPENS
 ' AS-TEXT 16 -1 OPENS    ' AS-NONE 16 5 OPENS   // DOCX,
-' AS-NONE 16 6 OPENS                            // PDF
 ' AS-IMAGE 17 1 OPENS    ' AS-SOUND 18 1 OPENS  // PIX, PCM
-' AS-IMAGE 17 2 OPENS    ' AS-IMAGE 17 3 OPENS  // BMP, PNG
+' AS-IMAGE 17 2 OPENS    ' AS-IMAGE 17 3 OPENS  // BMP, PNG, JPEG
+' AS-IMAGE 17 4 OPENS    ' AS-NONE 16 6 OPENS   // PDF
 ' AS-MUSIC 18 2 OPENS    ' AS-MUSIC 18 3 OPENS  // WAV, MP3
 @shadow
 OPENS    ( xt kind format -- ) files of that kind and format (-1: any)

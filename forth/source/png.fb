@@ -13,6 +13,7 @@ These lines, before the first @block, are a comment: they stay here.
 // 5350 LOAD loads the PNG decoder; SHOW does it when needed
 [DEFINED] PNG-SHOW [IF] \\S [THEN]             // loaded: done
 DECIMAL
+GET-CURRENT  FORTH-WORDLIST SET-CURRENT        // (kept to the end)
 ALSO FILE  S" INFLATE" 5310 NEEDED DROP        // the unpacker
 VOCABULARY PNG   ALSO INFLATE ALSO PNG DEFINITIONS
 @shadow
@@ -330,7 +331,7 @@ FORTH-WORDLIST SET-CURRENT
     PNG-HEAD BM-FIT  0 P-MEM !  /IN 2048 + ALLOCATE THROW IN-B !
     ['] (PNG) CATCH
     IN-B @ FREE DROP  P-MEM @ ?DUP IF FREE DROP THEN  THROW ;
-PREVIOUS PREVIOUS PREVIOUS DEFINITIONS
+PREVIOUS PREVIOUS PREVIOUS  SET-CURRENT
 @shadow
 HOW      TRUE? : a palette is made for the picture; else its own is
          used, as with BMP pictures of 8 bits and less

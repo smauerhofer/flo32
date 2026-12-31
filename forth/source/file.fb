@@ -1821,6 +1821,58 @@ CREATE PNG-KINDS  1 C, 31 C,  0 C, 0 C,  3 C, 24 C,  1 C, 15 C,
 // SHOW-PNG ( h -- ) the picture of an open PNG file; the decoder
 // (blocks 5350 ..) is LOADed if needed
 : SHOW-PNG ( h -- )  S" PNG-SHOW" 5350 NEEDED EXECUTE ;
+@block title="FILE: JPEG pictures" type=part
+// BE16 ( a -- u ) two bytes, the high one first, at any address
+: BE16 ( a -- u )  DUP C@ 8 LSHIFT SWAP 1+ C@ OR ;
+// J-BUF ( -- a ) JPEG-HEAD: the first bytes of the camera's notes
+CREATE J-BUF  512 ALLOT
+// J-SEG ( at -- at' m n ) the JPEG file's segment that begins at: its
+// mark m, its n bytes, which are read next; at' is where it ends
+: J-SEG ( at -- at' m n )
+    BEGIN DUP 0 BM-FILE @ REPOSITION-FILE THROW
+        J-BUF 4 BM-FILE @ READ-FILE THROW 4 <>
+        J-BUF C@ 255 <> OR IF -273 THROW THEN
+        J-BUF 1+ C@ 255 = WHILE 1+ REPEAT                       ( at )
+    J-BUF 1+ C@ J-BUF 2 + BE16 DUP 2 < IF -273 THROW THEN  ( at m n )
+    ROT 2 + OVER + -ROT 2 - ;
+// J-KIND ( -- a ) JPEG-HEAD: the mark of its size: $C0 $C1 baseline,
+// $C2 progressive
+VARIABLE J-KIND
+// J-TURN ( -- a ) JPEG-HEAD: how the camera held it (Exif), 1 .. 8
+VARIABLE J-TURN
+// EX@ ( a n -- x ) a number of n bytes (2, 4) in the camera's notes
+: EX@ ( a n -- x )
+    J-BUF 6 + C@ [CHAR] I = IF 2 = IF LE16 ELSE LE32 THEN
+    ELSE 2 = IF BE16 ELSE BE32 THEN THEN ;
+// J-EXIF ( n -- ) J-TURN from a segment of n bytes, if it is Exif
+: J-EXIF ( n -- )
+    512 MIN J-BUF SWAP BM-FILE @ READ-FILE THROW               ( n )
+    J-BUF LE32 $66697845 = OVER 20 > AND 0= IF DROP EXIT THEN
+    J-BUF + 12 -  J-BUF 10 + 4 EX@ DUP 480 U> IF 2DROP EXIT THEN
+    J-BUF 6 + +  DUP 2 EX@ SWAP 2 +                    ( end n a )
+    SWAP 0 ?DO  2DUP U< IF LEAVE THEN
+        DUP 2 EX@ $112 = IF DUP 8 + 2 EX@
+            DUP 1 9 WITHIN IF J-TURN ! ELSE DROP THEN THEN  12 +
+    LOOP 2DROP ;
+// JPEG-HEAD ( h -- ) an open JPEG file: BM-W, BM-H as it is shown,
+// BM-BITS, J-KIND, J-TURN; its size's segment is in BM-HDR; no JPEG:
+// THROW -273
+: JPEG-HEAD ( h -- )
+    BM-FILE !  1 J-TURN !  BM-HDR 72 0 FILL
+    J-BUF 2 BM-FILE @ READ-FILE THROW 2 <>
+    J-BUF BE16 $FFD8 <> OR IF -273 THROW THEN
+    2 BEGIN J-SEG                                         ( at m n )
+        OVER $E1 = IF DUP J-EXIF THEN
+        OVER $DA = IF -273 THROW THEN
+        OVER $F0 AND $C0 =  2 PICK $C4 <> AND  2 PICK $C8 <> AND
+        2 PICK $CC <> AND 0= WHILE 2DROP REPEAT
+    ROT DROP  BM-HDR SWAP 72 MIN BM-FILE @ READ-FILE THROW DROP
+    J-KIND !  BM-HDR C@ BM-HDR 5 + C@ * BM-BITS !
+    BM-HDR 3 + BE16 BM-HDR 1+ BE16 2DUP * 0= IF -273 THROW THEN
+    J-TURN @ 4 > IF SWAP THEN  BM-H ! BM-W ! ;
+// SHOW-JPEG ( h -- ) the picture of an open JPEG file; the decoder
+// (blocks 5370 ..) is LOADed if needed
+: SHOW-JPEG ( h -- )  S" JPEG-SHOW" 5370 NEEDED EXECUTE ;
 @block title="FILE: SHOW" type=part
 // SHOW-PIX ( w h fileid -- ) a picture of the flo32's own format
 : SHOW-PIX ( w h fileid -- )
@@ -1837,12 +1889,13 @@ FORTH-WORDLIST SET-CURRENT
 // (0 256 PAL-START: the start's again). PIX, the flo32's own format:
 // 1,024 bytes of PALETTE, then width x height pixels, a byte each
 // (SET-SIZE), cut at 640 x 480. BMP: 1 to 32 bits a pixel, not packed;
-// PNG: all kinds. A larger one is made smaller to fit
+// PNG: all kinds; JPEG: baseline. A larger one is made smaller to fit
 : SHOW ( "path" -- )
-    PARSE-NAME 2DUP FIND E DUP E-FORMAT C@ 2 4 WITHIN IF
+    PARSE-NAME 2DUP FIND E DUP E-FORMAT C@ 2 5 WITHIN IF
         17 OVER E-FORMAT C@ ?FORMAT  E-FORMAT C@ -ROT         ( f a n )
         R/O OPEN-FILE THROW  DUP >R SWAP
-        2 = IF ['] SHOW-BMP ELSE ['] SHOW-PNG THEN
+        DUP 2 = IF DROP ['] SHOW-BMP ELSE
+        3 = IF ['] SHOW-PNG ELSE ['] SHOW-JPEG THEN THEN
         CATCH DUP IF NIP THEN
     ELSE
         17 1 ?FORMAT DUP E-W @ SWAP E-H @ 2SWAP

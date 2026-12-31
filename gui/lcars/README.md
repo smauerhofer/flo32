@@ -93,7 +93,7 @@ first, then the directories, then the files, both sorted by name as in BROWSE an
 | app (FB, SCM) | `RUN`: source blocks or a text file, FORTH or Scheme (which is loaded when needed) |
 | text (all but DOCX, PDF) | TEDIT |
 | source, part, doc (blocks) | LEDIT, at the first block |
-| image PIX, BMP, PNG | shown on the whole screen (`SHOW`), in the middle, until a key or a click |
+| image PIX, BMP, PNG, JPEG | shown on the whole screen (`SHOW`), in the middle, until a key or a click; a progressive JPEG cannot be read |
 | sound PCM | played (`PLAY`); a key or a click stops it |
 | sound MP3, WAV | the player MUSIC, which starts with this file; BACK leads to the list again |
 | ZIP | asks, then unpacks it into a directory with its name beside it (FILE's `UNZIP`; Ctrl-C ends it), which is then selected. Files that are there already stay |

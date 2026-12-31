@@ -1,6 +1,6 @@
 # flo32 FORTH word reference
 
-Every word, 1509 in all, by vocabulary: FORTH (421), ASSEMBLER (317), COMPUTER (278), EDITOR (102), FILE (335), ROOT (11), SYSTEM (45).
+Every word, 1518 in all, by vocabulary: FORTH (421), ASSEMBLER (317), COMPUTER (278), EDITOR (102), FILE (344), ROOT (11), SYSTEM (45).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `wordlists.fs`, `asm.fs`, `editor.fs` and `source/file.fb`
@@ -365,7 +365,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `SET-RANGE` | `( u n "name" -- )` |  | Add or change a range of the volume. |
 | `SET-SIZE` | `( w h "path" -- )` | F | a file's two cells for its kind: a picture's width, height (SHOW); a sound's rate, channels (2 stereo) |
 | `SHADOW` | `( u -- )` |  | Block u documents block SCR (0: none). |
-| `SHOW` | `( "path" -- )` | F | a picture at the top left corner, where the screen shows graphics (GRAPHIC); its colours go into the palette (0 256 PAL-START: the start's again). PIX, the flo32's own format: 1,024 bytes of PALETTE, then width x height pixels, a byte each (SET-SIZE), cut at 640 x 480. BMP: 1 to 32 bits a pixel, not packed; PNG: all kinds. A larger one is made smaller to fit |
+| `SHOW` | `( "path" -- )` | F | a picture at the top left corner, where the screen shows graphics (GRAPHIC); its colours go into the palette (0 256 PAL-START: the start's again). PIX, the flo32's own format: 1,024 bytes of PALETTE, then width x height pixels, a byte each (SET-SIZE), cut at 640 x 480. BMP: 1 to 32 bits a pixel, not packed; PNG: all kinds; JPEG: baseline. A larger one is made smaller to fit |
 | `SIGN` | `( n -- )` |  | Add a '-' if n is negative. |
 | `SLEEP` | `( task -- )` |  | Put a task to sleep, until WAKE; a wait in MS is over then. |
 | `SM/REM` | `( d n -- rem quot )` |  | Signed divide, symmetric (rounded toward 0). |
@@ -1165,7 +1165,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## FILE
 
-335 words.
+344 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -1219,6 +1219,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `ALLOC` | `( n -- u )` | F | n blocks in a row in DATA, behind all that was given out; at the end of DATA the first gap that is large enough |
 | `ANY-OPEN?` | `( -- f )` | F | some file is open |
 | `BAYER` | `( -- a )` | F | 4 x 4 bytes, 0 .. 7 |
+| `BE16` | `( a -- u )` | F | two bytes, the high one first, at any address |
 | `BE32` | `( a -- u )` | F | four bytes, the high one first, at any address |
 | `BEST-BOX` | `( n -- b\|0 )` | F | which of n boxes is to be cut |
 | `BETWEEN` | `( a -- n )` | F | of the two samples at a, by W-POS |
@@ -1297,6 +1298,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `EMPTY?` | `( d -- f )` | F | the directory has no entries, none being written |
 | `ENTER` | `( d a n -- row )` | F | a new row for an entry named a n in directory d, its serial number, the time; state 0 still |
 | `ERASE-FREE` | `( n -- )` | F | of the first n 4 MB of DATA those without a file erased: the card can prepare them for the next write |
+| `EX@` | `( a n -- x )` | F | a number of n bytes (2, 4) in the camera's notes |
 | `EXT` | `( a n -- a' n' )` | F | a name's extension: what is after its last . (n' 0: none) |
 | `EXT>KIND` | `( a n -- kind format )` | F | the kind and the format of a file name, by its extension in FORMATS; one that is not there: binary, not known (21 0) |
 | `FF!` | `( a n -- )` | F | the text to look for (none: -16) |
@@ -1354,6 +1356,12 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `IN-DATA?` | `( e -- f )` | F | its blocks are in DATA |
 | `IN-IT?` | `( row -- f )` | F | a text with FF!'s text in it. One that cannot be read has not (a Ctrl-C ends the search) |
 | `IN-USE?` | `( row m -- f )` | F | an open file has it, one whose H-MODE has a bit of m |
+| `J-BUF` | `( -- a )` | F | JPEG-HEAD: the first bytes of the camera's notes |
+| `J-EXIF` | `( n -- )` | F | J-TURN from a segment of n bytes, if it is Exif |
+| `J-KIND` | `( -- a )` | F | JPEG-HEAD: the mark of its size: $C0 $C1 baseline, $C2 progressive |
+| `J-SEG` | `( at -- at' m n )` | F | the JPEG file's segment that begins at: its mark m, its n bytes, which are read next; at' is where it ends |
+| `J-TURN` | `( -- a )` | F | JPEG-HEAD: how the camera held it (Exif), 1 .. 8 |
+| `JPEG-HEAD` | `( h -- )` | F | an open JPEG file: BM-W, BM-H as it is shown, BM-BITS, J-KIND, J-TURN; its size's segment is in BM-HDR; no JPEG: THROW -273 |
 | `KIND-NAME` | `( kind -- a n )` | F | the name of a kind |
 | `LAST-PIECE` | `( row -- row' )` | F | the file's last piece (one piece: itself) |
 | `LE16` | `( a -- u )` | F | two bytes, the low one first, at any address |
@@ -1429,6 +1437,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `SHOW-BOXES` | `( -- )` | F | a palette for the colours in T-HIST, then the picture in T-PIX drawn (PNG pictures too) |
 | `SHOW-FIRST` | `( -- a )` | F | an xt that SHOW runs before it draws, the picture in the middle of the screen; 0: at the top left |
 | `SHOW-INDEX` | `( -- )` | F | a picture with a palette |
+| `SHOW-JPEG` | `( h -- )` | F | the picture of an open JPEG file; the decoder (blocks 5370 ..) is LOADed if needed |
 | `SHOW-PIX` | `( w h fileid -- )` | F | a picture of the flo32's own format |
 | `SHOW-PNG` | `( h -- )` | F | the picture of an open PNG file; the decoder (blocks 5350 ..) is LOADed if needed |
 | `SHOW-TRUE` | `( -- )` | F | a picture of 16 bits a pixel or more |
