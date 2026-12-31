@@ -541,11 +541,12 @@ CREATE FS$ 64 ALLOT   VARIABLE FS#   0 FS# !
     DUP 0< IF DROP 0 TP @ 1+ SEEK
         DUP 0< 0= IF S" FROM THE START AGAIN" SAY THEN THEN
     DUP 0< IF DROP S" NOT FOUND" SAY ELSE TP! THEN ;
+: FS! ( a n -- )   // what to look for
+    63 MIN DUP FS# !  0 ?DO DUP I + C@ UPC FS$ I + C! LOOP DROP ;
 : FIND$ ( -- f )   // asked for, there is something to look for
     TRUE IN-FRESH !  S" FIND:" FS$ FS# @ ASK$
     0= IF 2DROP FALSE EXIT THEN
-    DUP FS# !  0 ?DO DUP I + C@ UPC FS$ I + C! LOOP DROP
-    FS# @ 0<> ;
+    FS! FS# @ 0<> ;
 : FIND-ASK ( -- )
     FIND$ IF FIND-NEXT THEN ;
 : LINE-SEL ( -- p n )   // the cursor's line with its LF
@@ -862,9 +863,13 @@ T-HOT    ( x -- x' ) a click on a button is its key; Ctrl-B Ctrl-C
     GUI-CODE @ 0= IF S-TEDIT GUI-RUN EXIT THEN
     GUI-CODE @ LCARS-CODE = IF S-TEDIT SCREEN-RUN EXIT THEN
     TRUE ABORT" another GUI runs" ;
+: EDIT-IT ( -- )  TRUE TINS !  ['] (EDIT) CATCH  T-FREE  THROW ;
 FORTH-WORDLIST SET-CURRENT           // in FORTH: found anywhere
-: EDIT-FILE ( a n -- )   // edit the text file with that path
-    TF! OPEN  TRUE TINS !  ['] (EDIT) CATCH  T-FREE  THROW ;
+: EDIT-FILE ( a n -- )  TF! OPEN EDIT-IT ;   // the text with that path
+: EDIT-AT ( a n l a2 n2 -- )   // the same, at a2 n2 in line l
+    FS! >R  TF! OPEN  R> 1- GO-LINE
+    FS# @ IF TP @ DUP EOL SEEK DUP 0< IF DROP ELSE TP! THEN THEN
+    EDIT-IT ;
 : TEDIT ( "path" -- )  PARSE-NAME EDIT-FILE ;
 TEDITOR DEFINITIONS
 : (SAID) ( -- )   // after a LOAD from the prompt
@@ -882,4 +887,6 @@ TE-INIT  ( -- ) the text hot (code 240), the scroll bar
 (EDIT)   ( -- ) the screen: alone, or over LCARS when that runs
 EDIT-FILE ( a n -- ) in FORTH: the file read (an error: THROW, nothing
          shown), edited, the memory free again
+EDIT-AT  ( a n l a2 n2 -- ) the same, the cursor in line l (from 1) at
+         the text a2 n2, which F5 then looks for (n2 0: none)
 TEDIT    ( "path" -- ) the same: TEDIT notes.txt

@@ -256,7 +256,7 @@ killed. A hardware reset always starts from scratch: the loader reads the kernel
 | source blocks | `TITLE CHAIN SHADOW DOC INDEX EDIT BLOCK-TYPE BLOCK-TYPE@ BLOCK-FORMAT BLOCK-FORMAT@ MODIFIED@ TYPE-INDEX APPS SOURCE-BLOCK? SOURCE-OF` (the block a word was LOADed from: `dictionary.md`), `LOAD-ERROR` (where the last LOAD failed), `.ERROR` (THROW's texts) |
 | the volume | `NEW-VOLUME VOLUME RANGE SET-RANGE STARTUP RECEIVE RECEIVED INSTALL` |
 | files | `OPEN-FILE CREATE-FILE NEW-FILE CLOSE-FILE FLUSH-FILE READ-FILE WRITE-FILE READ-LINE WRITE-LINE FILE-SIZE FILE-POSITION REPOSITION-FILE DELETE-FILE RENAME-FILE R/O W/O R/W BIN IN-PLACE SAVE-FILE LOAD-FILE INCLUDED INCLUDE CAT` (the vocabulary FILE, from the card: `source/file.fb`; its helpers: `ALSO FILE`) |
-| directories | `DIR LS PWD CD CD.. MKDIR RMDIR RMTREE RM MV CP FIND-FILES UNDELETE CLEAN DF ADD-FILE ADD-SOURCE OPEN SET-SIZE DELETE RUN FREE-RANGE RECEIVE-FILE GET-FILE FILE-CRC SHOW PLAY UNZIP ZIP-LS .FORMATS` (from there too) |
+| directories | `DIR LS PWD CD CD.. MKDIR RMDIR RMTREE RM MV CP FIND-FILES FIND-TEXT UNDELETE CLEAN DF ADD-FILE ADD-SOURCE OPEN SET-SIZE DELETE RUN FREE-RANGE RECEIVE-FILE GET-FILE FILE-CRC SHOW PLAY UNZIP ZIP-LS .FORMATS` (from there too) |
 
 **Text and graphics.** They are two layers. Each 8 x 8 block of the screen has a
 character and 64 pixels, and the character's cell says what shows, its LAYER (bits
@@ -686,7 +686,9 @@ path` takes an empty one away, `RMTREE path` one with all that is in it, at once
 file. `MV from to` gives an entry another name or another directory, `CP from to` copies a
 file, or a directory with all that is in it: `to` must then be new (-268) and not in the directory
 itself (-266), and there must be room for all of it (-271, before anything is copied). After an error or a Ctrl-C the unfinished copy is deleted again; it takes about 1 s for 1 MB. `FIND-FILES text` lists the paths of all files and directories on the card with the text in their names
-(small letters as large ones), by name. `DF` says how many files there are and how much room: behind all files, and in all, with the gaps between them.
+(small letters as large ones), by name. `FIND-TEXT text` looks for the text (the rest of the line) in all text files
+of the card (the kind text without DOCX and PDF, and programs that are text files; not in source blocks) and lists
+each file's path and the lines with their numbers; about 0.6 MB a second. `DF` says how many files there are and how much room: behind all files, and in all, with the gaps between them.
 
 **Back again, and tidy.** `UNDELETE path` brings back the file deleted last under that
 path (or replaced: `MV` the new one away first), as long as its blocks were not used

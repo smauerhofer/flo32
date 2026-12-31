@@ -127,6 +127,8 @@ CREATE FORMATS
     21 1 FMT, IMG   21 2 FMT, BIN   21 3 FMT, ZIP
     255 C,  ALIGN
 @block title="FILE: names" type=part
+// C-LOWER ( c -- c' ) a capital A .. Z as a small letter
+: C-LOWER ( c -- c' )  DUP [CHAR] A [CHAR] Z 1+ WITHIN IF 32 + THEN ;
 // UPC ( c -- c' ) a small letter a .. z as a capital
 : UPC ( c -- c' )  DUP [CHAR] a [CHAR] z 1+ WITHIN IF 32 - THEN ;
 // NAME= ( a1 n1 a2 n2 -- f ) the two names are the same
@@ -1387,28 +1389,41 @@ FILE DEFINITIONS
 VARIABLE FF-A
 // FF-N ( -- a ) FOUND: its length
 VARIABLE FF-N
-// HAS-FF? ( a n -- f ) the text is somewhere in a n (case-insensitive)
-: HAS-FF? ( a n -- f )
-    FF-N @ - 1+ 0 MAX 0 ?DO
-        DUP I + FF-N @  FF-A @ FF-N @  NAME= IF
-            DROP TRUE UNLOOP EXIT THEN
-    LOOP DROP FALSE ;
-// FF-ADD ( row -- ) the entry into the list DL-AT when it has the text
-// in its name; no list yet: only counted
-: FF-ADD ( row -- )
-    DUP E E-NAME HAS-FF? 0= IF DROP EXIT THEN
-    DL-AT @ ?DUP IF DL# @ SORT-IN ELSE DROP THEN  1 DL# +! ;
-// FF-ALL ( -- ) FF-ADD for all files and directories of the card
-: FF-ALL ( -- )
-    0 DL# !  FS-ROWS @ 1 ?DO
-        I LIVE? IF I E E-KIND C@ 255 <> IF I FF-ADD THEN THEN
-    LOOP ;
-// FOUND ( a n -- a2 n2 ) the n2 rows of all files and directories that
-// have the text a n in their names, by name (no text: -16). UNSORT
-// when done
-: FOUND ( a n -- a2 n2 )
-    DUP 0= IF -16 THROW THEN  FF-N ! FF-A !  MOUNT UNSORT  FF-ALL
-    DL# @ 1 MAX CELLS ALLOCATE THROW DL-AT !  FF-ALL  DL-AT @ DL# @ ;
+// FF! ( a n -- ) the text to look for (none: -16)
+: FF! ( a n -- )  DUP 0= IF -16 THROW THEN  FF-N ! FF-A ! ;
+// SEEK-C ( a end c1 c2 -- a' ) from a on the first byte that is
+// c1 or c2 (none: end)
+CODE SEEK-C ( a end c1 c2 -- a' )
+    R4 T MOVR,  R3 S MOV2,  DROP,  DROP,  R2 T MOVR,  R1 S MOV2,  DROP,
+    BEGIN,  R1 R2 CMP2,  LO WHILE,  R5 R1 LDRB,
+        R5 R3 CMP2,  NE WHILE,  R5 R4 CMP2,  NE WHILE,  R1 INCR,
+    REPEAT,  THEN,  THEN,  T R1 MOVR,  RET,
+END-CODE
+// FF-IN ( a n -- a'|0 ) the text's first place in a n, small letters
+// as large ones
+: FF-IN ( a n -- a'|0 )
+    OVER + FF-N @ - 1+                                     ( a end )
+    BEGIN 2DUP U< WHILE
+        DUP >R  FF-A @ C@ UPC DUP C-LOWER SEEK-C  R>
+        2DUP U< WHILE
+        OVER FF-N @ FF-A @ OVER NAME= IF DROP EXIT THEN
+        SWAP 1+ SWAP
+    REPEAT THEN 2DROP 0 ;
+// FF-LIST ( xt -- a n ) the rows of all files and directories of the
+// card for which xt ( row -- f ) is true, by name. UNSORT when done
+: FF-LIST ( xt -- a n )
+    MOUNT UNSORT  FS-ROWS @ CELLS ALLOCATE THROW DL-AT !  0 DL# !
+    FS-ROWS @ 1 ?DO
+        I LIVE? IF I E E-KIND C@ 255 <> IF
+            I OVER EXECUTE IF
+                I DL-AT @ DL# @ SORT-IN  1 DL# +! THEN
+        THEN THEN
+    LOOP DROP  DL-AT @ DL# @ ;
+// NAMED? ( row -- f ) the text is in its name
+: NAMED? ( row -- f )  E E-NAME FF-IN 0<> ;
+// FOUND ( a n -- a2 n2 ) the rows of those with the text a n in
+// their names (no text: -16). UNSORT when done
+: FOUND ( a n -- a2 n2 )  FF! ['] NAMED? FF-LIST ;
 FORTH-WORDLIST SET-CURRENT
 // FIND-FILES ( "text" -- ) the paths of all files and directories on
 // the card that have the text in their names, by name, a directory's
@@ -1853,6 +1868,90 @@ FORTH-WORDLIST SET-CURRENT
         NEED-SCHEME  IN-BLOCKS? IF NIP NIP S" SCM-LOAD"
         ELSE DROP S" SCM-FILE" THEN EVALUATE EXIT THEN
     IN-BLOCKS? IF NIP NIP LOAD ELSE DROP INCLUDED THEN ;
+@block title="FILE: text in files" type=part
+FILE DEFINITIONS
+// TX-BUF ( -- a ) TX-DO: its buffer of 64 KB
+VARIABLE TX-BUF
+// TX-L ( -- a ) TX-DO: the number of the line, from 1
+VARIABLE TX-L
+// TX-XT ( -- a ) TX-DO: what it does with a line
+VARIABLE TX-XT
+// TX-LFS ( a end -- ) TX-L: the ends of lines from a to before end
+: TX-LFS ( a end -- )
+    BEGIN 2DUP U< WHILE  DUP >R 10 10 SEEK-C R>  2DUP U< WHILE
+        1 TX-L +!  SWAP 1+ SWAP
+    REPEAT THEN 2DROP ;
+// TX-BOL ( a -- a' ) where a's line begins
+: TX-BOL ( a -- a' )
+    BEGIN DUP TX-BUF @ U> IF DUP 1- C@ 10 <> ELSE FALSE THEN
+    WHILE 1- REPEAT ;
+// TX-SPAN ( a end -- ) the lines there: TX-XT for those with the text
+: TX-SPAN ( a end -- )
+    BEGIN 2DUP U< WHILE  2DUP OVER - FF-IN ?DUP WHILE  ( a end hit )
+        ROT OVER TX-LFS  DUP TX-BOL                  ( end hit bol )
+        SWAP 2 PICK 10 10 SEEK-C                     ( end bol eol )
+        DUP >R OVER -  DUP IF 2DUP + 1- C@ 13 = + THEN
+        TX-L @ TX-XT @ EXECUTE  R> SWAP              ( eol end )
+        2DUP U< IF SWAP 1+ SWAP 1 TX-L +! THEN
+    REPEAT THEN TX-LFS ;
+// TX-READ ( h -- ) the whole open file, up to 64 KB of lines at a time
+: TX-READ ( h -- )
+    >R 0 BEGIN                                 ( k: left over, R: h )
+        TX-BUF @ OVER +  65536 2 PICK -  TUCK R@ READ-FILE THROW
+        ROT OVER + -ROT >                     ( n f: that is the end )
+        OVER TX-BUF @ + OVER 0= IF
+            DUP TX-BOL DUP TX-BUF @ = IF DROP ELSE NIP THEN THEN
+        TX-BUF @ OVER TX-SPAN                           ( n f done )
+        ROT OVER TX-BUF @ - -                           ( f done k )
+        TUCK TX-BUF @ SWAP MOVE  SWAP                        ( k f )
+    UNTIL DROP R> DROP ;
+// TX-DO ( row xt -- ) xt ( a n l -- ) for each line of that file with
+// FF!'s text: the line a n, its number l
+: TX-DO ( row xt -- )
+    TX-XT !  1 TX-L !  CWD @ >R  DUP DIR-UP CWD !
+    E E-NAME R/O OPEN-FILE  R> CWD !  THROW                    ( h )
+    65536 ALLOCATE ?DUP IF NIP SWAP CLOSE-FILE DROP THROW THEN
+    DUP TX-BUF ! >R  DUP >R ['] TX-READ CATCH DUP IF NIP THEN
+    R> CLOSE-FILE DROP  R> FREE DROP  THROW ;
+@block title="FILE: text in files 2" type=part
+// A-TEXT? ( row -- f ) a file with text in it: the kind text, but no
+// DOCX or PDF, or a program that is not in source blocks
+: A-TEXT? ( row -- f )
+    E DUP E-LEN @ 0= IF DROP FALSE EXIT THEN
+    DUP E-KIND C@ 16 = IF E-FORMAT C@ 5 7 WITHIN 0= EXIT THEN
+    DUP E-KIND C@ DUP 5 < SWAP 3 <> AND IF
+        IN-BLOCKS? NIP 0= ELSE DROP FALSE THEN ;
+// TX-N ( -- a ) IN-IT?: how many lines have the text
+VARIABLE TX-N
+// TX-1 ( a n l -- ) IN-IT?: one more
+: TX-1 ( a n l -- )  2DROP DROP 1 TX-N +! ;
+// IN-IT? ( row -- f ) a text with FF!'s text in it. One that cannot be
+// read has not (a Ctrl-C ends the search)
+: IN-IT? ( row -- f )
+    DUP A-TEXT? 0= IF DROP FALSE EXIT THEN
+    0 TX-N !  ['] TX-1 ['] TX-DO CATCH ?DUP IF
+        DUP -28 = IF THROW THEN  2DROP DROP FALSE EXIT THEN
+    TX-N @ 0<> ;
+// FOUND-IN ( a n -- a2 n2 ) the rows of the text files with the text
+// a n in them, by name (no text: -16). UNSORT when done
+: FOUND-IN ( a n -- a2 n2 )  FF! ['] IN-IT? FF-LIST ;
+// TX-LINE ( a n l -- ) FIND-TEXT: a line, up to 72 characters from a
+// little before the text on, control characters as spaces
+: TX-LINE ( a n l -- )
+    CR 5 .R ." : "  1 TX-N +!                              ( a n )
+    2DUP FF-IN  2 PICK - 30 - 0 MAX /STRING  72 MIN
+    0 ?DO DUP I + C@ BL MAX EMIT LOOP DROP ;
+FORTH-WORDLIST SET-CURRENT
+// FIND-TEXT ( "text<end of line>" -- ) all text files on the card with
+// the text (the rest of the line) in them: the path, the lines with
+// their numbers; then how many lines in how many files
+: FIND-TEXT ( "text<end of line>" -- )
+    0 PARSE -TRAILING  BEGIN DUP IF OVER C@ BL = ELSE FALSE THEN
+        WHILE 1 /STRING REPEAT
+    FOUND-IN  0 TX-N !  DUP >R 0 ?DO
+        DUP I CELLS + @  CR DUP (PWD)  ['] TX-LINE TX-DO
+    LOOP DROP UNSORT
+    CR TX-N @ . ." lines in " R> . ." files" CR ;
 @block title="FILE: WAV sounds" type=part
 FILE DEFINITIONS
 // W-CH ( -- a ) WAV-HEAD: the channels

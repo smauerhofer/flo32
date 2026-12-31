@@ -2003,13 +2003,14 @@ ZIP-SAID ( n1 n2 -- ) the message at the end
     DUP E-KIND C@ 18 = OVER E-FORMAT C@ 3 < AND IF D-SOUND EXIT THEN
     DROP ;
 VARIABLE BV-ON                   // pane 1 shows a text (BR-VIEW)
+VARIABLE BR-MORE   ' FILE-DETAILS BR-MORE !  // xt ( row -- )
 : BR-INFO ( -- )   // pane 1 (when there is one): the selected entry
     FALSE BV-ON !
     #PANES @ 2 < IF EXIT THEN  1 PANE P-PAGE
     BR# @ IF BR-SEL @ BR-U @
         DUP 0< IF DROP HERE-DIR DIR-UP THEN
         CWD @ >R  DUP DIR-UP CWD !       // (FIND: files anywhere)
-        ['] FILE-DETAILS CATCH  R> CWD !  THROW
+        BR-MORE @ CATCH  R> CWD !  THROW
     THEN  0 PANE ;
 : BR-SEL! ( k -- )   // select entry k, the list scrolled to it
     BR# @ 1- MIN 0 MAX  BR-SEL @ SWAP BR-SEL !        ( old )
@@ -2226,8 +2227,11 @@ BR-WHEEL ( d -- ) the wheel: with the pointer over a text in pane 1 the
 BR-HOT   ( -- ) the list hot (code 250), for BROWSE, FILES and FIND
 
 @block title="LCARS: browse, find" type=part
-// FIND: all files and directories of the card with a text in the name
+// FIND: all files and directories of the card with a text in the name,
+// or the texts that have it in them
 CREATE FN$ 64 ALLOT  0 FN$ C!        // the text (counted)
+CREATE FO$ 64 ALLOT                  // the one before
+VARIABLE FN-IN   FALSE FN-IN !       // TRUE: in the texts
 VARIABLE FN-N                        // how many were found
 CREATE FP$ 256 ALLOT  VARIABLE FP#   // a row's text
 : FP-EMIT ( c -- )
@@ -2238,42 +2242,110 @@ CREATE FP$ 256 ALLOT  VARIABLE FP#   // a row's text
 : FN-TEXT ( e -- a n )
     0 FP# !  ['] FN-WHERE ['] FP-EMIT (CAPTURE) DROP  FP$ FP# @ ;
 : FN-HEAD ( -- )   // the top line
-    ." FOUND: " FN$ COUNT TYPE
+    FN-IN @ IF ." IN TEXTS: " ELSE ." FOUND: " THEN  FN$ COUNT TYPE
     FN-N @ BR# @ > IF ."  (" FN-N @ 0 .R ." , THE FIRST ONES)" THEN ;
-: FN-ASK ( -- f )   // the text asked; f: there are such files
-    TRUE IN-FRESH !  S" FIND, PART OF THE NAME:" FN$ COUNT ASK$
-    OVER 0= 0= AND 0= IF 2DROP FALSE EXIT THEN
-    DUP FN$ C!  FN$ 1+ SWAP MOVE  FN$ COUNT FOUND NIP UNSORT
-    DUP 0= IF S" NOTHING FOUND" MESSAGE THEN 0<> ;
+: FN-SEEK ( -- n )   // looked for; none: the list stays as it is
+    FN-IN @ IF S" SEARCHING THE TEXTS" MESSAGE THEN
+    FN$ COUNT FN-IN @ IF FOUND-IN ELSE FOUND THEN
+    DUP IF  DUP FN-N !  2DUP #BR MIN DUP BR# !
+        CELLS BR-LIST SWAP MOVE THEN
+    NIP UNSORT MSG-OFF ;
+: FN-OLD ( in -- f )   // the text before again; f FALSE
+    FN-IN !  FO$ FN$ 64 MOVE  FALSE ;
+: FN-ASK ( in -- f )   // asked and looked for; f: there are some
+    FN-IN @ >R  FN-IN !  FN$ FO$ 64 MOVE  TRUE IN-FRESH !
+    FN-IN @ IF S" FIND IN THE TEXTS:" ELSE
+        S" FIND, PART OF THE NAME:" THEN  FN$ COUNT ASK$
+    OVER 0= 0= AND 0= IF 2DROP R> FN-OLD EXIT THEN
+    DUP FN$ C!  FN$ 1+ SWAP MOVE  FN-SEEK                  ( n )
+    DUP FN-IN @ OR 0= IF
+        S" NO SUCH NAME. LOOK IN THE TEXTS?" CONFIRM?
+        0= IF DROP R> FN-OLD EXIT THEN
+        TRUE FN-IN !  DROP FN-SEEK THEN
+    IF R> DROP TRUE EXIT THEN
+    S" NOTHING FOUND" MESSAGE  R> FN-OLD ;
+@shadow
+FIND asks for a part of a name, or (Ctrl-T, IN TEXTS) for a text in the
+text files, and looks on the whole card (FILE's FOUND, FOUND-IN).
+FN-SEEK  ( -- n ) how many: their rows into BROWSE's list (BR-LIST, 1024
+         at most) when there are some
+FN-ASK   ( in -- f ) Enter alone: the last text again. No such name: it
+         offers to look in the texts. Nothing found, ESC: the list,
+         the text and FN-IN as they were
+FN-TEXT  ( e -- a n ) a row (BR-TEXT): the name, then the directory
+
+@block title="LCARS: browse, find 2" type=part
+VARIABLE FN-L                        // the first line with the text
+: FN-1ST ( a n l -- )   // TX-DO's
+    NIP NIP  FN-L @ IF DROP ELSE FN-L ! THEN ;
+: FN-LINE ( a n l -- )   // TX-DO's: a line in pane 1, if there is room
+    P-Y @ P-ROWS @ 1- < 0= IF 2DROP DROP EXIT THEN
+    P-CR LAVENDER P-INK!  0 <# #S #> DUP 5 SWAP - 0 MAX P-SPACES P-TYPE
+    2 P-SPACES  MINT P-INK!                                 ( a n )
+    2DUP FF-IN  2 PICK - 20 - 0 MAX /STRING  P-COLS @ 8 - MIN
+    F-NAMES 0 ?DO DUP I + C@ BL MAX P-EMIT LOOP DROP F-LCARS ;
+: FN-DETAILS ( row -- )   // in pane 1: a text's places, or the details
+    FN-IN @ 0= IF FILE-DETAILS EXIT THEN
+    PEACH P-INK!  F-NAMES DUP ['] (PWD) CAPTURE DROP F-LCARS P-CR
+    FN$ COUNT FF!  ['] FN-LINE TX-DO ;
 : FN-LIST ( -- )   // the list and the pane
-    FN$ COUNT FOUND DUP FN-N !  #BR MIN DUP BR# !
-    CELLS BR-LIST SWAP MOVE UNSORT  0 BR-SEL !  0 BR-TOP !
-    MSG-OFF BR-SHOW BR-INFO ;
+    0 BR-SEL !  0 BR-TOP !  BR-SHOW BR-INFO ;
 : FN-GO ( -- )   // back, to the directory of the selected one
-    BR-SEL @ BR-U @  DUP BR-LAST !  DIR-UP CWD !  BACK ;
-: FN-NEW ( -- )  FN-ASK IF FN-LIST THEN ;
-: FN-KEYS ( x -- )
-    ['] FN-GO BR-NAV  6 = IF FN-NEW THEN ;
+    BR-CUR ?DUP IF DUP BR-LAST !  DIR-UP CWD !  BACK THEN ;
+: (FN-EDIT) ( -- )   // TEDIT for BE$, at line FN-L
+    EDIT-XT DROP                     // (loads TEDIT if needed)
+    BE$ COUNT FN-L @  FN$ COUNT FN-IN @ 0= IF DROP 0 THEN
+    S" EDIT-AT" FORTH-WORDLIST SEARCH-WORDLIST 0= IF -13 THROW THEN
+    EXECUTE ;
+: FN-EDIT ( -- )   // the selected text, at the first place; then the
+    BR-CUR ?DUP 0= IF EXIT THEN                    // list anew
+    DUP A-TEXT? 0= IF DROP S" NOT A TEXT" MESSAGE EXIT THEN
+    0 FN-L !  FN-IN @ IF FN$ COUNT FF! DUP ['] FN-1ST TX-DO THEN
+    FN-L @ 1 MAX FN-L !
+    DUP E E-NAME DUP BE$ C!  BE$ 1+ SWAP MOVE
+    CWD @ >R  DIR-UP CWD !  0 BR# !  ['] (FN-EDIT) CATCH      ( ior )
+    BE$ COUNT HERE-DIR FIND-NAME  R> CWD !                ( ior row )
+    FN-SEEK DROP  FN-LIST BR-FIND BR-SEL!
+    ?DUP IF ERR$ MESSAGE THEN ;
+: FN-OPEN ( -- )  FN-IN @ IF FN-EDIT ELSE FN-GO THEN ;
+@shadow
+FN-DETAILS ( row -- ) BR-INFO's here (BR-MORE): in the texts the lines
+         that have the text with their numbers, as many as there is
+         room for; long lines from a little before it on
+FN-GO    ( -- ) GO TO, and Enter or a double-click after a search for
+         names: BROWSE again, in that directory, the file selected
+         (BR-LAST)
+FN-EDIT  ( -- ) EDIT, and Enter or a double-click after a search in the
+         texts: TEDIT at the first place, F5 goes to the next. After it
+         the search again, the same file selected if it still has it
+
+@block title="LCARS: browse, find 3" type=part
+: FN-NEW ( in -- )  FN-ASK IF FN-LIST THEN ;
+: FN-NAMES ( -- )  FALSE FN-NEW ;
+: FN-TEXTS ( -- )  TRUE FN-NEW ;
+: FN-KEYS ( x -- )   // Ctrl-F, Ctrl-T: another search
+    ['] FN-OPEN BR-NAV
+    DUP 6 = IF DROP FN-NAMES EXIT THEN  20 = IF FN-TEXTS THEN ;
 : FN-INIT ( -- )
-    BR-HOT  ['] FN-TEXT BR-TEXT !  ['] FN-HEAD BR-HEAD !  FN-LIST ;
+    BR-HOT  ['] FN-TEXT BR-TEXT !  ['] FN-HEAD BR-HEAD !
+    ['] FN-DETAILS BR-MORE !  FN-LIST ;
 MENU M-FIND
-' FN-GO ITEM" GO TO"  ' FN-NEW ITEM" NEW FIND"  ' BACK ITEM" BACK"
+' FN-GO ITEM" GO TO"  ' FN-EDIT ITEM" EDIT"
+' FN-NAMES ITEM" FIND"  ' FN-TEXTS ITEM" IN TEXTS"
+' BACK ITEM" BACK"
 END-MENU
 M-FIND 0 ' FN-KEYS ' FN-INIT ' L-STACKED SCREEN S-FIND
     TEXT" FIND"  TEXT" "
-: BR-LOOK ( -- )   // FIND in BROWSE and FILES
-    FN-ASK IF BR-CUR BR-LAST !  S-FIND SCREEN-RUN THEN ;
+: (LOOK) ( in -- )
+    BR-CUR >R  FN-ASK IF R@ BR-LAST !  S-FIND SCREEN-RUN THEN
+    R> DROP ;
+: BR-LOOK ( -- )  FALSE (LOOK) ;     // FIND in BROWSE and FILES
+: BR-LOOKIN ( -- )  TRUE (LOOK) ;    // Ctrl-T there
 @shadow
-FIND asks for a part of a name (FN-ASK; Enter alone: the last one
-again) and shows what FILE's FOUND finds on the whole card: a screen
-of its own, with BROWSE's list (BR-LIST, 1024 at most), the directory
-behind the name (FN-TEXT) and the details below.
-FN-GO    ( -- ) Enter, a double-click, GO TO: BROWSE again, in that
-         directory, the file selected (BR-LAST). Nothing else can be
-         done with it here: BROWSE's words take names in CWD
-FN-KEYS  ( x -- ) BR-NAV's keys; Ctrl-F asks anew. ESC, BACK: BROWSE as
-         it was
-BR-LOOK  ( -- ) the item FIND, Ctrl-F
+S-FIND   the result, a screen of its own with BROWSE's list. Rename,
+         copy, delete are not here: BROWSE's words take names in CWD.
+         ESC, BACK: BROWSE as it was
+BR-LOOK BR-LOOKIN ( -- ) the item FIND and Ctrl-F, Ctrl-T
 
 @block title="LCARS: browse 4" type=part
 : BR-KEYS ( x -- )   // the browser's handler
@@ -2281,9 +2353,11 @@ BR-LOOK  ( -- ) the item FIND, Ctrl-F
     DUP 8 = OVER 127 = OR IF DROP BR-PARENT EXIT THEN
     DUP K-DELETE = IF DROP BR-DELETE EXIT THEN
     DUP K-INSERT = IF DROP BR-MKDIR EXIT THEN
-    6 = IF BR-LOOK THEN ;                               // Ctrl-F
+    DUP 6 = IF DROP BR-LOOK EXIT THEN                   // Ctrl-F
+    20 = IF BR-LOOKIN THEN ;                            // Ctrl-T
 : BR-INIT ( -- )   // the browser's init
     BR-HOT  ['] E-NAME BR-TEXT !  ['] PWD BR-HEAD !
+    ['] FILE-DETAILS BR-MORE !
     BR-LAST @  0 BR-LAST !  0 BR-DONE ;
 MENU M-BROWSE
 ' BR-OPEN ITEM" OPEN"  ' BR-EDIT ITEM" EDIT"
@@ -2304,7 +2378,7 @@ M-BROWSE M-CHANGE ' BR-KEYS ' BR-INIT ' L-STACKED SCREEN S-BROWSE
 @shadow
 BR-KEYS  ( x -- ) BR-NAV's keys, which select and open; Backspace goes
          up, Insert a new directory, Delete the entry away, Ctrl-F
-         FIND
+         FIND, Ctrl-T FIND in the texts
 BR-INIT  ( -- ) the list in pane 0; BR-LAST selected
 M-BROWSE the browser's menu: OPEN, EDIT, UP, ROOT, FIND, BACK
 M-CHANGE the second: NEW TEXT, NEW DIR, RENAME, COPY, DELETE,

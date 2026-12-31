@@ -128,7 +128,11 @@ LCARS), and after it BROWSE comes back with the file
 selected. Its menu: OPEN, EDIT, UP, ROOT, FIND, BACK. **FIND** (Ctrl-F too, and in FILES) asks
 for a part of a name and lists all files and directories of the card that have it, on a screen of its own: the
 name, then its directory; the details below. Enter, a double-click or GO TO goes to that directory in BROWSE
-(or FILES) with the file selected; NEW FIND or Ctrl-F asks again, ESC or BACK goes back to where it was. The second
+(or FILES) with the file selected; EDIT opens a text; FIND or Ctrl-F asks again, ESC or BACK goes back to where it was.
+**IN TEXTS** (Ctrl-T, in BROWSE and FILES too) looks for a text in all text files of the card (FILE's `FIND-TEXT`):
+below the list are the lines that have it, with their numbers. Enter, a double-click or EDIT opens TEDIT
+at the first one, F5 goes to the next; after it the search is made again. When no name has the text, FIND offers
+to look in the texts. The second
 menu, F7 .. F12, changes things: NEW TEXT (a name, then the editor), NEW DIR (the key Insert too), RENAME, COPY (a directory with all that is in it; it says which file it is at), DELETE (the key
 Delete too; it asks first; a directory goes with all that is in it, and the question says how many files that are: UNDELETE does not bring those back) and UNDELETE, which offers the name deleted last. A name is
 typed into a pop-up (`ASK$`): Enter takes it, ESC does not. The current directory changes with it (`DIR`, `CD` see it). Pane
@@ -504,7 +508,8 @@ make send-tedit PORT=COM4       build/tedit.blk, then the terminal
 > TEDIT notes.txt               edits a file; a new one when it is not there
 ```
 
-From a program: `S" notes.txt" EDIT-FILE`. In LCARS: BROWSE, or `TEDIT name` in the
+From a program: `S" notes.txt" EDIT-FILE`, or, in a definition, `S" notes.txt" 12 S" word" EDIT-AT`: in line 12 at that word
+(at the prompt a second `S"` takes the place of the first). In LCARS: BROWSE, or `TEDIT name` in the
 console.
 
 | key | |

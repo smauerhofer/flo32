@@ -1,6 +1,6 @@
 # flo32 FORTH word reference
 
-Every word, 1491 in all, by vocabulary: FORTH (420), ASSEMBLER (317), COMPUTER (278), EDITOR (102), FILE (318), ROOT (11), SYSTEM (45).
+Every word, 1509 in all, by vocabulary: FORTH (421), ASSEMBLER (317), COMPUTER (278), EDITOR (102), FILE (335), ROOT (11), SYSTEM (45).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `wordlists.fs`, `asm.fs`, `editor.fs` and `source/file.fb`
@@ -19,7 +19,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## FORTH
 
-420 words.
+421 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -228,6 +228,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `FILL` | `( a n c -- )` |  | Fill n bytes at a with c. |
 | `FIND` | `( c-addr -- c-addr 0 \| xt 1 \| xt -1 )` |  | Look up a counted string: 1 immediate, -1 not. |
 | `FIND-FILES` | `( "text" -- )` | F | the paths of all files and directories on the card that have the text in their names, by name, a directory's with / after it; then how many |
+| `FIND-TEXT` | `( "text<end of line>" -- )` | F | all text files on the card with the text (the rest of the line) in them: the path, the lines with their numbers; then how many lines in how many files |
 | `FLUSH` | `( -- )` |  | SAVE-BUFFERS, then EMPTY-BUFFERS. |
 | `FLUSH-FILE` | `( fileid -- ior )` | F | as CLOSE-FILE, but it stays open |
 | `FM/MOD` | `( d n -- rem quot )` |  | Signed divide, floored (rounded toward minus infinity). |
@@ -1164,7 +1165,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## FILE
 
-318 words.
+335 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -1213,6 +1214,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `?NOT-DIR` | `( row -- row )` | F | not a directory (else -269) |
 | `?NOT-NEW` | `( d a n -- d a n )` | F | no file still being written has that name in d (else -280) |
 | `?TR-FREE` | `( row -- )` | F | RMTREE: the entry can go: it is not open, and in a directory no file is being written (else -280) |
+| `A-TEXT?` | `( row -- f )` | F | a file with text in it: the kind text, but no DOCX or PDF, or a program that is not in source blocks |
 | `ABANDON` | `( h -- )` | F | an open file closed, what was written forgotten |
 | `ALLOC` | `( n -- u )` | F | n blocks in a row in DATA, behind all that was given out; at the end of DATA the first gap that is large enough |
 | `ANY-OPEN?` | `( -- f )` | F | some file is open |
@@ -1245,6 +1247,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `BOXES` | `( -- a )` | F | MAKE-PAL: 28 bytes a box: from and to (red, green, blue), how many pixels |
 | `BY-MASK` | `( x m -- u )` | F | the bits of m of x, the highest one bit 7 |
 | `C-H` | `( -- a )` | F | COW: the open file |
+| `C-LOWER` | `( c -- c' )` | F | a capital A .. Z as a small letter |
 | `CAPACITY` | `( n row -- )` | F | the file has room for n blocks |
 | `CHECKPOINT` | `( -- )` | F | all records again, so MOUNT begins here. Until its last block is written the one before counts |
 | `CLASH` | `( u n -- u' )` | F | of the files with blocks in u .. u + n - 1 one: the block behind it (0: they are free) |
@@ -1296,9 +1299,10 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `ERASE-FREE` | `( n -- )` | F | of the first n 4 MB of DATA those without a file erased: the card can prepare them for the next write |
 | `EXT` | `( a n -- a' n' )` | F | a name's extension: what is after its last . (n' 0: none) |
 | `EXT>KIND` | `( a n -- kind format )` | F | the kind and the format of a file name, by its extension in FORMATS; one that is not there: binary, not known (21 0) |
+| `FF!` | `( a n -- )` | F | the text to look for (none: -16) |
 | `FF-A` | `( -- a )` | F | FOUND: the text looked for |
-| `FF-ADD` | `( row -- )` | F | the entry into the list DL-AT when it has the text in its name; no list yet: only counted |
-| `FF-ALL` | `( -- )` | F | FF-ADD for all files and directories of the card |
+| `FF-IN` | `( a n -- a'\|0 )` | F | the text's first place in a n, small letters as large ones |
+| `FF-LIST` | `( xt -- a n )` | F | the rows of all files and directories of the card for which xt ( row -- f ) is true, by name. UNSORT when done |
 | `FF-N` | `( -- a )` | F | FOUND: its length |
 | `FIND` | `( a n -- row )` | F | the entry of a path (none: -266) |
 | `FIND-NAME` | `( a n d -- row \| 0 )` | F | the entry named a n in directory d |
@@ -1308,7 +1312,8 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `FMT,` | `( kind format "name" -- )` | F | a record of FORMATS: the kind, the format, the name (a file's extension, up to 5 characters) |
 | `FORMAT-NAME` | `( kind format -- a n )` | F | the name of a format: - for 0, ? for one that is not in FORMATS |
 | `FORMATS` | `( -- a )` | F | the kinds and formats: 8 bytes each (FMT,), up to a kind of 255. The first name of a format is the one DIR shows. |
-| `FOUND` | `( a n -- a2 n2 )` | F | the n2 rows of all files and directories that have the text a n in their names, by name (no text: -16). UNSORT when done |
+| `FOUND` | `( a n -- a2 n2 )` | F | the rows of those with the text a n in their names (no text: -16). UNSORT when done |
+| `FOUND-IN` | `( a n -- a2 n2 )` | F | the rows of the text files with the text a n in them, by name (no text: -16). UNSORT when done |
 | `FREE-BLKS` | `( -- n )` | F | the blocks of DATA no file has, wherever they are |
 | `FREE-PIECES` | `( file -- )` | F | the rows of a file's pieces free |
 | `FREE-ROW` | `( row -- )` | F | the row is free |
@@ -1341,13 +1346,13 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `H-ROW` | `( h -- a )` | F | its row in the table |
 | `H-TAB` | `( -- a )` | F | the open files |
 | `H-WIN` | `( h -- a )` | F | which 32 KB of the file are in it (-1: none) |
-| `HAS-FF?` | `( a n -- f )` | F | the text is somewhere in a n (case-insensitive) |
 | `HERE-DIR` | `( -- d )` | F | the current directory |
 | `HI-AT` | `( -- a )` | F | DATA: behind the last block given out |
 | `IMPORT` | `( u up -- )` | F | the entries of the old directory block u, and of the directories below it, into the table, in directory up |
 | `IN-BLOCKS?` | `( e -- u f )` | F | its first block, whether it is a source block; else the file is a text |
 | `IN-BUF` | `( u h -- off k )` | F | k of u bytes from the position on are in the buffer, from its byte off (it is loaded) |
 | `IN-DATA?` | `( e -- f )` | F | its blocks are in DATA |
+| `IN-IT?` | `( row -- f )` | F | a text with FF!'s text in it. One that cannot be read has not (a Ctrl-C ends the search) |
 | `IN-USE?` | `( row m -- f )` | F | an open file has it, one whose H-MODE has a bit of m |
 | `KIND-NAME` | `( kind -- a n )` | F | the name of a kind |
 | `LAST-PIECE` | `( row -- row' )` | F | the file's last piece (one piece: itself) |
@@ -1379,6 +1384,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `MOVE-FILE` | `( buf row -- )` | F | the file's blocks to a new place, through a buffer of 256 KB; the old ones count until all are there |
 | `NAME<` | `( a1 n1 a2 n2 -- f )` | F | the first name comes before the second: by the alphabet, small letters as large ones; equal: 0 |
 | `NAME=` | `( a1 n1 a2 n2 -- f )` | F | the two names are the same (case-insensitive) |
+| `NAMED?` | `( row -- f )` | F | the text is in its name |
 | `NBLK` | `( len -- n )` | F | the blocks for so many bytes |
 | `NEED-MP3` | `( -- xt )` | F | MP3-PLAY; the decoder (5200 ..) LOADed if needed |
 | `NEED-SCHEME` | `( -- )` | F | the Scheme's words (blocks 5002 ..), once |
@@ -1413,6 +1419,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `SCAN+` | `( b -- )` | F | MARG + the pixels of box b |
 | `SCAN-BOX` | `( b -- )` | F | MARG for box b |
 | `SD-IO!` | `( a u n -- )` | F | n blocks from u on, read or written (X-WR) |
+| `SEEK-C` | `( a end c1 c2 -- a' )` | F | from a on the first byte that is c1 or c2 (none: end) |
 | `SEG+` | `( e -- )` | F | a file's blocks counted in SEG-T |
 | `SEG-COUNT` | `( -- )` | F | SEG-T made: SEGS cells (FREE it) |
 | `SEG-N` | `( -- a )` | F | how many cells it has |
@@ -1456,6 +1463,17 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `TREE` | `( d xt -- )` | F | xt ( row -- ) for all that is in directory d and in the directories in it, a directory after what is in it |
 | `TREE-FILES` | `( d -- n )` | F | how many files RMTREE would delete |
 | `TRIM` | `( row n -- )` | F | the file needs only n blocks |
+| `TX-1` | `( a n l -- )` | F | IN-IT?: one more |
+| `TX-BOL` | `( a -- a' )` | F | where a's line begins |
+| `TX-BUF` | `( -- a )` | F | TX-DO: its buffer of 64 KB |
+| `TX-DO` | `( row xt -- )` | F | xt ( a n l -- ) for each line of that file with FF!'s text: the line a n, its number l |
+| `TX-L` | `( -- a )` | F | TX-DO: the number of the line, from 1 |
+| `TX-LFS` | `( a end -- )` | F | TX-L: the ends of lines from a to before end |
+| `TX-LINE` | `( a n l -- )` | F | FIND-TEXT: a line, up to 72 characters from a little before the text on, control characters as spaces |
+| `TX-N` | `( -- a )` | F | IN-IT?: how many lines have the text |
+| `TX-READ` | `( h -- )` | F | the whole open file, up to 64 KB of lines at a time |
+| `TX-SPAN` | `( a end -- )` | F | the lines there: TX-XT for those with the text |
+| `TX-XT` | `( -- a )` | F | TX-DO: what it does with a line |
 | `U-FIND` | `( d a n -- f )` | F | the last deleted file named a n in directory d into U-REC: back through the log, as far as the last CLEAN, 4096 blocks at most |
 | `U-Q` | `( -- a )` | F | UNDELETE: the log's block it is in |
 | `U-REC` | `( -- a )` | F | UNDELETE: the record found |
