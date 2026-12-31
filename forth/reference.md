@@ -1,6 +1,6 @@
 # flo32 FORTH word reference
 
-Every word, 1460 in all, by vocabulary: FORTH (418), ASSEMBLER (317), COMPUTER (278), EDITOR (102), FILE (289), ROOT (11), SYSTEM (45).
+Every word, 1469 in all, by vocabulary: FORTH (419), ASSEMBLER (317), COMPUTER (278), EDITOR (102), FILE (297), ROOT (11), SYSTEM (45).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `wordlists.fs`, `asm.fs`, `editor.fs` and `source/file.fb`
@@ -19,7 +19,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## FORTH
 
-418 words.
+419 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -343,6 +343,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `RESIZE` | `( a u -- a' ior )` | F | the block of ALLOCATE at a with room for u bytes: in place when it can grow into the free block after it (or shrinks), else a new block a' with the data copied and a freed. ior 0, else -61 (a stays as it was) |
 | `RM` | `( "path" -- )` | F | an entry away: a file's (UNDELETE brings it back) or an empty directory's (not empty: -270); none: -266 |
 | `RMDIR` | `( "path" -- )` | F | an empty directory away; not a directory: -266 |
+| `RMTREE` | `( "path" -- )` | F | a directory away with all that is in it, at once and without asking; not a directory: -266. UNDELETE does not bring back what was in it |
 | `ROT` | `( a b c -- b c a )` |  | Rotate the third item to the top. |
 | `RROTATE` | `( x u -- x' )` |  | Rotate right by u bits (u mod 32). |
 | `RSHIFT` | `( x u -- x' )` |  | Logical shift right by u bits (0s shifted in). |
@@ -1162,7 +1163,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## FILE
 
-289 words.
+297 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -1188,6 +1189,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `(PWD)` | `( d -- )` | F | the path of directory d below the root: /name/name |
 | `(READ)` | `( a u h -- u2 )` | F | READ-FILE's work |
 | `(RM)` | `( row -- )` | F | an entry away: a file, or an empty directory (-270) |
+| `(RMTREE)` | `( row -- )` | F | RMTREE's work. Nothing is deleted when one of the files is open; a Ctrl-C waits until all is done |
 | `(SEEK)` | `( ud h -- )` | F | REPOSITION-FILE's: up to the file's end (-36) |
 | `(SIZE)` | `( h -- u )` | F | FILE-SIZE's |
 | `(TIDY)` | `( buf -- )` | F | the small files of hardly used 4 MB moved, by SEG-T |
@@ -1206,6 +1208,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `?NAME` | `( a n -- a n )` | F | a name for a new entry: not empty, not . or .. (-16), up to 63 characters, else -19 |
 | `?NOT-DIR` | `( row -- row )` | F | not a directory (else -269) |
 | `?NOT-NEW` | `( d a n -- d a n )` | F | no file still being written has that name in d (else -280) |
+| `?TR-FREE` | `( row -- )` | F | RMTREE: the entry can go: it is not open, and in a directory no file is being written (else -280) |
 | `ABANDON` | `( h -- )` | F | an open file closed, what was written forgotten |
 | `ALLOC` | `( n -- u )` | F | n blocks in a row in DATA, behind all that was given out; at the end of DATA the first gap that is large enough |
 | `ANY-OPEN?` | `( -- f )` | F | some file is open |
@@ -1246,6 +1249,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `CUT-BOX` | `( b b' -- )` | F | box b in two, the upper part is b' |
 | `CUT5` | `( u -- u' )` | F | 8 bits to 5 |
 | `CWD` | `( -- a )` | F | the current directory's row |
+| `CWD-OUT` | `( d -- )` | F | the current directory is not in d, nor d itself |
 | `D-HI` | `( -- a )` | F | the block behind it |
 | `D-LO` | `( -- a )` | F | the range DATA: its first block |
 | `DEL-ROW` | `( row -- )` | F | the file away: into LOG-BUF, with its pieces if they fit (UNDELETE needs them all in one block); its rows free |
@@ -1424,6 +1428,11 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `TIDY` | `( -- )` | F | (TIDY) with its table and buffer; it ends without an error when there is no empty 4 MB to move files to |
 | `TIGHT` | `( b -- )` | F | its limits up to its outer pixels, their number |
 | `TOP-FILE` | `( -- u )` | F | behind the last block of a file in DATA |
+| `TR-COUNT` | `( row -- )` | F | TREE-FILES: one more, when it is a file |
+| `TR-DEL` | `( row -- )` | F | the entry away, up to 30 of them in a block of the log |
+| `TR-N` | `( -- a )` | F | TREE-FILES: how many so far |
+| `TREE` | `( d xt -- )` | F | xt ( row -- ) for all that is in directory d and in the directories in it, a directory after what is in it |
+| `TREE-FILES` | `( d -- n )` | F | how many files RMTREE would delete |
 | `TRIM` | `( row n -- )` | F | the file needs only n blocks |
 | `U-FIND` | `( d a n -- f )` | F | the last deleted file named a n in directory d into U-REC: back through the log, as far as the last CLEAN, 4096 blocks at most |
 | `U-Q` | `( -- a )` | F | UNDELETE: the log's block it is in |

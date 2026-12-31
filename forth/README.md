@@ -256,7 +256,7 @@ killed. A hardware reset always starts from scratch: the loader reads the kernel
 | source blocks | `TITLE CHAIN SHADOW DOC INDEX EDIT BLOCK-TYPE BLOCK-TYPE@ BLOCK-FORMAT BLOCK-FORMAT@ MODIFIED@ TYPE-INDEX APPS SOURCE-BLOCK? SOURCE-OF` (the block a word was LOADed from: `dictionary.md`), `LOAD-ERROR` (where the last LOAD failed), `.ERROR` (THROW's texts) |
 | the volume | `NEW-VOLUME VOLUME RANGE SET-RANGE STARTUP RECEIVE RECEIVED INSTALL` |
 | files | `OPEN-FILE CREATE-FILE NEW-FILE CLOSE-FILE FLUSH-FILE READ-FILE WRITE-FILE READ-LINE WRITE-LINE FILE-SIZE FILE-POSITION REPOSITION-FILE DELETE-FILE RENAME-FILE R/O W/O R/W BIN IN-PLACE SAVE-FILE LOAD-FILE INCLUDED INCLUDE CAT` (the vocabulary FILE, from the card: `source/file.fb`; its helpers: `ALSO FILE`) |
-| directories | `DIR LS PWD CD CD.. MKDIR RMDIR RM MV CP UNDELETE CLEAN DF ADD-FILE ADD-SOURCE OPEN SET-SIZE DELETE RUN FREE-RANGE RECEIVE-FILE GET-FILE FILE-CRC SHOW PLAY UNZIP ZIP-LS .FORMATS` (from there too) |
+| directories | `DIR LS PWD CD CD.. MKDIR RMDIR RMTREE RM MV CP UNDELETE CLEAN DF ADD-FILE ADD-SOURCE OPEN SET-SIZE DELETE RUN FREE-RANGE RECEIVE-FILE GET-FILE FILE-CRC SHOW PLAY UNZIP ZIP-LS .FORMATS` (from there too) |
 
 **Text and graphics.** They are two layers. Each 8 x 8 block of the screen has a
 character and 64 pixels, and the character's cell says what shows, its LAYER (bits
@@ -681,7 +681,8 @@ blocks, bytes, when it was written; a name of 20 characters or more has a line o
 rest below it. `LS path` only the names of a directory, sorted too, in columns,
 a directory's with `/` after it (`LS` alone: the current directory). `PWD` its path,
 `CD path` (`CD /`, `CD ..`) and `CD..` change it. `MKDIR path` makes a directory, `RMDIR
-path` takes an empty one away, `RM path` a file or an empty directory, `DELETE path` a
+path` takes an empty one away, `RMTREE path` one with all that is in it, at once and without asking
+(not when a file in it is open: -280, then nothing is deleted; `UNDELETE` does not bring back what was in it), `RM path` a file or an empty directory, `DELETE path` a
 file. `MV from to` gives an entry another name or another directory, `CP from to` copies a
 file. `DF` says how many files there are and how much room.
 

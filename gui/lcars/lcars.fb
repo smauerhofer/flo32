@@ -2129,8 +2129,16 @@ BR-DONE  ( row ior -- ) after a change: the list anew, that entry
     BR-CUR ?DUP 0= IF EXIT THEN  E E-NAME
     S" THE COPY'S NAME:" 2OVER ASK$
     IF ['] (COPY) BR-DO2 ELSE 2DROP 2DROP THEN ;
+: BR-DELTREE ( row -- )   // a directory with something in it
+    DUP TREE-FILES                                         ( row n )
+    0 ZM# !  S" DELETE WITH " ZM+  DUP ZM.
+    1 = IF S"  FILE: " ELSE S"  FILES: " THEN ZM+
+    ZM# @ C-CAPS !  DUP E E-NAME ZM+
+    ZM$ ZM# @ CONFIRM? 0= IF DROP EXIT THEN
+    ['] (RMTREE) CATCH DUP IF NIP THEN  0 SWAP BR-DONE ;
 : BR-DELETE ( -- )
     BR-CUR ?DUP 0= IF EXIT THEN                          ( row )
+    DUP DIR? IF DUP EMPTY? 0= IF BR-DELTREE EXIT THEN THEN
     S" DELETE " BQ$ SWAP MOVE  DUP E E-NAME              ( r a n )
     DUP BD$ C!  2DUP BD$ 1+ SWAP MOVE
     TUCK BQ$ 7 + SWAP MOVE  BQ$ SWAP 7 +                 ( r a n )
@@ -2152,7 +2160,9 @@ VARIABLE LC-K   VARIABLE LC-T        // the last click: entry, when
 @shadow
 BR-DO1, BR-DO2: a word of FILE with one or two names run, then BR-DONE
 BR-MKDIR BR-RENAME BR-COPY BR-DELETE BR-UNDEL ( -- ) the items of the
-         menu M-CHANGE. DELETE asks first (CONFIRM?); UNDELETE offers
+         menu M-CHANGE. DELETE asks first (CONFIRM?), for a directory
+         that is not empty (BR-DELTREE) with the number of all files
+         in it: UNDELETE does not bring them back. UNDELETE offers
          the name deleted last (BD$) and works in the current
          directory, until CLEAN
 LIST-CLICK ( xt -- ) a click on the list: the row under the pointer

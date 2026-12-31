@@ -1876,6 +1876,47 @@ FORTH-WORDLIST SET-CURRENT
         8 +
     REPEAT DROP
     R> BASE ! ;
+@block title="FILE: RMTREE" type=part
+FILE DEFINITIONS
+// TREE ( d xt -- ) xt ( row -- ) for all that is in directory d and
+// in the directories in it, a directory after what is in it
+: TREE ( d xt -- )
+    >R 0 BEGIN OVER NEXT-IN DUP WHILE                       ( d row )
+        DUP DIR? IF DUP R@ RECURSE THEN  DUP R@ EXECUTE
+    REPEAT 2DROP  R> DROP ;
+// TR-N ( -- a ) TREE-FILES: how many so far
+VARIABLE TR-N
+// TR-COUNT ( row -- ) TREE-FILES: one more, when it is a file
+: TR-COUNT ( row -- )  DIR? 0= IF 1 TR-N +! THEN ;
+// TREE-FILES ( d -- n ) how many files RMTREE would delete
+: TREE-FILES ( d -- n )  0 TR-N !  ['] TR-COUNT TREE  TR-N @ ;
+// ?TR-FREE ( row -- ) RMTREE: the entry can go: it is not open, and in
+// a directory no file is being written (else -280)
+: ?TR-FREE ( row -- )
+    ?CLOSED DUP DIR? IF
+        0 -1 ROT NEW-IN IF -280 THROW THEN ELSE DROP THEN ;
+// TR-DEL ( row -- ) the entry away, up to 30 of them in a block of the
+// log
+: TR-DEL ( row -- )
+    DUP E E-MORE @ LOG# @ + 29 >  LOG# @ 0<> AND IF 1 LOG-WRITE THEN
+    DEL-ROW ;
+// CWD-OUT ( d -- ) the current directory is not in d, nor d itself
+: CWD-OUT ( d -- )
+    CWD @ BEGIN DUP WHILE
+        2DUP = IF DIR-UP CWD ! DROP EXIT THEN  DIR-UP
+    REPEAT 2DROP ;
+// (RMTREE) ( row -- ) RMTREE's work. Nothing is deleted when one of
+// the files is open; a Ctrl-C waits until all is done
+: (RMTREE) ( row -- )
+    DUP DIR? 0= IF (RM) EXIT THEN
+    DUP ['] ?TR-FREE TREE  DUP ?TR-FREE  DUP CWD-OUT
+    BREAK-OFF  DUP ['] TR-DEL TREE  TR-DEL COMMIT  BREAK-ON ;
+FORTH-WORDLIST SET-CURRENT
+// RMTREE ( "path" -- ) a directory away with all that is in it, at
+// once and without asking; not a directory: -266. UNDELETE does not
+// bring back what was in it
+: RMTREE ( "path" -- )
+    PARSE-NAME FIND DUP DIR? 0= IF -266 THROW THEN (RMTREE) ;
 @block title="FILE: ZIP archives" type=part
 FILE DEFINITIONS
 // ZIP-SHOW ( -- a ) ZIP-UNPACK: an xt that is told of each entry
