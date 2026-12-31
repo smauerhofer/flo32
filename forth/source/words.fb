@@ -1643,8 +1643,8 @@ BOX ( n -- a )  FILE
 BOX-COLOUR ( n -- )  FILE
   box n: colour n + 1 of the palette, and T-LUT
 BOXES ( -- a )  FILE
-  MAKE-PAL: 28 bytes a box: from and to (red, green, blue), how many
-  pixels
+  MAKE-BOXES: 32 bytes a box: from and to (red, green, blue), how many
+  pixels, that times its longest side
 @block title="WORDS: FORTH" type=doc lang=forth
 \\S what each word does: Ctrl-W in LEDIT
 BR, ( cond a -- )  ASSEMBLER
@@ -4256,7 +4256,8 @@ TIDY ( -- )  FILE
   (TIDY) with its table and buffer; it ends without an error when there
   is no empty 4 MB to move files to
 TIGHT ( b -- )  FILE
-  its limits up to its outer pixels, their number
+  its limits up to its outer pixels, their number, and that times its
+  longest side
 TIME! ( sec min hour -- )  COMPUTER
   set the clock, and the DS3231 when there is one; the second starts
   now
@@ -4289,11 +4290,11 @@ TR-DEL ( row -- )  FILE
   the entry away, up to 30 of them in a block of the log
 TR-N ( -- a )  FILE
   TREE-FILES: how many so far
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 TREE ( d xt -- )  FILE
   xt ( row -- ) for all that is in directory d and in the directories
   in it, a directory after what is in it
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 TREE-FILES ( d -- n )  FILE
   how many files RMTREE would delete
 TRIM ( row n -- )  FILE
@@ -4346,10 +4347,10 @@ U-FIND ( d a n -- f )  FILE
   through the log, as far as the last CLEAN, 4096 blocks at most
 U-Q ( -- a )  FILE
   UNDELETE: the log's block it is in
-U-REC ( -- a )  FILE
-  UNDELETE: the record found
 @block title="WORDS: FORTH" type=doc lang=forth
 \\S what each word does: Ctrl-W in LEDIT
+U-REC ( -- a )  FILE
+  UNDELETE: the record found
 U-ROW ( -- a )  FILE
   UNDELETE: the file's new row
 U-WHOLE? ( -- f )  FILE
@@ -4402,11 +4403,11 @@ UART1-OPEN ( u -- )  COMPUTER
 UART1-STATUS ( -- x )  COMPUTER
   its STATUS: bit 0 RXA, 1 TXF, 2 TXE, 3 OVR, 4 FERR, bits 15..8 the
   bytes in the receiver's hardware queue, 23..16 in the transmitter's
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 UART1-TERM ( -- )  COMPUTER
   a terminal on the second serial port (UART1-OPEN it first): what
   comes is shown (EMIT), the keys typed are sent; Ctrl-X ends it
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 UART1-TYPE ( a u -- )  COMPUTER
   send the u bytes at a
 UM* ( u1 u2 -- ud )  FORTH
@@ -4459,11 +4460,11 @@ UPC ( c -- c' )  FILE
   a small letter a .. z as a capital
 UPDATE ( -- )  FORTH
   Mark the last BLOCK / BUFFER as changed.
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 USER ( "name" -- )  FORTH
   a new user variable: the next free cell of every task's user area (up
   to 83 of them; ABORT" when it is full)
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 VALUE ( x "name" -- )  FORTH
   name gives x; x TO name changes it
 VARIABLE ( "name" -- )  FORTH
@@ -4516,10 +4517,10 @@ W-RATE ( -- a )  FILE
   WAV-HEAD: the samples a second
 W-SAMPLE ( a -- n )  FILE
   a sample, as 16 bits
-W-STEP ( -- a )  FILE
-  how far on for each sample played
 @block title="WORDS: FORTH" type=doc lang=forth
 \\S what each word does: Ctrl-W in LEDIT
+W-STEP ( -- a )  FILE
+  how far on for each sample played
 W/O ( -- fam )  FORTH
   OPEN-FILE: only to write
 WAIT, ( -- )  ASSEMBLER
@@ -4572,10 +4573,10 @@ WORD ( c "ccc<c>" -- c-addr )  FORTH
   buffer.
 WORDLIST ( -- wid )  FORTH
   a new word list, empty
-WORDS ( -- )  ROOT
-  List the words of the first word list of the search order.
 @block title="WORDS: FORTH" type=doc lang=forth
 \\S what each word does: Ctrl-W in LEDIT
+WORDS ( -- )  ROOT
+  List the words of the first word list of the search order.
 WRITE-FILE ( a u fileid -- ior )  FORTH
   u bytes from a into the file
 WRITE-LINE ( a u fileid -- ior )  FORTH
@@ -4629,5 +4630,7 @@ ZIP-SHOW ( -- a )  FILE
 \\S ( -- )  FORTH
   Skip the rest of the block being LOADed and end its chain: LOAD
   follows no CHAIN (BLK 0); an outer LOAD or THRU goes on.
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 ] ( -- )  FORTH
   Switch to compiling.

@@ -1245,7 +1245,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `BMP-HEAD` | `( h -- )` | F | an open BMP file: BM-W, BM-H, ... from its header; one that SHOW cannot read (packed, no BMP): THROW -273 |
 | `BOX` | `( n -- a )` | F | box n |
 | `BOX-COLOUR` | `( n -- )` | F | box n: colour n + 1 of the palette, and T-LUT |
-| `BOXES` | `( -- a )` | F | MAKE-PAL: 28 bytes a box: from and to (red, green, blue), how many pixels |
+| `BOXES` | `( -- a )` | F | MAKE-BOXES: 32 bytes a box: from and to (red, green, blue), how many pixels, that times its longest side |
 | `BY-MASK` | `( x m -- u )` | F | the bits of m of x, the highest one bit 7 |
 | `C-H` | `( -- a )` | F | COW: the open file |
 | `C-LOWER` | `( c -- c' )` | F | a capital A .. Z as a small letter |
@@ -1464,7 +1464,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `T-ROW` | `( y -- )` | F | a row: into T-PIX, counted in T-HIST |
 | `T-XS` | `( -- a )` | F | for each column shown: where its pixel is in the row |
 | `TIDY` | `( -- )` | F | (TIDY) with its table and buffer; it ends without an error when there is no empty 4 MB to move files to |
-| `TIGHT` | `( b -- )` | F | its limits up to its outer pixels, their number |
+| `TIGHT` | `( b -- )` | F | its limits up to its outer pixels, their number, and that times its longest side |
 | `TOP-FILE` | `( -- u )` | F | behind the last block of a file in DATA |
 | `TR-COUNT` | `( row -- )` | F | TREE-FILES: one more, when it is a file |
 | `TR-DEL` | `( row -- )` | F | the entry away, up to 30 of them in a block of the log |

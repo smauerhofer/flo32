@@ -1666,11 +1666,11 @@ CREATE BAYER  0 C, 4 C, 1 C, 5 C,  6 C, 2 C, 7 C, 3 C,
         2DUP SWAP !  CELLS T-HIST @ + 1 SWAP +!  CELL+
     LOOP 2DROP ;
 @block title="FILE: BMP pictures 4" type=part
-// BOXES ( -- a ) MAKE-PAL: 28 bytes a box: from and to (red, green,
-// blue), how many pixels
+// BOXES ( -- a ) MAKE-BOXES: 32 bytes a box: from and to (red,
+// green, blue), how many pixels, that times its longest side
 VARIABLE BOXES
 // BOX ( n -- a ) box n
-: BOX ( n -- a )  28 * BOXES @ + ;
+: BOX ( n -- a )  32 * BOXES @ + ;
 // MARG ( -- a ) SCAN-BOX: the pixels by their red, green, blue
 CREATE MARG  96 CELLS ALLOT
 // SCAN+ ( b -- ) MARG + the pixels of box b
@@ -1697,7 +1697,14 @@ CODE SCAN+ ( b -- )
 END-CODE
 // SCAN-BOX ( b -- ) MARG for box b
 : SCAN-BOX ( b -- )  MARG 384 0 FILL  SCAN+ ;
-// TIGHT ( b -- ) its limits up to its outer pixels, their number
+// SIDE ( b -- n c ) its longest side (0: one colour), which (0 .. 2)
+: SIDE ( b -- n c )
+    0 0 3 0 DO                                         ( b n c )
+        2 PICK I 8 * + DUP CELL+ @ SWAP @ -            ( b n c s )
+        DUP 3 PICK > IF >R 2DROP R> I ELSE DROP THEN
+    LOOP ROT DROP ;
+// TIGHT ( b -- ) its limits up to its outer pixels, their number,
+// and that times its longest side
 : TIGHT ( b -- )
     DUP SCAN-BOX
     3 0 DO                                                 ( b )
@@ -1709,17 +1716,12 @@ END-CODE
             2 PICK DUP @ SWAP CELL+ @ < AND WHILE
             -1 2 PICK CELL+ +! REPEAT  2DROP
     LOOP
-    0 32 0 DO MARG I CELLS + @ + LOOP  SWAP 24 + ! ;
-// SIDE ( b -- n c ) its longest side (0: one colour), which (0 .. 2)
-: SIDE ( b -- n c )
-    0 0 3 0 DO                                         ( b n c )
-        2 PICK I 8 * + DUP CELL+ @ SWAP @ -            ( b n c s )
-        DUP 3 PICK > IF >R 2DROP R> I ELSE DROP THEN
-    LOOP ROT DROP ;
+    0 32 0 DO MARG I CELLS + @ + LOOP                    ( b n )
+    2DUP SWAP 24 + !  OVER SIDE DROP *  SWAP 28 + ! ;
 @block title="FILE: BMP pictures 5" type=part
 // CUT-BOX ( b b' -- ) box b in two, the upper part is b'
 : CUT-BOX ( b b' -- )
-    OVER SCAN-BOX  2DUP 28 MOVE  OVER SIDE NIP            ( b b' c )
+    OVER SCAN-BOX  2DUP 32 MOVE  OVER SIDE NIP            ( b b' c )
     DUP 128 * MARG +  SWAP 8 * >R                         ( b b' m )
     2 PICK 24 + @ 2/  3 PICK R@ + @                    ( .. half v )
     BEGIN 2 PICK OVER CELLS + @ ROT SWAP - SWAP        ( .. rest v )
@@ -1729,8 +1731,8 @@ END-CODE
 // BEST-BOX ( n -- b|0 ) which of n boxes is to be cut
 : BEST-BOX ( n -- b|0 )
     0 0 ROT 0 DO                                       ( b most )
-        I BOX DUP SIDE DROP SWAP 24 + @ *
-        2DUP < IF NIP NIP I BOX SWAP ELSE DROP THEN
+        I BOX DUP 28 + @                               ( b most b' u )
+        2 PICK OVER < IF 2SWAP THEN 2DROP
     LOOP DROP ;
 // MAKE-BOXES ( -- n ) the boxes for the colours in T-HIST
 : MAKE-BOXES ( -- n )
@@ -1784,10 +1786,10 @@ END-CODE
 // SHOW-BMP ( h -- ) the picture of an open BMP file
 : SHOW-BMP ( h -- )
     BMP-HEAD BM-FIT
-    BM-ROW @ 1024 MAX  BM-BITS @ 8 > IF 173600 + BM-SW @ BM-SH @ * 4 * +
+    BM-ROW @ 1024 MAX  BM-BITS @ 8 > IF 174592 + BM-SW @ BM-SH @ * 4 * +
     THEN ALLOCATE THROW DUP BM-MEM !
     BM-ROW @ 1024 MAX +  DUP T-HIST !  131072 + DUP T-LUT !
-    32768 + DUP T-XS !  2560 + DUP BOXES !  7200 + T-PIX !
+    32768 + DUP T-XS !  2560 + DUP BOXES !  8192 + T-PIX !
     BM-BITS @ 8 > IF ['] SHOW-TRUE ELSE ['] SHOW-INDEX THEN CATCH
     BM-MEM @ FREE DROP THROW ;
 @block title="FILE: PNG pictures" type=part

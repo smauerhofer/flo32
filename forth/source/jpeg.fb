@@ -15,11 +15,15 @@ DECIMAL
 GET-CURRENT  FORTH-WORDLIST SET-CURRENT        // (kept to the end)
 ALSO FILE  VOCABULARY JPEG   ALSO JPEG DEFINITIONS
 : J-BAD ( -- )  -273 THROW ;
-// BS +0 the next byte, +4 the bits (the next one is bit 31), +8 how
-// many, +12 the bytes that were made up after the end, +16 COEF is
+// BS +0 the next byte, +4 the bits (the next one is bit 31), +8 24 -
+// how many, +12 the bytes that were made up after the end, +16 COEF is
 // not empty
 CREATE BS  5 CELLS ALLOT
 CREATE COEF  64 CELLS ALLOT          // a block
+CREATE SUMS  11 CELLS ALLOT          // of a block for 2 x 2 (IDCT2)
+CREATE WHERE  64 CELLS ALLOT         // for each number: its sum there
+CREATE SUMS4  30 CELLS ALLOT         // the same for 4 x 4 (IDCT4), two
+CREATE WHERE4  64 CELLS ALLOT        // sums for each number
 CREATE ZZ                            // the order they come in
  0 C, 1 C, 8 C, 16 C, 9 C, 2 C, 3 C, 10 C, 17 C, 24 C, 32 C, 25 C,
  18 C, 11 C, 4 C, 5 C, 12 C, 19 C, 26 C, 33 C, 40 C, 48 C, 41 C,
@@ -51,18 +55,20 @@ fewer pixels than the brightness are repeated, not smoothed.
 // a Huffman table: 512 halfwords for the next 9 bits (length * 256 +
 // symbol; 0: longer), then for the lengths 0 .. 17 a cell, the first
 // code that is longer, to 16 bits; a cell, what makes the code the
-// place in the last part, the symbols in the order of their codes
-1424 CONSTANT /HT
+// place in the last part, the symbols in the order of their codes;
+// for the next 8 bits a cell, when a code and its number are in them:
+// the number * 65536 + zeros before it * 128 + bits, or 0
+2448 CONSTANT /HT
 ALSO ASSEMBLER
-// macros: r0 the next byte, r2 the bits, r3 how many, r20 made up;
-// r15 15, r21 23, r22 8, r23 24, r24 255, r25 16, r26 r27 S and T
+// macros: r0 the next byte, r2 the bits, r3 24 - how many, r20 made
+// up; r15 15, r21 23, r22 8, r24 255, r25 16, r26 the caller's S
 : FILL, ( -- )   // 17 bits at least; r4 r5 used
-    R3 17 CMPI2,  LT IF,  BEGIN,
+    R3 7 CMPI2,  GT IF,  BEGIN,
         R4 R0 LDRB,  R0 INCR,  R4 R24 CMP2,  EQ IF,
             R5 R0 LDRB,  R5 0 CMPI2,  EQ IF,  R0 INCR,
             ELSE,  R0 DECR,  R4 0 MOVI2,  R20 INCR,  THEN,  THEN,
-        R5 R23 R3 SUB3,  R4 R5 LSL2,  R2 R4 OR2,  R3 R22 ADD2,
-        R3 25 CMPI2,  GE UNTIL,  THEN, ;
+        R4 R3 LSL2,  R2 R4 OR2,  R3 -8 ADDI2,
+        LT UNTIL,  THEN, ;
 : SYMBOL, ( tab -- )   // r6 the next symbol of the table; r4 r5 r7
     >R  FILL,  R4 R2 R21 LSR3,  R4 R4 ADD2,  R6 R@ R4 LDRH3,
     R6 0 CMPI2,  EQ IF,                         // over 9 bits
@@ -75,12 +81,12 @@ ALSO ASSEMBLER
             R4 R6 ADD2,  R4 R> ADD2,  R5 1168 LDA,  R4 R5 ADD2,
             R6 R4 LDRB,  THEN,
         R7 R22 LSL2,  R6 R7 OR2,  THEN,
-    R5 R6 R22 LSR3,  R2 R5 LSL2,  R3 R5 SUB2,  R6 R24 AND2, ;
+    R5 R6 R22 LSR3,  R2 R5 LSL2,  R3 R5 ADD2,  R6 R24 AND2, ;
 : VALUE, ( -- )   // r7 the value of r6 bits, 1 .. 15; r4 r5 used
     FILL,  R5 32 MOVI2,  R5 R6 SUB2,  R7 R2 R5 LSR3,
     R2 0 CMPI2,  GE IF,  R5 1 MOVI2,  R5 R6 LSL2,  R7 R5 SUB2,
         R7 INCR,  THEN,
-    R2 R6 LSL2,  R3 R6 SUB2, ;
+    R2 R6 LSL2,  R3 R6 ADD2, ;
 @shadow
 FILL,    bytes from the file until there are enough bits. After a byte
          255 a 0 is left out; anything else there is a mark, the end of
@@ -96,34 +102,72 @@ VALUE,   its first bit 0: a negative number
 // row, +32 its number, +36 the pixels a block becomes, across and
 // down: 8, 4, 2, 1; +40 the row for COLOURS, +44 IDCT8, 4, 2 or FLAT
 : CLEAR8, ( -- )  8 0 DO R4 R5 I 4 * STR3, LOOP ;
+// the next number: r7, its place in the colour's cells r10; r10 r18
+// compared. r1 -4, r8 508, r9 31, r11 the table's last part, r19 5,
+// r23 22
+: NUMBER, ( -- )
+    FILL,  R4 R2 R23 LSR3,  R4 R1 AND2,  R6 R11 R4 LDR3,
+    R6 0 CMPI2,  EQ IF,
+        R16 SYMBOL,  R4 4 MOVI2,  R4 R6 R4 LSR3,  R4 R4 ADD2,
+        R4 R4 ADD2,  R10 R4 ADD2,  R6 R15 AND2,
+        NE IF,  VALUE,  ELSE,  R7 0 MOVI2,
+            R4 60 CMPI2,  NE IF,  R4 396 LDA,  R10 R4 ADD2,  THEN,
+        THEN,
+    ELSE,  R7 R6 R25 ASR3,  R2 R6 LSL2,  R4 R6 R9 AND3,
+        R3 R4 ADD2,  R4 R6 R19 LSR3,  R4 R8 AND2,  R10 R4 ADD2,
+    THEN,  R10 R18 CMP2, ;
+@block title="JPEG: a block 2" type=part
 CODE BLOCK ( colour -- n )   // a block into COEF; n 0: only the mean
     R12 T MOVR,  R26 S MOV2,  R28 BS LDA,  R14 COEF LDA,
     R0 R28 0 LDR3,  R2 R28 4 LDR3,  R3 R28 8 LDR3,  R20 R28 12 LDR3,
-    R15 15 MOVI2,  R21 23 MOVI2,  R22 8 MOVI2,  R23 24 MOVI2,
+    R15 15 MOVI2,  R21 23 MOVI2,  R22 8 MOVI2,
     R24 255 LDA,  R25 16 MOVI2,
     R4 R28 16 LDR3,  R4 0 CMPI2,  NE IF,        // the last one out
         R4 0 MOVI2,  R5 R14 MOV2,  R6 7 MOVI2,
         BEGIN,  CLEAR8,  R5 32 ADDI2,
         R6 SWAP NEXT,  THEN,
     R13 R12 0 LDR3,  R16 R12 4 LDR3,  R17 R12 8 LDR3,
-    R19 0 MOVI2,
     R13 SYMBOL,  R8 R12 12 LDR3,  R6 R15 AND2,
     NE IF,  VALUE,  R8 R7 ADD2,  R8 R12 12 STR3,  THEN,
     S R17 LDR,  S R22 LSR2,  T R8 MOVR,  MUL,  T R14 STR,
-    R10 1 MOVI2,
-    BEGIN,  R10 64 CMPI2,  LT WHILE,
-        R16 SYMBOL,  R9 4 MOVI2,  R9 R6 R9 LSR3,
-        R6 R15 AND2,  EQ IF,
-            R9 15 CMPI2,  EQ IF,  R10 R25 ADD2,          // 16 zeros
-            ELSE,  R10 99 MOVI2,  THEN,                  // the end
-        ELSE,  VALUE,  R10 R9 ADD2,  R10 64 CMPI2,  LT IF,
-            R19 R10 MOV2,  R4 R10 R10 ADD3,  R4 R4 ADD2,
-            R4 R17 ADD2,  R4 R4 LDR,  S R4 R22 LSR3,  T R7 MOVR,
+    R10 R17 MOV2,  R10 INCWR,  R18 256 LDA,  R18 R17 ADD2,
+    R1 -4 MOVI2,  R8 508 LDA,  R9 31 MOVI2,  R19 5 MOVI2,
+    R23 22 MOVI2,  R11 1424 LDA,  R11 R16 ADD2,
+    R4 R12 36 LDR3,  R4 1 CMPI2,  EQ IF,       // the mean is enough
+        BEGIN,  NUMBER,  LO WHILE,  R10 INCWR,  R10 R18 CMP2,
+        HS UNTIL,  THEN,  R12 0 MOVI2,  R13 0 MOVI2,
+    ELSE,  R4 2 CMPI2,  EQ IF,                  // into the 10 sums
+        R4 T MOVR,  R5 15 MOVI2,  R4 R5 LSL2,  R5 SUMS LDA,
+        R4 R5 STR,  R29 WHERE LDA,  R29 R17 SUB2,
+        BEGIN,  NUMBER,  LO WHILE,
+            R5 R10 R29 LDR3,  S R10 LDR,  R10 INCWR,  R4 R5 LDR,
+            T R7 MOVR,  MUL,  R4 T ADDR,  R4 R5 STR,
+            R10 R18 CMP2,
+        HS UNTIL,  THEN,  R12 1 MOVI2,  R13 0 MOVI2,
+    ELSE,  R4 4 CMPI2,  EQ IF,                  // into the 28 sums
+        R4 T MOVR,  R5 14 MOVI2,  R4 R5 LSL2,  R5 SUMS4 LDA,
+        R4 R5 0 STR3,  R4 R5 4 STR3,  R29 WHERE4 LDA,  R29 R17 SUB2,
+        R12 256 LDA,
+        BEGIN,  NUMBER,  LO WHILE,
+            R5 R10 R29 LDR3,  S R10 LDR,  R6 R10 R12 LDR3,
+            R10 INCWR,  T R7 MOVR,  MUL,
+            R4 R5 0 LDR3,  R4 T ADDR,  R4 R5 0 STR3,
+            S R6 MOV2,  T R7 MOVR,  MUL,
+            R4 R5 4 LDR3,  R4 T ADDR,  R4 R5 4 STR3,  R10 R18 CMP2,
+        HS UNTIL,  THEN,  R12 1 MOVI2,  R13 0 MOVI2,
+    ELSE,
+        BEGIN,  NUMBER,  LO WHILE,
+            R4 R10 LDR,  R10 INCWR,  S R4 R22 LSR3,  T R7 MOVR,
             MUL,  R4 R24 AND2,  R4 R14 ADD2,  T R4 STR,
-        ELSE,  R20 100 ADDI2,  THEN,  R10 INCR,  THEN,
-    REPEAT,
+            R10 R18 CMP2,
+        HS UNTIL,  THEN,  R12 1 MOVI2,  R13 1 MOVI2,
+    THEN,  THEN,  THEN,
+    R10 R17 SUB2,  R4 256 LDA,  R10 R4 CMP2,  HI IF,
+        R4 400 LDA,  R10 R4 CMP2,  LO IF,  R20 100 ADDI2,  THEN,
+        R10 R4 CMP2,  EQ IF,  R12 0 MOVI2,  R13 0 MOVI2,  THEN,
+    THEN,
     R0 R28 0 STR3,  R2 R28 4 STR3,  R3 R28 8 STR3,  R20 R28 12 STR3,
-    R19 R28 16 STR3,  T R19 MOVR,  S R26 MOV2,  RET,
+    R13 R28 16 STR3,  T R12 MOVR,  S R26 MOV2,  RET,
 END-CODE
 @shadow
 BLOCK    ( colour -- n ) the first number, the block's mean, comes as
@@ -160,7 +204,7 @@ CREATE OX  3 CELLS ALLOT
     R15 R7 2 5 R@ OUT,  R13 R9 3 4 R> OUT, ;
 : <C, ( reg i -- )  32 * 128 - R0 SWAP LDR3, ;   // from a column
 : <P, ( reg i -- )  4 * R0 SWAP LDR3, ;          // from a row
-: SAME8, ( -- )  8 0 DO R2 I C>, LOOP ;
+: SAME, ( n -- )  0 DO R2 I C>, LOOP ;
 : IDCT-IN, ( -- )   // r0 COEF, r1 the pixels, r25 a row, r28 how many
     R25 T MOVR,  R1 S MOV2,  DROP,  DROP,  R26 S MOV2,  R27 T MOVR,
     R28 R25 36 LDR3,  R25 R25 28 LDR3,  R0 COEF 128 + LDA,
@@ -173,7 +217,7 @@ CODE IDCT8 ( dst colour -- )   // COEF's block, 8 x 8 pixels
         R3 1 <C,  R4 2 <C,  R5 3 <C,  R6 4 <C,  R7 5 <C,  R8 6 <C,
         R9 7 <C,  R2 0 <C,  R10 R3 R4 OR3,  R10 R5 OR2,  R10 R6 OR2,
         R10 R7 OR2,  R10 R8 OR2,  R10 R9 OR2,
-        EQ IF,  R2 R2 ADD2,  R2 R2 ADD2,  SAME8,
+        EQ IF,  R2 R2 ADD2,  R2 R2 ADD2,  8 SAME,
         ELSE,  SUM8,  ' C>, OUT8,  THEN,
     R0 INCWR,  R28 SWAP NEXT,
     R0 COEF LDA,  R24 255 LDA,  R20 18 MOVI2,  R22 33685504 LDA,
@@ -199,35 +243,51 @@ A column with only its mean, common, is done at once.
     R15 -1730 11893 -17799 8697 TERMS,
     R13 -4176 -4926 7373 20995 TERMS,
     R12 R13 0 3 R@ OUT,  R14 R15 1 2 R> OUT, ;
-: OUT2, ( xt -- )   // r2 r3 r5 r7 r9: 2 sums
-    >R  R2 R21 LSL2,  R2 R22 ADD2,
-    R13 -5906 6967 -10426 29692 TERMS,  R2 R13 0 1 R> OUT, ;
-CODE IDCT4 ( dst colour -- )   // COEF's block, 4 x 4 pixels
-    IDCT-IN,  R20 12 MOVI2,  R21 14 MOVI2,  R22 2048 LDA,
-    R28 7 MOVI2,
-    BEGIN,  R3 1 <C,  R4 2 <C,  R5 3 <C,  R7 5 <C,  R8 6 <C,
-        R9 7 <C,  R2 0 <C,  ' C>, OUT4,
-    R0 INCWR,  R28 SWAP NEXT,
-    R0 COEF LDA,  R24 255 LDA,  R20 19 MOVI2,  R22 67371008 LDA,
-    R28 3 MOVI2,
-    BEGIN,  R2 0 <P,  R3 1 <P,  R4 2 <P,  R5 3 <P,  R7 5 <P,
-        R8 6 <P,  R9 7 <P,  ' P>, OUT4,
+CREATE WORK  32 CELLS ALLOT          // 4 rows of 7 numbers
+: TO-ROW, ( i -- )  R6 R20 ASR2,  R6 R10 ROT STR3, ;
+: COL4, ( i -- )   // column i's four sums to WORK
+    DUP 16 *  4 0 DO  R2 I +  R0 2 PICK I 4 * + LDR3,
+        R23 R0 2 PICK I 4 * + STR3,  LOOP DROP  4 *
+    R2 R22 ADD2,  R3 R22 ADD2,
+    R6 R2 R4 ADD3,  DUP TO-ROW,  R6 R2 R4 SUB3,  DUP 96 + TO-ROW,
+    R6 R3 R5 ADD3,  DUP 32 + TO-ROW,  R6 R3 R5 SUB3,  64 + TO-ROW, ;
+: COLS4, ( -- )  7 0 DO I COL4, LOOP ;
+CODE IDCT4 ( dst colour -- )   // SUMS4's block, 4 x 4 pixels
+    IDCT-IN,  R0 SUMS4 LDA,  R10 WORK LDA,  R20 12 MOVI2,
+    R22 2048 LDA,  COLS4,
+    R0 R10 MOV2,  R24 255 LDA,  R20 19 MOVI2,  R21 14 MOVI2,
+    R22 67371008 LDA,  R28 3 MOVI2,
+    BEGIN,  R2 0 <P,  R3 1 <P,  R4 2 <P,  R5 3 <P,  R7 4 <P,
+        R8 5 <P,  R9 6 <P,  ' P>, OUT4,
         R0 32 ADDI2,  R1 R25 ADD2,  R28 SWAP NEXT,  IDCT-OUT,
 END-CODE
-CODE IDCT2 ( dst colour -- )   // 2 x 2 pixels: columns 0 1 3 5 7
-    IDCT-IN,  R20 13 MOVI2,  R21 15 MOVI2,  R22 4096 LDA,
-    R28 4 MOVI2,  R18 4 MOVI2,
-    BEGIN,  R3 1 <C,  R5 3 <C,  R7 5 <C,  R9 7 <C,  R2 0 <C,
-        ' C>, OUT2,  R0 R18 ADD2,  R18 8 MOVI2,  R28 SWAP NEXT,
-    R0 COEF LDA,  R24 255 LDA,  R20 20 MOVI2,  R22 134742016 LDA,
-    R28 1 MOVI2,
-    BEGIN,  R2 0 <P,  R3 1 <P,  R5 3 <P,  R7 5 <P,  R9 7 <P,
-        ' P>, OUT2,  R0 32 ADDI2,  R1 R25 ADD2,  R28 SWAP NEXT,
-    IDCT-OUT,
+: COL2, ( i -- )   // column i's two sums: r5 + i, r10 + i
+    >R  R5 R@ +  R0 R@ 4 * LDR3,  R16 R0 R@ 4 * 20 + LDR3,
+    R23 R0 R@ 4 * 20 + STR3,  R23 R0 R@ 4 * STR3,
+    R5 R@ +  R22 ADD2,  R10 R@ +  R5 R@ +  R16 SUB3,
+    R5 R@ +  R16 ADD2,  R5 R@ +  R20 ASR2,  R10 R> +  R20 ASR2, ;
+: BY, ( reg k -- )  LIT,  S SWAP MOV2,  MUL, ;     // T = reg * k
+: ROW2, ( reg -- )   // two pixels from reg .. reg + 4
+    >R  R@ 1+ 29692 BY,  R15 T MOVR,  R@ 2 + -10426 BY,  R15 T ADDR,
+    R@ 3 + 6967 BY,  R15 T ADDR,  R@ 4 + -5906 BY,  R15 T ADDR,
+    R@ R21 LSL2,  R@ R22 ADD2,  R> R15 0 1 ['] P>, OUT, ;
+: COLS2, ( -- )  5 0 DO I COL2, LOOP ;
+CODE IDCT2 ( dst colour -- )   // SUMS' block, 2 x 2 pixels
+    IDCT-IN,  R0 SUMS LDA,  R20 13 MOVI2,  R21 15 MOVI2,
+    R22 4096 LDA,  COLS2,
+    R24 255 LDA,  R20 20 MOVI2,  R22 134742016 LDA,
+    R5 ROW2,  R1 R25 ADD2,  R10 ROW2,  IDCT-OUT,
 END-CODE
 @shadow
 Each pixel is the mean of the 2 x 2 or 4 x 4 of the whole block, but
-only the sums for these are made (libjpeg's jidctred)
+only the sums for these are made (libjpeg's jidctred).
+2 x 2: only the columns 0 1 3 5 7 count, and of their numbers those in
+the rows 0 1 3 5 7; the sums over a column are made by BLOCK, one more
+part for each number. SUMS: +0 row 0 of the five columns, * 32768, +20
+the others by their constants, +40 all that does not count.
+4 x 4: the same without column 4; SUMS4 has four sums for each: the
+even rows 0 + 2 + 6 and 0 - 2 - 6, the odd ones by their constants for
+the pixels 0 3 and for 1 2; +112 what does not count
 @block title="JPEG: the pixels" type=part
 CODE FLAT ( dst colour -- )   // a block with only its mean; 1 x 1
     IDCT-IN,  R4 COEF LDA,  R4 R4 LDR,  R4 4 ADDI2,
@@ -317,13 +377,15 @@ VARIABLE HTS   VARIABLE QTS          // 8 Huffman tables, 4 quantizers
 : BITS-FROM ( at -- )   // the bits begin there in the file
     DUP -512 AND 0 BM-FILE @ REPOSITION-FILE THROW
     IN-B @ 8192 + DUP BS ! IN-END !  0 IN-LIM !  READ-ON
-    511 AND BS +!  BS 4 + 12 0 FILL  TRUE BS 16 + ! ;
+    511 AND BS +!  BS 4 + 12 0 FILL  24 BS 8 + !
+    TRUE BS 16 + !  SUMS 44 0 FILL
+    SUMS4 120 0 FILL ;
 : WHOLE ( -- )   // not more bits taken than there are
     BS 12 + @ 8 > IF J-BAD THEN ;
 : RESTART ( -- )   // the mark RST0 .. RST7: all anew
     WHOLE  BS @ DUP 8 + SWAP DO
         I BE16 $FFF8 AND $FFD0 = IF
-            I 2 + BS !  BS 4 + 12 0 FILL
+            I 2 + BS !  BS 4 + 12 0 FILL  24 BS 8 + !
             3 0 DO 0 I COLOUR 12 + ! LOOP  UNLOOP EXIT THEN
     LOOP J-BAD ;
 : LIM ( t l -- a )  CELLS + 1024 + ;
@@ -352,6 +414,54 @@ READ-ON  reads the next 32 KB when less than 4,400 bytes are left: an
          that the bits end there
 CODES    a table from a DHT segment: codes of the same length are in
          order, and each length goes on after the one before
+@block title="JPEG: numbers at once" type=part
+: AT-ONCE ( i s l -- x )   // the cell for the 8 bits i: symbol, length
+    DUP 8 > IF 2DROP DROP 0 EXIT THEN
+    OVER 15 AND 0= IF ROT DROP                       // no number
+        SWAP 240 = IF 1920 ELSE 12672 THEN OR EXIT THEN
+    OVER 15 AND 2DUP + DUP 8 > IF 2DROP 2DROP DROP 0 EXIT THEN
+                                                  ( i s l size all )
+    >R NIP SWAP 4 RSHIFT 7 LSHIFT R@ OR SWAP            ( i x size )
+    ROT 8 R> - RSHIFT  1 2 PICK LSHIFT 1- AND          ( x size n )
+    1 2 PICK 1- LSHIFT OVER > IF 1 2 PICK LSHIFT 1- - THEN
+    NIP 16 LSHIFT OR ;
+: NUMBERS ( -- )   // HT's last part
+    256 0 DO  HT @ I 4 * + LE16 DUP IF
+        I SWAP DUP 255 AND SWAP 8 RSHIFT AT-ONCE THEN
+        HT @ 1424 + I CELLS + ! LOOP ;
+CREATE ODDS  0 C, 1 C, 9 C, 2 C, 9 C, 3 C, 9 C, 4 C,
+CREATE KS  32768 , 29692 , 0 , -10426 , 0 , 6967 , 0 , -5906 ,
+CREATE KS4  16384 , 16384 ,  20995 , 8697 ,  15137 , -15137 ,
+    7373 , -17799 ,  0 , 0 ,  -4926 , 11893 ,  -6270 , 6270 ,
+    -4176 , -1730 ,
+: SUM-OF ( z -- k a )   // a place in a block: its constant, its sum
+    8 /MOD SWAP ODDS + C@ DUP 9 = IF 2DROP 0 SUMS 40 + EXIT THEN
+    CELLS SUMS +  OVER IF 20 + THEN  SWAP CELLS KS + @ SWAP ;
+: SUMS-OF ( z -- k k' a )   // for 4 x 4
+    8 /MOD SWAP DUP 4 = IF 2DROP 0 0 SUMS4 112 + EXIT THEN
+    DUP 4 > + 16 * SUMS4 +  OVER 1 AND 8 * +
+    SWAP 8 * KS4 + DUP @ SWAP CELL+ @ ROT ;
+: 1QUANT ( to q z size -- )   // the cells for the number at place z
+    2 = IF SUM-OF DROP * SWAP ! ELSE
+        SUMS-OF DROP 2 PICK * 3 PICK 256 + ! * SWAP ! THEN ;
+: FOR-SUMS ( -- )   // the quantizers of colours with small blocks
+    64 0 DO ZZ I + C@ DUP SUM-OF WHERE I CELLS + ! DROP
+        SUMS-OF WHERE4 I CELLS + ! 2DROP LOOP
+    #CO @ 0 DO  I COLOUR 36 + @ 2/ 1 3 WITHIN IF
+        I COLOUR 8 + @  I 512 * QTS @ + 1024 +  DUP I COLOUR 8 + !
+        OVER @ OVER !                                 ( from to )
+        64 1 DO  OVER I CELLS + @ 8 RSHIFT  OVER I CELLS + SWAP
+            ZZ I + C@  J COLOUR 36 + @ 1QUANT LOOP  2DROP THEN
+    LOOP ;
+@shadow
+Most codes and the bits of their number are short enough to be in the
+next 8 bits together (92 of 100 in a photo): then one look at the
+table's last part says it all. More bits would find a few more, but
+the tables would take too much of the cache.
+1920 = 15 * 128: 16 zeros (15 and one more number, a 0); 12672 =
+99 * 128: the block's end.
+FOR-SUMS the quantizers times the constants of the sums, so that a
+         number needs only one multiplication for both
 @block title="JPEG: the tables" type=part
 : SEG-IN ( n -- a n )   // a segment's bytes to IN-B
     DUP 8192 > IF J-BAD THEN  IN-B @ OVER BM-FILE @ READ-FILE THROW
@@ -360,7 +470,7 @@ CODES    a table from a DHT segment: codes of the same length are in
     BEGIN DUP WHILE  DUP 17 < IF J-BAD THEN
         OVER C@ DUP $EC AND IF J-BAD THEN
         DUP 2 RSHIFT SWAP 3 AND + /HT * HTS @ + HT !
-        OVER 1+ CODES  17 HK @ +  TUCK - DUP 0< IF J-BAD THEN
+        OVER 1+ CODES NUMBERS  17 HK @ +  TUCK - DUP 0< IF J-BAD THEN
         -ROT + SWAP
     REPEAT 2DROP ;
 : IN-DQT ( a n -- )   // quantizers, of 1 or 2 bytes
@@ -440,16 +550,16 @@ VARIABLE P-MEM   VARIABLE P-PTR      // the memory, what is left of it
     P-PTR @ SWAP !  3 + -4 AND P-PTR +! ;
 : PIXELS ( -- u )  BM-SW @ BM-SH @ * ;
 : BUFFERS ( -- )
-    61644  PIXELS 4 * +  #CO @ 1 = IF 1024 ELSE 171040 THEN +
+    71372  PIXELS 4 * +  #CO @ 1 = IF 1024 ELSE 172032 THEN +
     #CO @ 0 DO I COLOUR DUP 28 + @ SWAP 32 + @ * + LOOP
     ALLOCATE THROW DUP P-MEM ! P-PTR !
-    40964 IN-B PART  /HT 8 * HTS PART  1024 QTS PART
+    40964 IN-B PART  /HT 8 * HTS PART  2560 QTS PART
     7680 CX PART  576 BL PART
     #CO @ 0 DO
         I 3 * BM-HDR + 8 + C@ 3 AND 256 * QTS @ +  I COLOUR 8 + !
         I COLOUR DUP 28 + @ OVER 32 + @ *  SWAP 24 + PART LOOP
     #CO @ 1 = IF 1024 BM-MEM PART ELSE
-        131072 T-HIST PART  32768 T-LUT PART  7200 BOXES PART
+        131072 T-HIST PART  32768 T-LUT PART  8192 BOXES PART
         T-HIST @ 131072 0 FILL THEN
     PIXELS 4 * T-PIX PART ;
 : PLACE ( x y -- a )   // where a pixel goes, turned
@@ -494,7 +604,7 @@ VARIABLE LEFT                        // MCUs to the next mark
     BM-SW @ BM-SH @ PIC-A >R  BM-PAL!
     T-PIX @ BM-LUT R> BM-SW @ BM-SH @ T-DRAW ;
 : (JPEG) ( -- )
-    TABLES  COLUMNS  0 GY !  RI @ LEFT !
+    TABLES  FOR-SUMS  COLUMNS  0 GY !  RI @ LEFT !
     BM-HDR 6 + C@ 82 =  BM-HDR 9 + C@ 71 = AND  IF RGB! THEN
     JH @ VM @ 8 * /UP 0 DO
         MCUS  MX @ 0 DO
