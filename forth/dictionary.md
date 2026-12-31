@@ -137,6 +137,15 @@ text file INCLUDEd in a block counts as that block.
 
 LEDIT's Ctrl-D uses it (`../gui/lcars/README.md`).
 
+**Forgetting.** `a (FORGET)` (SYSTEM) takes out everything compiled from address a on: in each word
+list the threads are followed from the newest word to the first one below a, the
+vocabularies and the entries of `SRC-LOG` from a on go, the tasks named there are KILLed, HERE is a
+again. A thread runs from new to old and an xt is never below an older one's, so nothing has to be
+noted beforehand. It does not know who still uses these words (a list with their xts, an
+interrupt): `(QUIET)` stops the sound, timer 1 and the sprites and resets 'KEY and 'EMIT, the rest is the
+caller's. `LOAD-ERROR` ( -- u n ) gives the block the last LOAD failed in and `>IN` there. LEDIT's Ctrl-L uses
+all three.
+
 ## Compiling
 
 ### Calls

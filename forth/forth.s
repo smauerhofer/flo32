@@ -6102,7 +6102,8 @@ throw_prog:
         PUSHL   -1
         B       A, w_throw
 
-; error_msg ( n -- ): what THROW n means
+; .ERROR ( n -- ), error_msg: what THROW n means, a new line (-1: nothing)
+        HEAD    w_doterror, w_interpret, ".ERROR", 6, 0, 0
 error_msg:
         CMPI2   T, -1
         B       EQ, @silent
@@ -6309,7 +6310,7 @@ errword:
 ; :NONAME ( -- xt ): a definition without a name, ended by ; as :'s. Its code starts
 ; at a 16-byte line with a header cell of 0 in front (no name, no link, INL 0: it is
 ; called), which COMPILE, and ; read as any word's. It is in no word list.
-        HEAD    w_noname, w_interpret, ":NONAME", 7, 0, 0
+        HEAD    w_noname, w_doterror, ":NONAME", 7, 0, 0
         LDR3    r2, r31, U_DP
         MOV2    r3, r2                  ; the padding: -(HERE + 4) & 15
         ADDI2   r3, 4
@@ -6998,6 +6999,9 @@ src_note:
         DROP
         LDR3    r2, r30, G_BLK          ; its words begin at HERE
         CALL    src_note
+        LDA     r1, LERR_BLK            ; no error yet
+        MOVI2   r0, 0
+        STR     r0, r1
         ADDI2   T, SRC_HEAD
         PUSHL   SRC_COLS * SRC_ROWS
         PUSHL   w_evaluate              ; caught: an error unpins it too
@@ -7031,6 +7035,22 @@ src_note:
 @thr:   MOVR    r0, T                   ; an error in the text: BLK as before the
         DROP                            ; LOAD, then THROW it on
         DROP
+        CALL    buf_ptrs                ; where it was, for LOAD-ERROR (r16 the buffer):
+        ADDI2   r14, SRC_HEAD
+        LDR3    r2, r31, U_IN           ; the source is this block's text: >IN
+        LDR3    r3, r31, U_SOURCE
+        CMP2    r3, r14
+        B       EQ, @rec
+        MOVI2   r2, 0                   ; else a LOAD in the text has written it
+        LDA     r1, LERR_BLK            ; already, or it was in an EVALUATE: only
+        LDR     r1, r1                  ; the block
+        CMPI2   r1, 0
+        B       NE, @old
+@rec:   LDA     r1, LERR_BLK
+        LDR3    r3, r30, G_BLK
+        STR     r3, r1
+        STR3    r2, r1, 4
+@old:
         POP                             ; text: the old BLK in its place
         STR3    T, r30, G_BLK
         MOVR    r2, T

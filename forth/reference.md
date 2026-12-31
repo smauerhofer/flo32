@@ -1,6 +1,6 @@
 # flo32 FORTH word reference
 
-Every word, 1443 in all, by vocabulary: FORTH (414), ASSEMBLER (317), COMPUTER (278), EDITOR (102), FILE (280), ROOT (11), SYSTEM (41).
+Every word, 1448 in all, by vocabulary: FORTH (416), ASSEMBLER (317), COMPUTER (278), EDITOR (102), FILE (280), ROOT (11), SYSTEM (44).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `wordlists.fs`, `asm.fs`, `editor.fs` and `source/file.fb`
@@ -19,7 +19,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## FORTH
 
-414 words.
+416 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -59,6 +59,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `.` | `( n -- )` |  | Print a signed number and a space. |
 | `."` | `( "ccc"" -- )` | I C | Compile a string to print. |
 | `.(` | `( "ccc)" -- )` | I | Print the text up to ')' immediately. |
+| `.ERROR` | `( n -- )` |  | What THROW n means, as the prompt says it (with the word it is about), and a new line; -1: nothing. n is what CATCH gave. |
 | `.FORMATS` | `( -- )` | F | the kinds and the formats: the kind, its name, the format, its name (the extension EXT>KIND takes) |
 | `.MEMORY` | `( -- )` | F | the dictionary, the FORTH heap (its blocks in use and their bytes, the bytes free, the largest free block) and the Lisp heap (what CONS took) |
 | `.NAME` | `( xt -- )` | F | the name of a word |
@@ -279,6 +280,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `LIST` | `( u -- )` |  | Show source block u: 56 lines of 72 characters; sets SCR. |
 | `LITERAL` | `( x -- )` | I C | Compile x as a literal. |
 | `LOAD` | `( u -- )` |  | Interpret source block u (and the blocks it CHAINs to). Its buffer is kept for it while its text is read, so a LOAD in it (and BLOCK) does not take it: LOADs nest (3 deep: 4 buffers; deeper THROW -275). |
+| `LOAD-ERROR` | `( -- u n )` | F | where the last LOAD ended with an error: the source block (0: it had none) and how far its text was read (>IN; 0: not known) |
 | `LOAD-FILE` | `( "path" -- a u )` | F | a whole file into memory (ALLOCATE; FREE the address after it) |
 | `LOG2` | `( u -- n )` |  | The number of the highest 1 bit, 31 - CLZ (-1 for 0). |
 | `LOOP` | `( -- )` | I C | Add 1 to the index; loop until it reaches the limit. |
@@ -1463,7 +1465,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## SYSTEM
 
-41 words.
+44 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -1471,12 +1473,15 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `(ALLOCATE)` | `( u -- a ior )` | F | ALLOCATE's work: the first free block that is large enough |
 | `(CONS-HLIM)` | `( -- x )` | F | the CONS heap's limit HLIM: the last L at which CONS allocates |
 | `(CONS-L)` | `( -- x )` | F | the CONS heap's pointer L: the next cell + 1 (tagged) |
+| `(FORGET)` | `( a -- )` | F | everything compiled from address a on forgotten, HERE is a again: the words (in all vocabularies), the vocabularies, the tasks (KILL), GUI-XT, the entries in SRC-LOG; the search order ONLY FORTH DEFINITIONS when it had one of them. What older words or the hardware know of it is the caller's to undo ((QUIET)); its memory in the FORTH heap stays taken. Only for OPERATOR |
 | `(HEAP-BIG)` | `( -- a )` | F | Variable: HEAP-STATS finds the largest free block there |
 | `(HEAP-FREE!)` | `( a -- ior )` | F | FREE's work: the block free, joined with its neighbours |
 | `(HEAP-FREE)` | `( -- a )` | F | Variable: HEAP-STATS counts the bytes free there |
 | `(HEAP-N)` | `( -- a )` | F | Variable: HEAP-STATS counts the blocks in use there |
 | `(HEAP-USED)` | `( -- a )` | F | Variable: HEAP-STATS counts the bytes in use there |
+| `(QUIET)` | `( -- )` | F | what a program can leave running, as COLD has it: the sound, timer 1 and the sprites off, 'KEY and 'EMIT, the keys' repeat and the break key |
 | `(RESIZE)` | `( a u -- a' ior )` | F | RESIZE's work |
+| `(TRIM)` | `( a wid -- )` | F | the word list without its words from address a on |
 | `/PIECE` | `( -- u )` | F | SERIAL-GET: the bytes of a piece |
 | `CONTEXT` | `( -- a )` |  | User variable: the search order, 8 cells; CONTEXT @ is searched first (GET-ORDER, SET-ORDER). |
 | `CURRENT` | `( -- a )` |  | User variable: the word list new definitions go into (GET-CURRENT, SET-CURRENT). |

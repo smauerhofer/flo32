@@ -147,6 +147,7 @@ KERNEL = {
 "SYSTEM-WORDLIST":("-- wid","The word list SYSTEM: the system's variables (CONTEXT, #ORDER, CURRENT, VOC-LINK)."),
 "GUI-CODE":("-- a","Variable: the GUI running now, by its code: 0 none, 1 LCARS (another GUI takes a code of its own). A GUI sets it when it starts and sets it to 0 when it ends (0 at COLD)."),
 "GUI-XT":("-- a","Variable: the xt that starts the GUI loaded last, 0 none (at COLD). A GUI sets it when it is loaded; GUI-XT @ ?DUP IF EXECUTE THEN starts it."),
+".ERROR":("n --","What THROW n means, as the prompt says it (with the word it is about), and a new line; -1: nothing. n is what CATCH gave."),
 "BREAK-MS":("-- a","Variable: the break key. A program has so many ms (250 at COLD) to read a Ctrl-C as a key; else it is stopped, THROW -28. 0: no break key."),
 "BREAK-OFF":("--","From here on a Ctrl-C waits: the task is in the middle of something that must be finished. Counted: as many BREAK-ONs end it, or a THROW."),
 "BREAK-ON":("--","Ends one BREAK-OFF; after the last one a Ctrl-C that came meanwhile stops the task (THROW -28)."),

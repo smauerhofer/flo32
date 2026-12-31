@@ -1610,6 +1610,9 @@ FORTH-WORDLIST SET-CURRENT
 // the kernel, of a text file, or typed)
 : SOURCE-OF ( xt -- u )
     SRC-LOG @ BEGIN 2DUP @ U< WHILE 8 - REPEAT NIP CELL+ @ ;
+// LOAD-ERROR ( -- u n ) where the last LOAD ended with an error: the source block (0:
+// it had none) and how far its text was read (>IN; 0: not known)
+: LOAD-ERROR ( -- u n )  $770144 @ $770148 @ ;
 
 // ================================================================ the editor's words
 // from here to EDIT: in the vocabulary EDITOR (ALSO EDITOR finds them)
@@ -2108,7 +2111,43 @@ FORTH-WORDLIST SET-CURRENT            // EDIT into FORTH, EDITOR still searched
     ED-MOUSE-OFF  ED-SCREEN SCREEN-RESTORE
     R> BASE !  THROW ;
 
-// ================================================================ WARM
+// ================================================================ forgetting, WARM
+SYSTEM-WORDLIST SET-CURRENT
+// (QUIET) ( -- ) what a program can leave running, as COLD has it: the sound, timer 1 and
+// the sprites off, 'KEY and 'EMIT, the keys' repeat and the break key
+: (QUIET) ( -- )
+    SND-STOP SOUND-OFF  T1-STOP
+    SPRITES-OFF  0 SPRITE-IO !  COLLISIONS 2DROP
+    ['] (KEY) OPERATOR 12 + !  ['] (EMIT) OPERATOR 16 + !
+    500 KEY-DELAY !  33 KEY-RATE !  250 BREAK-MS ! ;
+// (TRIM) ( a wid -- ) the word list without its words from address a on
+: (TRIM) ( a wid -- )
+    128 OVER + SWAP DO
+        I @ BEGIN 2DUP SWAP U< 0= WHILE 4 - @ $7FFFF0 AND REPEAT I !
+    4 +LOOP DROP ;
+// (FORGET) ( a -- ) everything compiled from address a on forgotten, HERE is a again:
+// the words (in all vocabularies), the vocabularies, the tasks (KILL), GUI-XT, the entries in
+// SRC-LOG; the search order ONLY FORTH DEFINITIONS when it had one of them. What
+// older words or the hardware know of it is the caller's to undo ((QUIET)); its memory in the
+// FORTH heap stays taken. Only for OPERATOR
+: (FORGET) ( a -- )
+    OPERATOR LINK HIS @ BEGIN DUP OPERATOR <> WHILE       ( a task )
+        DUP LINK HIS @ SWAP                          ( a next task )
+        DUP TASK-NAME DROP 3 PICK HERE WITHIN IF KILL ELSE DROP THEN
+    REPEAT DROP
+    VOC-LINK @ BEGIN 2DUP SWAP U< 0= WHILE 32 CELLS + @ REPEAT VOC-LINK !
+    DUP FORTH-WORDLIST (TRIM)  DUP COMPUTER-WORDLIST (TRIM)
+    DUP SYSTEM-WORDLIST (TRIM)  DUP ROOT-WORDLIST (TRIM)
+    VOC-LINK @ BEGIN DUP WHILE 2DUP (TRIM) 32 CELLS + @ REPEAT DROP
+    CURRENT @ OVER HERE WITHIN
+    #ORDER @ 0 ?DO CONTEXT I CELLS + @ 2 PICK HERE WITHIN OR LOOP
+    IF ONLY FORTH DEFINITIONS THEN
+    GUI-XT @ OVER HERE WITHIN IF 0 GUI-XT ! THEN
+    BEGIN DUP SRC-LOG @ @ SWAP U< 0= WHILE -8 SRC-LOG +! REPEAT
+    8 SRC-LOG +!  0 OVER SRC-LOG @ 2!                      // from a on no block
+    0 $770114 !  0 $770120 !  0 $770138 !   // the peephole's record (PEEP)
+    HERE - ALLOT ;
+FORTH-WORDLIST SET-CURRENT
 // WARM ( -- ) everything back in order, as COLD leaves it, but nothing defined is lost:
 // the words, the variables, the FORTH heap, a loaded Scheme, the changed blocks in their
 // buffers all stay. The other tasks HALTed (ACTIVATE starts them again), the facilities
@@ -2120,10 +2159,7 @@ FORTH-WORDLIST SET-CURRENT            // EDIT into FORTH, EDITOR still searched
     UP@ OPERATOR <> ABORT" WARM: only for OPERATOR"
     OPERATOR BEGIN LINK HIS @ DUP OPERATOR <> WHILE DUP HALT REPEAT DROP
     0 SCREEN !  0 SERIAL !  0 KEYS !  0 GUI-CODE !
-    SND-STOP SOUND-OFF  T1-STOP
-    MOUSE-OFF SPRITES-OFF  0 SPRITE-IO !  COLLISIONS 2DROP
-    ['] (KEY) OPERATOR 12 + !  ['] (EMIT) OPERATOR 16 + !
-    500 KEY-DELAY !  33 KEY-RATE !  250 BREAK-MS !
+    MOUSE-OFF  (QUIET)
     $A6000000 COLOURS !  TEXT  0 60 TEXT-WINDOW CLS
     DECIMAL  ONLY FORTH DEFINITIONS
     ." flo32 FORTH, warm: " UNUSED U. ." bytes free" CR

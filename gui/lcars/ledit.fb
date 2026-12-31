@@ -43,7 +43,8 @@ block to block and to and from TEDIT; dragging the mouse marks too.
 Ctrl-Z undoes the last change, then the one before, ...
 Ctrl-F finds, Ctrl-G again (on through the blocks that follow), Ctrl-R
 replaces in the block. Ctrl-D goes to where the word under the cursor
-is defined, Ctrl-O back.
+is defined, Ctrl-O back. Ctrl-L writes the block and LOADs its
+program; an error: the cursor there.
 
 (NEED-LCARS) ( -- ) the vocabulary GUI is there (FORTH has it), or
          10000 LOAD loads LCARS: GUI-CODE is -1 meanwhile, so its last
@@ -60,6 +61,7 @@ ALSO EDITOR ALSO GUI ALSO LEDITOR DEFINITIONS
 // the frame, its bars and fields: LCARS's (L-EDIT, EF-KEYS, BAR-AT,
 // PART, FIELD, NEW?, ASK#)
 VARIABLE LE-BLK   VARIABLE LE-OLD
+VARIABLE LE-STAY   FALSE LE-STAY !   // LE-INIT: the same block still
 120 CONSTANT LE-TX              // the title's x in the top bar
 : HDR@ ( off -- x )  ED-BUF + @ ;    // a cell of the block's header
 : HDR! ( x off -- )  ED-BUF + ! ;
@@ -87,7 +89,8 @@ VARIABLE LT-BLK  VARIABLE LT-CHG  VARIABLE LT-T
     2 ED-CHANGED? @ IF RED ELSE ORANGE THEN BAR-AT
     ED-BLK @ 5 PART#R SEP
     ED-TITLE 32 PART SEP
-    S" ^F FIND" PART SEP  S" ^G AGAIN" PART SEP  S" ^R REPL" PART
+    S" ^F FIND" PART SEP  S" ^G NEXT" PART SEP  S" ^R REPL" PART SEP
+    S" ^LOAD" PART
     ED-TITLE? @ IF                      // the title's cursor
         SC @ FULL 0 G-COLOURS
         ED-TITLE ED-TCOL @ + C@  LE-TX ED-TCOL @ 8 * +  4 GLYPH
@@ -123,7 +126,7 @@ CREATE LE-CODES
 K-F1 , K-F1 1 + , K-F1 2 + , K-F1 3 + , K-F1 4 + , K-F1 5 + ,
 K-F1 6 + , K-F1 7 + , K-F1 8 + , K-F1 9 + , K-F1 10 + , K-F1 11 + ,
 2 , 3 , 24 , 22 , 26 ,               // Ctrl-B C X V Z
-6 , 7 , 18 , 4 ,                     // Ctrl-F G R D, in the bars
+6 , 7 , 18 , 4 , 12 ,                // Ctrl-F G R D L, in the bars
 12 CONSTANT #LE-KEYS                 // F1 .. F12
 : LE-BUTTONS ( -- )
     LE-LABELS #LE-KEYS EF-KEYS
@@ -131,8 +134,9 @@ K-F1 6 + , K-F1 7 + , K-F1 8 + , K-F1 9 + , K-F1 10 + , K-F1 11 + ,
     S" CTL X" S" CUT" 14 EF-BUTTON
     S" CTL V" S" PASTE" 15 EF-BUTTON
     S" CTL Z" S" UNDO" 16 EF-BUTTON
-    382 2 64 H-H 117 HOT+  448 2 72 H-H 118 HOT+
-    522 2 64 H-H 119 HOT+  576 466 56 H-H 120 HOT+ ;
+    382 2 64 H-H 117 HOT+  448 2 64 H-H 118 HOT+
+    514 2 64 H-H 119 HOT+  580 2 52 H-H 121 HOT+
+    576 466 56 H-H 120 HOT+ ;
 
 // the bottom bar: its labels once, then the fields that changed
 VARIABLE LB-MODE  VARIABLE LB-ROW  VARIABLE LB-COL  VARIABLE LB-CHG
@@ -620,12 +624,139 @@ LE-TEXT-CLICK ( -- ) the text's cursor where the pointer is
 LE-DRAG  ( -- ) the pointer moved, the button still down
 LE-TITLE-CLICK ( -- ) the title's cursor where the pointer is
 
+@block title="LEDIT: load the program" type=part
+ALSO SYSTEM
+VARIABLE LL-U   VARIABLE LL-E        // its blocks: from, to before
+VARIABLE LL-A                        // where its words begin (0: no)
+: LL-APP? ( u -- f )   // an application's first block (its type)
+    SF-TEXT DUP IF 8 - C@ 2 = THEN ;
+: LL-START ( u -- u' )   // back to it; none: u
+    DUP BEGIN DUP LL-APP? IF NIP EXIT THEN
+        2 - DUP SF-TEXT 0= UNTIL DROP ;
+: LL-PROGRAM ( -- )   // the program the cursor is in
+    ED-SHADOW? IF ED-PARTNER ELSE ED-BLK @ THEN
+    LL-START DUP LL-U !
+    BEGIN 2 + DUP SF-TEXT 0= OVER LL-APP? OR UNTIL LL-E ! ;
+: LL-MINE? ( e -- f )   // an entry of SRC-LOG: a block of it
+    CELL+ @ LL-U @ LL-E @ WITHIN ;
+: LL-FIRST ( -- a|0 )   // where its first block was compiled
+    SRC-LOG @ 8 + SRC-LOG 8 + DO
+        I LL-MINE? IF I @ UNLOOP EXIT THEN 8 +LOOP 0 ;
+: LCARS'S? ( u -- f )  DUP 1024 <  SWAP 10000 20000 WITHIN OR ;
+: LL-OTHER ( -- u|0 )   // a program LOADed after it, LCARS's first
+    0 SRC-LOG @ BEGIN DUP LL-MINE? 0= WHILE               ( u e )
+        DUP CELL+ @ ?DUP IF
+            DUP LCARS'S? IF NIP NIP EXIT THEN ROT DROP SWAP THEN
+        8 - REPEAT DROP ;
+: (LL-ASK) ( -- )
+    SF-U @ . ." WAS LOADED AFTER IT: FORGET IT TOO?" ;
+: LL-MAY? ( -- f )   // it can be LOADed (anew)
+    LL-FIRST DUP LL-A !  0= IF TRUE EXIT THEN
+    LL-U @ LCARS'S? IF
+        S" LCARS USES IT: COLD, THEN LOAD" ED-SAY FALSE EXIT THEN
+    LL-OTHER ?DUP 0= IF TRUE EXIT THEN
+    DUP LCARS'S? IF DROP
+        S" LOADED BEFORE LCARS: COLD FIRST" ED-SAY FALSE EXIT THEN
+    SF-U !  ['] (LL-ASK) CAPTURE$ CONFIRM? ;
+: LL-GONE ( a -- )   // all from address a on forgotten
+    (QUIET)
+    BEGIN OPENS# @ DUP IF 1- 12 * OPENS-TAB + @ OVER HERE WITHIN THEN
+    WHILE -1 OPENS# +! REPEAT  (FORGET) ;
+: LL-POS ( n -- p )   // >IN: where the word before it begins
+    /TEXT MIN
+    BEGIN DUP WHILE DUP 1- P>A C@ BL > 0= WHILE 1- REPEAT THEN
+    DUP IF 1- 72 /MOD SWAP 1+  OVER ED-LINE SWAP  FALSE JD-S !
+        JD-L  SWAP 72 * + THEN ;
+PREVIOUS
+@shadow
+Ctrl-L LOADs the program the cursor is in: from the last block at or
+before this one that has the type APP (F7), as `u LOAD` does. No such
+block: from this block.
+
+An app guards itself: LOADed a second time it only starts. So what
+was LOADed of it before is forgotten first ((FORGET), in the kernel),
+and all that was compiled after it, words typed too. SRC-LOG (the
+kernel) says where that begins.
+LL-MAY?  ( -- f ) not when LCARS or LEDIT would go too, or for the
+         blocks they are made of; another program: a question
+LL-GONE  ( a -- ) what a program may have left running is stopped; the
+         kinds of files it OPENS are taken out of LCARS's list
+LL-POS   ( n -- p ) the place in ED-BUF for an error
+
+@block title="LEDIT: load the program 2" type=part
+ALSO SYSTEM
+CREATE LL$ 80 ALLOT                  // the error, counted
+CREATE LL-S 36 ALLOT                 // the source, CUR SEL ...
+VARIABLE LL-R                        // LOAD's ior
+: LL-ERR ( -- )  LL-R @ .ERROR ;
+VARIABLE LL-O  CREATE LL-V 32 ALLOT  VARIABLE LL-C   // the order
+VARIABLE LL-D                        // left on the stack
+: LL-VOCS ( -- )
+    #ORDER @ LL-O !  CONTEXT LL-V 32 MOVE  CURRENT @ LL-C ! ;
+: LL-KEEP ( -- )
+    UP@ 72 - @ LL-S !  UP@ 60 - LL-S 4 + 12 MOVE
+    CUR @ LL-S 16 + !  SEL @ LL-S 20 + !  G-BACK @ LL-S 24 + !
+    G-AGAIN @ LL-S 28 + !
+    'EMIT @ LL-S 32 + !  ['] (EMIT) 'EMIT !  LL-VOCS ;
+: LL-RESUME ( -- )   // the GUI again, LEDIT as it was
+    LCARS-CODE GUI-CODE !  DECIMAL  GUI-START
+    LL-S 16 + @ CUR !  LL-S 20 + @ SEL !  LL-S 24 + @ G-BACK !
+    LL-S 28 + @ G-AGAIN !  LL-S 32 + @ 'EMIT !
+    FALSE G-QUIT !  FALSE G-LEAVE !
+    0 G-RUN !  0 G-CMD C!  TRUE LE-STAY !  REDRAW ;
+: LL-ORDER ( -- )   // after an error
+    LL-S @ UP@ 72 - !  LL-S 4 + UP@ 60 - 12 MOVE  0 STATE !
+    LL-O @ #ORDER !  LL-V CONTEXT 32 MOVE  LL-C @ CURRENT ! ;
+: LL-RUN ( -- ior )   // forget, LOAD
+    LL-A @ ?DUP IF LL-GONE  LL-VOCS THEN  HERE LL-A !
+    0 $770144 !                           // no LOAD-ERROR
+    DEPTH LL-D !  LL-U @ ['] LOAD CATCH LL-R !
+    DEPTH LL-D @ - DUP LL-D !                // the stack as before
+    DUP 0 MAX 0 ?DO NIP LOOP  0 MIN 0 SWAP ?DO 0 LOOP  LL-R @ ;
+: LL-WAIT ( -- )   // its output stays until a key or a click
+    CR ." LOADED, " HERE LL-A @ - U. ." bytes. "
+    LL-D @ ?DUP IF ." LEFT ON THE STACK: " . THEN
+    ." A key: back to LEDIT"
+    BEGIN KEY? WHILE EKEY DROP REPEAT  ANY-KEY ;
+: LL-SHOW ( -- )   // the cursor to the error
+    LOAD-ERROR OVER 0= IF 2DROP EXIT THEN  >R             ( u )
+    DUP ED-BLK @ = IF DROP TRUE ELSE
+        ED-BLK @ LP ROT ED-GO? IF JB-PUSH TRUE ELSE 2DROP FALSE THEN
+    THEN  R> SWAP IF LL-POS LP! ELSE DROP THEN ;
+: L-LOAD ( -- )
+    FALSE ED-TITLE? !
+    ED-BUF 57 + C@ IF S" SCHEME: (LOAD U) THERE" ED-SAY EXIT THEN
+    ED-CHANGED? @ IF ED-SAVE LU-SAVED ED-CHANGED? @ IF EXIT THEN THEN
+    LL-PROGRAM  LL-MAY? 0= IF EXIT THEN
+    LL-KEEP  GUI-END  0 GUI-CODE !  LL-RUN                ( ior )
+    IF  ['] LL-ERR CAPTURE$ OVER SWAP ED-LAST    // (no CR)
+        DUP 0= IF 2DROP S" ABORTED" THEN  DUP LL$ C!  LL$ 1+ SWAP MOVE
+        LL-A @ LL-GONE  LL-ORDER  TRUE
+    ELSE  LL-WAIT  THEN  LL-RESUME
+    0 0 ED-SAY  IF LL-SHOW LL$ COUNT ED-SAY THEN ;
+PREVIOUS
+@shadow
+L-LOAD   ( -- ) Ctrl-L: this block is written when it was changed. The
+         GUI ends as for an app, the program is LOADed and runs, if it
+         starts itself; then the GUI comes back, here.
+         Without an error: a key, and the words are there, until
+         the next Ctrl-L. With one: all of it is forgotten again, the
+         search order is as before, the block and the word are shown
+         (LOAD-ERROR, the kernel) and Ctrl-O goes back. Ctrl-C stops a
+         program: that is an error too (user interrupt)
+LL-KEEP  ( -- ) what LOAD and the GUI's end change: the input (four
+         cells of the user area: >IN, SOURCE-ID, SOURCE), the screen
+         LEDIT runs in, 'EMIT (LCARS's console has its own), the
+         search order (LL-VOCS)
+LL-RESUME ( -- ) LE-STAY: LE-INIT does not read the block again, so the
+         cursor and undo stay
+
 @block title="LEDIT: a key" type=part
 : LE-DO ( x -- )   // a key or a click, as EDIT's ED-KEY
     DUP CLICK 240 + = IF DROP LE-TEXT-CLICK EXIT THEN
     DUP CLICK 241 + = IF DROP LE-TITLE-CLICK EXIT THEN
     DUP CLICK AND IF                     // a key of the bottom bar
-        CLICK - 100 -  DUP 0 #LE-KEYS 9 + WITHIN 0= IF DROP EXIT THEN
+        CLICK - 100 -  DUP 0 #LE-KEYS 10 + WITHIN 0= IF DROP EXIT THEN
         CELLS LE-CODES + @
     THEN
     DUP DRAGGED 240 + = IF DROP LE-DRAG EXIT THEN
@@ -640,6 +771,7 @@ LE-TITLE-CLICK ( -- ) the title's cursor where the pointer is
     DUP 7 = IF DROP L-AGAIN EXIT THEN
     DUP 4 = IF DROP L-JUMP EXIT THEN
     DUP 15 = IF DROP L-BACK EXIT THEN
+    DUP 12 = IF DROP L-LOAD EXIT THEN
     DUP K-F1 = IF DROP ED-TITLE? @ 0= ED-TITLE? ! EXIT THEN
     DUP K-F1 1 + = IF DROP ED-SAVE LU-SAVED EXIT THEN
     DUP K-F1 2 + = IF DROP ED-RESTORE EXIT THEN
@@ -671,10 +803,11 @@ LE-DO    ( x -- ) a key or a click: on the text or the title the
 : LE-KEY ( x -- )  FALSE LE-FLASH  0 0 ED-SAY
     LU-PRE  DUP LU-KIND >R  LE-DO  R> LU-POST  LE-DRAW ;
 : LE-INIT ( -- )   // the block LE-BLK, the bars, the text
-    LE-BLK @ ED-LOAD  LU-NEW  TRUE ED-INSERT? !  0 LE-OLD !
+    LE-STAY @ 0= IF LE-BLK @ ED-LOAD  LU-NEW  TRUE ED-INSERT? !
+        0 JB# ! THEN  FALSE LE-STAY !  0 LE-OLD !
     ['] LE-EXIT G-BACK !
     0 PANE  64 16 576 448 240 HOT+  LE-TX 2 256 H-H 241 HOT+
-    LE-BUTTONS  LE-BOTTOM-ALL  -1 LM !  FALSE LMM !  0 JB# !
+    LE-BUTTONS  LE-BOTTOM-ALL  -1 LM !  FALSE LMM !
     -1 LT-BLK !  TRUE ED-ALL? !  LE-DRAW ;
 0 0 ' LE-KEY ' LE-INIT ' L-EDIT SCREEN S-EDIT  TEXT" EDIT"  TEXT" "
 : (LEDIT) ( -- )   // as the top screen, or over LCARS when it runs

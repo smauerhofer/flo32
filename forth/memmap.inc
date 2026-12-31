@@ -294,6 +294,9 @@ P_POPEND    = 40                ; HERE right after a 1-byte pop of S (0: none) .
 P_POPOP     = 44                ; ... its opcode (DROP, NIP, ADD, SUB, AND, OR, XOR)
 INLINE_MAX  = GLOBALS + $140    ; INLINE-MAX: ; marks a colon word of at most so many bytes
                                 ; of code to be inlined (COLD: 15, the most; 0: none)
+LERR_BLK    = GLOBALS + $144    ; LOAD-ERROR: the block whose text the last LOAD ended in with
+                                ; an error (0: none) ...
+LERR_IN     = GLOBALS + $148    ; ... and >IN there (0: not known)
 ; the kernel's word lists: NTHREADS cells each, the newest word of every thread (0: none);
 ; a name's thread is (length + first + last character) mod 32 (name_thread in forth.s,
 ; tools/heads.py). COLD copies them from wl_init (forth.s), in this order

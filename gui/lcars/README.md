@@ -17,7 +17,7 @@ make send PORT=COM4        build/lcars.blk then the terminal
 ```
 
 The blocks 10000 .. 19999 are reserved for LCARS and the programs that belong to it:
-LCARS itself 10000 .. 10083, LEDIT (source blocks) 11000 .. 11027, TEDIT (text files)
+LCARS itself 10000 .. 10083, LEDIT (source blocks) 11000 .. 11031, TEDIT (text files)
 12000 .. 12029, the MP3 and WAV player 13000 .. 13023 (loaded when it is first used). **`10000 LOAD` loads the first three** (about a second, 136 KB of the dictionary),
 then starts LCARS; `11000 LOAD` and `12000 LOAD` without LCARS load all three too. So
 after `make send` the card needs the blocks of LEDIT and TEDIT of the same version
@@ -330,14 +330,14 @@ the editor.
 
 ## LEDIT: the block editor
 
-`ledit.fb`, blocks 11000 .. 11027: EDIT in an LCARS frame. The same block on the whole
+`ledit.fb`, blocks 11000 .. 11031: EDIT in an LCARS frame. The same block on the whole
 screen (the 72 x 56 characters all shown), the same keys and the same words underneath
 (the vocabulary EDITOR: `ED-BUF ED-LOAD ED-SAVE ED-TEXT-KEY ...`); only the screen and
 the questions for a number are its own.
 
 ```
 make send-ledit PORT=COM4       build/ledit.blk, then the terminal
-> 11000 RECEIVE                 on the board: the blocks 11000 .. 11027
+> 11000 RECEIVE                 on the board: the blocks 11000 .. 11031
 > 11000 LOAD                    loads it (LCARS and TEDIT too, not started, when
                                 not loaded) and edits block SCR (1024 below 1024);
                                 once loaded it only edits
@@ -373,6 +373,7 @@ A click on the text or the title puts the cursor there.
 | Ctrl-R | replace, in this block |
 | Ctrl-D | go to where the word under the cursor is defined (new; a button in the bottom bar) |
 | Ctrl-O | back to where Ctrl-D was used, up to 16 times |
+| Ctrl-L | write the block and LOAD its program; an error: the cursor there (new; `^LOAD` in the top bar) |
 | Delete, Backspace | a character, or the marked text |
 | Insert | insert / overwrite |
 | dragging the mouse | marks |
@@ -415,6 +416,23 @@ NOT FROM A BLOCK; a word of another program that is not loaded is NOT FOUND. Whe
 several vocabularies have the word, in LCARS's blocks (10000 .. 19999) GUI's is taken, then those of
 FORTH, COMPUTER and SYSTEM, then the newest vocabulary's. From a shadow block it goes to the
 source. As with Find, changes must be written before another block comes on the screen.
+
+**Load.** Ctrl-L writes the block, when it was changed, and LOADs the program it belongs to: from
+the last block at or before it that has the type APP (F7), without one from this block. The
+program's output is on the text screen, and if it starts itself, it runs. Then a key or a click
+goes back to LEDIT, the cursor and undo as they were. LEFT ON THE STACK tells of values the LOAD
+left there (a `THEN` or `LOOP` forgotten: `;` does not notice it).
+
+With an error LEDIT comes back at once, shows the message and has the cursor on the word, in the
+block it is in; Ctrl-O goes back to where Ctrl-L was used. Ctrl-C ends a program that hangs, also
+as an error. An error in a string that is EVALUATEd shows only the block.
+
+A program is never there twice: Ctrl-L first forgets what was LOADed of it before, and with it all
+that was compiled after it, also words typed at the prompt. After an error all of it is
+forgotten. After a LOAD without one the words are there, also at the prompt. LEDIT asks first when another
+program was LOADed after it. It refuses when LCARS would go too: for a program LOADed before LCARS, and
+for the blocks 10000 .. 19999 and those below 1024 when they are LOADed; then `COLD`, and LOAD anew. Memory a program
+took from the FORTH heap stays taken until COLD. Scheme programs are not LOADed.
 
 **Replace.** Ctrl-R asks what to find and what to put there (nothing: the places are taken
 out), then shows each place, from the cursor to the end of the block and on from its start: YES,
