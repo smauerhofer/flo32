@@ -55,6 +55,9 @@
 #   make jpeg PORT=COM4
 #                   the JPEG decoder (source/jpeg.fb) as build/jpeg.blk, then the
 #                   terminal; type 5370 RECEIVE. SHOW and LCARS load it when needed
+#   make jpegp PORT=COM4
+#                   its part for progressive JPEGs (source/jpegp.fb) as
+#                   build/jpegp.blk; type 5600 RECEIVE. JPEG-SHOW loads it
 #   make mp3gen     writes the blocks "MP3: DCT", "MP3: IMDCT ..." of source/mp3.fb
 #                   anew (tools/mp3gen.py), after checking them
 #   make fft PORT=COM4
@@ -274,6 +277,11 @@ jpeg:
 	$(PYTHON) tools/blocks.py --first 5370 -o $(BUILD)/jpeg.blk source/jpeg.fb
 	$(PYTHON) $(COMP)/boot_serial.py --port $(PORT) --terminal-only --send $(BUILD)/jpeg.blk
 
+jpegp:
+	mkdir -p $(BUILD)
+	$(PYTHON) tools/blocks.py --first 5600 -o $(BUILD)/jpegp.blk source/jpegp.fb
+	$(PYTHON) $(COMP)/boot_serial.py --port $(PORT) --terminal-only --send $(BUILD)/jpegp.blk
+
 words: reference
 	mkdir -p $(BUILD)
 	$(PYTHON) tools/blocks.py --first 5400 -o $(BUILD)/words.blk source/words.fb
@@ -296,7 +304,7 @@ CARD     = $(COMP)/build/fonts.bin:256 source/file.fb:512 \
            source/chess.fb:1300 source/firefly.fb:1400 source/lander.fb:1500 \
            source/brickfall.fb:1600 source/defense.fb:1700 source/swarm.fb:1800 \
            source/pwm.fb:1900 source/patrol.fb:2000 source/scheme.fb:5000 \
-           source/mp3.fb:5200 source/fft.fb:5300 source/inflate.fb:5310 source/zip.fb:5330 source/png.fb:5350 source/jpeg.fb:5370 source/words.fb:5400 source/hello.scm:6000 \
+           source/mp3.fb:5200 source/fft.fb:5300 source/inflate.fb:5310 source/zip.fb:5330 source/png.fb:5350 source/jpeg.fb:5370 source/words.fb:5400 source/jpegp.fb:5600 source/hello.scm:6000 \
            ../gui/lcars/lcars.fb:10000 ../gui/lcars/ledit.fb:11000 ../gui/lcars/tedit.fb:12000 \
            ../gui/lcars/player.fb:13000 \
            source/entris.fb:20000 source/grenchen.fb:21000
@@ -345,5 +353,5 @@ burn: $(BUILD)/forth.img
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all heads reference test test-quick test-edit boot-serial send term install card dirs fetch update file put get system mp3 fft png jpeg words mp3gen blocks fonts burn clean
+.PHONY: all heads reference test test-quick test-edit boot-serial send term install card dirs fetch update file put get system mp3 fft png jpeg jpegp words mp3gen blocks fonts burn clean
 .PRECIOUS: $(BUILD)/forth.o $(BUILD)/forth.bin

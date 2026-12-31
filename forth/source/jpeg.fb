@@ -47,10 +47,11 @@ A larger one than 640 x 480 is made smaller: the blocks become 4 x 4,
 those it stands for; the rest as BMP pictures are, the nearest pixel.
 
 Read are baseline JPEGs, grey, YCbCr and RGB, any sampling, with or
-without restart marks, turned as the camera held it (Exif). Not read:
-progressive ones, CMYK, 12 bits, arithmetic codes, one scan for each
-colour. The numbers are those of libjpeg (its islow); colours that have
-fewer pixels than the brightness are repeated, not smoothed.
+without restart marks, turned as the camera held it (Exif); progressive
+ones and those with a scan for each colour by jpegp.fb. Not read: CMYK,
+12 bits, arithmetic codes. The numbers are those of libjpeg (its
+islow); colours that have fewer pixels than the brightness are
+repeated, not smoothed.
 @block title="JPEG: the bits" type=part
 // a Huffman table: 512 halfwords for the next 9 bits (length * 256 +
 // symbol; 0: longer), then for the lengths 0 .. 17 a cell, the first
@@ -117,29 +118,20 @@ VALUE,   its first bit 0: a negative number
         R3 R4 ADD2,  R4 R6 R19 LSR3,  R4 R8 AND2,  R10 R4 ADD2,
     THEN,  R10 R18 CMP2, ;
 @block title="JPEG: a block 2" type=part
-CODE BLOCK ( colour -- n )   // a block into COEF; n 0: only the mean
-    R12 T MOVR,  R26 S MOV2,  R28 BS LDA,  R14 COEF LDA,
-    R0 R28 0 LDR3,  R2 R28 4 LDR3,  R3 R28 8 LDR3,  R20 R28 12 LDR3,
-    R15 15 MOVI2,  R21 23 MOVI2,  R22 8 MOVI2,
-    R24 255 LDA,  R25 16 MOVI2,
-    R4 R28 16 LDR3,  R4 0 CMPI2,  NE IF,        // the last one out
-        R4 0 MOVI2,  R5 R14 MOV2,  R6 7 MOVI2,
-        BEGIN,  CLEAR8,  R5 32 ADDI2,
-        R6 SWAP NEXT,  THEN,
-    R13 R12 0 LDR3,  R16 R12 4 LDR3,  R17 R12 8 LDR3,
-    R13 SYMBOL,  R8 R12 12 LDR3,  R6 R15 AND2,
-    NE IF,  VALUE,  R8 R7 ADD2,  R8 R12 12 STR3,  THEN,
-    S R17 LDR,  S R22 LSR2,  T R8 MOVR,  MUL,  T R14 STR,
-    R10 R17 MOV2,  R10 INCWR,  R18 256 LDA,  R18 R17 ADD2,
-    R1 -4 MOVI2,  R8 508 LDA,  R9 31 MOVI2,  R19 5 MOVI2,
-    R23 22 MOVI2,  R11 1424 LDA,  R11 R16 ADD2,
+VARIABLE NUM                         // NUMBER, or one from the memory
+: NUM, ( -- )  NUM @ EXECUTE ;
+// SUMS, ( xt -- ) a block's numbers, each by the macro xt, to COEF or
+// the sums; T the mean, r17 its colour's cells, r12 it, r10 r18 as
+// NUMBER, has them; r12 1: not only the mean, r13 COEF is not empty
+: SUMS, ( xt -- )
+    NUM !
     R4 R12 36 LDR3,  R4 1 CMPI2,  EQ IF,       // the mean is enough
-        BEGIN,  NUMBER,  LO WHILE,  R10 INCWR,  R10 R18 CMP2,
+        BEGIN,  NUM,  LO WHILE,  R10 INCWR,  R10 R18 CMP2,
         HS UNTIL,  THEN,  R12 0 MOVI2,  R13 0 MOVI2,
     ELSE,  R4 2 CMPI2,  EQ IF,                  // into the 10 sums
         R4 T MOVR,  R5 15 MOVI2,  R4 R5 LSL2,  R5 SUMS LDA,
         R4 R5 STR,  R29 WHERE LDA,  R29 R17 SUB2,
-        BEGIN,  NUMBER,  LO WHILE,
+        BEGIN,  NUM,  LO WHILE,
             R5 R10 R29 LDR3,  S R10 LDR,  R10 INCWR,  R4 R5 LDR,
             T R7 MOVR,  MUL,  R4 T ADDR,  R4 R5 STR,
             R10 R18 CMP2,
@@ -148,7 +140,7 @@ CODE BLOCK ( colour -- n )   // a block into COEF; n 0: only the mean
         R4 T MOVR,  R5 14 MOVI2,  R4 R5 LSL2,  R5 SUMS4 LDA,
         R4 R5 0 STR3,  R4 R5 4 STR3,  R29 WHERE4 LDA,  R29 R17 SUB2,
         R12 256 LDA,
-        BEGIN,  NUMBER,  LO WHILE,
+        BEGIN,  NUM,  LO WHILE,
             R5 R10 R29 LDR3,  S R10 LDR,  R6 R10 R12 LDR3,
             R10 INCWR,  T R7 MOVR,  MUL,
             R4 R5 0 LDR3,  R4 T ADDR,  R4 R5 0 STR3,
@@ -156,7 +148,7 @@ CODE BLOCK ( colour -- n )   // a block into COEF; n 0: only the mean
             R4 R5 4 LDR3,  R4 T ADDR,  R4 R5 4 STR3,  R10 R18 CMP2,
         HS UNTIL,  THEN,  R12 1 MOVI2,  R13 0 MOVI2,
     ELSE,
-        BEGIN,  NUMBER,  LO WHILE,
+        BEGIN,  NUM,  LO WHILE,
             R4 R10 LDR,  R10 INCWR,  S R4 R22 LSR3,  T R7 MOVR,
             MUL,  R4 R24 AND2,  R4 R14 ADD2,  T R4 STR,
             R10 R18 CMP2,
@@ -165,7 +157,27 @@ CODE BLOCK ( colour -- n )   // a block into COEF; n 0: only the mean
     R10 R17 SUB2,  R4 256 LDA,  R10 R4 CMP2,  HI IF,
         R4 400 LDA,  R10 R4 CMP2,  LO IF,  R20 100 ADDI2,  THEN,
         R10 R4 CMP2,  EQ IF,  R12 0 MOVI2,  R13 0 MOVI2,  THEN,
-    THEN,
+    THEN, ;
+@block title="JPEG: a block 3" type=part
+: COEF0, ( -- )   // r14 COEF, r28 BS: the last block out of it
+    R4 R28 16 LDR3,  R4 0 CMPI2,  NE IF,        // the last one out
+        R4 0 MOVI2,  R5 R14 MOV2,  R6 7 MOVI2,
+        BEGIN,  CLEAR8,  R5 32 ADDI2,
+        R6 SWAP NEXT,  THEN, ;
+CODE BLOCK ( colour -- n )   // a block into COEF; n 0: only the mean
+    R12 T MOVR,  R26 S MOV2,  R28 BS LDA,  R14 COEF LDA,
+    R0 R28 0 LDR3,  R2 R28 4 LDR3,  R3 R28 8 LDR3,  R20 R28 12 LDR3,
+    R15 15 MOVI2,  R21 23 MOVI2,  R22 8 MOVI2,
+    R24 255 LDA,  R25 16 MOVI2,
+    COEF0,
+    R13 R12 0 LDR3,  R16 R12 4 LDR3,  R17 R12 8 LDR3,
+    R13 SYMBOL,  R8 R12 12 LDR3,  R6 R15 AND2,
+    NE IF,  VALUE,  R8 R7 ADD2,  R8 R12 12 STR3,  THEN,
+    S R17 LDR,  S R22 LSR2,  T R8 MOVR,  MUL,  T R14 STR,
+    R10 R17 MOV2,  R10 INCWR,  R18 256 LDA,  R18 R17 ADD2,
+    R1 -4 MOVI2,  R8 508 LDA,  R9 31 MOVI2,  R19 5 MOVI2,
+    R23 22 MOVI2,  R11 1424 LDA,  R11 R16 ADD2,
+    ' NUMBER, SUMS,
     R0 R28 0 STR3,  R2 R28 4 STR3,  R3 R28 8 STR3,  R20 R28 12 STR3,
     R13 R28 16 STR3,  T R12 MOVR,  S R26 MOV2,  RET,
 END-CODE
@@ -374,20 +386,21 @@ VARIABLE HTS   VARIABLE QTS          // 8 Huffman tables, 4 quantizers
     ELSE + DUP IN-END !  -1 IN-LIM !                 // the end: marks
         255 OVER C! $D9 OVER 1+ C! 255 OVER 2 + C! $D9 SWAP 3 + C!
     THEN ;
+: NO-BITS ( bs -- )  DUP 4 + 12 0 FILL  24 SWAP 8 + ! ;
+: EMPTIED ( -- )   // before the first block
+    TRUE BS 16 + !  SUMS 44 0 FILL  SUMS4 120 0 FILL ;
 : BITS-FROM ( at -- )   // the bits begin there in the file
     DUP -512 AND 0 BM-FILE @ REPOSITION-FILE THROW
     IN-B @ 8192 + DUP BS ! IN-END !  0 IN-LIM !  READ-ON
-    511 AND BS +!  BS 4 + 12 0 FILL  24 BS 8 + !
-    TRUE BS 16 + !  SUMS 44 0 FILL
-    SUMS4 120 0 FILL ;
-: WHOLE ( -- )   // not more bits taken than there are
-    BS 12 + @ 8 > IF J-BAD THEN ;
-: RESTART ( -- )   // the mark RST0 .. RST7: all anew
-    WHOLE  BS @ DUP 8 + SWAP DO
+    511 AND BS +!  BS NO-BITS ;
+: WHOLE ( bs -- )   // not more bits taken than there are
+    12 + @ 8 > IF J-BAD THEN ;
+: MARK ( bs -- )   // the mark RST0 .. RST7: go on after it
+    DUP WHOLE  DUP @ DUP 8 + SWAP DO
         I BE16 $FFF8 AND $FFD0 = IF
-            I 2 + BS !  BS 4 + 12 0 FILL  24 BS 8 + !
-            3 0 DO 0 I COLOUR 12 + ! LOOP  UNLOOP EXIT THEN
+            I 2 + OVER !  NO-BITS  UNLOOP EXIT THEN
     LOOP J-BAD ;
+: RESTART ( -- )  BS MARK  3 0 DO 0 I COLOUR 12 + ! LOOP ;
 : LIM ( t l -- a )  CELLS + 1024 + ;
 : OFF ( l -- a )  CELLS 1096 + ;       // in a table: the two parts
 : LIM ( l -- a )  CELLS 1024 + ;       // after the halfwords
@@ -418,7 +431,8 @@ CODES    a table from a DHT segment: codes of the same length are in
 : AT-ONCE ( i s l -- x )   // the cell for the 8 bits i: symbol, length
     DUP 8 > IF 2DROP DROP 0 EXIT THEN
     OVER 15 AND 0= IF ROT DROP                       // no number
-        SWAP 240 = IF 1920 ELSE 12672 THEN OR EXIT THEN
+        OVER 0= IF NIP 12672 OR EXIT THEN
+        SWAP 240 = IF 1920 OR ELSE DROP 0 THEN EXIT THEN
     OVER 15 AND 2DUP + DUP 8 > IF 2DROP 2DROP DROP 0 EXIT THEN
                                                   ( i s l size all )
     >R NIP SWAP 4 RSHIFT 7 LSHIFT R@ OR SWAP            ( i x size )
@@ -492,17 +506,21 @@ VARIABLE RI                          // MCUs between two marks, or 0
         DUP 4 RSHIFT /HT * HTS @ + R@ !
         3 AND 4 + /HT * HTS @ + R> CELL+ !
     LOOP DROP ;
-: TABLES ( -- )   // all up to the bits
+: 1SEG ( m n -- )   // a segment: the tables, what else counts
+    OVER $C4 = IF DUP SEG-IN IN-DHT THEN
+    OVER $DB = IF DUP SEG-IN IN-DQT THEN
+    OVER $DD = IF DUP SEG-IN 2 < IF J-BAD THEN BE16 RI ! THEN
+    OVER $EE = IF DUP 12 8193 WITHIN IF DUP SEG-IN DROP
+        DUP LE32 $626F6441 = SWAP 11 + C@ 0= AND             // "Adob"
+        IF RGB! THEN THEN THEN  2DROP ;
+: TABLES ( -- at a n )   // all up to the first scan, its segment
     HTS @ /HT 8 * 0 FILL  QTS @ 1024 0 FILL
     8 0 DO $10000 I /HT * HTS @ + 17 LIM + ! LOOP
     0 RI !  0 CX 20 + !  2 BEGIN J-SEG OVER $DA <> WHILE     ( at m n )
-        OVER $C4 = IF DUP SEG-IN IN-DHT THEN
-        OVER $DB = IF DUP SEG-IN IN-DQT THEN
-        OVER $DD = IF DUP SEG-IN 2 < IF J-BAD THEN BE16 RI ! THEN
-        OVER $EE = IF DUP 12 8193 WITHIN IF DUP SEG-IN DROP
-            DUP LE32 $626F6441 = SWAP 11 + C@ 0= AND         // "Adob"
-            IF RGB! THEN THEN THEN  2DROP
-    REPEAT NIP SEG-IN IN-SOS  BITS-FROM ;
+        1SEG
+    REPEAT NIP SEG-IN ;
+: SCANS? ( a n -- f )   // is it one of many scans?
+    DROP C@ #CO @ <>  J-KIND @ $C2 = OR ;
 @shadow
 A file that lacks a table has one without codes, and so is damaged.
 RGB!     the pixels are red, green, blue and not Y, Cb, Cr: so says
@@ -603,20 +621,22 @@ VARIABLE LEFT                        // MCUs to the next mark
     256 BM-N !  256 0 DO I $010101 * I CELLS BM-MEM @ + ! LOOP
     BM-SW @ BM-SH @ PIC-A >R  BM-PAL!
     T-PIX @ BM-LUT R> BM-SW @ BM-SH @ T-DRAW ;
-: (JPEG) ( -- )
-    TABLES  FOR-SUMS  COLUMNS  0 GY !  RI @ LEFT !
-    BM-HDR 6 + C@ 82 =  BM-HDR 9 + C@ 71 = AND  IF RGB! THEN
+: ONE-SCAN ( at a n -- )   // all in one: a row of MCUs at a time
+    IN-SOS BITS-FROM  EMPTIED  FOR-SUMS  RI @ LEFT !
     JH @ VM @ 8 * /UP 0 DO
         MCUS  MX @ 0 DO
             RI @ IF LEFT @ 0= IF RESTART RI @ LEFT ! THEN
                 -1 LEFT +! THEN
             READ-ON BLOCKS LOOP
-        WHOLE  I ROWS
-    LOOP
+        BS WHOLE  I ROWS
+    LOOP ;
+: (JPEG) ( -- )
+    TABLES  COLUMNS  0 GY !
+    BM-HDR 6 + C@ 82 =  BM-HDR 9 + C@ 71 = AND  IF RGB! THEN
+    2DUP SCANS? IF S" JPEG-SCANS" 5600 NEEDED EXECUTE
+    ELSE ONE-SCAN THEN
     #CO @ 1 = IF DRAW-GREYS ELSE SHOW-BOXES THEN ;
-: ?KIND ( -- )   // baseline only
-    J-KIND @ $C2 = ABORT" a progressive JPEG: only baseline is read"
-    J-KIND @ $C1 > IF J-BAD THEN ;
+: ?KIND ( -- )  J-KIND @ $C2 > IF J-BAD THEN ;
 FORTH-WORDLIST SET-CURRENT
 // JPEG-SHOW ( fileid -- ) for SHOW: the picture of an open JPEG file
 : JPEG-SHOW ( h -- )
@@ -625,5 +645,5 @@ FORTH-WORDLIST SET-CURRENT
 PREVIOUS PREVIOUS  SET-CURRENT
 @shadow
 A picture that is damaged or cut off is an error (-273) before anything
-is drawn. A progressive one would need all its numbers in the memory at
-once, 36 MB for a photo of 12 megapixels.
+is drawn. One in several scans, as progressive ones are: jpegp.fb, from
+block 5600, loaded for the first of them.

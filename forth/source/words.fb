@@ -3948,8 +3948,8 @@ SHOW ( "path" -- )  FORTH
   (GRAPHIC); its colours go into the palette (0 256 PAL-START: the
   start's again). PIX, the flo32's own format: 1,024 bytes of PALETTE,
   then width x height pixels, a byte each (SET-SIZE), cut at 640 x 480.
-  BMP: 1 to 32 bits a pixel, not packed; PNG: all kinds; JPEG:
-  baseline. A larger one is made smaller to fit
+  BMP: 1 to 32 bits a pixel, not packed; PNG: all kinds; JPEG: most. A
+  larger one is made smaller to fit
 SHOW-BMP ( h -- )  FILE
   the picture of an open BMP file
 SHOW-BOXES ( -- )  FILE

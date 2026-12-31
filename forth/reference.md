@@ -365,7 +365,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `SET-RANGE` | `( u n "name" -- )` |  | Add or change a range of the volume. |
 | `SET-SIZE` | `( w h "path" -- )` | F | a file's two cells for its kind: a picture's width, height (SHOW); a sound's rate, channels (2 stereo) |
 | `SHADOW` | `( u -- )` |  | Block u documents block SCR (0: none). |
-| `SHOW` | `( "path" -- )` | F | a picture at the top left corner, where the screen shows graphics (GRAPHIC); its colours go into the palette (0 256 PAL-START: the start's again). PIX, the flo32's own format: 1,024 bytes of PALETTE, then width x height pixels, a byte each (SET-SIZE), cut at 640 x 480. BMP: 1 to 32 bits a pixel, not packed; PNG: all kinds; JPEG: baseline. A larger one is made smaller to fit |
+| `SHOW` | `( "path" -- )` | F | a picture at the top left corner, where the screen shows graphics (GRAPHIC); its colours go into the palette (0 256 PAL-START: the start's again). PIX, the flo32's own format: 1,024 bytes of PALETTE, then width x height pixels, a byte each (SET-SIZE), cut at 640 x 480. BMP: 1 to 32 bits a pixel, not packed; PNG: all kinds; JPEG: most. A larger one is made smaller to fit |
 | `SIGN` | `( n -- )` |  | Add a '-' if n is negative. |
 | `SLEEP` | `( task -- )` |  | Put a task to sleep, until WAKE; a wait in MS is over then. |
 | `SM/REM` | `( d n -- rem quot )` |  | Signed divide, symmetric (rounded toward 0). |

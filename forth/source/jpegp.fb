@@ -1,0 +1,390 @@
+jpegp.fb: progressive JPEGs on the flo32, in source blocks from 5600.
+
+  make update PORT=COM4   sends it with the others; or make jpegp, then
+  on the board:  5600 RECEIVE
+  SHOW picture.jpg loads it at the first picture that needs it.
+
+It goes on where jpeg.fb (5370) ends: the words are in its vocabulary
+JPEG.
+
+These lines, before the first @block, are a comment: they stay here.
+
+@block title="JPEG: progressive" type=app
+// 5600 LOAD loads it; SHOW does it when needed
+[DEFINED] JPEG-SCANS [IF] \\S [THEN]           // loaded: done
+DECIMAL
+GET-CURRENT                                    // (kept to the end)
+ALSO FILE  S" JPEG-SHOW" 5370 NEEDED DROP      // the decoder
+ALSO JPEG DEFINITIONS
+// a scan: +0 .. +12 as BS, +16 blocks to go that get nothing new, +20
+// the end of the bytes read, +24 when to read on, +28 where in the
+// file, +32 its buffer, +36 how many colours, +40 which (3 cells), +52
+// their tables for the mean (3), +64 for the rest (3), +76 its first
+// number * 4, +80 after its last * 4, +84 it has the means, +88 the
+// bits still missing, +92 MCUs between marks, +96 to the next, +100
+// the table for this colour's rest, +104 only one more bit
+132 CONSTANT /SC
+VARIABLE SC                          // the scan at work
+CREATE SCANS  100 CELLS ALLOT   VARIABLE #SC
+CREATE CF  3 CELLS ALLOT             // each colour's numbers, 16 bits
+VARIABLE CF-MEM   VARIABLE CF-N      // all of them, how many bytes
+: SC@ ( n -- x )  SC @ + @ ;
+: SC-MORE ( -- )   // a block's bytes at least
+    SC @ DUP @ OVER 24 + @ U< IF DROP EXIT THEN >R
+    R@ 20 + @ R@ @ -  R@ @  R@ 32 + @ 1024 + 2 PICK -  ( n from to )
+    DUP R@ !  ROT MOVE
+    R@ 28 + @ 0 BM-FILE @ REPOSITION-FILE THROW
+    R@ 32 + @ 1024 + DUP 8192 BM-FILE @ READ-FILE THROW      ( a n )
+    DUP R@ 28 + +!
+    DUP 8192 = IF + DUP R@ 20 + !  512 - R> 24 + !
+    ELSE + DUP R@ 20 + !  -1 R> 24 + !               // the end: marks
+        255 OVER C! $D9 OVER 1+ C! 255 OVER 2 + C! $D9 SWAP 3 + C!
+    THEN ;
+: SC-START ( at -- )   // its bits begin there in the file
+    SC @ >R  DUP -512 AND R@ 28 + !
+    R@ 32 + @ 1024 + DUP R@ ! R@ 20 + !  0 R@ 24 + !  SC-MORE
+    511 AND R@ +!  R> NO-BITS ;
+@shadow
+A progressive JPEG has its picture in about ten scans: first the means
+of all blocks without their last bit, then some of the numbers without
+their last two bits, the others, and then the bits that are missing.
+
+To have all numbers in the memory at once would take 36 MB for a photo
+of 12 megapixels. But a file on the card can be read at any place: so
+all scans are read side by side, each with its own place in the file,
+its 8 KB of it, its bits and its tables; from each the numbers of one
+row of MCUs, then the next. Only this row's numbers are kept.
+@block title="JPEG: progressive, bits" type=part
+ALSO ASSEMBLER
+: BITS-IN, ( -- )   // r28 the scan, the registers for FILL,
+    R28 SC LDA,  R28 R28 LDR,  R0 R28 0 LDR3,  R2 R28 4 LDR3,
+    R3 R28 8 LDR3,  R20 R28 12 LDR3,  R15 15 MOVI2,  R21 23 MOVI2,
+    R22 8 MOVI2,  R24 255 LDA,  R25 16 MOVI2, ;
+: BITS-OUT, ( -- )
+    R0 R28 0 STR3,  R2 R28 4 STR3,  R3 R28 8 STR3,  R20 R28 12 STR3, ;
+CODE MEAN1 ( a table colour -- )   // a block's mean, the first time
+    R27 T MOVR,  R12 S MOV2,  DROP,  DROP,  R14 T MOVR,  DROP,
+    BITS-IN,  R12 SYMBOL,  R8 R27 12 LDR3,  R6 R15 AND2,
+    NE IF,  VALUE,  R8 R7 ADD2,  R8 R27 12 STR3,  THEN,
+    R4 R28 88 LDR3,  R8 R4 LSL2,  R8 R14 STRH,  BITS-OUT,  RET,
+END-CODE
+: 1BIT, ( -- )   // the next bit; LT: it is 1. r4 .. r6 used
+    FILL,  R6 R2 MOV2,  R2 R2 ADD2,  R3 INCR,  R6 0 CMPI2, ;
+CODE MEAN2 ( a -- )   // one more bit of it
+    R14 T MOVR,  DROP,  BITS-IN,  1BIT,
+    LT IF,  R4 1 MOVI2,  R5 R28 88 LDR3,  R4 R5 LSL2,
+        R6 R14 LDRH,  R6 R4 OR2,  R6 R14 STRH,  THEN,
+    BITS-OUT,  RET,
+END-CODE
+: RUN-LENGTH, ( -- )   // r27 2^r6 and r6 more bits; r6 0 .. 14
+    R27 1 MOVI2,  R6 0 CMPI2,  NE IF,
+        R27 R6 LSL2,  FILL,  R5 32 MOVI2,  R5 R6 SUB2,
+        R7 R2 R5 LSR3,  R27 R7 ADD2,  R2 R6 LSL2,  R3 R6 ADD2,
+    THEN, ;
+// REST1 ( a n -- n' ) the numbers of n blocks from a, the first time;
+// n' done, before more bytes are needed
+CODE REST1 ( a n -- n' )
+    R13 T MOVR,  R14 S MOV2,  BITS-IN,  R12 R28 88 LDR3,
+    R27 R28 16 LDR3,  R26 R28 24 LDR3,  R29 R28 76 LDR3,
+    R18 R28 80 LDR3,  R16 R28 100 LDR3,  R11 1424 LDA,  R11 R16 ADD2,
+    R1 -4 MOVI2,  R8 508 LDA,  R9 31 MOVI2,  R19 5 MOVI2,
+    R23 22 MOVI2,
+    BEGIN,  R27 0 CMPI2,  EQ IF,
+        R10 R29 MOV2,  R17 R10 MOV2,
+        BEGIN,  NUMBER,  LO WHILE,
+            R7 R12 LSL2,  R4 1 MOVI2,  R4 R10 R4 LSR3,  R4 R14 ADD2,
+            R7 R4 STRH,  R10 INCWR,  R17 R10 MOV2,  R10 R18 CMP2,
+        HS UNTIL,  THEN,
+        R10 R17 SUB2,  NE IF,  R4 396 LDA,  R10 R4 SUB2,
+            LT IF,  R20 100 ADDI2,
+            ELSE,  R4 2 MOVI2,  R6 R10 R4 LSR3,  RUN-LENGTH,
+                R27 DECR,  THEN,  THEN,
+    ELSE,  R27 DECR,  THEN,
+    R14 64 ADDI2,  R14 64 ADDI2,  R13 -1 ADDI2,
+    NE WHILE,  R0 R26 CMP2,  HS UNTIL,  THEN,
+    R27 R28 16 STR3,  BITS-OUT,  T R13 SUBR,  NIP,  RET,
+END-CODE
+@shadow
+A block's 64 numbers are 16 bits each, in the order they come in. The
+code "end of the block" may stand for a whole run of blocks that get
+nothing in this scan: its bits say how many, +16 of the scan counts
+them.
+REST1    uses NUMBER, of jpeg.fb: r10 is the place * 4, + 396 at the
+         end of the block, and there + 4 * the bits of the run's length
+@block title="JPEG: progressive, means" type=part
+CREATE ML  48 16 * ALLOT             // the blocks of an MCU: where its
+VARIABLE ML-END                      // numbers go, the step to the next
+                                     // MCU's, its table, its colour
+: MCUS1, ( -- )   // r13 MCUs; r29 a block of ML
+    R13 T MOVR,  BITS-IN,  R26 R28 24 LDR3,  R1 R28 88 LDR3,
+    R14 ML LDA,  R18 ML-END LDA,  R18 R18 LDR,
+    BEGIN,  R29 R14 MOV2,  BEGIN, ;
+: MCUS2, ( -- )   // r12 where the numbers go
+    R5 R29 4 LDR3,  R12 R5 ADD2,  R12 R29 0 STR3,  R29 16 ADDI2,
+    R29 R18 CMP2,  HS UNTIL,  R13 -1 ADDI2,
+    NE WHILE,  R0 R26 CMP2,  HS UNTIL,  THEN,
+    BITS-OUT,  T R13 SUBR,  RET, ;
+// MEANS1 ( n -- n' ) the means of n MCUs, the first time; n' done,
+// before more bytes are needed. MEANS2 the same: one more bit of them
+CODE MEANS1 ( n -- n' )
+    MCUS1,  R12 R29 8 LDR3,  R27 R29 12 LDR3,  R12 SYMBOL,
+    R8 R27 12 LDR3,  R6 R15 AND2,
+    NE IF,  VALUE,  R8 R7 ADD2,  R8 R27 12 STR3,  THEN,
+    R8 R1 LSL2,  R12 R29 0 LDR3,  R8 R12 STRH,  MCUS2,
+END-CODE
+CODE MEANS2 ( n -- n' )
+    MCUS1,  R12 R29 0 LDR3,  1BIT,
+    LT IF,  R4 1 MOVI2,  R4 R1 LSL2,  R6 R12 LDRH,  R6 R4 OR2,
+        R6 R12 STRH,  THEN,  MCUS2,
+END-CODE
+@block title="JPEG: progressive, more bits" type=part
+: CORRECT, ( -- )   // r9 at r10, not 0: a bit says whether it grows
+    1BIT,  LT IF,  R4 R9 R12 AND3,  EQ IF,
+        R9 0 CMPI2,  GT IF,  R9 R12 ADD2,  ELSE,  R9 R29 ADD2,  THEN,
+        R9 R10 STRH,  THEN,  THEN, ;
+// REST2 ( a n -- n' ) as REST1: one more bit for each number that is
+// not 0, and those that begin with this bit
+CODE REST2 ( a n -- n' )
+    R13 T MOVR,  R14 S MOV2,  BITS-IN,  R4 R28 88 LDR3,
+    R12 1 MOVI2,  R12 R4 LSL2,  R29 0 MOVI2,  R29 R12 SUB2,
+    R27 R28 16 LDR3,  R26 R28 24 LDR3,  R16 R28 100 LDR3,
+    R5 1 MOVI2,  R1 R28 76 LDR3,  R1 R5 LSR2,
+    R8 R28 80 LDR3,  R8 R5 LSR2,
+    BEGIN,  R10 R14 R1 ADD3,  R18 R14 R8 ADD3,
+        R27 0 CMPI2,  EQ IF,
+            BEGIN,  R16 SYMBOL,  R4 4 MOVI2,  R19 R6 R4 LSR3,
+                R11 0 MOVI2,  R6 R15 AND2,
+                NE IF,  1BIT,  LT IF,  R11 R12 MOV2,
+                    ELSE,  R11 R29 MOV2,  THEN,
+                ELSE,  R19 R15 CMP2,  NE IF,
+                    R6 R19 MOV2,  RUN-LENGTH,  THEN,  THEN,
+                R27 0 CMPI2,  EQ IF,        // past r19 that are 0
+                    BEGIN,  R10 R18 CMP2,  LO WHILE,
+                        R9 R10 LDRSH,  R9 0 CMPI2,
+                        NE IF,  CORRECT,  ELSE,  R19 DECR,  THEN,
+                        R19 0 CMPI2,  GE WHILE,  R10 2 ADDI2,
+                    REPEAT,
+                        R11 0 CMPI2,  NE IF,  R11 R10 STRH,  THEN,
+                        R10 2 ADDI2,
+                    THEN,
+                THEN,
+            R27 0 CMPI2,  EQ WHILE,  R10 R18 CMP2,  HS UNTIL,  THEN,
+        THEN,
+        R27 0 CMPI2,  NE IF,                // the rest of the block
+            BEGIN,  R10 R18 CMP2,  LO WHILE,
+                R4 3 MOVI2,  R4 R10 AND2,  EQ IF,       // two zeros
+                    BEGIN,  R9 R10 LDR,  R9 0 CMPI2,  EQ WHILE,
+                    R10 INCWR,  R10 R18 CMP2,  HS UNTIL,  THEN,  THEN,
+                R10 R18 CMP2,  LO IF,  R9 R10 LDRSH,  R9 0 CMPI2,
+                    NE IF,  CORRECT,  THEN,  R10 2 ADDI2,  THEN,
+            REPEAT,  R27 DECR,  THEN,
+    R14 64 ADDI2,  R14 64 ADDI2,  R13 -1 ADDI2,
+    NE WHILE,  R0 R26 CMP2,  HS UNTIL,  THEN,
+    R27 R28 16 STR3,  BITS-OUT,  T R13 SUBR,  NIP,  RET,
+END-CODE
+@block title="JPEG: progressive, pixels" type=part
+: STORED, ( -- )   // as NUMBER, but from r0 on, the next that is not
+    BEGIN,  R7 R0 LDRSH,  R0 2 ADDI2,  R7 0 CMPI2,         // 0: there
+    EQ WHILE,  R10 INCWR,  REPEAT,  R10 R18 CMP2, ;           // is one
+// PBLOCK ( a colour -- n ) BLOCK for the numbers at a, which become 0
+CODE PBLOCK ( a colour -- n )
+    R12 T MOVR,  DROP,  R0 T MOVR,  R26 S MOV2,  R28 BS LDA,
+    R14 COEF LDA,  R22 8 MOVI2,  R24 255 LDA,  COEF0,
+    R25 16 MOVI2,
+    R17 R12 8 LDR3,  R8 R0 LDRSH,  R0 2 ADDI2,  S R17 LDR,
+    S R22 LSR2,  T R8 MOVR,  MUL,  T R14 STR,
+    R10 R17 MOV2,  R10 INCWR,  R18 256 LDA,  R18 R17 ADD2,
+    R20 0 MOVI2,  R4 126 MOVI2,  R4 R0 ADD2,  R5 -4 MOVI2,
+    R23 R0 MOV2,  R4 R5 AND2,  R4 R5 ADD2,       // the last that is not
+    BEGIN,  R6 R4 0 LDR3,  R6 0 CMPI2,  EQ WHILE,                // 0
+        R4 R5 ADD2,  R18 -8 ADDI2,  R4 R23 CMP2,  LO UNTIL,
+        R6 R0 LDRSH,  R6 0 CMPI2,  EQ IF,           // only the mean
+            R6 R4 0 STR3,
+            R6 R28 16 STR3,  T R6 MOVR,  S R26 MOV2,  RET,  THEN,
+        R18 R10 MOV2,  R18 INCWR,
+    ELSE,  R6 R25 LSR2,  EQ IF,  R18 -4 ADDI2,  THEN,  THEN,
+    R19 R4 MOV2,  ' STORED, SUMS,
+    R4 0 MOVI2,  R23 -2 ADDI2,                      // all 0 again
+    BEGIN,  R4 R23 STR,  R23 INCWR,  R23 R19 CMP2,  HI UNTIL,
+    R13 R28 16 STR3,  T R12 MOVR,  S R26 MOV2,  RET,
+END-CODE
+@block title="JPEG: progressive, pixels 2" type=part
+// SEEK-MARK ( a end -- a' ) the next segment's begin: 255, and then
+// neither 0 (a byte 255 of the bits), nor 255, nor $D0 .. $D7 (RST,
+// inside a scan); none: end
+CODE SEEK-MARK ( a end -- a' )
+    R2 T MOVR,  R1 S MOV2,  NIP,  R3 255 LDA,  R7 $F8 LDA,
+    R8 $D0 LDA,  R1 DECR,
+    BEGIN,  BEGIN,  R1 INCR,  R4 R1 LDRB,  R4 R3 CMP2,  EQ UNTIL,
+        R1 R2 CMP2,  LO WHILE,
+        R5 R1 1 LDRB3,  R6 R5 R7 AND3,
+        R5 0 CMPI2,  NE IF,  R5 R3 CMP2,  NE IF,  R6 R8 CMP2,  NE IF,
+            T R1 MOVR,  RET,  THEN,  THEN,  THEN,
+    REPEAT,  T R2 MOVR,  RET,
+END-CODE
+// MEANS ( a dst colour n -- ) a row of n blocks that are 1 x 1 pixels
+CODE MEANS ( a dst colour n -- )
+    R13 T MOVR,  R12 S MOV2,  DROP,  DROP,  R1 T MOVR,  R0 S MOV2,
+    DROP,  DROP,  R27 T MOVR,  R26 S MOV2,
+    R9 R12 8 LDR3,  R9 R9 LDR,  R4 8 MOVI2,  R9 R4 LSR2,
+    R5 3 MOVI2,  R6 128 LDA,  R7 0 MOVI2,  R8 255 LDA,
+    BEGIN,  R4 R0 LDRSH,  R7 R0 STRH,  R0 64 ADDI2,  R0 64 ADDI2,
+        S R9 MOV2,  T R4 MOVR,  MUL,
+        R4 T MOVR,  R4 4 ADDI2,  R4 R5 ASR2,  R4 R6 ADD2,
+        R4 R7 MAX2,  R4 R8 MIN2,  R4 R1 STRB,  R1 INCR,
+    R13 -1 ADDI2,  EQ UNTIL,  T R27 MOVR,  S R26 MOV2,  RET,
+END-CODE
+PREVIOUS
+: ACROSS ( colour -- n )  16 + @ MX @ * ;      // blocks in a row
+: PIXELS-ROW ( -- )   // a row of MCUs, from the numbers to the pixels
+    #CO @ 0 DO  CF I CELLS + @  I COLOUR                      ( a c )
+        DUP 20 + @ 0 DO
+            DUP 24 + @  OVER 28 + @ 2 PICK 36 + @ * I * +  ( a c dst )
+            OVER 36 + @ 1 = IF
+                2 PICK OVER 3 PICK DUP ACROSS MEANS  DROP
+                SWAP OVER ACROSS 128 * + SWAP
+            ELSE  OVER ACROSS 0 DO
+                2 PICK 2 PICK PBLOCK >R  2DUP SWAP  R>   ( .. dst c n )
+                IF DUP 44 + @ EXECUTE ELSE FLAT THEN
+                OVER 36 + @ +  ROT 128 + -ROT
+            LOOP DROP THEN
+        LOOP 2DROP
+    LOOP ;
+: NUMBERS-OF ( -- )   // the memory for a row of MCUs
+    0 #CO @ 0 DO I COLOUR DUP ACROSS SWAP 20 + @ * 128 * + LOOP
+    DUP CF-N !  ALLOCATE THROW DUP CF-MEM !
+    #CO @ 0 DO DUP CF I CELLS + !
+        I COLOUR DUP ACROSS SWAP 20 + @ * 128 * + LOOP DROP ;
+@block title="JPEG: progressive, scans" type=part
+: WHICH ( id -- i )   // the colour with this number in the head
+    #CO @ 0 DO DUP I 3 * BM-HDR + 6 + C@ = IF DROP I UNLOOP EXIT THEN
+    LOOP J-BAD ;
+CREATE SPN  4 CELLS ALLOT            // first, last, bits before, after
+: SPAN ( a n -- )   // SPN from a scan's segment, checked
+    OVER C@ DUP 1 #CO @ 1+ WITHIN 0= IF J-BAD THEN          ( a n k )
+    TUCK 2* 4 + < IF J-BAD THEN                               ( a k )
+    TUCK 2* 1+ + DUP C@ SPN !  DUP 1+ C@ SPN CELL+ !         ( k a' )
+    2 + C@ 16 /MOD SPN 8 + !  SPN 12 + !                       ( k )
+    J-KIND @ $C2 <> IF                       // baseline: all at once
+        DROP  0 SPN !  63 SPN CELL+ !  SPN 8 + 8 0 FILL  EXIT THEN
+    1 <> SPN @ 0<> AND                    // the rest: of one colour
+    SPN @ 0= SPN CELL+ @ 0<> AND OR
+    SPN CELL+ @ 63 > OR  SPN @ SPN CELL+ @ > OR  SPN 12 + @ 13 > OR
+    SPN 8 + @ ?DUP IF 1- SPN 12 + @ <> OR THEN  IF J-BAD THEN ;
+: NEEDS ( -- dc ac )   // which kinds of tables, 0 or 1
+    SPN @ SPN 8 + @ OR 0= 1 AND  SPN CELL+ @ 0<> 1 AND ;
+VARIABLE T-PTR                       // where the next table goes
+: TABLE+ ( slot -- a )   // a table of the file, as it is now
+    /HT * HTS @ +  T-PTR @ TUCK /HT MOVE  /HT T-PTR +! ;
+: IDLE? ( a -- f )   // only for a colour that needs just the means
+    SPN @ IF 1+ C@ WHICH COLOUR 36 + @ 1 = ELSE DROP FALSE THEN ;
+: SC! ( x n -- )  SC @ + ! ;
+: SCAN+ ( at a n -- )   // one more scan
+    OVER SWAP SPAN  DUP IDLE? IF 2DROP EXIT THEN             ( at a )
+    #SC @ 100 = IF J-BAD THEN
+    DUP C@ NEEDS + * /HT * /SC +                           ( at a u )
+    DUP 9220 + ALLOCATE THROW DUP SC !
+    SCANS #SC @ CELLS + !  1 #SC +!  SC @ /SC 0 FILL
+    SC @ /SC + T-PTR !  SC @ + 32 SC!
+    COUNT DUP 36 SC!  0 DO                                   ( at a )
+        DUP C@ WHICH  I CELLS 40 + SC!
+        DUP 1+ C@ DUP $CC AND IF J-BAD THEN                ( at a t )
+        NEEDS SWAP IF OVER 4 RSHIFT TABLE+ I CELLS 52 + SC! THEN
+        IF 3 AND 4 + TABLE+ I CELLS 64 + SC! ELSE DROP THEN
+    2 + LOOP DROP                                              ( at )
+    64 SC@ 100 SC!  SPN @ 1 MAX 4 * 76 SC!  SPN CELL+ @ 1+ 4 * 80 SC!
+    SPN @ 0= 84 SC!  SPN 12 + @ 88 SC!  SPN 8 + @ 104 SC!
+    RI @ DUP 92 SC! 96 SC!  SC-START ;
+@block title="JPEG: progressive, the file" type=part
+VARIABLE GO-END
+: GO-ON ( at -- at' m )   // the next segment from there: its mark; 0:
+    BEGIN DUP DUP 511 AND SWAP OVER -              // none ( at o at0 )
+        0 BM-FILE @ REPOSITION-FILE THROW
+        IN-B @ 32768 BM-FILE @ READ-FILE THROW              ( at o n )
+        IN-B @ + 1- GO-END !  255 GO-END @ 1+ C!
+        IN-B @ + GO-END @ SEEK-MARK     ( at a )
+        DUP GO-END @ U< IF  SWAP -512 AND SWAP
+            TUCK IN-B @ - + SWAP 1+ C@ EXIT THEN  DROP
+        GO-END @ IN-B @ - 32767 = WHILE  -512 AND 32767 +
+    REPEAT 0 ;
+: ALL-SCANS ( at a n -- )   // from the first one's segment
+    2 PICK >R SCAN+ R>
+    BEGIN GO-ON DUP 0= OVER $D9 = OR 0= WHILE  DROP J-SEG   ( at m n )
+        OVER $DA = IF NIP SEG-IN  2 PICK >R SCAN+ R> ELSE 1SEG THEN
+    REPEAT 2DROP ;
+VARIABLE PC                          // the colour at work
+: BELOW ( -- n )  PC @ 20 + @ ;      // its rows of blocks in an MCU
+: ROW+ ( a -- a' )  PC @ ACROSS 128 * + ;
+: COLOUR! ( k -- a )   // the scan's colour k; its numbers
+    CELLS 40 + SC@ DUP COLOUR PC !  CELLS CF + @ ;
+: TO-MARK ( n -- n' )   // no more than up to the next mark
+    92 SC@ 0= IF EXIT THEN
+    96 SC@ 0= IF  SC @ MARK  0 16 SC!  92 SC@ 96 SC!
+        84 SC@ 104 SC@ 0= AND IF
+            36 SC@ 0 DO 0 I CELLS 40 + SC@ COLOUR 12 + ! LOOP
+        THEN THEN  96 SC@ MIN ;
+: DONE ( n -- )  NEGATE SC @ 96 + +! ;
+: 1BLOCK ( a k -- )   // for its colour k: the mean, and more
+    84 SC@ IF  104 SC@ IF OVER MEAN2 ELSE
+        2DUP CELLS DUP 52 + SC@ SWAP 40 + SC@ COLOUR MEAN1 THEN THEN
+    80 SC@ 4 > IF CELLS 64 + SC@ 100 SC!  1 REST1 DROP
+    ELSE 2DROP THEN ;
+: LINE ( a n -- )   // n blocks from a, of the scan's one colour
+    BEGIN DUP WHILE  2DUP TO-MARK  SC-MORE               ( a n a m )
+        84 SC@ IF DROP 0 1BLOCK 1 ELSE
+            104 SC@ IF REST2 ELSE REST1 THEN THEN         ( a n done )
+        DUP DONE  TUCK - >R 128 * + R>
+    REPEAT 2DROP ;
+@block title="JPEG: progressive, rows" type=part
+: ONE'S-ROW ( i -- )   // row i of MCUs of a scan with one colour
+    0 COLOUR! SWAP BELOW *                                   ( a row )
+    BELOW 0 DO
+        DUP I +  JH @ BELOW * VM @ /UP 8 /UP < IF  OVER
+            JW @ PC @ 16 + @ * HM @ /UP 8 /UP  LINE THEN
+        SWAP ROW+ SWAP
+    LOOP 2DROP ;
+VARIABLE KC                          // which of the scan's colours
+: MCU ( m -- )   // MCU m of the row, of a scan with more colours
+    36 SC@ 0 DO  I KC !  I COLOUR!
+        OVER PC @ 16 + @ * 128 * +         ( m a )
+        BELOW 0 DO  PC @ 16 + @ 0 DO
+            SC-MORE  DUP I 128 * +  KC @ 1BLOCK
+        LOOP ROW+ LOOP DROP
+    LOOP DROP ;
+: TO-ML ( -- )   // ML for a scan with only means
+    ML 36 SC@ 0 DO  I KC !  I COLOUR!                       ( ml a )
+        BELOW 0 DO  PC @ 16 + @ 0 DO
+            2DUP I 128 * + SWAP !  OVER CELL+
+            PC @ 16 + @ 128 * OVER !  CELL+
+            KC @ CELLS 52 + SC@ OVER !  CELL+  PC @ SWAP !
+            SWAP 16 + SWAP
+        LOOP ROW+ LOOP DROP
+    LOOP ML-END ! ;
+: SCAN-ROW ( i -- )   // a row of MCUs of the scan SC
+    36 SC@ 1 = IF ONE'S-ROW ELSE DROP
+        80 SC@ 4 = IF  TO-ML  MX @ BEGIN DUP WHILE          ( n )
+            DUP TO-MARK  SC-MORE  104 SC@ IF MEANS2 ELSE MEANS1 THEN
+            DUP DONE -  REPEAT DROP
+        ELSE  MX @ 0 DO  1 TO-MARK DROP  I MCU  1 DONE  LOOP THEN THEN
+    SC @ WHOLE ;
+: (SCANS) ( at a n -- )
+    ALL-SCANS  EMPTIED  FOR-SUMS  NUMBERS-OF  CF-MEM @ CF-N @ 0 FILL
+    JH @ VM @ 8 * /UP 0 DO
+        #SC @ 0 DO  SCANS I CELLS + @ SC !  J SCAN-ROW  LOOP
+        PIXELS-ROW  I ROWS
+    LOOP ;
+FORTH-WORDLIST SET-CURRENT
+// JPEG-SCANS ( at a n -- ) for JPEG-SHOW: a picture in many scans, the
+// segment of the first one at a, n bytes, its bits from at in the file
+: JPEG-SCANS ( at a n -- )
+    0 #SC !  0 CF-MEM !  ['] (SCANS) CATCH
+    #SC @ 0 ?DO SCANS I CELLS + @ FREE DROP LOOP
+    CF-MEM @ ?DUP IF FREE DROP THEN  THROW ;
+PREVIOUS PREVIOUS  SET-CURRENT
+@shadow
+JPEGs with a scan for each colour come this way too: a scan is then the
+means and the rest at once (1BLOCK does both).
+IDLE?    in a photo made much smaller a colour's blocks become 1 x 1:
+         its other scans are not read at all
+ONE'S-ROW a scan of one colour has only the blocks that are in the
+         picture; one of more colours has whole MCUs
