@@ -1,6 +1,6 @@
 # flo32 FORTH word reference
 
-Every word, 1484 in all, by vocabulary: FORTH (419), ASSEMBLER (317), COMPUTER (278), EDITOR (102), FILE (312), ROOT (11), SYSTEM (45).
+Every word, 1491 in all, by vocabulary: FORTH (420), ASSEMBLER (317), COMPUTER (278), EDITOR (102), FILE (318), ROOT (11), SYSTEM (45).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `wordlists.fs`, `asm.fs`, `editor.fs` and `source/file.fb`
@@ -19,7 +19,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## FORTH
 
-419 words.
+420 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -227,6 +227,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `FILE-SIZE` | `( fileid -- ud ior )` | F | the length in bytes |
 | `FILL` | `( a n c -- )` |  | Fill n bytes at a with c. |
 | `FIND` | `( c-addr -- c-addr 0 \| xt 1 \| xt -1 )` |  | Look up a counted string: 1 immediate, -1 not. |
+| `FIND-FILES` | `( "text" -- )` | F | the paths of all files and directories on the card that have the text in their names, by name, a directory's with / after it; then how many |
 | `FLUSH` | `( -- )` |  | SAVE-BUFFERS, then EMPTY-BUFFERS. |
 | `FLUSH-FILE` | `( fileid -- ior )` | F | as CLOSE-FILE, but it stays open |
 | `FM/MOD` | `( d n -- rem quot )` |  | Signed divide, floored (rounded toward minus infinity). |
@@ -1163,7 +1164,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## FILE
 
-312 words.
+318 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -1295,6 +1296,10 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `ERASE-FREE` | `( n -- )` | F | of the first n 4 MB of DATA those without a file erased: the card can prepare them for the next write |
 | `EXT` | `( a n -- a' n' )` | F | a name's extension: what is after its last . (n' 0: none) |
 | `EXT>KIND` | `( a n -- kind format )` | F | the kind and the format of a file name, by its extension in FORMATS; one that is not there: binary, not known (21 0) |
+| `FF-A` | `( -- a )` | F | FOUND: the text looked for |
+| `FF-ADD` | `( row -- )` | F | the entry into the list DL-AT when it has the text in its name; no list yet: only counted |
+| `FF-ALL` | `( -- )` | F | FF-ADD for all files and directories of the card |
+| `FF-N` | `( -- a )` | F | FOUND: its length |
 | `FIND` | `( a n -- row )` | F | the entry of a path (none: -266) |
 | `FIND-NAME` | `( a n d -- row \| 0 )` | F | the entry named a n in directory d |
 | `FIRST-FIT` | `( n lo hi -- u )` | F | the first n free blocks in a row in lo .. hi - 1 (none: -271) |
@@ -1303,6 +1308,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `FMT,` | `( kind format "name" -- )` | F | a record of FORMATS: the kind, the format, the name (a file's extension, up to 5 characters) |
 | `FORMAT-NAME` | `( kind format -- a n )` | F | the name of a format: - for 0, ? for one that is not in FORMATS |
 | `FORMATS` | `( -- a )` | F | the kinds and formats: 8 bytes each (FMT,), up to a kind of 255. The first name of a format is the one DIR shows. |
+| `FOUND` | `( a n -- a2 n2 )` | F | the n2 rows of all files and directories that have the text a n in their names, by name (no text: -16). UNSORT when done |
 | `FREE-BLKS` | `( -- n )` | F | the blocks of DATA no file has, wherever they are |
 | `FREE-PIECES` | `( file -- )` | F | the rows of a file's pieces free |
 | `FREE-ROW` | `( row -- )` | F | the row is free |
@@ -1335,6 +1341,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `H-ROW` | `( h -- a )` | F | its row in the table |
 | `H-TAB` | `( -- a )` | F | the open files |
 | `H-WIN` | `( h -- a )` | F | which 32 KB of the file are in it (-1: none) |
+| `HAS-FF?` | `( a n -- f )` | F | the text is somewhere in a n (case-insensitive) |
 | `HERE-DIR` | `( -- d )` | F | the current directory |
 | `HI-AT` | `( -- a )` | F | DATA: behind the last block given out |
 | `IMPORT` | `( u up -- )` | F | the entries of the old directory block u, and of the directories below it, into the table, in directory up |

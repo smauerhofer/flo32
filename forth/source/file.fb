@@ -1381,6 +1381,42 @@ FORTH-WORDLIST SET-CURRENT
     PARSE-NAME FIND E >R  R@ E-MORE @ IF -282 THROW THEN
     R@ E-FIRST @  R@ E-COUNT @  R@ E-LEN @
     R@ E-KIND C@  R> E-FORMAT C@ ;
+@block title="FILE: files found by name" type=part
+FILE DEFINITIONS
+// FF-A ( -- a ) FOUND: the text looked for
+VARIABLE FF-A
+// FF-N ( -- a ) FOUND: its length
+VARIABLE FF-N
+// HAS-FF? ( a n -- f ) the text is somewhere in a n (case-insensitive)
+: HAS-FF? ( a n -- f )
+    FF-N @ - 1+ 0 MAX 0 ?DO
+        DUP I + FF-N @  FF-A @ FF-N @  NAME= IF
+            DROP TRUE UNLOOP EXIT THEN
+    LOOP DROP FALSE ;
+// FF-ADD ( row -- ) the entry into the list DL-AT when it has the text
+// in its name; no list yet: only counted
+: FF-ADD ( row -- )
+    DUP E E-NAME HAS-FF? 0= IF DROP EXIT THEN
+    DL-AT @ ?DUP IF DL# @ SORT-IN ELSE DROP THEN  1 DL# +! ;
+// FF-ALL ( -- ) FF-ADD for all files and directories of the card
+: FF-ALL ( -- )
+    0 DL# !  FS-ROWS @ 1 ?DO
+        I LIVE? IF I E E-KIND C@ 255 <> IF I FF-ADD THEN THEN
+    LOOP ;
+// FOUND ( a n -- a2 n2 ) the n2 rows of all files and directories that
+// have the text a n in their names, by name (no text: -16). UNSORT
+// when done
+: FOUND ( a n -- a2 n2 )
+    DUP 0= IF -16 THROW THEN  FF-N ! FF-A !  MOUNT UNSORT  FF-ALL
+    DL# @ 1 MAX CELLS ALLOCATE THROW DL-AT !  FF-ALL  DL-AT @ DL# @ ;
+FORTH-WORDLIST SET-CURRENT
+// FIND-FILES ( "text" -- ) the paths of all files and directories on
+// the card that have the text in their names, by name, a directory's
+// with / after it; then how many
+: FIND-FILES ( "text" -- )
+    PARSE-NAME FOUND  DUP >R 0 ?DO
+        CR DUP I CELLS + @ DUP (PWD) DIR? IF [CHAR] / EMIT THEN
+    LOOP DROP UNSORT  CR R> . ." found" CR ;
 @block title="FILE: the user's words 3" type=part
 // ADD-SOURCE ( u -- ) a new entry in the current directory for the
 // program from source block u: its title the name (spaces and / as -),

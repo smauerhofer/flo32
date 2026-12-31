@@ -107,7 +107,7 @@ brings the list back to it.
 After a program that runs inside the GUI the list is there again with the same entry
 selected. A program of your own takes a kind with `OPENS` ( xt kind format -- ), xt ( e -- )
 with the entry's record: `ALSO GUI  ' MY-VIEWER 17 5 OPENS  PREVIOUS` for GIF; format -1 is
-any, and the last one counts. The menu: OPEN, UP, ROOT, RENEW, BACK.
+any, and the last one counts. The menu: OPEN, UP, ROOT, FIND, RENEW, BACK.
 
 BROWSE shows the current directory: its path, then `..` (the directory above; not in
 the root), the directories, then the files, each with its kind and length.
@@ -125,8 +125,11 @@ the next entry. **Another file** goes to the program for its kind, as in FILES (
 above): a picture is shown, a sound played, an MP3 or WAV starts the player, blocks go into LEDIT.
 **Opened again (one more double-click), or with EDIT, a text goes into the editor TEDIT** (below; loaded with
 LCARS), and after it BROWSE comes back with the file
-selected. Its menu: OPEN, EDIT, UP, ROOT, BACK. The second
-menu, F6 .. F11, changes things: NEW TEXT (a name, then the editor), NEW DIR (the key Insert too), RENAME, COPY (a directory with all that is in it; it says which file it is at), DELETE (the key
+selected. Its menu: OPEN, EDIT, UP, ROOT, FIND, BACK. **FIND** (Ctrl-F too, and in FILES) asks
+for a part of a name and lists all files and directories of the card that have it, on a screen of its own: the
+name, then its directory; the details below. Enter, a double-click or GO TO goes to that directory in BROWSE
+(or FILES) with the file selected; NEW FIND or Ctrl-F asks again, ESC or BACK goes back to where it was. The second
+menu, F7 .. F12, changes things: NEW TEXT (a name, then the editor), NEW DIR (the key Insert too), RENAME, COPY (a directory with all that is in it; it says which file it is at), DELETE (the key
 Delete too; it asks first; a directory goes with all that is in it, and the question says how many files that are: UNDELETE does not bring those back) and UNDELETE, which offers the name deleted last. A name is
 typed into a pop-up (`ASK$`): Enter takes it, ESC does not. The current directory changes with it (`DIR`, `CD` see it). Pane
 1 shows the details of the selected entry (`FILE-DETAILS` ( row -- )): name, path, kind,

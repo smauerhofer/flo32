@@ -1809,8 +1809,7 @@ NAME-FIELD ( a n w -- ) the same with a file's name, in N-FONT
 .SIZE    ( u -- ) a number in 10 columns, on the right
 
 @block title="LCARS: browse" type=part
-// BROWSE: the current directory as a list in pane 0: .. (not in the
-// root), the directories, then the files
+// BROWSE: the current directory as a list in pane 0
 1024 CONSTANT #BR
 CREATE BR-LIST  #BR CELLS ALLOT      // each: its row (FILE), -1: ..
 VARIABLE BR#   VARIABLE BR-SEL   VARIABLE BR-TOP
@@ -1820,6 +1819,7 @@ VARIABLE BR#   VARIABLE BR-SEL   VARIABLE BR-TOP
 : BR-E ( k -- e|0 )   // its record; 0: ..
     BR-U @ DUP 0< IF DROP 0 ELSE E THEN ;
 : ROOT? ( -- f )  HERE-DIR ROOT-DIR = ;
+VARIABLE BR-TEXT  ' E-NAME BR-TEXT !  VARIABLE BR-HEAD  ' PWD BR-HEAD !
 VARIABLE BR-FROM                     // the first entry of this kind
 : BR-SORT ( row -- )   // into the list, by name from BR-FROM on
     BR# @ #BR < 0= IF DROP EXIT THEN
@@ -1841,7 +1841,7 @@ VARIABLE BR-FROM                     // the first entry of this kind
     #PANES @ 1 =  P-COLS @ 60 > AND ;
 : BR-SHORT ( e|0 -- )   // name, kind, bytes
     ?DUP IF
-        DUP E-NAME BR-W NAME-FIELD
+        DUP BR-TEXT @ EXECUTE BR-W NAME-FIELD
         BR-WIDE? IF
             BL P-EMIT  DUP E-KIND C@ KIND-NAME 7 .FIELD
             DUP E-DIR? IF 10 P-SPACES ELSE DUP E-LEN @ .SIZE THEN
@@ -1857,10 +1857,11 @@ VARIABLE BR-FROM                     // the first entry of this kind
     P-Y @ P-BLANK  0 P-X !
     BR-ALL? IF P-COLS @ FILE-INFO ELSE BR-SHORT THEN
     0 P-PAPER !  MINT P-INK! ;
-: (COUNT) ( -- )  BR# @ ROOT? 0= + 0 .R  S"  ENTRIES" TYPE ;
+: (COUNT) ( -- )   // without ..
+    BR# @ DUP IF 0 BR-U @ 0< + THEN 0 .R  S"  ENTRIES" TYPE ;
 : BR-SHOW ( -- )   // the path, the rows shown, the count as status
     P-PAGE PEACH P-INK!
-    ['] PWD CAPTURE$ DUP P-COLS @ - 0 MAX /STRING P-NAME  MINT P-INK!
+    BR-HEAD @ CAPTURE$ DUP P-COLS @ - 0 MAX /STRING P-NAME  MINT P-INK!
     BR-ALL? IF 0 P-X ! 1 P-Y ! P-COLS @ FILE-HEADS THEN
     BR# @ 0 ?DO I BR-LINE LOOP  ['] (COUNT) CAPTURE$ STATUS!
     BR-TOP @ BR-ROWS BR# @ SB-SHOW ;
@@ -1887,6 +1888,8 @@ BR-ALL?  ( -- f ) the row is FILE-INFO's (FILES: one wide pane), else
 BR-COL   ( e|0 -- c ) an entry's colour
 BR-LINE  ( k -- ) entry k's row (nothing when it is not shown)
 BR-SHOW  ( -- ) the pane anew; the status: how many entries
+BR-TEXT  xt ( e -- a n ): a row's name. BR-HEAD xt ( -- ) prints the top
+         line. FIND has others
 
 @block title="LCARS: a file's details" type=part
 : D-ITEM ( a n -- )   // a new line: its label, LAVENDER, 9 columns
@@ -2004,7 +2007,9 @@ VARIABLE BV-ON                   // pane 1 shows a text (BR-VIEW)
     FALSE BV-ON !
     #PANES @ 2 < IF EXIT THEN  1 PANE P-PAGE
     BR# @ IF BR-SEL @ BR-U @
-        DUP 0< IF DROP HERE-DIR DIR-UP THEN  FILE-DETAILS
+        DUP 0< IF DROP HERE-DIR DIR-UP THEN
+        CWD @ >R  DUP DIR-UP CWD !       // (FIND: files anywhere)
+        ['] FILE-DETAILS CATCH  R> CWD !  THROW
     THEN  0 PANE ;
 : BR-SEL! ( k -- )   // select entry k, the list scrolled to it
     BR# @ 1- MIN 0 MAX  BR-SEL @ SWAP BR-SEL !        ( old )
@@ -2175,7 +2180,7 @@ LIST-CLICK ( xt -- ) a click on the list: the row under the pointer
          selected; the same row again within DOUBLE-MS (500 ms): xt,
          which opens it. Under the list: nothing. LC-K -1: no click yet
 
-@block title="LCARS: browse 4" type=part
+@block title="LCARS: browse, keys" type=part
 : BR-LABEL ( k -- a n )  BR-E ?DUP IF E-NAME ELSE S" .." THEN ;
 : BR-WHEEL ( d -- )   // the wheel: over pane 1 its text d rows, else
     BV-ON @ IF                                 // the list
@@ -2189,35 +2194,101 @@ LIST-CLICK ( xt -- ) a click on the list: the row under the pointer
     DUP BR-TOP @ = IF DROP EXIT THEN  BR-TOP !
     BR-ROWS 0 ?DO BR-TOP @ I + BR-LINE LOOP
     BR-TOP @ BR-ROWS BR# @ SB-SHOW ;
-: BR-KEYS ( x -- )   // the browser's handler
-    SB-EVENT IF BR-TOP! EXIT THEN
-    DUP CLICK 250 + = IF DROP ['] BR-OPEN LIST-CLICK EXIT THEN
+: BR-NAV ( x xt -- x|0 )   // the keys that select; Enter, a double-
+    >R  SB-EVENT IF BR-TOP! R> DROP 0 EXIT THEN      // click: xt
+    DUP CLICK 250 + = IF DROP R> LIST-CLICK 0 EXIT THEN
     -1 LC-K !                  // a key between: no double-click
-    DUP K-WHEEL-UP = IF DROP -3 BR-WHEEL EXIT THEN
-    DUP K-WHEEL-DOWN = IF DROP 3 BR-WHEEL EXIT THEN
-    DUP K-UP = IF DROP BR-SEL @ 1- BR-SEL! EXIT THEN
-    DUP K-DOWN = IF DROP BR-SEL @ 1+ BR-SEL! EXIT THEN
-    DUP K-PRIOR = IF DROP BR-SEL @ BR-ROWS - BR-SEL! EXIT THEN
-    DUP K-NEXT = IF DROP BR-SEL @ BR-ROWS + BR-SEL! EXIT THEN
-    DUP K-HOME = IF DROP 0 BR-SEL! EXIT THEN
-    DUP K-END = IF DROP BR# @ 1- BR-SEL! EXIT THEN
-    DUP ENTER? IF DROP BR-OPEN EXIT THEN
+    DUP ENTER? IF DROP R> EXECUTE 0 EXIT THEN  R> DROP
+    DUP K-WHEEL-UP = IF DROP -3 BR-WHEEL 0 EXIT THEN
+    DUP K-WHEEL-DOWN = IF DROP 3 BR-WHEEL 0 EXIT THEN
+    DUP K-UP = IF DROP BR-SEL @ 1- BR-SEL! 0 EXIT THEN
+    DUP K-DOWN = IF DROP BR-SEL @ 1+ BR-SEL! 0 EXIT THEN
+    DUP K-PRIOR = IF DROP BR-SEL @ BR-ROWS - BR-SEL! 0 EXIT THEN
+    DUP K-NEXT = IF DROP BR-SEL @ BR-ROWS + BR-SEL! 0 EXIT THEN
+    DUP K-HOME = IF DROP 0 BR-SEL! 0 EXIT THEN
+    DUP K-END = IF DROP BR# @ 1- BR-SEL! 0 EXIT THEN
+    DUP BL 1+ 127 WITHIN IF
+        BR# @ BR-SEL @ ['] BR-LABEL LETTER IF BR-SEL! ELSE DROP THEN
+        0 THEN ;
+: BR-HOT ( -- )   // an init: the list in pane 0 hot, its scroll bar
+    0 PANE  -1 LC-K !  -2 P-COLS +!
+    0 PF @ P-COLS @ 1+ +  1 PF @ 2 +  BR-ROWS 251 SCROLLBAR
+    P-PX0 16 + P-PW BR-ROWS 8 * 250 HOT+ ;
+@shadow
+BR-LABEL ( k -- a n ) the name of entry k (for LETTER)
+BR-TOP!  ( k -- ) the scroll bar moved (code 251; it takes the last two
+         columns of the pane): the selected entry may be out of sight
+BR-NAV   ( x xt -- x|0 ) Up Down Page Up Page Down Home End, a letter,
+         the wheel, the scroll bar select, a click too (LIST-CLICK);
+         Enter and a double-click run xt; 0: it was one of these
+BR-WHEEL ( d -- ) the wheel: with the pointer over a text in pane 1 the
+         text 3 rows up or down, else the next entry
+BR-HOT   ( -- ) the list hot (code 250), for BROWSE, FILES and FIND
+
+@block title="LCARS: browse, find" type=part
+// FIND: all files and directories of the card with a text in the name
+CREATE FN$ 64 ALLOT  0 FN$ C!        // the text (counted)
+VARIABLE FN-N                        // how many were found
+CREATE FP$ 256 ALLOT  VARIABLE FP#   // a row's text
+: FP-EMIT ( c -- )
+    FP# @ 255 < IF FP$ FP# @ + C! 1 FP# +! ELSE DROP THEN ;
+: FN-WHERE ( e -- )   // printed: its name, its directory's path
+    DUP E-NAME TYPE  2 SPACES
+    E-UP @ ?DUP IF (PWD) ELSE ." /" THEN ;
+: FN-TEXT ( e -- a n )
+    0 FP# !  ['] FN-WHERE ['] FP-EMIT (CAPTURE) DROP  FP$ FP# @ ;
+: FN-HEAD ( -- )   // the top line
+    ." FOUND: " FN$ COUNT TYPE
+    FN-N @ BR# @ > IF ."  (" FN-N @ 0 .R ." , THE FIRST ONES)" THEN ;
+: FN-ASK ( -- f )   // the text asked; f: there are such files
+    TRUE IN-FRESH !  S" FIND, PART OF THE NAME:" FN$ COUNT ASK$
+    OVER 0= 0= AND 0= IF 2DROP FALSE EXIT THEN
+    DUP FN$ C!  FN$ 1+ SWAP MOVE  FN$ COUNT FOUND NIP UNSORT
+    DUP 0= IF S" NOTHING FOUND" MESSAGE THEN 0<> ;
+: FN-LIST ( -- )   // the list and the pane
+    FN$ COUNT FOUND DUP FN-N !  #BR MIN DUP BR# !
+    CELLS BR-LIST SWAP MOVE UNSORT  0 BR-SEL !  0 BR-TOP !
+    MSG-OFF BR-SHOW BR-INFO ;
+: FN-GO ( -- )   // back, to the directory of the selected one
+    BR-SEL @ BR-U @  DUP BR-LAST !  DIR-UP CWD !  BACK ;
+: FN-NEW ( -- )  FN-ASK IF FN-LIST THEN ;
+: FN-KEYS ( x -- )
+    ['] FN-GO BR-NAV  6 = IF FN-NEW THEN ;
+: FN-INIT ( -- )
+    BR-HOT  ['] FN-TEXT BR-TEXT !  ['] FN-HEAD BR-HEAD !  FN-LIST ;
+MENU M-FIND
+' FN-GO ITEM" GO TO"  ' FN-NEW ITEM" NEW FIND"  ' BACK ITEM" BACK"
+END-MENU
+M-FIND 0 ' FN-KEYS ' FN-INIT ' L-STACKED SCREEN S-FIND
+    TEXT" FIND"  TEXT" "
+: BR-LOOK ( -- )   // FIND in BROWSE and FILES
+    FN-ASK IF BR-CUR BR-LAST !  S-FIND SCREEN-RUN THEN ;
+@shadow
+FIND asks for a part of a name (FN-ASK; Enter alone: the last one
+again) and shows what FILE's FOUND finds on the whole card: a screen
+of its own, with BROWSE's list (BR-LIST, 1024 at most), the directory
+behind the name (FN-TEXT) and the details below.
+FN-GO    ( -- ) Enter, a double-click, GO TO: BROWSE again, in that
+         directory, the file selected (BR-LAST). Nothing else can be
+         done with it here: BROWSE's words take names in CWD
+FN-KEYS  ( x -- ) BR-NAV's keys; Ctrl-F asks anew. ESC, BACK: BROWSE as
+         it was
+BR-LOOK  ( -- ) the item FIND, Ctrl-F
+
+@block title="LCARS: browse 4" type=part
+: BR-KEYS ( x -- )   // the browser's handler
+    ['] BR-OPEN BR-NAV
     DUP 8 = OVER 127 = OR IF DROP BR-PARENT EXIT THEN
     DUP K-DELETE = IF DROP BR-DELETE EXIT THEN
     DUP K-INSERT = IF DROP BR-MKDIR EXIT THEN
-    DUP BL 1+ 127 WITHIN IF
-        BR# @ BR-SEL @ ['] BR-LABEL LETTER IF BR-SEL! ELSE DROP THEN
-        EXIT
-    THEN DROP ;
-: BR-INIT ( -- )   // the browser's init: the list hot (code 250)
-    0 PANE  -1 LC-K !  -2 P-COLS +!
-    0 PF @ P-COLS @ 1+ +  1 PF @ 2 +  BR-ROWS 251 SCROLLBAR
-    P-PX0 16 + P-PW BR-ROWS 8 * 250 HOT+
+    6 = IF BR-LOOK THEN ;                               // Ctrl-F
+: BR-INIT ( -- )   // the browser's init
+    BR-HOT  ['] E-NAME BR-TEXT !  ['] PWD BR-HEAD !
     BR-LAST @  0 BR-LAST !  0 BR-DONE ;
 MENU M-BROWSE
 ' BR-OPEN ITEM" OPEN"  ' BR-EDIT ITEM" EDIT"
 ' BR-PARENT ITEM" UP"  ' BR-ROOT ITEM" ROOT"
-' BACK ITEM" BACK"
+' BR-LOOK ITEM" FIND"  ' BACK ITEM" BACK"
 END-MENU
 MENU M-CHANGE
 ' BR-NEWTEXT ITEM" NEW TEXT"
@@ -2231,19 +2302,13 @@ M-BROWSE M-CHANGE ' BR-KEYS ' BR-INIT ' L-STACKED SCREEN S-BROWSE
     ['] HERE-DIR CATCH ?DUP IF ERR$ MESSAGE EXIT THEN DROP
     S-BROWSE SCREEN-RUN ;
 @shadow
-BR-LABEL ( k -- a n ) the name of entry k (for LETTER)
-BR-TOP!  ( k -- ) the scroll bar moved (code 251; it takes the last two
-         columns of the pane): the selected entry may be out of sight
-BR-KEYS  a click: LIST-CLICK with BR-OPEN
-BR-KEYS  ( x -- ) Up Down Page Up Page Down Home End select, Enter
-         opens, Backspace goes up, Insert a new directory, Delete
-         the entry away, a letter selects the next entry
-         with it; a click on a row opens it
-BR-WHEEL ( d -- ) the wheel: with the pointer over a text in pane 1 the
-         text 3 rows up or down, else the next entry
-BR-INIT  ( -- ) the list in pane 0, hot (code 250)
-M-BROWSE the browser's menu: OPEN, EDIT, UP, ROOT, BACK; M-CHANGE the
-         second: NEW TEXT, NEW DIR, RENAME, COPY, DELETE, UNDELETE
+BR-KEYS  ( x -- ) BR-NAV's keys, which select and open; Backspace goes
+         up, Insert a new directory, Delete the entry away, Ctrl-F
+         FIND
+BR-INIT  ( -- ) the list in pane 0; BR-LAST selected
+M-BROWSE the browser's menu: OPEN, EDIT, UP, ROOT, FIND, BACK
+M-CHANGE the second: NEW TEXT, NEW DIR, RENAME, COPY, DELETE,
+         UNDELETE
 S-BROWSE the browser's screen; DO-BROWSE runs it when FILE finds the
          card's volume (else a status message)
 
@@ -2346,7 +2411,8 @@ AS-ZIP   ( e -- ) the archive goes into a directory with its name
     DUP ENTER? IF DROP FI-OPEN EXIT THEN  BR-KEYS ;
 MENU M-FILES
 ' FI-OPEN ITEM" OPEN"  ' BR-PARENT ITEM" UP"
-' BR-ROOT ITEM" ROOT"  ' REDRAW ITEM" RENEW"  ' BACK ITEM" BACK"
+' BR-ROOT ITEM" ROOT"  ' BR-LOOK ITEM" FIND"
+' REDRAW ITEM" RENEW"  ' BACK ITEM" BACK"
 END-MENU
 M-FILES 0 ' FI-KEYS ' BR-INIT ' L-SINGLE SCREEN S-FILES
     TEXT" FILES"  TEXT" "
