@@ -214,7 +214,7 @@ killed. A hardware reset always starts from scratch: the loader reads the kernel
 | comparisons | `= <> < > <= >= U< U> U<= U>= 0= 0<> 0< 0> 0<= 0>= WITHIN TRUE FALSE BL` |
 | memory | `@ ! C@ C! +! 2@ 2! COUNT /STRING CMOVE CMOVE> MOVE FILL` |
 | variables | `BASE STATE >IN HEX DECIMAL PAD SOURCE` |
-| the system's variables (vocabulary SYSTEM) | `CONTEXT #ORDER CURRENT INLINE-MAX VOC-LINK DICT-LIMIT! LISP-LIMIT! FORTH-HEAP LISP-HEAP` |
+| the system's variables (vocabulary SYSTEM) | `CONTEXT #ORDER CURRENT INLINE-MAX UNCLOSED VOC-LINK DICT-LIMIT! LISP-LIMIT! FORTH-HEAP LISP-HEAP` |
 | the frames, the clock (COMPUTER) | `FRAMES JIFFIES CLOCK CLOCK-JIFFY VSYNC-RATE DAYS TIME@ TIME! .TIME DATE@ DATE! .DATE TIME&DATE DAYS>DATE DATE>DAYS NOW .STAMP` |
 | the break key | `BREAK-OFF BREAK-ON`; `BREAK-MS` (COMPUTER) |
 | the timers (COMPUTER) | `MILLIS MS CPU-HZ CYCLES T1-START T1-STOP T1? T1-WAIT` |

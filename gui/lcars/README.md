@@ -438,7 +438,7 @@ in the block changes.
 the last block at or before it that has the type APP (F7), without one from this block. The
 program's output is on the text screen, and if it starts itself, it runs. Then a key or a click
 goes back to LEDIT, the cursor and undo as they were. LEFT ON THE STACK tells of values the LOAD
-left there (a `THEN` or `LOOP` forgotten: `;` does not notice it).
+left there.
 
 With an error LEDIT comes back at once, shows the message and has the cursor on the word, in the
 block it is in; Ctrl-O goes back to where Ctrl-L was used. Ctrl-C ends a program that hangs, also

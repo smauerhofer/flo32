@@ -297,6 +297,9 @@ INLINE_MAX  = GLOBALS + $140    ; INLINE-MAX: ; marks a colon word of at most so
 LERR_BLK    = GLOBALS + $144    ; LOAD-ERROR: the block whose text the last LOAD ended in with
                                 ; an error (0: none) ...
 LERR_IN     = GLOBALS + $148    ; ... and >IN there (0: not known)
+UNCL_FWD    = GLOBALS + $14C    ; UNCLOSED: how many IF, WHILE of the definition wait for
+                                ; their THEN (REPEAT, ELSE) ...
+UNCL_BACK   = GLOBALS + $150    ; ... BEGIN, DO, ?DO, FOR for theirs: ; wants both 0
 ; the kernel's word lists: NTHREADS cells each, the newest word of every thread (0: none);
 ; a name's thread is (length + first + last character) mod 32 (name_thread in forth.s,
 ; tools/heads.py). COLD copies them from wl_init (forth.s), in this order

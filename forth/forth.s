@@ -3444,6 +3444,46 @@ c_leaves:
 @done:  STR3    r12, r30, G_LSP
         B       A, c_label
 
+; what is open in the definition (UNCL_FWD, UNCL_BACK): c_fopen an IF more, c_fclose one
+; less, c_fhas there is one (ELSE); c_bopen, c_bclose the same for BEGIN DO FOR; c_dclose:
+; a LOOP's, there must be a DO on the LEAVE stack too. None open: THROW -286, before
+; anything is compiled or patched. They use r0, r1.
+c_fopen:
+        LDA     r1, UNCL_FWD
+c_open: LDR     r0, r1
+        INCR    r0
+        STR     r0, r1
+        RET
+c_bopen:
+        LDA     r1, UNCL_BACK
+        B       A, c_open
+c_dclose:
+        LDA     r1, LEAVES
+        LDR3    r0, r30, G_LSP
+        CMP2    r0, r1
+        B       EQ, c_none
+c_bclose:
+        LDA     r1, UNCL_BACK
+        B       A, c_close
+c_fclose:
+        LDA     r1, UNCL_FWD
+c_close:
+        LDR     r0, r1
+        CMPI2   r0, 0
+        B       EQ, c_none
+        DECR    r0
+        STR     r0, r1
+        RET
+c_fhas: LDA     r1, UNCL_FWD
+        LDR     r0, r1
+        CMPI2   r0, 0
+        B       EQ, c_none
+        RET
+c_none: MOVI2   r0, -128
+        ADD2    r0, r0
+        ADDI2   r0, -30                 ; -286
+        B       A, throw_r0
+
 ; c_lpush: r10 onto the LEAVE stack. Uses r0.
 c_lpush:
         LDR3    r0, r30, G_LSP
@@ -4272,6 +4312,11 @@ cmove_down:
         USERV   w_context, 0, "CONTEXT", 7, U_CONTEXT
         USERV   w_norder, 0, "#ORDER", 6, U_NORDER
         USERV   w_current, w_context, "CURRENT", 7, U_CURRENT
+; UNCLOSED ( -- a ): two cells, how many IF WHILE, and how many BEGIN DO FOR, of the
+; definition are open. A word that compiles more (or fewer) of their ends corrects them
+        HEAD    w_unclosed, 0, "UNCLOSED", 8, 0, 0
+        PUSHL   UNCL_FWD
+        RET
 ; INLINE-MAX ( -- a ): ; marks a colon word of at most so many bytes of code to be inlined
         HEAD    w_inlmax, 0, "INLINE-MAX", 10, 0, 0
         PUSHL   INLINE_MAX
@@ -6286,8 +6331,25 @@ errword:
         MOVI2   r0, 0
         STR3    r0, r30, G_CALLAT
         STR3    r0, r30, G_LABEL
+        LDA     r1, UNCL_FWD            ; no IF, no BEGIN open
+        STR     r0, r1
+        STR3    r0, r1, 4
         RET
         HEAD    w_semicolon, w_sfind, ";", 1, F_IC, 0
+        LDA     r1, UNCL_FWD            ; all closed? the LEAVE stack too (DO .. NEXT,
+        LDR     r0, r1                  ; a LEAVE outside a loop)
+        CMPI2   r0, 0
+        B       NE, @open
+        LDR3    r0, r1, 4
+        CMPI2   r0, 0
+        B       NE, @open
+        LDA     r1, LEAVES
+        LDR3    r0, r30, G_LSP
+        CMP2    r0, r1
+        B       EQ, @closed
+@open:  MOVI2   r0, -22
+        B       A, throw_r0
+@closed:
         CALL    c_tail                  ; the last thing a call (and no branch to
         CMPI2   r5, 0                   ; the end)? then a jump instead
         B       NE, @end
@@ -6338,6 +6400,9 @@ errword:
         MOVI2   r0, 0
         STR3    r0, r30, G_CALLAT
         STR3    r0, r30, G_LABEL
+        LDA     r1, UNCL_FWD            ; no IF, no BEGIN open
+        STR     r0, r1
+        STR3    r0, r1, 4
         LDA     r1, PEEP
         STR3    r0, r1, P_LITEND
         STR3    r0, r1, P_CMPEND
@@ -6590,12 +6655,14 @@ errword:
 
 ; ---------------------------------------------------------------- control
         HEAD    w_if, w_paren, "IF", 2, F_IC, 0
+        CALL    c_fopen
         CALL    c_cond                  ; ( -- orig ): r8 the branch's condition
         CALL    c_fwd
         DUP
         MOVR    T, r10
         RET
         HEAD    w_else, w_create, "ELSE", 4, F_IC, 0
+        CALL    c_fhas
         MOVI2   r8, $E                  ; ( orig -- orig' )
         CALL    c_fwd
         MOV2    r12, r10
@@ -6606,22 +6673,26 @@ errword:
         MOVR    T, r12
         RET
         HEAD    w_then, w_noname, "THEN", 4, F_IC, 0
+        CALL    c_fclose
         MOVR    r10, T                  ; ( orig -- )
         DROP
         LDR3    r6, r31, U_DP
         CALL    c_resolve
         B       A, c_label
         HEAD    w_begin, w_colon, "BEGIN", 5, F_IC, 0
+        CALL    c_bopen
         CALL    c_label                 ; ( -- dest )
         DUP
         MOVR    T, r0
         RET
         HEAD    w_until, w_then, "UNTIL", 5, F_IC, 0
+        CALL    c_bclose
         CALL    c_cond                  ; ( dest -- ): r8 the branch's condition
         MOVR    r6, T
         DROP
         B       A, c_cbrl
         HEAD    w_again, w_number, "AGAIN", 5, F_IC, 0
+        CALL    c_bclose
         MOVR    r6, T                   ; ( dest -- )
         DROP
         MOVI2   r8, $E
@@ -6634,6 +6705,7 @@ errword:
         CALL    w_again                 ; ( orig dest -- )
         B       A, w_then
         HEAD    w_do, w_begin, "DO", 2, F_IC, 0
+        CALL    c_bopen
         LDA     r6, t_do                ; ( -- dest )
         LDA     r7, t_do_end - t_do
 do_common:
@@ -6645,6 +6717,7 @@ do_common:
         MOVR    T, r0
         RET
         HEAD    w_qdo, w_if, "?DO", 3, F_IC, 0
+        CALL    c_bopen
         LDA     r6, t_qdo
         LDA     r7, t_qdo_end - t_qdo
         CALL    c_copy
@@ -6662,6 +6735,7 @@ do_common:
         CALL    c_fwd
         B       A, c_lpush
         HEAD    w_loop, w_header, "LOOP", 4, F_IC, 0
+        CALL    c_dclose
         LDA     r6, t_loop              ; ( dest -- )
         LDA     r7, t_loop_end - t_loop
         CALL    c_copy
@@ -6675,6 +6749,7 @@ loop_common:
         MOVI2   r7, 7
         B       A, c_copy
         HEAD    w_ploop, w_loop, "+LOOP", 5, F_IC, 0
+        CALL    c_dclose
         LDA     r6, t_ploop
         LDA     r7, t_ploop_end - t_ploop
         CALL    c_copy
@@ -6695,6 +6770,7 @@ loop_common:
         LDR3    T, RSP, 8
         RET
         HEAD    w_for, w_bracktick, "FOR", 3, F_IC, 0
+        CALL    c_bopen
         LDA     r6, w_tor               ; ( -- dest ): PUSH DROP
         MOVI2   r7, 2
         CALL    c_copy
@@ -6703,6 +6779,7 @@ loop_common:
         MOVR    T, r0
         RET
         HEAD    w_next, w_until, "NEXT", 4, F_IC, 0
+        CALL    c_bclose
         MOVR    r6, T                   ; ( dest -- ): UNEXT in the line, or NEXT2 R
         DROP                            ; / NEXT3 R
         LDR3    r0, r31, U_DP
@@ -7916,6 +7993,7 @@ errtab: .word   -3, msg_m3
         .word   -10, msg_m10
         .word   -16, msg_m16
         .word   -19, msg_m19
+        .word   -22, msg_m22
         .word   -24, msg_m24
         .word   -28, msg_m28
         .word   -33, msg_m33
@@ -7956,6 +8034,7 @@ errtab: .word   -3, msg_m3
         .word   -283, msg_m283
         .word   -284, msg_m284
         .word   -285, msg_m285
+        .word   -286, msg_m286
         .word   0, 0
 msg_m3:   .asciiz "stack overflow"
 msg_m4:   .asciiz "stack underflow"
@@ -7964,6 +8043,7 @@ msg_m6:   .asciiz "return stack underflow"
 msg_m10:  .asciiz "division by zero"
 msg_m16:  .asciiz "a name is missing"
 msg_m19:  .asciiz "name too long"
+msg_m22:  .asciiz "THEN, LOOP, REPEAT or UNTIL is missing"
 msg_m24:  .asciiz "invalid numeric argument"
 msg_m28:  .asciiz "interrupted"
 msg_m33:  .asciiz "block read error (no card?)"
@@ -8004,6 +8084,7 @@ msg_m282: .asciiz "the file is in several pieces (READ-FILE reads it)"
 msg_m283: .asciiz "the file is not open for that"
 msg_m284: .asciiz "the directory's log is damaged or missing (range DIR)"
 msg_m285: .asciiz "the PC does not send (SERIAL-GET)"
+msg_m286: .asciiz "THEN, LOOP, REPEAT or UNTIL without IF, DO or BEGIN"
 
 ; the keyboard: USB key codes 0 .. KBD_KEYS - 1 to characters, the US layout; first
 ; without Shift, then with it (0: no character)
@@ -8089,7 +8170,7 @@ wl_init:
         .word   w_trow, w_blinkrate, w_pixfetch, w_pixstore, w_crc32on, 0, w_twin, w_tstore
         .word   w_gcol, w_cls, w_crc32, w_pline, w_pvline, w_sdcid, w_font, w_frames
 ; @last SYSTEM
-        .word   w_fheap, 0, 0, 0, 0, w_lheap, 0, 0
+        .word   w_fheap, w_unclosed, 0, 0, 0, w_lheap, 0, 0
         .word   0, 0, 0, w_inlmax, 0, 0, 0, 0
         .word   w_dictlim, 0, 0, 0, 0, 0, 0, 0
         .word   w_lisplim, 0, 0, w_norder, 0, 0, w_current, 0

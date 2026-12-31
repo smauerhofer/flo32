@@ -137,6 +137,17 @@ text file INCLUDEd in a block counts as that block.
 
 LEDIT's Ctrl-D uses it (`../gui/lcars/README.md`).
 
+**What is open.** `:` and `:NONAME` set two counters to 0 (`UNCLOSED`, in SYSTEM): the `IF` and
+`WHILE` that wait for their `THEN`, and the `BEGIN`, `DO` and `FOR` that wait for their `UNTIL`,
+`LOOP`, ... . `;` wants both 0 and no `DO` or `LEAVE` left on the LEAVE stack, else THROW -22
+("THEN, LOOP, REPEAT or UNTIL is missing"); the word stays hidden, so an older one of the name is
+still found. A `THEN`, `ELSE`, `LOOP`, ... with nothing open is THROW -286 at once, before it patches
+a wrong place. So LEDIT's Ctrl-L has the cursor on the `;` or on the word that is too many. The stack
+is not compared: a value may stay on it from before `:`. Not noticed: the right number of each, but
+crossed (`BEGIN IF UNTIL THEN`; with `WHILE` such a thing can be right), a `CASE` without `OF`,
+and the assembler's `IF, THEN,` (`END-CODE` checks the stack). A word that compiles several `AGAIN`s for
+one `BEGIN` corrects the counter: Scheme's compiler does (`LOOP-IN`, `G-GOTO`).
+
 **Forgetting.** `a (FORGET)` (SYSTEM) takes out everything compiled from address a on: in each word
 list the threads are followed from the newest word to the first one below a, the
 vocabularies and the entries of `SRC-LOG` from a on go, the tasks named there are KILLed, HERE is a

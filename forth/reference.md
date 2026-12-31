@@ -1,6 +1,6 @@
 # flo32 FORTH word reference
 
-Every word, 1448 in all, by vocabulary: FORTH (416), ASSEMBLER (317), COMPUTER (278), EDITOR (102), FILE (280), ROOT (11), SYSTEM (44).
+Every word, 1449 in all, by vocabulary: FORTH (416), ASSEMBLER (317), COMPUTER (278), EDITOR (102), FILE (280), ROOT (11), SYSTEM (45).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `wordlists.fs`, `asm.fs`, `editor.fs` and `source/file.fb`
@@ -1465,7 +1465,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## SYSTEM
 
-44 words.
+45 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -1512,4 +1512,5 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `SG-START` | `( -- )` | F | SERIAL-GET: tells the PC that the board is fast now, until it sends |
 | `SG-XT` | `( -- a )` | F | SERIAL-GET: the word that takes a piece |
 | `SRC-LOG` | `( -- a )` | F | which block was compiled where: the last entry's address, the end of the log, then up to 1024 entries of LOAD's: HERE, the block (0: none) |
+| `UNCLOSED` | `( -- a )` |  | Two cells: how many IF and WHILE, then how many BEGIN, DO and FOR of the definition being compiled wait for their THEN, LOOP ...; : sets them to 0, ; wants them 0 (THROW -22), and a THEN, LOOP ... with none open is THROW -286. A word that compiles several AGAINs for one BEGIN corrects them. |
 | `VOC-LINK` | `( -- a )` | F | the newest vocabulary's body (0: none); each body links to the one before |

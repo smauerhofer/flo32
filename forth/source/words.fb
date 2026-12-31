@@ -4254,6 +4254,12 @@ UMIN ( u1 u2 -- u )  FORTH
 UN: ( opx "name" -- )  ASSEMBLER
   ABS, CLZ, PCNT, RBIT ($89) named name: ( dst src -- ), r0 .. r31, T,
   S, R, L
+UNCLOSED ( -- a )  SYSTEM
+  Two cells: how many IF and WHILE, then how many BEGIN, DO and FOR of
+  the definition being compiled wait for their THEN, LOOP ...; : sets
+  them to 0, ; wants them 0 (THROW -22), and a THEN, LOOP ... with none
+  open is THROW -286. A word that compiles several AGAINs for one BEGIN
+  corrects them.
 UNDELETE ( "path" -- )  FORTH
   the last file deleted under that path, or that SAVE-FILE and the like
   replaced, back again: possible until
@@ -4281,6 +4287,8 @@ UPC ( c -- c' )  FILE
   a small letter a .. z as a capital
 UPDATE ( -- )  FORTH
   Mark the last BLOCK / BUFFER as changed.
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 USER ( "name" -- )  FORTH
   a new user variable: the next free cell of every task's user area (up
   to 83 of them; ABORT" when it is full)
@@ -4288,8 +4296,6 @@ VALUE ( x "name" -- )  FORTH
   name gives x; x TO name changes it
 VARIABLE ( "name" -- )  FORTH
   Make a variable (one cell, inlined when used).
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 VC ( -- cond )  ASSEMBLER
   the condition 7: V = 0
 VEC ( -- reg )  ASSEMBLER
@@ -4338,14 +4344,14 @@ W-RATE ( -- a )  FILE
   WAV-HEAD: the samples a second
 W-SAMPLE ( a -- n )  FILE
   a sample, as 16 bits
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 W-STEP ( -- a )  FILE
   how far on for each sample played
 W/O ( -- fam )  FORTH
   OPEN-FILE: only to write
 WAIT, ( -- )  ASSEMBLER
   WAIT ($37): wait for a device's interrupt
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 WAKE ( task -- )  FORTH
   Wake a task (it runs at its next turn).
 WARM ( -- )  FORTH
@@ -4394,14 +4400,14 @@ WORD ( c "ccc<c>" -- c-addr )  FORTH
   buffer.
 WORDLIST ( -- wid )  FORTH
   a new word list, empty
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 WORDS ( -- )  ROOT
   List the words of the first word list of the search order.
 WRITE-FILE ( a u fileid -- ior )  FORTH
   u bytes from a into the file
 WRITE-LINE ( a u fileid -- ior )  FORTH
   u characters and a LF
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 X-ROW ( -- a )  FILE
   XFER: the file's row
 X-WR ( -- a )  FILE

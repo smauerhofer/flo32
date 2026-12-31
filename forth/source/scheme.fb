@@ -3849,9 +3849,11 @@ G-LAMBDA a procedure that captures nothing is one object, a constant;
     ,BIND R> GEN ,UNBIND ;
 : T-LET ( x -- )  DUP CAR SWAP CDR DUP CAR SWAP CDR >R
     ,BIND R> GEN-T NEGATE C-D +! ;
+ALSO SYSTEM UNCLOSED PREVIOUS CELL+ CONSTANT BEGINS   // for ;
 : LOOP-IN ( x -- k body )
     DUP CAR DUP >R 0 FLD@ SWAP CDR ,BIND
-    C-D @ TAG R@ 3 FLD!  POSTPONE BEGIN TAG R@ 4 FLD!  R> 1 FLD@ ;
+    C-D @ TAG R@ 3 FLD!  POSTPONE BEGIN TAG R@ 4 FLD!  R> 1 FLD@
+    -1 BEGINS +! ;      // any number of AGAINs come (G-GOTO)
 : G-LOOP ( x -- )  LOOP-IN GEN ,UNBIND ;
 : T-LOOP ( x -- )  LOOP-IN GEN-T NEGATE C-D +! ;
 : ,STORES ( vars l? -- )   // the last value first; l?: from L
@@ -3870,7 +3872,7 @@ G-LAMBDA a procedure that captures nothing is one object, a constant;
         DUP CAR GEN  R@ IF ,PUSH THEN  CDR REPEAT DROP
     DUP 0 FLD@ R> ,STORES
     DUP 3 FLD@ UNTAG C-D @ SWAP - ,LDROP
-    4 FLD@ UNTAG POSTPONE AGAIN  R> C-D ! ;
+    1 BEGINS +!  4 FLD@ UNTAG POSTPONE AGAIN  R> C-D ! ;
 : ,ARGS ( x -- n )   // the procedure and its arguments, pushed
     DUP CAR GEN ,PUSH  CDR 0 BEGIN OVER PAIR? WHILE
         OVER CAR GEN ,PUSH  1+ SWAP CDR SWAP REPEAT NIP ;

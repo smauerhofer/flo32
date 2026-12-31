@@ -174,7 +174,8 @@ in one set. The globals stay where they were (apps use their addresses).
 | `0110 - 013F` | | `PEEP` | the compiler's peephole (`memmap.inc`: `P_LITAT` `P_LITEND` `P_LITVAL` `P_LITOP` `P_LITXT` the last literal or push, `P_CMPAT` `P_CMPEND` `P_CMPCC` `P_CMPN` `P_CMPV` the last comparison, `P_POPEND` `P_POPOP` the last pop of S; `dictionary.md`) |
 | `0140` | | `INLINE-MAX` | `;` marks a colon word of at most so many bytes to be inlined (15 at COLD; `dictionary.md`) |
 | `0144` `0148` | | `LERR_BLK` `LERR_IN` | `LOAD-ERROR`: the block the last LOAD ended in with an error, and `>IN` there |
-| `014C - 017F` | | | free |
+| `014C` `0150` | | `UNCL_FWD` `UNCL_BACK` | `UNCLOSED`: the IF WHILE, and the BEGIN DO FOR, of the definition that are open |
+| `0154 - 017F` | | | free |
 | `0180 - 01FF` | | `FORTH-WORDLIST` | the word list FORTH: 32 cells, the newest word of each thread (`dictionary.md`) |
 | `0200 - 027F` | | `COMPUTER-WORDLIST` | the word list COMPUTER |
 | `0280 - 02FF` | | `SYSTEM-WORDLIST` | the word list SYSTEM |
