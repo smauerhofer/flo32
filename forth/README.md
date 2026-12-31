@@ -959,8 +959,8 @@ spot; `MOUSE-HIDE`, `MOUSE-SHOW`, `MOUSE-OFF`.
 - a second terminal (a `TERMINAL` with its own `'KEY` / `'EMIT`, its own dictionary)
 - the card's waits (a write can take up to a second) do not `PAUSE` yet
 - other keyboard layouts (the table `kbd_table` at the end of `forth.s`)
-- the PC's card tool (`flo32card`, `../toolchain/README.md`) only reads: files from the PC
-  onto a card, a backup back onto a card
+- the PC's card tool (`flo32card`, `../toolchain/README.md`) puts a whole backup onto a card, but
+  no single files (`make put` does, over the serial port)
 - the simulation's card (`../sdcard/sd_model.v`) does not know the commands for many
   blocks yet (CMD12, 13, 18, 23, 25, 32, 33, 38): `BLOCK` fails there
 - `SHOW` at a place other than the top left corner; decoders for PNG, JPEG and GIF

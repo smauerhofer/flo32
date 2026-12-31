@@ -98,6 +98,11 @@ public sealed class Volume
     public uint Startup { get; }
     public List<BlockRange> Ranges { get; } = [];
 
+    /// <summary>The log's number, its first block and how many it has.</summary>
+    public uint LogId => _logId;
+    public long LogFirst => _logFirst;
+    public long LogBlocks => _logBlocks;
+
     /// <summary>False: a card without a log (its files were never used, or are of the older kind).</summary>
     public bool HasLog => _logBlocks > 0;
 

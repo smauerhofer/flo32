@@ -5,17 +5,19 @@ namespace Flo32.Card;
 public static class Program
 {
     private const string Usage = """
-        flo32card - reads the SD card of the flo32 on the PC. It never writes to the card.
+        flo32card - reads the SD card of the flo32 on the PC, and puts a backup onto one.
 
         usage: flo32card drives                    the drives of the PC, which may be the card
                flo32card info                      the card: its name, its ranges, how full
                flo32card ls [-r] [path]            the files (-r: of all directories)
                flo32card get [-o dir] path ...     files or whole directories onto the PC
                flo32card backup file.zip           everything in use into one file
+               flo32card restore file.zip -c <card>   a backup onto a card: WHAT IS ON THE
+                                                   CARD IS LOST; it is shown, then asked
 
           -c <card>        the card: the number of the drive (drives), its letter (E:), a
                            backup (.zip) or an image file. Without it: the drive that has
-                           a flo32 card in it
+                           a flo32 card in it (restore: it must be given)
           -o <dir>         get: where the files go (default: here)
           -f, --force      write over files that are there already
           -h, --help       show this help
@@ -30,7 +32,7 @@ public static class Program
 
     public static int Main(string[] args)
     {
-        try { return Run(args, Console.Out, Console.Error); }
+        try { return Run(args, Console.Out, Console.Error, Console.In); }
         catch (Exception ex) when (ex is CardException or IOException or UnauthorizedAccessException or InvalidDataException)
         {
             Console.Error.WriteLine($"flo32card: error: {ex.Message}");
@@ -38,7 +40,7 @@ public static class Program
         }
     }
 
-    public static int Run(string[] args, TextWriter stdout, TextWriter stderr)
+    public static int Run(string[] args, TextWriter stdout, TextWriter stderr, TextReader? stdin = null)
     {
         string? card = null, output = null;
         bool recursive = false, force = false;
@@ -75,7 +77,10 @@ public static class Program
             case "ls" when paths.Count <= 1:
             case "get" when paths.Count >= 1:
             case "backup" when paths.Count == 1: break;
-            case "drives" or "info" or "ls" or "backup": return Wrong($"{command}: too many or too few names");
+            case "restore" when paths.Count == 1:
+                if (card == null) return Wrong("restore: onto which card? -c and the number of its drive (flo32card drives)");
+                return RestoreCard(paths[0], card, stdout, stderr, stdin ?? TextReader.Null);
+            case "drives" or "info" or "ls" or "backup" or "restore": return Wrong($"{command}: too many or too few names");
             case "get": return Wrong("get: which files? (all: flo32card get .)");
             default: return Wrong($"unknown command {command}");
         }
@@ -111,11 +116,17 @@ public static class Program
     private static CardSource OpenCard(string? card)
     {
         if (card == null) return FindCard();
-        if (int.TryParse(card, NumberStyles.None, CultureInfo.InvariantCulture, out int n)) return new DriveSource(n);
-        if (card.Length is 2 or 3 && char.IsAsciiLetter(card[0]) && card[1] == ':' && card[2..] is "" or "\\" or "/")
-            return new DriveSource(DriveSource.NumberOf(card[0]));
+        if (DriveNumber(card) is { } n) return new DriveSource(n);
         if (!File.Exists(card)) throw new CardException($"{card}: no such file (a drive: its number, or its letter with a colon)");
         return card.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) ? new BackupSource(card) : new ImageSource(card);
+    }
+
+    /// <summary>The drive that is meant by its number or its letter; null: a file.</summary>
+    private static int? DriveNumber(string card)
+    {
+        if (int.TryParse(card, NumberStyles.None, CultureInfo.InvariantCulture, out int n)) return n;
+        return card.Length is 2 or 3 && char.IsAsciiLetter(card[0]) && card[1] == ':' && card[2..] is "" or "\\" or "/"
+            ? DriveSource.NumberOf(card[0]) : null;
     }
 
     private static DriveSource FindCard()
@@ -286,10 +297,10 @@ public static class Program
         if (card is not DriveSource && Path.GetFullPath(card.Name) == Path.GetFullPath(path))
             throw new CardException($"{path}: is what is being read");
         List<long> bad = [];
-        WriteNew(path, force, s => bad = BackupSource.Write(card, v, s, Progress("reading")));
+        WriteNew(path, force, s => bad = BackupSource.Write(card, v, s, Progress(e, "reading")));
         using (var back = new BackupSource(path))
         {
-            back.Verify(Progress("checking"));
+            back.Verify(Progress(e, "checking"));
             var again = new Volume(back);
             if (again.LogHead != v.LogHead || again.AllRecords.Count() != v.AllRecords.Count())
                 throw new IOException($"{path}: the backup does not have the same files as the card");
@@ -298,18 +309,122 @@ public static class Program
         if (bad.Count == 0) return 0;
         e.WriteLine($"flo32card: warning: {bad.Count} blocks could not be read, they are 0 in the backup (card.txt lists them)");
         return 1;
+    }
 
-        Action<long, long> Progress(string what)
+    private static Action<long, long> Progress(TextWriter e, string what)
+    {
+        long last = -1;
+        return (done, total) =>
         {
-            long last = -1;
-            return (done, total) =>
-            {
-                long percent = total == 0 ? 100 : done * 100 / total;
-                if (Console.IsErrorRedirected || percent == last) return;
-                last = percent;
-                e.Write($"\r{what} {percent} %   " + (percent == 100 ? "\n" : ""));
-            };
+            long percent = total == 0 ? 100 : done * 100 / total;
+            if (Console.IsErrorRedirected || percent == last) return;
+            last = percent;
+            e.Write($"\r{what} {percent} %   " + (percent == 100 ? "\n" : ""));
+        };
+    }
+
+    // ---- restore: the only one that writes to a card --------------------------------
+
+    private static int RestoreCard(string path, string card, TextWriter o, TextWriter e, TextReader i)
+    {
+        if (!File.Exists(path)) throw new CardException($"{path}: no such file");
+        using var from = new BackupSource(path);
+        var volume = new Volume(from);
+        int? number = DriveNumber(card);
+        string answer;
+        if (number is { } n)
+        {
+            var drive = DriveSource.List().Find(d => d.Number == n) ?? throw new CardException($"drive {n}: there is no such drive");
+            RefuseOtherDrives(drive, path);
+            Restore.CheckRoom(volume, drive.Size / CardSource.BlockSize, $"drive {n}");
+            o.WriteLine($"drive {n}: {Shown(drive.Model)}, {drive.Bus}, {Size(drive.Size)}");
+            answer = card.TrimEnd('\\', '/');
         }
+        else
+        {
+            if (!File.Exists(card)) throw new CardException($"{card}: no such file (a drive: its number, or its letter with a colon)");
+            if (Path.GetFullPath(card) == Path.GetFullPath(path) || card.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                throw new CardException($"{card}: a backup goes onto a card or into an image file, not into a .zip");
+            Restore.CheckRoom(volume, new FileInfo(card).Length / CardSource.BlockSize, card);
+            o.WriteLine($"image file {card}: {Size(new FileInfo(card).Length)}");
+            answer = "yes";
+        }
+        o.WriteLine($"  on it now: {OnIt(number, card)}");
+        o.WriteLine($"backup {path}, {File.GetLastWriteTime(path):yyyy-MM-dd HH:mm}:");
+        o.WriteLine($"  the flo32 card \"{Shown(volume.Name)}\", {volume.Files.Count()} files, {Size(volume.UsedBlocks().Sum(r => r.Count) * CardSource.BlockSize)}");
+        if (from.Unreadable > 0)
+            o.WriteLine($"  {from.Unreadable} blocks of it could not be read when it was made (card.txt): they become 0");
+        o.WriteLine("checking the backup first ...");
+        from.Verify(Progress(e, "checking"));
+        o.WriteLine();
+        o.WriteLine($"ALL THAT IS ON {(number == null ? card : $"DRIVE {number}")} WILL BE LOST. This cannot be undone.");
+        o.Write($"Type {answer} to go on, anything else to stop: ");
+        o.Flush();
+        if (!string.Equals(i.ReadLine()?.Trim(), answer, StringComparison.OrdinalIgnoreCase))
+        {
+            o.WriteLine();
+            o.WriteLine("stopped, nothing was written");
+            return 1;
+        }
+
+        using WritableCard to = number is { } m ? new DriveTarget(m) : new ImageTarget(card);
+        var restore = new Restore(from, volume, to);             // throws when the card is too small
+        long written;
+        try { written = restore.Run(what => Progress(e, what)); }
+        catch (IOException ex)
+        {
+            throw new IOException($"{ex.Message}\nThe card is not complete and has no volume block: restore it again, or take another one");
+        }
+        var now = new Volume(to);
+        if (now.AllRecords.Count() != volume.AllRecords.Count() || now.LogHead != volume.LogHead)
+            throw new IOException($"{to.Name}: it does not have the same files as the backup");
+        o.WriteLine($"{to.Name}: restored, {now.Files.Count()} files; {Size(written * CardSource.BlockSize)} written, read again and right");
+        if (number != null) o.WriteLine("Windows may want to format it: answer Cancel, and take the card out.");
+        return 0;
+    }
+
+    /// <summary>Not a disk of the PC, nor the drive the backup or this program is on.</summary>
+    public static void RefuseOtherDrives(DriveInfo32 d, string backup)
+    {
+        if (d.Size == 0) throw new CardException($"drive {d.Number}: there is no card in it");
+        if (!d.MayBeCard) throw new CardException($"drive {d.Number}: {Shown(d.Model)} ({d.Bus}) is a disk of the PC, not a card");
+        if (d.Size > 2L << 40) throw new CardException($"drive {d.Number}: {Size(d.Size)}, no SD card is so large");
+        foreach (var path in new[] { Environment.SystemDirectory, Path.GetFullPath(backup), AppContext.BaseDirectory })
+        {
+            if (path.Length < 2 || path[1] != ':') continue;                     // a share
+            int n;
+            try { n = DriveSource.NumberOf(path[0]); }
+            catch (Exception ex) when (ex is IOException or CardException) { continue; }
+            if (n == d.Number) throw new CardException($"drive {n}: {path} is on it");
+        }
+    }
+
+    /// <summary>What is on a drive or in an image, as far as it can be said.</summary>
+    private static string OnIt(int? number, string card)
+    {
+        var what = new List<string>();
+        try
+        {
+            using CardSource s = number is { } n ? new DriveSource(n) : new ImageSource(card);
+            if (Volume.IsVolume(s))
+                try
+                {
+                    var v = new Volume(s);
+                    what.Add($"THE FLO32 CARD \"{Shown(v.Name)}\", {v.Files.Count()} files");
+                }
+                catch (CardException) { what.Add("A FLO32 CARD, its files cannot be read"); }
+        }
+        catch (IOException ex) { what.Add($"it cannot be read ({ex.Message})"); }
+        if (number != null)
+            foreach (var d in DriveInfo.GetDrives())
+                try
+                {
+                    if (d.Name.Length < 2 || DriveSource.NumberOf(d.Name[0]) != number) continue;
+                    what.Add(d.IsReady ? $"{d.Name[..2]} \"{Shown(d.VolumeLabel)}\" {d.DriveFormat}, {Size(d.TotalSize - d.TotalFreeSpace)} in use"
+                                       : $"{d.Name[..2]} not formatted for Windows");
+                }
+                catch (Exception ex) when (ex is IOException or CardException or UnauthorizedAccessException) { /* not a disk */ }
+        return what.Count == 0 ? "no flo32 card, nothing Windows knows" : string.Join("; ", what);
     }
 
     private static string Size(long bytes) => bytes switch

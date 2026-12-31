@@ -26,7 +26,9 @@ public sealed class BackupSource : CardSource
         {
             var info = _zip.GetEntry(InfoName) ?? throw new CardException($"{path}: no backup of a flo32 card");
             using var reader = new StreamReader(info.Open());
-            var line = reader.ReadToEnd().Split('\n').FirstOrDefault(l => l.StartsWith("blocks:", StringComparison.Ordinal));
+            var lines = reader.ReadToEnd().Split('\n');
+            var line = lines.FirstOrDefault(l => l.StartsWith("blocks:", StringComparison.Ordinal));
+            Unreadable = lines.Count(l => l.StartsWith("unreadable:", StringComparison.Ordinal));
             Blocks = long.TryParse(line?[7..], NumberStyles.Integer, CultureInfo.InvariantCulture, out var n)
                 ? n : throw new CardException($"{path}: {InfoName} has no size");
         }
@@ -35,6 +37,9 @@ public sealed class BackupSource : CardSource
 
     public override string Name => _path;
     public override long Blocks { get; }
+
+    /// <summary>Blocks that could not be read when it was made.</summary>
+    public int Unreadable { get; }
 
     public static string ChunkName(long first) => $"blocks/{first:D10}.bin";
 

@@ -22,36 +22,14 @@ public sealed class DriveSource : CardSource
     {
         _number = number;
         _handle = Native.Open(number, Native.GenericRead);
-        long length = 0;
-        unsafe
-        {
-            if (!Native.DeviceIoControl(_handle, Native.GetLengthInfo, null, 0, &length, sizeof(long), out _, 0))
-            {
-                int error = Marshal.GetLastPInvokeError();
-                _handle.Dispose();
-                throw new IOException($"drive {number}: {new Win32Exception(error).Message}");
-            }
-        }
-        Blocks = length / BlockSize;
+        try { Blocks = Native.Length(_handle, Name) / BlockSize; }
+        catch { _handle.Dispose(); throw; }
     }
 
     public override string Name => $"drive {_number}";
     public override long Blocks { get; }
 
-    protected override unsafe void ReadBlocks(long block, Span<byte> buffer)
-    {
-        if (!Native.SetFilePointerEx(_handle, block * BlockSize, out _, 0)) throw Failed(block);
-        while (buffer.Length > 0)
-        {
-            int part = Math.Min(buffer.Length, 1 << 20);
-            fixed (byte* p = buffer)
-                if (!Native.ReadFile(_handle, p, part, out int got, 0) || got != part) throw Failed(block);
-            buffer = buffer[part..];
-        }
-    }
-
-    private IOException Failed(long block) =>
-        new($"{Name}, block {block}: {new Win32Exception(Marshal.GetLastPInvokeError()).Message}");
+    protected override void ReadBlocks(long block, Span<byte> buffer) => Native.Read(_handle, Name, block, buffer);
 
     public override void Dispose()
     {
@@ -121,8 +99,144 @@ public sealed class DriveSource : CardSource
     }
 }
 
+/// <summary>
+/// A whole drive to write to. Windows lets nobody write into a volume it has mounted, so
+/// the volumes of the drive are locked (nothing may have a file open on them) and
+/// dismounted, until this is closed.
+/// </summary>
+public sealed class DriveTarget : WritableCard
+{
+    private readonly List<SafeFileHandle> _volumes = [];
+    private readonly SafeFileHandle _handle;
+    private readonly int _number;
+
+    public DriveTarget(int number)
+    {
+        _number = number;
+        _handle = Native.Open(number, Native.GenericRead | Native.GenericWrite);
+        try
+        {
+            Blocks = Native.Length(_handle, Name) / BlockSize;
+            foreach (var volume in Native.VolumesOf(number))
+            {
+                var h = Native.Open(volume, Native.GenericRead | Native.GenericWrite, Name);
+                _volumes.Add(h);
+                if (!Native.Control(h, Native.LockVolume))
+                    throw new CardException($"{Name}: a program has something on it open; close it (an Explorer window?) and try again");
+                if (!Native.Control(h, Native.DismountVolume)) throw Native.Failed(Name, 0);
+            }
+        }
+        catch { Dispose(); throw; }
+    }
+
+    public override string Name => $"drive {_number}";
+    public override long Blocks { get; }
+
+    protected override void ReadBlocks(long block, Span<byte> buffer) => Native.Read(_handle, Name, block, buffer);
+    protected override void WriteBlocks(long block, ReadOnlySpan<byte> data) => Native.Write(_handle, Name, block, data);
+
+    public override void Flush()
+    {
+        if (!Native.FlushFileBuffers(_handle)) throw Native.Failed(Name, 0);
+    }
+
+    public override void Dispose()
+    {
+        // the volumes that were there are gone: Windows looks at the drive anew
+        if (!_handle.IsClosed) Native.Control(_handle, Native.UpdateProperties);
+        foreach (var v in _volumes) v.Dispose();
+        _handle.Dispose();
+        base.Dispose();
+    }
+}
+
 internal static unsafe partial class Native
 {
+    public const uint GenericWrite = 0x4000_0000;
+    public const uint LockVolume = 0x0009_0018, DismountVolume = 0x0009_0020, UpdateProperties = 0x0007_0140;
+
+    public static long Length(SafeFileHandle handle, string name)
+    {
+        long length = 0;
+        return DeviceIoControl(handle, GetLengthInfo, null, 0, &length, sizeof(long), out _, 0) ? length
+            : throw new IOException($"{name}: {new Win32Exception(Marshal.GetLastPInvokeError()).Message}");
+    }
+
+    public static bool Control(SafeFileHandle handle, uint code) => DeviceIoControl(handle, code, null, 0, null, 0, out _, 0);
+
+    public static IOException Failed(string name, long block) =>
+        new($"{name}, block {block}: {new Win32Exception(Marshal.GetLastPInvokeError()).Message}");
+
+    public static void Read(SafeFileHandle handle, string name, long block, Span<byte> buffer)
+    {
+        if (!SetFilePointerEx(handle, block * CardSource.BlockSize, out _, 0)) throw Failed(name, block);
+        while (buffer.Length > 0)
+        {
+            int part = Math.Min(buffer.Length, 1 << 20);
+            fixed (byte* p = buffer)
+                if (!ReadFile(handle, p, part, out int got, 0) || got != part) throw Failed(name, block);
+            buffer = buffer[part..];
+        }
+    }
+
+    public static void Write(SafeFileHandle handle, string name, long block, ReadOnlySpan<byte> data)
+    {
+        if (!SetFilePointerEx(handle, block * CardSource.BlockSize, out _, 0)) throw Failed(name, block);
+        while (data.Length > 0)
+        {
+            int part = Math.Min(data.Length, 1 << 20);
+            fixed (byte* p = data)
+                if (!WriteFile(handle, p, part, out int put, 0) || put != part) throw Failed(name, block);
+            data = data[part..];
+        }
+    }
+
+    /// <summary>The volumes of a drive, with a letter or without: \\?\Volume{...}</summary>
+    public static List<string> VolumesOf(int number)
+    {
+        var volumes = new List<string>();
+        var name = stackalloc char[260];
+        var d = stackalloc int[3];                          // STORAGE_DEVICE_NUMBER: +0 7 a disk, +4 the number
+        nint find = FindFirstVolume(name, 260);
+        if (find == -1) throw new IOException($"the volumes: {new Win32Exception(Marshal.GetLastPInvokeError()).Message}");
+        try
+        {
+            do
+            {
+                var path = new string(name).TrimEnd('\\');
+                try
+                {
+                    using var h = Open(path, 0, path);
+                    if (DeviceIoControl(h, GetDeviceNumber, null, 0, d, 12, out _, 0) && d[0] == 7 && d[1] == number)
+                        volumes.Add(path);
+                }
+                catch (Exception ex) when (ex is IOException or CardException) { /* an empty reader */ }
+            }
+            while (FindNextVolume(find, name, 260));
+        }
+        finally { FindVolumeClose(find); }
+        return volumes;
+    }
+
+    [LibraryImport("kernel32", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool WriteFile(SafeFileHandle handle, byte* data, int n, out int put, nint overlapped);
+
+    [LibraryImport("kernel32", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool FlushFileBuffers(SafeFileHandle handle);
+
+    [LibraryImport("kernel32", EntryPoint = "FindFirstVolumeW", SetLastError = true)]
+    private static partial nint FindFirstVolume(char* name, int n);
+
+    [LibraryImport("kernel32", EntryPoint = "FindNextVolumeW", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool FindNextVolume(nint find, char* name, int n);
+
+    [LibraryImport("kernel32")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool FindVolumeClose(nint find);
+
     public const uint GenericRead = 0x8000_0000;
     public const uint GetLengthInfo = 0x0007_405C, GetGeometry = 0x0007_00A0;
     public const uint QueryProperty = 0x002D_1400, GetDeviceNumber = 0x002D_1080;

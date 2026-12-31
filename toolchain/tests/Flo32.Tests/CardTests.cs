@@ -228,6 +228,155 @@ public sealed class CardTests : IDisposable
         Assert.Throws<IOException>(() => broken.Verify());
     }
 
+    // ---- restore: onto image files in the temporary directory only, never a drive -----
+
+    private (int Code, string Out, string Err) RestoreTo(string zip, string card, string? answer)
+    {
+        Assert.StartsWith(_tmp, card);
+        var o = new StringWriter();
+        var e = new StringWriter();
+        try { return (Card.Program.Run(["restore", zip, "-c", card], o, e, new StringReader(answer ?? "")), o.ToString(), e.ToString()); }
+        catch (CardException ex) { return (1, o.ToString(), ex.Message); }
+    }
+
+    /// <summary>A card with two files, its backup; what the files hold.</summary>
+    private (string Zip, byte[] A, byte[] Far) MakeBackup()
+    {
+        MakeVolume();
+        Bytes(1, 2, 2 * B, 5);
+        var a = Bytes(Data, 3, 3 * B, 6);
+        var far = Bytes(Data + 1500, 2, 2 * B, 7);
+        Log(3, RootRec, Rec(1, "a", 0, Data, 3, 3 * B), Rec(2, "far", 0, Data + 1500, 2, 2 * B));
+        Log(1, Rec(3, "none"));
+        var zip = Path.Combine(_tmp, "r.zip");
+        Assert.Equal(0, Run("backup", "-c", Save(), zip).Code);
+        return (zip, a, far);
+    }
+
+    private string Junk(int blocks)
+    {
+        var path = Path.Combine(_tmp, $"junk{blocks}.img");
+        var data = new byte[blocks * B];
+        new Random(99).NextBytes(data);
+        File.WriteAllBytes(path, data);
+        return path;
+    }
+
+    [Theory]
+    [InlineData(Data + DataCount)]          // as large
+    [InlineData(Data + DataCount + 1000)]   // larger
+    [InlineData(Data + 1502)]               // just enough
+    public void ARestoredCardIsAsTheOldOne(int blocks)
+    {
+        var (zip, a, far) = MakeBackup();
+        var card = Junk(blocks);
+        var r = RestoreTo(zip, card, "yes");
+        Assert.Equal((0, ""), (r.Code, r.Err));
+        var to = Path.Combine(_tmp, "back");
+        Assert.Equal(1, Run("get", "-c", card, "-o", to, "nothere").Code);
+        Assert.Equal(0, Run("get", "-c", card, "-o", to, ".").Code);
+        Assert.Equal(a, File.ReadAllBytes(Path.Combine(to, "a")));
+        Assert.Equal(far, File.ReadAllBytes(Path.Combine(to, "far")));
+        using var s = new ImageSource(card);
+        var v = new Volume(s);
+        Assert.Equal(blocks, v.Range("DATA")!.End);
+        Assert.NotEqual(LogId, v.LogId);
+        Assert.Equal(0, v.BadLogBlocks);
+        for (int n = 1; n < LogFirst; n++)                             // BOOT .. SOURCE, the zeros too
+            Assert.True(Block(n).SequenceEqual(s.ReadBlock(n)), $"block {n}");
+    }
+
+    [Fact]
+    public void AnOlderBackupOntoTheSameCard()
+    {
+        var (zip, _, _) = MakeBackup();
+        for (int i = 0; i < 9; i++) Log(1, Rec(4 + i, $"later{i}"));    // the card was used on
+        var card = Save("used.img");
+        Assert.Equal(12, Names(card).Length);
+        var r = RestoreTo(zip, card, "yes");
+        Assert.Contains("THE FLO32 CARD \"test card\", 12 files", r.Out);
+        Assert.Equal(0, r.Code);
+        Assert.Equal(["a", "far", "none"], Names(card));               // the later log is void
+        Assert.Equal(0, RestoreTo(zip, card, "yes").Code);             // and once more over it
+        Assert.Equal(["a", "far", "none"], Names(card));
+    }
+
+    [Theory]
+    [InlineData("no")]
+    [InlineData("")]
+    [InlineData(null)]
+    public void WithoutAYesNothingIsWritten(string? answer)
+    {
+        var (zip, _, _) = MakeBackup();
+        var card = Junk(Data + DataCount);
+        var before = File.ReadAllBytes(card);
+        var r = RestoreTo(zip, card, answer);
+        Assert.Equal(1, r.Code);
+        Assert.Contains("nothing was written", r.Out);
+        Assert.Equal(before, File.ReadAllBytes(card));
+    }
+
+    [Fact]
+    public void WhatIsNotRestored()
+    {
+        var (zip, _, _) = MakeBackup();
+        var small = Junk(Data + 1501);
+        var before = File.ReadAllBytes(small);
+        Assert.Contains("too small", RestoreTo(zip, small, "yes").Err);
+        Assert.Equal(before, File.ReadAllBytes(small));
+        Assert.Equal(2, Run("restore", zip).Code);                     // no card named
+        Assert.Contains("not into a .zip", RestoreTo(zip, zip, "yes").Err);
+        Assert.Contains("no such file", RestoreTo(zip, Path.Combine(_tmp, "none.img"), "yes").Err);
+
+        // a damaged backup: found before anything is asked or written
+        var raw = File.ReadAllBytes(zip);
+        int name = raw.AsSpan().IndexOf(Encoding.ASCII.GetBytes($"{Data:D10}.bin"));
+        raw[name + 5000] ^= 0x10;
+        File.WriteAllBytes(zip, raw);
+        var card = Junk(Data + DataCount);
+        before = File.ReadAllBytes(card);
+        Assert.Throws<IOException>(() => RestoreTo(zip, card, "yes"));
+        Assert.Equal(before, File.ReadAllBytes(card));
+    }
+
+    /// <summary>Drives that are only described here; none is opened.</summary>
+    [Theory]
+    [InlineData("NVMe", false, 1L << 40, "is a disk of the PC")]
+    [InlineData("SATA", false, 1L << 39, "is a disk of the PC")]
+    [InlineData("USB", true, 0L, "no card in it")]
+    [InlineData("USB", false, 8L << 40, "no SD card is so large")]
+    public void DrivesThatAreNoCardAreRefused(string bus, bool removable, long size, string why)
+    {
+        var ex = Assert.Throws<CardException>(() =>
+            Card.Program.RefuseOtherDrives(new DriveInfo32(9999, "a drive", bus, removable, size), "b.zip"));
+        Assert.Contains(why, ex.Message);
+    }
+
+    /// <summary>A card, in memory, that does not keep a block as it was written.</summary>
+    private sealed class BadCard(int blocks, long broken) : WritableCard
+    {
+        private readonly byte[] _b = new byte[blocks * BlockSize];
+        public override string Name => "bad";
+        public override long Blocks => blocks;
+        protected override void ReadBlocks(long n, Span<byte> to) => _b.AsSpan((int)n * BlockSize, to.Length).CopyTo(to);
+        protected override void WriteBlocks(long n, ReadOnlySpan<byte> data)
+        {
+            data.CopyTo(_b.AsSpan((int)n * BlockSize));
+            if (n <= broken && broken < n + data.Length / BlockSize) _b[broken * BlockSize + 9] ^= 1;
+        }
+        public override void Flush() { }
+    }
+
+    [Fact]
+    public void ABadCardIsFound()
+    {
+        var (zip, _, _) = MakeBackup();
+        using var from = new BackupSource(zip);
+        var bad = new BadCard(Data + DataCount, Data + 1);
+        Assert.Throws<IOException>(() => new Restore(from, new Volume(from), bad).Run(_ => (_, _) => { }));
+        Assert.False(Volume.IsVolume(bad));                            // it is left without a volume block
+    }
+
     [Fact]
     public void AFileWithoutItsBlocksIsNotCopied()
     {

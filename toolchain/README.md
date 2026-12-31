@@ -10,7 +10,7 @@ An assembler, a librarian, a linker, a boot image maker and an SD card reader fo
 | `flo32ar` | `src/Flo32.Librarian` | collects object modules into a library (`.lib`) |
 | `flo32ld` | `src/Flo32.Linker`    | links object modules and libraries into a memory image, e.g. the `$readmemh` file for the block RAM |
 | `flo32img` | `src/Flo32.Image`    | puts the header in front of a program the boot loader loads (`computer/boot.s`) |
-| `flo32card` | `src/Flo32.Card`    | reads the SD card on the PC: lists its files, copies them, makes a backup |
+| `flo32card` | `src/Flo32.Card`    | reads the SD card on the PC: lists its files, copies them, makes a backup, puts a backup onto a card |
 |          | `src/Flo32.Core`      | shared: the instruction set table, the relocations, the object and library formats, the boot image |
 |          | `tests/Flo32.Tests`   | xUnit tests of all five |
 
@@ -359,8 +359,9 @@ Open: loads and stores are not in `isa.md` yet, so neither are they here.
     flo32card ls [-r] [path]            the files (-r: of all directories)
     flo32card get [-o dir] path ...     files or whole directories onto the PC
     flo32card backup file.zip           everything in use into one file
+    flo32card restore file.zip -c 2     a backup onto the card in drive 2: what is on it is lost
 
-It only reads: there is no code in it that writes to a card. The card is found by its
+Only `restore` writes to a card, all the others open it for reading. The card is found by its
 volume block; `-c` names another one: the number of a drive (`drives`), its letter
 (`-c E:`), a backup or an image file. `ls`, `get` and `info` work on a backup as on the
 card itself: `flo32card get -c card.zip games`.
@@ -380,7 +381,21 @@ The **backup** is a ZIP file: the volume block, the ranges `BOOT`, `FONTS`, `SYS
 4 MB; pieces that are all 0 are left out. `SOURCE` (4 GB) is read to its end, since
 nothing says which of its blocks are used, so it takes some minutes. The backup is read
 again and checked before it gets its name. A block of the card that cannot be read is 0
-in it and is listed in its `card.txt`. Putting a backup back onto a card is not there yet.
+in it and is listed in its `card.txt`.
+
+**Restore** puts a backup onto the same card or another one, a spare card for example. Its drive must be
+given with `-c` (`flo32card drives` lists them). It shows the drive, what is on it now and what
+the backup has, checks the backup, and goes on only when the drive's number (or letter, as given) is typed.
+
+- It refuses the disks of the PC, a drive over 2 TB, the drive Windows, the backup or `flo32card` itself is
+  on, and a card too small for what is in use. Close what has files open on the card.
+- The card may be smaller or larger than the old one: the range `DATA` then ends at its end.
+- Blocks that are right already are not written, so a restore that was stopped goes on quickly
+  when it is started again. What was written is read again and compared.
+- The volume block is written last: a card whose restore did not end is no flo32 card.
+- The log of the files gets a new number (in the volume block and in each of its blocks). Were it the
+  same, `MOUNT` would go on from an older backup's log into the newer one still on the card.
+- `-c` can also be an image file that is there already; then `yes` is typed. The tests use that.
 
 How the files are found: the log, `forth/memory.md`, the SD card; `Volume.cs` does what
 `MOUNT` does in `forth/source/file.fb`: a change of the format has to be made in both.

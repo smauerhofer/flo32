@@ -1,5 +1,5 @@
 # The flo32 toolchain: assembler (flo32as), librarian (flo32ar), linker (flo32ld),
-# boot image maker (flo32img), SD card reader (flo32card).
+# boot image maker (flo32img), SD card reader, backup and restore (flo32card).
 # Needs the .NET 10 SDK (it comes with Visual Studio 2026).
 
 CONFIG ?= Release
