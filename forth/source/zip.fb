@@ -1,0 +1,232 @@
+zip.fb: ZIP archives on the flo32, in source blocks from 5330.
+
+  UNZIP archive.zip    all of it into a directory "archive"
+  ZIP-LS archive.zip   what is in it
+  make update PORT=COM4   sends it with the others.
+
+The words are in the vocabulary ZIP; UNZIP and ZIP-LS (file.fb) load it
+when needed. The unpacker is inflate.fb (5310), which 5330 LOAD loads
+first.
+
+These lines, before the first @block, are a comment: they stay here.
+
+@block title="ZIP: archives" type=app
+// 5330 LOAD loads it; UNZIP and ZIP-LS do it when needed
+[DEFINED] ZIP-UNPACK [IF] \\S [THEN]           // loaded: done
+DECIMAL
+ALSO FILE  S" INFLATE" 5310 NEEDED DROP        // the unpacker
+VOCABULARY ZIP   ALSO INFLATE ALSO ZIP DEFINITIONS
+VARIABLE ZF                          // the archive, open
+VARIABLE TB   VARIABLE TB#           // its end, how many bytes
+VARIABLE ZD   VARIABLE ZD-END        // its directory in memory
+VARIABLE Z+                          // bytes in front of the archive
+: GET ( a n at -- )   // n bytes of the archive, all or an error
+    0 ZF @ REPOSITION-FILE THROW
+    TUCK ZF @ READ-FILE THROW <> IF Z-BAD THEN ;
+: FIND-END ( -- a )   // the end record in TB; none: an error
+    TB# @ 22 - BEGIN
+        DUP 0< IF Z-BAD THEN
+        DUP TB @ + C@ 80 = IF
+            DUP TB @ + LE32 $06054B50 = IF
+                DUP TB @ + 20 + LE16 OVER + 22 + TB# @ > 0= IF
+                    TB @ + EXIT THEN THEN THEN
+    1- AGAIN ;
+: ZIP-DIR ( size -- )   // the directory into ZD
+    DUP TB# @ - TB @ TB# @ ROT GET  FIND-END >R
+    TB# @ - R@ TB @ - +                                  ( where )
+    R@ 12 + LE32 R> 16 + LE32                      ( where n from )
+    2DUP OR 0< IF Z-BAD THEN
+    ROT OVER - 2 PICK -  DUP Z+ !  0< IF Z-BAD THEN        ( n from )
+    OVER 4 + ALLOCATE THROW ZD !  OVER ZD @ + ZD-END !
+    Z+ @ + ZD @ -ROT GET ;
+: ZIP-OPEN ( h -- )   // an open archive: its directory into ZD
+    ZF !  0 ZD !  ZF @ FILE-SIZE THROW DROP
+    DUP 22 < IF Z-BAD THEN
+    DUP 65557 MIN DUP TB# ! ALLOCATE THROW TB !
+    ['] ZIP-DIR CATCH  DUP IF NIP THEN  TB @ FREE DROP
+    ?DUP IF ZD @ ?DUP IF FREE DROP THEN  THROW THEN ;
+@shadow
+An archive has its files one after the other, each with a short head in
+front, then the directory with all their names, sizes and places, then
+the end record: 22 bytes and a comment of up to 65535. So it is read
+from its end.
+
+GET       ( a n at -- ) n bytes from byte at on to a
+FIND-END  ( -- a ) the last end record whose comment fits
+ZIP-OPEN  ( h -- ) ZD @ .. ZD-END @ is the directory (FREE it).
+          Something in front of the archive (a program that unpacks
+          itself) is allowed: Z+ is how much
+Not read: ZIP64 (over 4 GB, or over 65535 files), archives in several
+parts: THROW -273, as for what is no archive.
+
+@block title="ZIP: the entries" type=part
+: Z-NAME ( e -- a n )  DUP 46 + SWAP 28 + LE16 ;
+: Z-SIZE ( e -- u )  24 + LE32 ;
+: Z-NEXT-E ( e -- e' )
+    DUP 28 + LE16 OVER 30 + LE16 + OVER 32 + LE16 + 46 + + ;
+: Z-ENTRY? ( e -- f )   // an entry is there; FALSE: the end
+    DUP ZD-END @ U< 0= IF DROP FALSE EXIT THEN
+    DUP 46 + ZD-END @ U> IF Z-BAD THEN
+    DUP LE32 $02014B50 <> IF Z-BAD THEN
+    DUP Z-NEXT-E ZD-END @ U> IF Z-BAD THEN
+    Z-NAME 0 ?DO DUP I + C@ 92 = IF       // DOS's \ for /
+        [CHAR] / OVER I + C! THEN LOOP DROP TRUE ;
+: Z-DIR? ( e -- f )   // a directory: its name ends with /
+    Z-NAME DUP IF + 1- C@ [CHAR] / = ELSE 2DROP FALSE THEN ;
+: EACH ( xt -- )   // xt ( e -- ) for every entry
+    >R ZD @ BEGIN DUP Z-ENTRY? WHILE
+        DUP R@ EXECUTE  Z-NEXT-E REPEAT DROP  R> DROP ;
+VARIABLE N-FILES   VARIABLE N-BYTES
+: COUNT-E ( e -- )
+    DUP Z-DIR? IF DROP EXIT THEN  1 N-FILES +!  Z-SIZE N-BYTES +! ;
+: LIST-E ( e -- )
+    CR DUP Z-DIR? IF 10 SPACES ELSE DUP Z-SIZE 10 U.R THEN
+    2 SPACES DUP Z-NAME TYPE  DUP 8 + LE16 1 AND
+    IF ."   (with a password)" THEN  COUNT-E ;
+: LISTING ( -- )
+    BASE @ >R DECIMAL  ['] LIST-E EACH
+    CR N-BYTES @ 10 U.R ."   in " N-FILES @ . ." files" CR  R> BASE ! ;
+: COUNTING ( -- )  ['] COUNT-E EACH ;
+: WITH-ZIP ( xt h -- )   // xt ( -- ) with the archive's directory
+    ZIP-OPEN  0 N-FILES !  0 N-BYTES !
+    CATCH  ZD @ FREE DROP  THROW ;
+FORTH-WORDLIST SET-CURRENT
+// ZIP-TOTAL ( fileid -- n u ) how many files are in an open archive,
+// and their bytes unpacked
+: ZIP-TOTAL ( h -- n u )
+    ['] COUNTING SWAP WITH-ZIP  N-FILES @ N-BYTES @ ;
+// ZIP-LIST ( a n -- ) ZIP-LS, the path at a n
+: ZIP-LIST ( a n -- )
+    R/O OPEN-FILE THROW >R  ['] LISTING R@ ['] WITH-ZIP CATCH
+    DUP IF NIP NIP THEN  R> CLOSE-FILE DROP  THROW ;
+ZIP DEFINITIONS
+@shadow
+An entry of the directory, e:  +8 flags (bit 0: with a password), +10
+how it is packed (0 not, 8 DEFLATE), +16 the CRC-32, +20 the bytes
+packed, +24 unpacked, +28 the lengths of the name, +30 of what follows
+it, +32 of a comment, +42 where the file's own head is, +46 the name.
+
+@block title="ZIP: unpacking" type=part
+VARIABLE ZO                          // the file being written
+VARIABLE Z-CRC   VARIABLE Z-TO-DO    // so far; bytes still to come
+CREATE LH  32 ALLOT                  // a file's own head
+65536 32768 + 258 + CONSTANT /OUT
+: OUT, ( a n -- )   // into the file
+    DUP Z-TO-DO @ > IF Z-BAD THEN  DUP NEGATE Z-TO-DO +!
+    2DUP Z-CRC @ -ROT CRC32+ Z-CRC !  ZO @ WRITE-FILE THROW ;
+: READY ( -- n )  ZS 12 + @ RD @ - ;  // unpacked, not yet written
+: OUT-SOME ( n -- )  RD @ OVER OUT,  RD +! ;
+: INFLATED ( -- )
+    OUT-B @ DUP RD ! DUP ZS 12 + ! DUP ZS 24 + !
+    /OUT + 258 - ZS 16 + !
+    ZF @ Z-FILE !  ['] NO-MORE Z-NEXT !  Z-INIT
+    BEGIN Z-DONE? 0= WHILE
+        ZS 12 + @ ZS 16 + @ U< 0= IF
+            READY -32768 AND OUT-SOME  SLIDE THEN
+        MORE
+    REPEAT  READY OUT-SOME ;
+: STORED ( -- )   // not packed
+    BEGIN C-LEFT @ WHILE
+        OUT-B @ C-LEFT @ 65536 MIN 2DUP ZF @ READ-FILE THROW
+        OVER <> IF Z-BAD THEN  DUP NEGATE C-LEFT +!  OUT,
+    REPEAT ;
+: PACKED? ( e -- f )   // DEFLATE; what cannot be read: an error
+    DUP 8 + LE16 1 AND IF -272 THROW THEN
+    DUP 20 + LE32 OVER Z-SIZE OR 0< IF Z-BAD THEN
+    10 + LE16 DUP 8 = IF DROP TRUE EXIT THEN
+    IF -272 THROW THEN FALSE ;
+: TO-DATA ( e -- )   // the archive at the entry's bytes
+    42 + LE32 Z+ @ + >R  LH 30 R@ GET  LH LE32 $04034B50 <>
+    IF Z-BAD THEN  R> 30 + LH 26 + LE16 + LH 28 + LE16 +
+    0 ZF @ REPOSITION-FILE THROW ;
+: CONTENTS ( e -- )   // into ZO, checked
+    DUP Z-SIZE Z-TO-DO !  0 Z-CRC !  DUP 20 + LE32 C-LEFT !
+    DUP PACKED? OVER TO-DATA IF INFLATED ELSE STORED THEN
+    16 + LE32 Z-CRC @ <>  Z-TO-DO @ OR IF Z-BAD THEN ;
+@shadow
+CONTENTS ( e -- ) the size must be right and the CRC-32
+INFLATED writes 32 KB and more at once: that goes straight from memory
+         to the card (FILE's WHOLE)
+PACKED?  -272: with a password, or packed in another way than DEFLATE
+         (that is rare)
+
+@block title="ZIP: files and directories" type=part
+VARIABLE Z-ROOT                      // the directory for all of it
+VARIABLE N-DONE   VARIABLE N-NOT     // files unpacked, and not
+: INTO ( a n -- )   // directory a n of CWD: made if needed, then CWD
+    DUP 0= IF 2DROP EXIT THEN
+    2DUP S" ." NAME= IF 2DROP EXIT THEN
+    2DUP S" .." NAME= IF 2DROP EXIT THEN
+    2DUP CWD @ FIND-NAME 0= IF 2DUP (MKDIR) THEN
+    CWD @ FIND-NAME DUP DIR? 0= IF -268 THROW THEN CWD ! ;
+: PLACE-OF ( e -- a n )   // CWD its directory; its last name
+    Z-ROOT @ CWD !  Z-NAME
+    BEGIN 2DUP SLASH DUP 0< 0= WHILE                       ( a n i )
+        >R OVER R@ INTO  R> 1+ /STRING REPEAT DROP ;
+: UNPACK ( e -- )   // a file, or a directory
+    DUP PLACE-OF  DUP 0= IF 2DROP DROP EXIT THEN
+    2DUP CWD @ FIND-NAME IF -268 THROW THEN
+    2 PICK PACKED? DROP
+    2 PICK Z-SIZE -ROT NEW-FILE THROW ZO !
+    ['] CONTENTS CATCH ?DUP IF ZO @ ABANDON THROW THEN
+    ZO @ CLOSE-FILE THROW ;
+: SAY ( e ior -- )   // ZIP-SHOW's, or a line
+    ZIP-SHOW @ ?DUP IF EXECUTE EXIT THEN
+    DUP 1 = IF DROP CR Z-NAME TYPE EXIT THEN  NIP
+    DUP 0= IF DROP EXIT THEN  ." : "
+    DUP -273 = IF DROP ." damaged" EXIT THEN
+    DUP -272 = IF DROP ." with a password, or packed in another way"
+        EXIT THEN
+    DUP -268 = IF DROP ." is there already" EXIT THEN
+    DROP ." not a name for a file here" ;
+: NEXT-ONE? ( ior -- f )   // an error of this file only
+    DUP -273 = OVER -272 = OR OVER -268 = OR OVER -19 = OR
+    SWAP -16 = OR ;
+: UNPACK-E ( e -- )
+    DUP 1 SAY  DUP ['] UNPACK CATCH DUP IF NIP THEN     ( e ior )
+    DUP IF DUP NEXT-ONE? 0= IF THROW THEN  1 N-NOT +!
+    ELSE OVER Z-DIR? 0= IF 1 N-DONE +! THEN THEN  SAY ;
+@shadow
+INTO     no .., no / in front: nothing gets out of the directory the
+         archive is unpacked into
+UNPACK   what is there already stays: it is never overwritten (-268)
+UNPACK-E a file that is damaged, or cannot be named (over 63
+         characters), is left out and the next one comes; after any
+         other error (the card is full, the break key) it ends
+
+@block title="ZIP: UNZIP" type=part
+CREATE ZN$  68 ALLOT                 // the directory's name, counted
+: ZN! ( a n -- )   // the archive's name without .zip
+    PATH ROT DROP 63 MIN
+    2DUP EXT NIP DUP IF 1+ - ELSE 2DROP 0 THEN             ( a n )
+    DUP 0= IF 2DROP S" UNZIPPED" THEN
+    DUP ZN$ C!  ZN$ 1+ SWAP MOVE ;
+: ALL ( -- )  ['] UNPACK-E EACH ;
+: (ZIP) ( h -- )
+    0 IN-B !  0 OUT-B !
+    /IN 2048 + ALLOCATE THROW IN-B !
+    /OUT ALLOCATE THROW OUT-B !
+    ['] COUNTING SWAP WITH-ZIP    // all entries good? then the name
+    ZN$ COUNT INTO  CWD @ Z-ROOT !
+    ['] ALL ZF @ WITH-ZIP ;
+FORTH-WORDLIST SET-CURRENT
+// ZIP-UNPACK ( a n -- row n1 n2 ) the archive with the path a n into a
+// directory with its name in the current one: that directory's row,
+// how many files were unpacked and how many not. ZIP-SHOW (FILE): an
+// xt ( e x -- ) for each entry, x 1 before it, then 0 or the error
+: ZIP-UNPACK ( a n -- row n1 n2 )
+    0 N-DONE !  0 N-NOT !  0 Z-ROOT !
+    2DUP ZN!  R/O OPEN-FILE THROW >R  HERE-DIR
+    R@ ['] (ZIP) CATCH DUP IF NIP THEN  SWAP CWD !          ( ior )
+    IN-B @ ?DUP IF FREE DROP THEN  OUT-B @ ?DUP IF FREE DROP THEN
+    R> CLOSE-FILE DROP  THROW  Z-ROOT @ N-DONE @ N-NOT @ ;
+// ZIP-ALL ( a n -- ) UNZIP, the path at a n
+: ZIP-ALL ( a n -- )
+    BASE @ >R DECIMAL  ['] ZIP-UNPACK CATCH  R> BASE !  THROW
+    BASE @ >R DECIMAL  CR SWAP . ." files in " SWAP (PWD)
+    ?DUP IF ." , " . ." not unpacked" THEN CR  R> BASE ! ;
+PREVIOUS PREVIOUS PREVIOUS DEFINITIONS
+@shadow
+UNZIP again, after an error or a break, goes on: the files that are
+there stay, the others are unpacked. The time of a file is the time it
+was unpacked.

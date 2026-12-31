@@ -124,7 +124,7 @@ CREATE FORMATS
     18 1 FMT, PCM   18 2 FMT, WAV   18 3 FMT, MP3
     19 1 FMT, VID   19 2 FMT, AVI   19 3 FMT, MP4
     20 1 FMT, FNT
-    21 1 FMT, IMG   21 2 FMT, BIN
+    21 1 FMT, IMG   21 2 FMT, BIN   21 3 FMT, ZIP
     255 C,  ALIGN
 @block title="FILE: names" type=part
 // UPC ( c -- c' ) a small letter a .. z as a capital
@@ -1876,4 +1876,18 @@ FORTH-WORDLIST SET-CURRENT
         8 +
     REPEAT DROP
     R> BASE ! ;
+@block title="FILE: ZIP archives" type=part
+FILE DEFINITIONS
+// ZIP-SHOW ( -- a ) ZIP-UNPACK: an xt that is told of each entry
+// ( e x -- ); 0: they are listed
+VARIABLE ZIP-SHOW
+FORTH-WORDLIST SET-CURRENT
+// UNZIP ( "path" -- ) a ZIP archive unpacked, with its directories,
+// into a directory with its name (without .zip) in the current one.
+// Files that are there already stay
+: UNZIP ( "path" -- )
+    PARSE-NAME S" ZIP-ALL" 5330 NEEDED  0 ZIP-SHOW !  EXECUTE ;
+// ZIP-LS ( "path" -- ) what is in a ZIP archive: the bytes of each
+// file (unpacked), its name
+: ZIP-LS ( "path" -- )  PARSE-NAME S" ZIP-LIST" 5330 NEEDED EXECUTE ;
 ONLY FORTH DEFINITIONS

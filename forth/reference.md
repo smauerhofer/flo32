@@ -1,6 +1,6 @@
 # flo32 FORTH word reference
 
-Every word, 1457 in all, by vocabulary: FORTH (416), ASSEMBLER (317), COMPUTER (278), EDITOR (102), FILE (288), ROOT (11), SYSTEM (45).
+Every word, 1460 in all, by vocabulary: FORTH (418), ASSEMBLER (317), COMPUTER (278), EDITOR (102), FILE (289), ROOT (11), SYSTEM (45).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `wordlists.fs`, `asm.fs`, `editor.fs` and `source/file.fb`
@@ -19,7 +19,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## FORTH
 
-416 words.
+418 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -221,7 +221,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `EXECUTE` | `( xt -- )` |  | Run the word xt. |
 | `EXIT` | `( -- )` | I C | Return from the current definition. |
 | `FALSE` | `( -- 0 )` |  | The false flag. |
-| `FILE` | `( -- )` | F | the vocabulary of the file system's helpers |
+| `FILE` | `( unpacked )` | F | , its name |
 | `FILE-CRC` | `( "path" -- u )` | F | the CRC-32 of a file, read from the card |
 | `FILE-POSITION` | `( fileid -- ud ior )` | F | where the next byte is read |
 | `FILE-SIZE` | `( fileid -- ud ior )` | F | the length in bytes |
@@ -406,6 +406,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `UNLOOP` | `( -- )` | C | Drop the loop parameters (before EXIT inside a DO loop). |
 | `UNTIL` | `( f -- )` | I C | Loop back to BEGIN until f is true. |
 | `UNUSED` | `( -- u )` |  | Bytes left in the dictionary. |
+| `UNZIP` | `( "path" -- )` | F | a ZIP archive unpacked, with its directories, into a directory with its name (without .zip) in the current one. Files that are there already stay |
 | `UP@` | `( -- task )` |  | The running task: its UP, the address of its user area + $80 (tasks.md). |
 | `UPDATE` | `( -- )` |  | Mark the last BLOCK / BUFFER as changed. |
 | `USER` | `( "name" -- )` | F | a new user variable: the next free cell of every task's user area (up to 83 of them; ABORT" when it is full) |
@@ -427,6 +428,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `WRITE-FILE` | `( a u fileid -- ior )` | F | u bytes from a into the file |
 | `WRITE-LINE` | `( a u fileid -- ior )` | F | u characters and a LF |
 | `XOR` | `( x1 x2 -- x3 )` |  | Bitwise exclusive or. |
+| `ZIP-LS` | `( "path" -- )` | F | what is in a ZIP archive: the bytes of each |
 | `[` | `( -- )` | I | Switch to interpreting. |
 | `[']` | `( "name" -- )` | I C | Compile the xt of name as a literal. |
 | `[ASM` | `( -- )` | F | in a colon definition: flo32 code up to ASM] (interpreting, ASSEMBLER first in the search order) |
@@ -1160,7 +1162,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## FILE
 
-288 words.
+289 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -1452,6 +1454,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `X-ROW` | `( -- a )` | F | XFER: the file's row |
 | `X-WR` | `( -- a )` | F | XFER: writing |
 | `XFER` | `( a fb n row wr -- )` | F | n blocks of a file from its block fb on, to a or (wr) from a: as few and as long commands as there are pieces, up to 1 MB each |
+| `ZIP-SHOW` | `( -- a )` | F | ZIP-UNPACK: an xt that is told of each entry ( e x -- ); 0: they are listed |
 
 ## ROOT
 

@@ -96,6 +96,7 @@ first, then the directories, then the files, both sorted by name as in BROWSE an
 | image PIX, BMP, PNG | shown on the whole screen (`SHOW`), in the middle, until a key or a click |
 | sound PCM | played (`PLAY`); a key or a click stops it |
 | sound MP3, WAV | the player MUSIC, which starts with this file; BACK leads to the list again |
+| ZIP | asks, then unpacks it into a directory with its name beside it (FILE's `UNZIP`; Ctrl-C ends it), which is then selected. Files that are there already stay |
 | others | the message NO PROGRAM FOR THIS KIND |
 
 **The scroll bar** at the right side of the list (FILES and BROWSE) shows when there are
@@ -131,7 +132,7 @@ typed into a pop-up (`ASK$`): Enter takes it, ESC does not. The current director
 1 shows the details of the selected entry (`FILE-DETAILS` ( row -- )): name, path, kind,
 format, when it was written, bytes, the blocks (how many, the first and the last, or the
 number of pieces) and their area (SOURCE or DATA); for a program whether it holds source
-blocks or a text, for an image its size in pixels, for a PCM sound its length and mono or
+blocks or a text, for an image its size in pixels, for a ZIP archive how many files and bytes it holds, for a PCM sound its length and mono or
 stereo; for a directory (`..`: the one above) the number of entries and the bytes of its
 files. The status shows the number of entries. In a pane of 32 columns or
 less a row is only the name.

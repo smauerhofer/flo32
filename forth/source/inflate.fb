@@ -1,0 +1,261 @@
+inflate.fb: the unpacker of the flo32 (INFLATE), in source blocks from 5310.
+
+  PNG pictures (png.fb) and ZIP archives (zip.fb) load it when needed.
+  make update PORT=COM4   sends it with the others.
+
+These lines, before the first @block, are a comment: they stay here.
+
+@block title="INFLATE: the unpacker" type=app
+// 5310 LOAD loads it; png.fb and zip.fb do it when needed
+[DEFINED] INFLATE [IF] \\S [THEN]             // loaded: done
+DECIMAL
+GET-CURRENT  FORTH-WORDLIST SET-CURRENT        // (kept to the end)
+VOCABULARY INFLATE   ALSO INFLATE DEFINITIONS
+// the unpacker: ZS +0 the next halfword, +4 bits (the next one is bit
+// 0), +8 how many, +12 where the next byte goes, +16 INFL's limit for
+// it, +20 its limit for +0, +24 the buffer's start, +28 how it ended:
+// 1 the block's end, 2 an error, 0 one of the limits
+CREATE ZS  8 CELLS ALLOT
+: Z-BAD ( -- )  -273 THROW ;
+// a code's table: 512 halfwords for its next 9 bits (length * 512 +
+// symbol; 0: longer), then for the lengths 0 .. 16 a cell, the first
+// code that is longer, to 16 bits; a cell, what makes the code the
+// place in the last part, the symbols in the order of their codes
+1736 CONSTANT /TAB
+CREATE LTAB  /TAB ALLOT               // literals and lengths
+CREATE DTAB  /TAB ALLOT               // distances
+// base + 65536 * extra bits for the symbols 256 .. 287 and 0 .. 31
+: E, ( base extra -- )  16 LSHIFT OR , ;
+: LEN-CODES ( -- )
+    0 ,  3 8 0 DO DUP 0 E, 1+ LOOP
+    6 1 DO 4 0 DO DUP J E,  1 J LSHIFT + LOOP LOOP DROP
+    258 0 E, 3 0 E, 3 0 E, ;
+: DIST-CODES ( -- )
+    1 4 0 DO DUP 0 E, 1+ LOOP
+    14 1 DO 2 0 DO DUP J E,  1 J LSHIFT + LOOP LOOP DROP
+    1 0 E, 1 0 E, ;
+CREATE LBASE  LEN-CODES
+CREATE DBASE  DIST-CODES
+@shadow
+Unpacks what is packed with DEFLATE: PNG, ZIP, gzip. It knows nothing of
+these files. How to use it (vocabulary INFLATE):
+
+  IN-B     its input: /IN 2048 + bytes (ALLOCATE)
+  OUT-B    its output: 32 KB + what is to come at once + 258 bytes
+  RD       = OUT-B: from here on nothing has been taken yet
+  ZS +12, +24   = OUT-B;  ZS +16  = its end - 258
+  Z-FILE   the open file, where the packed bytes begin;  C-LEFT how
+           many;  Z-NEXT  what to do after them (NO-MORE)
+  Z-INIT, then MORE until Z-DONE?. The new bytes are those from RD to
+  ZS +12; when that has reached ZS +16: take them (RD up), then SLIDE.
+
+Damaged: THROW -273.
+@block title="INFLATE, the codes" type=part
+ALSO ASSEMBLER
+// macros: r1 the next halfword, r2 the bits, r3 how many; r15 16
+: BS>, ( -- )  R28 ZS LDA,  R1 R28 0 LDR3,  R2 R28 4 LDR3,
+    R3 R28 8 LDR3,  R15 16 MOVI2, ;
+: >BS, ( -- )  R1 R28 0 STR3,  R2 R28 4 STR3,  R3 R28 8 STR3, ;
+: REFILL, ( -- )   // 16 bits at least; r4 used
+    R3 R15 CMP2,  LO IF,  R4 R1 LDRH,  R1 2 ADDI2,  R4 R3 LSL2,
+    R2 R4 OR2,  R3 R15 ADD2,  THEN, ;
+: TAKE, ( reg -- )  R2 OVER LSR2,  R3 SWAP SUB2, ;
+CODE BITS ( n -- u )   // the next n bits, 0 .. 16
+    BS>,  REFILL,  R6 T MOVR,  R5 1 MOVI2,  R5 R6 LSL2,  R5 DECR,
+    R5 R2 AND2,  T R5 MOVR,  R6 TAKE,  >BS,  RET,
+END-CODE
+: SYM-REGS, ( -- )   // for SYM,
+    R13 511 LDA,  R17 9 MOVI2,  R18 1060 LDA,  R20 1160 LDA,
+    R0 0 MOVI2, ;
+: SYM, ( tab -- )   // the next symbol: r5; an error: r0 2, r11 0
+    >R  R4 R2 R13 AND3,  R4 R4 ADD2,  R5 R@ R4 LDRH3,
+    R5 0 CMPI2,  NE IF,  R6 R5 R17 LSR3,  R5 R13 AND2,  ELSE,
+        R19 9 MOVI2,  R6 R2 RBIT,  R6 R15 LSR2,  R7 R@ R18 ADD3,
+        BEGIN,  R19 INCR,  R7 INCWR,  R5 R7 LDR,  R6 R5 CMP2,
+        LO UNTIL,
+        R19 R15 CMP2,  EQ IF,
+            R0 2 MOVI2,  R11 0 MOVI2,  R5 0 MOVI2,  R6 0 MOVI2,
+        ELSE,  R4 R15 R19 SUB3,  R6 R4 LSR2,  R4 R7 68 LDR3,
+            R6 R4 ADD2,  R6 R6 ADD2,  R4 R> R20 ADD3,  R5 R4 R6 LDRH3,
+            R6 R19 MOV2,  THEN,
+    THEN,  R6 TAKE, ;
+CODE GETSYM ( tab -- sym )   // ZS + 28: 2 an error
+    BS>,  R9 T MOVR,  SYM-REGS,  REFILL,  R9 SYM,  T R5 MOVR,
+    R0 R28 28 STR3,  >BS,  RET,
+END-CODE
+: EXTRA, ( -- )   // r5, a cell of LBASE, DBASE: r6 with its bits
+    REFILL,  R7 R5 R15 LSR3,  R6 R24 R7 LSL3,  R6 DECR,  R6 R2 AND2,
+    R7 TAKE,  R5 R26 AND2,  R6 R5 ADD2, ;
+@shadow
+The bits come with the lowest first, the codes in them with their
+highest first: RBIT turns the next 16 round, then a code of n bits is
+less than the first longer one (both to 16 bits), for the least n.
+
+BITS     ( n -- u )
+GETSYM   ( tab -- sym ) a symbol by the table tab
+SYM,     the same as a macro: most codes are found by their next 9 bits
+         at once
+
+@block title="INFLATE, INFL" type=part
+CODE INFL ( -- )   // symbols into bytes, until ZS's limits
+    BS>,  SYM-REGS,  R8 R28 12 LDR3,  R11 R28 16 LDR3,
+    R12 R28 20 LDR3,  R21 R28 24 LDR3,  R14 256 LDA,  R9 LTAB LDA,
+    R10 DTAB LDA,  R22 LBASE LDA,  R23 DBASE LDA,  R24 1 MOVI2,
+    R26 65535 LDA,
+    BEGIN,  R8 R11 CMP2,  LO WHILE,  R1 R12 CMP2,  LO WHILE,
+        REFILL,  R9 SYM,
+        R5 R14 CMP2,  LO IF,  R5 R8 STRB,  R8 INCR,  ELSE,
+        R5 R14 SUB2,  EQ IF,  R11 0 MOVI2,  R0 1 MOVI2,  ELSE,
+            R5 R5 ADD2,  R5 R5 ADD2,  R5 R22 R5 LDR3,  EXTRA,
+            R25 R6 MOV2,  REFILL,  R10 SYM,
+            R5 R5 ADD2,  R5 R5 ADD2,  R5 R23 R5 LDR3,  EXTRA,
+            R4 R8 R6 SUB3,  R4 R21 CMP2,  LO IF,
+                R0 2 MOVI2,  R11 0 MOVI2,
+            ELSE,  R25 DECR,  BEGIN,  R5 R4 LDRB,  R4 INCR,
+                R5 R8 STRB,  R8 INCR,  R25 SWAP NEXT,
+            THEN,
+        THEN,  THEN,
+    REPEAT,  THEN,
+    R8 R28 12 STR3,  R0 R28 28 STR3,  >BS,  RET,
+END-CODE
+PREVIOUS
+// H-MAKE's: the table, the lengths, how many; codes of each length,
+// the next code of each length
+VARIABLE H-T   VARIABLE H-L   VARIABLE H-N
+CREATE H-CNT  17 CELLS ALLOT   CREATE H-NXT  17 CELLS ALLOT
+: HW! ( x a -- )  2DUP C!  SWAP 8 RSHIFT SWAP 1+ C! ;
+: H-SYM ( sym len -- )   // the symbol's code into the table
+    DUP CELLS H-NXT + DUP @ 1 ROT +!                  ( sym len code )
+    OVER CELLS H-T @ + 1092 + @ OVER +
+    2* H-T @ + 1160 + 3 PICK SWAP HW!
+    OVER 9 > IF 2DROP DROP EXIT THEN
+    RBIT 32 2 PICK - RSHIFT >R                    ( sym len, R: at )
+    DUP 9 LSHIFT ROT OR  1 ROT LSHIFT                  ( entry step )
+    512 R> DO OVER I 2* H-T @ + HW!  DUP +LOOP 2DROP ;
+@shadow
+INFL     ( -- ) a byte, or a length and a distance: that many bytes
+         again from so far back. A distance beyond the start: an error
+H-SYM    the code turned round is the place in the first part, and all
+         places with other bits above it
+@block title="INFLATE, the tables" type=part
+: H-MAKE ( lens n tab -- )   // the table for n codes' lengths
+    H-T ! H-N ! H-L !  H-CNT 68 0 FILL  H-T @ 1024 0 FILL
+    H-N @ 0 ?DO 1 H-L @ I + C@ CELLS H-CNT + +! LOOP
+    0 0 16 1 DO                                         ( code k )
+        OVER I CELLS H-NXT + !
+        2DUP SWAP -  I CELLS H-T @ + 1092 + !
+        I CELLS H-CNT + @ TUCK + >R + R>
+        OVER 1 I LSHIFT > IF Z-BAD THEN
+        OVER 16 I - LSHIFT  I CELLS H-T @ + 1024 + !
+        SWAP 2* SWAP
+    LOOP 2DROP  65536 H-T @ 1088 + !
+    H-N @ 0 ?DO H-L @ I + C@ ?DUP IF I SWAP H-SYM THEN LOOP ;
+CREATE LENS  320 ALLOT   VARIABLE #LIT   VARIABLE #DIST
+CREATE LORDER  16 C, 17 C, 18 C, 0 C, 8 C, 7 C, 9 C, 6 C, 10 C, 5 C,
+    11 C, 4 C, 12 C, 3 C, 13 C, 2 C, 14 C, 1 C, 15 C,  ALIGN
+: TABLES ( -- )
+    LENS #LIT @ LTAB H-MAKE  LENS #LIT @ + #DIST @ DTAB H-MAKE ;
+: FIXED ( -- )   // the lengths that are always the same
+    LENS 144 8 FILL  LENS 144 + 112 9 FILL  LENS 256 + 24 7 FILL
+    LENS 280 + 8 8 FILL  LENS 288 + 30 5 FILL
+    288 #LIT !  30 #DIST !  TABLES ;
+: AGAIN-LEN ( i s -- i v n )   // 16, 17, 18: n times the length v
+    DUP 16 = IF DROP DUP 0= IF Z-BAD THEN
+        DUP 1- LENS + C@  2 BITS 3 + EXIT THEN
+    17 = IF 0 3 BITS 3 + ELSE 0 7 BITS 11 + THEN ;
+: DYNAMIC ( -- )   // the lengths are in the block, packed themselves
+    5 BITS 257 + #LIT !  5 BITS 1+ #DIST !  4 BITS 4 +
+    LENS 19 0 FILL  0 DO 3 BITS LORDER I + C@ LENS + C! LOOP
+    LENS 19 DTAB H-MAKE
+    0 BEGIN DUP #LIT @ #DIST @ + < WHILE                       ( i )
+        DTAB GETSYM  ZS 28 + @ IF Z-BAD THEN
+        DUP 16 < IF OVER LENS + C! 1+ ELSE
+            AGAIN-LEN  2 PICK OVER + 320 > IF Z-BAD THEN
+            ROT 2DUP + >R  LENS +  SWAP ROT FILL  R> THEN
+    REPEAT DROP  TABLES ;
+@shadow
+H-MAKE   ( lens n tab -- ) n bytes at lens, the length of each symbol's
+         code (0: it has none). Codes of the same length follow each
+         other in the order of the symbols. Too many of them: an error
+DYNAMIC  ( -- ) the head of a block with codes of its own
+FIXED    ( -- ) of one with the usual ones
+@block title="INFLATE, the input" type=part
+32768 CONSTANT /IN                   // as much is read at once
+VARIABLE IN-B                        // its buffer, /IN + 2048
+VARIABLE IN-END   VARIABLE IN-EOF    // behind what is there; no more
+VARIABLE C-LEFT                      // bytes left of this piece
+VARIABLE Z-FILE                      // the open file
+VARIABLE Z-NEXT                      // xt ( -- ) when C-LEFT is 0
+: NO-MORE ( -- )  TRUE IN-EOF ! ;
+: READ-SOME ( room -- )
+    C-LEFT @ 0= IF DROP Z-NEXT @ EXECUTE EXIT THEN
+    C-LEFT @ MIN  IN-END @ OVER Z-FILE @ READ-FILE THROW   ( n k )
+    TUCK <> IF TRUE IN-EOF ! THEN
+    DUP IN-END +!  NEGATE C-LEFT +! ;
+: READ-IN ( -- )   // 1 KB there, or all that is left of the file
+    IN-END @ ZS @ - 1024 > IN-EOF @ OR IF EXIT THEN
+    ZS @ 4 -  IN-B @ ZS @ 1 AND +  IN-END @ ZS @ - 0 MAX 4 +
+    2DUP + IN-END !  OVER 4 + ZS !  MOVE
+    BEGIN IN-B @ /IN + IN-END @ -  DUP 0> IN-EOF @ 0= AND WHILE
+        READ-SOME REPEAT DROP
+    IN-EOF @ IF IN-END @ 64 0 FILL  IN-END @ 8 +
+    ELSE IN-END @ 16 - THEN  ZS 20 + ! ;
+: ?LEFT ( -- )   // more was taken than there is: an error
+    IN-EOF @ IF ZS @ IN-END @ 4 + U> IF Z-BAD THEN THEN ;
+@shadow
+READ-IN  ( -- ) what is left goes to the buffer's start, at an even
+         address if it was at one (INFL reads halfwords), with the 4
+         bytes before it (COPY-BLOCK goes back over the bits), and the
+         file's next bytes come behind it. Behind the last piece are 0s
+C-LEFT   a piece (PNG: an IDAT) can end anywhere, in a code too. At its
+         end Z-NEXT's xt puts the next one's length there, or does
+         NO-MORE: that was the last
+@block title="INFLATE, MORE" type=part
+VARIABLE Z-MODE          // 0 a head comes, 1 codes, 2 bytes
+VARIABLE Z-LAST   VARIABLE Z-N       // the last block; bytes to come
+: Z-DONE? ( -- f )  Z-MODE @ 0= Z-LAST @ AND ;
+: ?ODD ( -- )   // after bytes: to a halfword again
+    ZS @ 1 AND IF ZS @ C@ ZS 4 + !  8 ZS 8 + !  1 ZS +! THEN ;
+: COPY-BLOCK ( -- )   // the head of a block that is not packed
+    ZS 8 + @ 7 AND BITS DROP  16 BITS  16 BITS
+    65535 XOR OVER <> IF Z-BAD THEN  Z-N !
+    ZS 8 + @ 3 RSHIFT NEGATE ZS +!  0 ZS 4 + !  0 ZS 8 + ! ;
+: Z-HEAD ( -- )
+    1 BITS 0<> Z-LAST !  2 BITS  1 Z-MODE !
+    DUP 0= IF DROP COPY-BLOCK 2 Z-MODE ! ELSE
+    DUP 1 = IF DROP FIXED ELSE
+    2 = IF DYNAMIC ELSE Z-BAD THEN THEN THEN  ?LEFT ;
+: Z-CODES ( -- )
+    INFL  ZS 28 + @  DUP 2 = IF Z-BAD THEN  ?LEFT
+    IF 0 Z-MODE ! EXIT THEN
+    IN-EOF @ IF ZS @ ZS 20 + @ U< 0= IF Z-BAD THEN THEN ;
+: Z-BYTES ( -- )
+    IN-END @ ZS @ - 0 MAX  Z-N @ MIN  ZS 16 + @ ZS 12 + @ - MIN
+    DUP 0= Z-N @ 0<> AND IN-EOF @ AND IF Z-BAD THEN
+    ZS @ ZS 12 + @ 2 PICK MOVE
+    DUP ZS +!  DUP ZS 12 + +!  NEGATE Z-N +!
+    Z-N @ 0= IF ?ODD 0 Z-MODE ! THEN ;
+: MORE ( -- )   // some more bytes, or only the next block's head
+    READ-IN  Z-MODE @ DUP 0= IF DROP Z-HEAD ELSE
+        1 = IF Z-CODES ELSE Z-BYTES THEN THEN ;
+: Z-INIT ( -- )   // from the file's next bytes on, C-LEFT of them
+    IN-B @ 4 + DUP ZS ! IN-END !  FALSE IN-EOF !  0 ZS 4 + !
+    0 ZS 8 + !  0 Z-MODE !  FALSE Z-LAST !  READ-IN ;
+@shadow
+MORE     ( -- ) unpacks until ZS's limit for the bytes, or a block's
+         end, or the input is low; as long as not Z-DONE?
+COPY-BLOCK the bits that were read ahead are whole bytes: back to them
+A file that ends too early is an error.
+@block title="INFLATE: the output" type=part
+VARIABLE OUT-B   VARIABLE OUT-N      // the unpacked bytes, room for
+VARIABLE RD                          // the next row in them
+: SLIDE ( -- )   // room: 32 KB stay, and all from RD on
+    RD @  ZS 12 + @ 32768 - MIN  OUT-B @ -  -4 AND            ( n )
+    DUP 1 < IF DROP EXIT THEN
+    OUT-B @ OVER +  OUT-B @  ZS 12 + @ 3 PICK -
+    OUT-B @ -  MOVE
+    NEGATE DUP RD +!  ZS 12 + +! ;
+PREVIOUS SET-CURRENT
+@shadow
+SLIDE    a distance goes back 32 KB at most: what is before can go. By
+         whole cells, so what was at a cell's address stays at one

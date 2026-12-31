@@ -1182,6 +1182,7 @@ character on it is a file's name (N-FONT), this time only.
     DUP -10 = IF DROP S" DIVISION BY ZERO" EXIT THEN
     DUP -14 = IF DROP S" COMPILE ONLY" EXIT THEN
     DUP -33 = IF DROP S" NO CARD" EXIT THEN
+    DUP -28 = IF DROP S" INTERRUPTED" EXIT THEN
     DUP -262 = IF DROP S" NO VOLUME" EXIT THEN
     DUP -266 = IF DROP S" NOT FOUND" EXIT THEN
     DUP -268 = IF DROP S" THAT NAME IS THERE" EXIT THEN
@@ -1951,6 +1952,35 @@ D-HEAD   ( e xt -- f ) FILE's BMP-HEAD, PNG-HEAD or WAV-HEAD
 D-DIR    ( row -- ) how many entries, the bytes of the files in it (not
          of those in its directories)
 
+@block title="LCARS: a ZIP archive" type=part
+VARIABLE Z-FILES   VARIABLE Z-BYTES
+: ZIP-HEAD ( h -- )   // for D-HEAD; the ZIP words LOADed if needed
+    S" ZIP-TOTAL" 5330 NEEDED EXECUTE  Z-BYTES ! Z-FILES ! ;
+: D-ZIP ( e -- )
+    S" HOLDS" D-ITEM  ['] ZIP-HEAD D-HEAD 0= IF
+        S" NOT KNOWN" P-TYPE EXIT THEN
+    Z-FILES @ DUP P-.  1 = IF S"  FILE" ELSE S"  FILES" THEN P-TYPE
+    S" UNPACKED" D-ITEM  Z-BYTES @ P-BYTES ;
+CREATE ZM$  64 ALLOT   VARIABLE ZM#
+: ZM+ ( a n -- )   // text to ZM$
+    64 ZM# @ - MIN  DUP >R  ZM$ ZM# @ + SWAP MOVE  R> ZM# +! ;
+: ZM. ( n -- )  0 <# #S #> ZM+ ;
+VARIABLE ZM-N                        // which entry
+: ZIP-TELL ( e x -- )   // ZIP-SHOW's: before each entry
+    NIP 1 = IF 1 ZM-N +!
+        0 ZM# !  S" UNPACKING, ENTRY " ZM+  ZM-N @ ZM.
+        ZM$ ZM# @ MESSAGE THEN ;
+: ZIP-SAID ( n1 n2 -- )   // n1 files unpacked, n2 not
+    0 ZM# !  SWAP DUP ZM. 1 = IF S"  FILE" ELSE S"  FILES" THEN ZM+
+    S"  UNPACKED" ZM+  ?DUP IF S" , " ZM+ ZM. S"  NOT" ZM+ THEN
+    ZM$ ZM# @ MESSAGE ;
+@shadow
+D-ZIP    ( e -- ) for FILE-DETAILS: how many files are in an archive,
+         and their bytes when they are unpacked
+ZIP-TELL ( e x -- ) in ZIP-SHOW while AS-ZIP unpacks (x 1: before the
+         entry e)
+ZIP-SAID ( n1 n2 -- ) the message at the end
+
 @block title="LCARS: browse 2" type=part
 : FILE-DETAILS ( row -- )   // an entry, in the pane: all there is
     PEACH P-INK!  DUP IF DUP E E-NAME ELSE S" /" THEN P-NAME P-CR
@@ -1966,6 +1996,7 @@ D-DIR    ( row -- ) how many entries, the bytes of the files in it (not
     SWAP D-BLOCKS                                         ( e )
     DUP E-KIND C@ DUP 5 < IF DROP D-PROGRAM EXIT THEN
     17 = IF D-IMAGE EXIT THEN
+    DUP E-KIND C@ 21 = OVER E-FORMAT C@ 3 = AND IF D-ZIP EXIT THEN
     DUP E-KIND C@ 18 = OVER E-FORMAT C@ 3 < AND IF D-SOUND EXIT THEN
     DROP ;
 VARIABLE BV-ON                   // pane 1 shows a text (BR-VIEW)
@@ -2272,6 +2303,20 @@ AS-SOUND FILE's PLAY: it returns at the end or at a key; the GUI waits
 AS-MUSIC the player of MP3 and WAV (13000 .., player.fb) with that file
 CMD-NOW  ( -- ior ) SHOW and PLAY read the name from their line
 
+@block title="LCARS: files, ZIP" type=part
+: AS-ZIP ( e -- )   // asks, then unpacks it; its directory selected
+    S" UNPACK " BQ$ SWAP MOVE  E-NAME                       ( a n )
+    2DUP BQ$ 7 + SWAP MOVE  BQ$ OVER 7 +
+    7 C-CAPS !  CONFIRM? 0= IF 2DROP EXIT THEN
+    0 ZM-N !  S" ZIP-UNPACK" 5330 NEEDED
+    ['] ZIP-TELL ZIP-SHOW !  CATCH  0 ZIP-SHOW !
+    ?DUP IF NIP NIP BR-CUR SWAP BR-DONE EXIT THEN      ( row n1 n2 )
+    ROT 0 BR-DONE  ZIP-SAID ;
+' AS-ZIP 21 3 OPENS
+@shadow
+AS-ZIP   ( e -- ) the archive goes into a directory with its name
+         (without .zip) beside it; files that are there already stay
+         (FILE's UNZIP). Ctrl-C ends it: what is unpacked stays
 @block title="LCARS: files 2" type=part
 // FILES: the list of BROWSE in one pane, all of a file in its line;
 // a click selects, a double-click opens

@@ -2358,8 +2358,8 @@ EXT@ ( -- x )  COMPUTER
   the inputs now: bits 3..0 (1 high)
 FALSE ( -- 0 )  FORTH
   The false flag.
-FILE ( -- )  FORTH
-  the vocabulary of the file system's helpers
+FILE ( unpacked )  FORTH
+  , its name
 FILE-CRC ( "path" -- u )  FORTH
   the CRC-32 of a file, read from the card
 FILE-POSITION ( fileid -- ud ior )  FORTH
@@ -4303,6 +4303,10 @@ UNTIL, ( a cond -- )  ASSEMBLER
   back to a while the condition does not hold (out when it holds)
 UNUSED ( -- u )  FORTH
   Bytes left in the dictionary.
+UNZIP ( "path" -- )  FORTH
+  a ZIP archive unpacked, with its directories, into a directory with
+  its name (without .zip) in the current one. Files that are there
+  already stay
 UP4M ( u -- u' )  FILE
   up to a whole 4 MB (1024 blocks)
 UP@ ( -- task )  FORTH
@@ -4336,10 +4340,10 @@ VOL ( -- a )  FILE
   the volume block, block 0 (not a volume: -262)
 VOLUME ( -- )  FORTH
   Print the volume: its name, the startup block, the ranges.
-VS ( -- cond )  ASSEMBLER
-  the condition 6: V = 1
 @block title="WORDS: FORTH" type=doc lang=forth
 \\S what each word does: Ctrl-W in LEDIT
+VS ( -- cond )  ASSEMBLER
+  the condition 6: V = 1
 VSYNC-RATE ( -- a )  COMPUTER
   Variable: the vertical sync rate, the jiffies a second (60): the
   clock counts a second each VSYNC-RATE jiffies.
@@ -4448,10 +4452,15 @@ XOR3, ( dst src1 src2 -- )  ASSEMBLER
   XOR3 ($D6): dst = src1 ^ src2
 XORR, ( dst src -- )  ASSEMBLER
   XORR ($56): dst = dst ^ src; one of them T
-[ ( -- )  FORTH, immediate
-  Switch to interpreting.
+ZIP-LS ( "path" -- )  FORTH
+  what is in a ZIP archive: the bytes of each
 @block title="WORDS: FORTH" type=doc lang=forth
 \\S what each word does: Ctrl-W in LEDIT
+ZIP-SHOW ( -- a )  FILE
+  ZIP-UNPACK: an xt that is told of each entry ( e x -- ); 0: they are
+  listed
+[ ( -- )  FORTH, immediate
+  Switch to interpreting.
 ['] ( "name" -- )  FORTH, immediate, compile only
   Compile the xt of name as a literal.
 [ASM ( -- )  FORTH
