@@ -68,7 +68,7 @@ pins are the interrupt inputs).
 | `tools/blocks.py` | makes source blocks of a text file (`.fb`) for `RECEIVE` (`make blocks`) |
 | `tools/fetch.py` | the other way: blocks edited on the board back into their `.fb` and `.scm` files (`make fetch`) |
 | `tools/update.py` | the changed blocks of the `.fb` and `.scm` files onto the card, nothing to type (`make update`) |
-| `source/` | FORTH source for the card, as `.fb` files: `file.fb`, the vocabulary FILE, the files and directories (blocks 512 .., the range SYSTEM: COLD loads it; `make system`); `demo.fb`, the flo32 demo (blocks 1024 .., `1024 LOAD` runs it); `mp3.fb`, the MP3 decoder (blocks 5200 .. 5261; `PLAY` and LCARS's player load it; `make mp3`); `fft.fb`, the FFT (blocks 5300 .. 5305; LCARS's player loads it; `make fft`); `words.fb`, what every word and every Scheme name does, made by `make reference`, for LEDIT's Ctrl-W (blocks 5400 .. 5559; `make words`); `scheme.fb`, the Scheme (blocks 5000 .., `5000 LOAD` starts it: `lisp.md`); `firefly.fb`, Firefly, a maze chase whose maze mixes text and graphics block by block (blocks 1400 .., `1400 LOAD` starts it; `preview-firefly.png`); `lander.fb`, Lunar Lander: the instruments, the pads' numbers and the messages are text cells over the graphics moonscape, the lander and its flame turned sprites (blocks 1500 .., `1500 LOAD` starts it; `preview-lander.png`); `brickfall.fb`, Brickfall, falling bricks: the well is text cells (a square is 2 x 2 cells of font 5), over a graphics background, with the tune Korobeiniki (blocks 1600 .., `1600 LOAD` starts it); `defense.fb`, City Defense, missiles over six cities: aimed with the mouse (its pointer a cross hair), the trails drawn in pixels, each ball of fire 4 sprites of a quarter disc flipped, its colour a flashing palette entry (blocks 1700 .., `1700 LOAD` starts it); `swarm.fb`, Star Swarm, an insect swarm that flies in, sways and dives: 20 sprites steered along loops by a sine table, falling stars in pixels, the panel text; the ship follows the keys or the mouse, Space or the left button fire (blocks 1800 .., `1800 LOAD` starts it); `pwm.fb`, the PCA9685 module's 16 PWM outputs on the I2C bus, servos and LEDs: `PCA-INIT PCA-HZ PWM! DUTY! SERVO SERVO-US SWEEP .PCA PCA-OFF`, the helpers in the vocabulary PCA (blocks 1900 .., `1900 LOAD` loads it and starts the module at 50 Hz; `../computer/README.md`, the PWM module); `patrol.fb`, Rim Patrol, a shooter over a blue planet: eight kinds of enemies, asteroids and a dreadnought of 6 sprites whose reactor must be open to be hit, fuel from supply beams, a gun that overheats, a drag field that slows the enemies; near stars that pass over the moons (each keeps the pixel under it), the messages in LAYER 3 cells; started from LCARS (BROWSE) it goes back there after ESC (blocks 2000 .., `2000 LOAD` starts it; `preview-patrol.png`) |
+| `source/` | FORTH source for the card, as `.fb` files: `file.fb`, the vocabulary FILE, the files and directories (blocks 512 .., the range SYSTEM: COLD loads it; `make system`); `demo.fb`, the flo32 demo (blocks 1024 .., `1024 LOAD` runs it); `mp3.fb`, the MP3 decoder (blocks 5200 .. 5261; `PLAY` and LCARS's player load it; `make mp3`); `fft.fb`, the FFT (blocks 5300 .. 5305; LCARS's player loads it; `make fft`); `png.fb`, the PNG decoder (blocks 5350 .. 5375; `SHOW` loads it; `make png`); `words.fb`, what every word and every Scheme name does, made by `make reference`, for LEDIT's Ctrl-W (blocks 5400 .. 5561; `make words`); `scheme.fb`, the Scheme (blocks 5000 .., `5000 LOAD` starts it: `lisp.md`); `firefly.fb`, Firefly, a maze chase whose maze mixes text and graphics block by block (blocks 1400 .., `1400 LOAD` starts it; `preview-firefly.png`); `lander.fb`, Lunar Lander: the instruments, the pads' numbers and the messages are text cells over the graphics moonscape, the lander and its flame turned sprites (blocks 1500 .., `1500 LOAD` starts it; `preview-lander.png`); `brickfall.fb`, Brickfall, falling bricks: the well is text cells (a square is 2 x 2 cells of font 5), over a graphics background, with the tune Korobeiniki (blocks 1600 .., `1600 LOAD` starts it); `defense.fb`, City Defense, missiles over six cities: aimed with the mouse (its pointer a cross hair), the trails drawn in pixels, each ball of fire 4 sprites of a quarter disc flipped, its colour a flashing palette entry (blocks 1700 .., `1700 LOAD` starts it); `swarm.fb`, Star Swarm, an insect swarm that flies in, sways and dives: 20 sprites steered along loops by a sine table, falling stars in pixels, the panel text; the ship follows the keys or the mouse, Space or the left button fire (blocks 1800 .., `1800 LOAD` starts it); `pwm.fb`, the PCA9685 module's 16 PWM outputs on the I2C bus, servos and LEDs: `PCA-INIT PCA-HZ PWM! DUTY! SERVO SERVO-US SWEEP .PCA PCA-OFF`, the helpers in the vocabulary PCA (blocks 1900 .., `1900 LOAD` loads it and starts the module at 50 Hz; `../computer/README.md`, the PWM module); `patrol.fb`, Rim Patrol, a shooter over a blue planet: eight kinds of enemies, asteroids and a dreadnought of 6 sprites whose reactor must be open to be hit, fuel from supply beams, a gun that overheats, a drag field that slows the enemies; near stars that pass over the moons (each keeps the pixel under it), the messages in LAYER 3 cells; started from LCARS (BROWSE) it goes back there after ESC (blocks 2000 .., `2000 LOAD` starts it; `preview-patrol.png`) |
 | `tools/heads.py` | fills in and checks the headers' links and lengths in `forth.s` |
 
 ## The kernel
@@ -732,8 +732,8 @@ is on the FORTH heap (32 KB and more): words that want that heap empty (`DICT-LI
 | 21 | binary | 1 IMG (an flo32 image), 2 BIN; and every extension not in the table, format 0 |
 
 Format 0 is always "not known". The flo32's own formats are what the hardware shows or
-plays as they are. Of the PC's formats, `SHOW` reads BMP, `PLAY` WAV and MP3; the others are
-for keeping the files on the card (nothing decodes a PNG yet). `SHOW path` shows a PIX picture: 1,024 bytes of palette
+plays as they are. Of the PC's formats, `SHOW` reads BMP and PNG, `PLAY` WAV and MP3; the others are
+for keeping the files on the card (nothing decodes a JPEG or GIF yet). `SHOW path` shows a PIX picture: 1,024 bytes of palette
 (256 colours, as `PALETTE`), then the pixels, a byte each, row after row; its width and
 height are the entry's (`320 200 SET-SIZE pic.pix`), the pixels go to the top left
 corner, where the screen shows graphics (`GRAPHIC`). `PLAY path` plays a PCM sound:
@@ -745,9 +745,18 @@ is no gap between the card's reads.
 **BMP.** `SHOW` reads 1, 4 and 8 bits a pixel (with the file's palette) and 16, 24 and 32
 bits, for which it makes a palette of 255 colours for the picture (median cut, with a
 4 x 4 dither). A picture larger than 640 x 480 is made smaller to fit; packed ones (RLE)
-are refused (-273). A picture of 320 x 240 with 24 bits takes 1.5 s, one of 2000 x 1500
-(9 MB) 8 s, most of it reading the card. `SHOW-FIRST` (FILE) holds an xt that runs when the
+are refused (-273). One of 640 x 480 with 24 bits takes 2.6 s, one of 2000 x 1500
+(9 MB) about 8 s, most of it reading the card. `SHOW-FIRST` (FILE) holds an xt that runs when the
 picture has been read, before it is drawn, which is then in the middle of the screen.
+
+**PNG.** `SHOW` loads the decoder (`source/png.fb`, the blocks 5350 .. 5375) at the first PNG after COLD. It
+reads all kinds: 1 to 16 bits a sample (of 16 the upper 8), grey, colours or a palette, with alpha or one
+clear colour, interlaced or not. A grey picture up to 16 bits and one with a palette keep their colours, the
+others get a palette of 255 as a BMP does, and a larger one is made smaller in the same way. What is clear shows
+grey squares. Not looked at: gamma, colour profiles, the CRCs. A damaged file is refused (-273) before anything
+is drawn. 640 x 480 takes 2.5 s, 100 x 67 0.7 s (0.03 s with a palette), 2000 x 1500 with 4.9 MB of noise
+19 s: 5 s reading the card, 9 s unpacking. Of what is unpacked only the last 32 KB and two rows are
+kept, so the size of a picture does not matter. All in whole numbers; the unpacker (INFLATE) is a part of its own.
 
 **WAV.** `PLAY` reads samples of 8, 16, 24 and 32 bits, not packed, with 1 to 8 channels
 (the first two are heard), at 1,000 to 200,000 a second: they are brought to `SAMPLE-RATE`
@@ -974,4 +983,4 @@ spot; `MOUSE-HIDE`, `MOUSE-SHOW`, `MOUSE-OFF`.
   no single files (`make put` does, over the serial port; `make get` brings them back)
 - the simulation's card (`../sdcard/sd_model.v`) does not know the commands for many
   blocks yet (CMD12, 13, 18, 23, 25, 32, 33, 38): `BLOCK` fails there
-- `SHOW` at a place other than the top left corner; decoders for PNG, JPEG and GIF
+- `SHOW` at a place other than the top left corner; decoders for JPEG and GIF

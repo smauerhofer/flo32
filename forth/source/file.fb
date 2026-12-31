@@ -1425,16 +1425,19 @@ CREATE BM-LUT  256 ALLOT
     LOOP 2DROP ;
 // BM-N ( -- a ) BM-PAL: how many colours it has
 VARIABLE BM-N
+// BM-PAL! ( -- ) the BM-N colours at BM-MEM (4 bytes each, blue
+// first) into the palette, and BM-LUT
+: BM-PAL! ( -- )
+    256 0 DO I BM-LUT I + C! LOOP
+    BM-MEM @ BM-N @ BM-DARK  0 OVER BM-LUT + C!  BM-LUT C!
+    256 0 DO  I BM-N @ < IF BM-MEM @ I 4 * + BM-RGB ELSE 0 THEN
+        BM-LUT I + C@ PAL! LOOP ;
 // BM-PAL ( -- ) the file's palette, and BM-LUT
 : BM-PAL ( -- )
     BM-HDR 14 + LE32 14 + 0 BM-FILE @ REPOSITION-FILE THROW
     1 BM-BITS @ LSHIFT  BM-HDR 46 + LE32 ?DUP IF 1 MAX MIN THEN  BM-N !
     BM-MEM @ 1024 0 FILL
-    BM-MEM @ BM-N @ 4 * BM-FILE @ READ-FILE THROW DROP
-    256 0 DO I BM-LUT I + C! LOOP
-    BM-MEM @ BM-N @ BM-DARK  0 OVER BM-LUT + C!  BM-LUT C!
-    256 0 DO  I BM-N @ < IF BM-MEM @ I 4 * + BM-RGB ELSE 0 THEN
-        BM-LUT I + C@ PAL! LOOP ;
+    BM-MEM @ BM-N @ 4 * BM-FILE @ READ-FILE THROW DROP  BM-PAL! ;
 // BM-INDEX ( x -- i ) pixel x of the row at BM-MEM: its number
 : BM-INDEX ( x -- i )
     BM-BITS @ 8 = IF BM-MEM @ + C@ EXIT THEN
@@ -1509,21 +1512,30 @@ VARIABLE BOXES
 : BOX ( n -- a )  28 * BOXES @ + ;
 // MARG ( -- a ) SCAN-BOX: the pixels by their red, green, blue
 CREATE MARG  96 CELLS ALLOT
-// T-I ( -- a ) SCAN-BOX, BOX-COLOUR: the colour's red and green
-VARIABLE T-I
+// SCAN+ ( b -- ) MARG + the pixels of box b
+CODE SCAN+ ( b -- )
+    R0 T MOVR,  DROP,  R1 R0 0 LDR3,  R2 R0 4 LDR3,  R3 R0 8 LDR3,
+    R4 R0 12 LDR3,  R5 R0 16 LDR3,  R6 R0 20 LDR3,
+    R7 T-HIST LDA,  R7 R7 LDR,  R8 MARG LDA,  R18 MARG 128 + LDA,
+    R19 MARG 256 + LDA,  R9 5 MOVI2,  R10 7 MOVI2,  R20 2 MOVI2,
+    R5 R20 LSL2,  R6 R20 LSL2,  R19 R5 ADD2,
+    BEGIN,  R11 R3 MOV2,                    // r1 red, r11 green
+        BEGIN,  R12 R1 R9 LSL3,  R12 R11 OR2,  R12 R10 LSL2,
+            R12 R7 ADD2,  R13 R12 R6 ADD3,  R12 R5 ADD2,
+            R14 0 MOVI2,  R15 R19 MOV2,
+            BEGIN,  R16 R12 LDR,  R12 INCWR,  R16 0 CMPI2,  NE IF,
+                R14 R16 ADD2,  R17 R15 LDR,  R17 R16 ADD2,
+                R17 R15 STR,  THEN,  R15 INCWR,
+            R13 R12 CMP2,  LO UNTIL,
+            R12 R1 R20 LSL3,  R12 R8 ADD2,  R17 R12 LDR,
+            R17 R14 ADD2,  R17 R12 STR,
+            R12 R11 R20 LSL3,  R12 R18 ADD2,  R17 R12 LDR,
+            R17 R14 ADD2,  R17 R12 STR,
+        R11 INCR,  R4 R11 CMP2,  LO UNTIL,
+    R1 INCR,  R2 R1 CMP2,  LO UNTIL,  RET,
+END-CODE
 // SCAN-BOX ( b -- ) MARG for box b
-: SCAN-BOX ( b -- )
-    MARG 384 0 FILL
-    DUP CELL+ @ 1+ OVER @ DO
-        DUP 12 + @ 1+ OVER 8 + @ DO
-            J 5 LSHIFT I OR 7 LSHIFT T-HIST @ + T-I !      ( b )
-            0 OVER 20 + @ 1+ 2 PICK 16 + @ DO            ( b sum )
-                T-I @ I CELLS + @ ?DUP IF
-                    DUP MARG 256 + I CELLS + +!  + THEN
-            LOOP
-            DUP MARG J CELLS + +!  MARG 128 + I CELLS + +!
-        LOOP
-    LOOP DROP ;
+: SCAN-BOX ( b -- )  MARG 384 0 FILL  SCAN+ ;
 // TIGHT ( b -- ) its limits up to its outer pixels, their number
 : TIGHT ( b -- )
     DUP SCAN-BOX
@@ -1543,6 +1555,7 @@ VARIABLE T-I
         2 PICK I 8 * + DUP CELL+ @ SWAP @ -            ( b n c s )
         DUP 3 PICK > IF >R 2DROP R> I ELSE DROP THEN
     LOOP ROT DROP ;
+@block title="FILE: BMP pictures 5" type=part
 // CUT-BOX ( b b' -- ) box b in two, the upper part is b'
 : CUT-BOX ( b b' -- )
     OVER SCAN-BOX  2DUP 28 MOVE  OVER SIDE NIP            ( b b' c )
@@ -1552,7 +1565,6 @@ VARIABLE T-I
         OVER 0>  OVER 1+ 5 PICK R@ + CELL+ @ < AND WHILE 1+ REPEAT
     NIP NIP                                              ( b b' v )
     DUP 1+ 2 PICK R@ + !  2 PICK R> + CELL+ !  TIGHT TIGHT ;
-@block title="FILE: BMP pictures 5" type=part
 // BEST-BOX ( n -- b|0 ) which of n boxes is to be cut
 : BEST-BOX ( n -- b|0 )
     0 0 ROT 0 DO                                       ( b most )
@@ -1585,18 +1597,29 @@ VARIABLE T-I
             SWAP 3 PICK FILL
         LOOP
     LOOP 2DROP ;
+@block title="FILE: BMP pictures 6" type=part
+// T-DRAW ( pix lut a w h -- ) w x h cells at pix, each a number in the
+// bytes at lut, to the screen from a on
+CODE T-DRAW ( pix lut a w h -- )
+    R5 T MOVR,  R4 S MOV2,  DROP,  DROP,  R3 T MOVR,  R2 S MOV2,
+    DROP,  DROP,  R1 T MOVR,  DROP,  R7 640 LDA,  R7 R4 SUB2,
+    R4 DECR,  R5 DECR,
+    BEGIN,  R6 R4 MOV2,  BEGIN,  R8 R1 LDR,  R1 INCWR,
+        R9 R2 R8 LDRB3,  R9 R3 STRB,  R3 INCR,  R6 SWAP NEXT,
+    R3 R7 ADD2,  R5 SWAP NEXT,  RET,
+END-CODE
+// SHOW-BOXES ( -- ) a palette for the colours in T-HIST, then the
+// picture in T-PIX drawn (PNG pictures too)
+: SHOW-BOXES ( -- )
+    MAKE-BOXES  BM-SW @ BM-SH @ PIC-A  0 0 PAL!
+    SWAP 0 DO I BOX-COLOUR LOOP
+    T-PIX @ T-LUT @ ROT BM-SW @ BM-SH @ T-DRAW ;
 // SHOW-TRUE ( -- ) a picture of 16 bits a pixel or more
 : SHOW-TRUE ( -- )
     T-FORM  T-HIST @ 131072 0 FILL
     BM-SW @ 0 DO I BM-W @ BM-SW @ */ BM-BITS @ 8 / * BM-MEM @ +
         T-XS @ I CELLS + ! LOOP
-    BM-SH @ 0 DO I BM-Y T-ROW LOOP  MAKE-BOXES
-    BM-SW @ BM-SH @ PIC-A  0 0 PAL!
-    SWAP 0 DO I BOX-COLOUR LOOP  T-PIX @                 ( a p )
-    BM-SH @ 0 DO
-        BM-SW @ 0 DO DUP @ T-LUT @ + C@ 2 PICK I + C!  CELL+ LOOP
-        SWAP 640 + SWAP
-    LOOP 2DROP ;
+    BM-SH @ 0 DO I BM-Y T-ROW LOOP  SHOW-BOXES ;
 // SHOW-BMP ( h -- ) the picture of an open BMP file
 : SHOW-BMP ( h -- )
     BMP-HEAD BM-FIT
@@ -1606,6 +1629,37 @@ VARIABLE T-I
     32768 + DUP T-XS !  2560 + DUP BOXES !  7200 + T-PIX !
     BM-BITS @ 8 > IF ['] SHOW-TRUE ELSE ['] SHOW-INDEX THEN CATCH
     BM-MEM @ FREE DROP THROW ;
+@block title="FILE: PNG pictures" type=part
+// BE32 ( a -- u ) four bytes, the high one first, at any address
+: BE32 ( a -- u )
+    0 SWAP 4 0 DO DUP I + C@ ROT 8 LSHIFT OR SWAP LOOP DROP ;
+// PNG-KINDS ( -- a ) 2 bytes for each kind of PNG, 0 .. 6: the samples
+// of a pixel, the bits a sample can have (added up)
+CREATE PNG-KINDS  1 C, 31 C,  0 C, 0 C,  3 C, 24 C,  1 C, 15 C,
+                  2 C, 24 C,  0 C, 0 C,  4 C, 24 C,  ALIGN
+// PNG-HEAD ( h -- ) an open PNG file: BM-W, BM-H, BM-BITS (of a pixel)
+// and BM-ROW from its header, which is in BM-HDR; no PNG: THROW -273
+: PNG-HEAD ( h -- )
+    DUP BM-FILE !  BM-HDR 72 0 FILL  BM-HDR 33 ROT READ-FILE THROW DROP
+    BM-HDR LE32 $474E5089 =  BM-HDR 4 + LE32 $0A1A0A0D = AND
+    BM-HDR 12 + LE32 $52444849 = AND                    // "IHDR"
+    BM-HDR 16 + BE32 DUP BM-W !  1 32768 WITHIN AND
+    BM-HDR 20 + BE32 DUP BM-H !  1 32768 WITHIN AND
+    BM-HDR 26 + C@ BM-HDR 27 + C@ OR 0= AND  BM-HDR 28 + C@ 2 < AND
+    BM-HDR 25 + C@ 6 MIN 2* PNG-KINDS +                       ( f a )
+    BM-HDR 24 + C@ DUP PCNT 1 =  OVER 3 PICK 1+ C@ AND 0<> AND
+    -ROT SWAP C@ * DUP BM-BITS !                            ( f f n )
+    BM-W @ * 7 + 3 RSHIFT BM-ROW !
+    AND  BM-HDR 25 + C@ 7 < AND  0= IF -273 THROW THEN ;
+// NEEDED ( a n u -- xt ) the FORTH word a n; when it is not there,
+// block u is LOADed first
+: NEEDED ( a n u -- xt )
+    >R 2DUP FORTH-WORDLIST SEARCH-WORDLIST
+    IF R> DROP NIP NIP EXIT THEN
+    R> LOAD  FORTH-WORDLIST SEARCH-WORDLIST 0= IF -13 THROW THEN ;
+// SHOW-PNG ( h -- ) the picture of an open PNG file; the decoder
+// (blocks 5350 ..) is LOADed if needed
+: SHOW-PNG ( h -- )  S" PNG-SHOW" 5350 NEEDED EXECUTE ;
 @block title="FILE: SHOW" type=part
 // SHOW-PIX ( w h fileid -- ) a picture of the flo32's own format
 : SHOW-PIX ( w h fileid -- )
@@ -1622,11 +1676,13 @@ FORTH-WORDLIST SET-CURRENT
 // (0 256 PAL-START: the start's again). PIX, the flo32's own format:
 // 1,024 bytes of PALETTE, then width x height pixels, a byte each
 // (SET-SIZE), cut at 640 x 480. BMP: 1 to 32 bits a pixel, not packed;
-// a larger one is made smaller to fit
+// PNG: all kinds. A larger one is made smaller to fit
 : SHOW ( "path" -- )
-    PARSE-NAME 2DUP FIND E DUP E-FORMAT C@ 2 = IF
-        17 2 ?FORMAT DROP  R/O OPEN-FILE THROW
-        DUP >R ['] SHOW-BMP CATCH DUP IF NIP THEN
+    PARSE-NAME 2DUP FIND E DUP E-FORMAT C@ 2 4 WITHIN IF
+        17 OVER E-FORMAT C@ ?FORMAT  E-FORMAT C@ -ROT         ( f a n )
+        R/O OPEN-FILE THROW  DUP >R SWAP
+        2 = IF ['] SHOW-BMP ELSE ['] SHOW-PNG THEN
+        CATCH DUP IF NIP THEN
     ELSE
         17 1 ?FORMAT DUP E-W @ SWAP E-H @ 2SWAP
         R/O OPEN-FILE THROW                             ( w h id )
@@ -1767,9 +1823,7 @@ CREATE W-L  4 CELLS ALLOT
     REPEAT DROP 2DROP ;
 // NEED-MP3 ( -- xt ) MP3-PLAY; the decoder (5200 ..) LOADed if needed
 : NEED-MP3 ( -- xt )
-    S" MP3-PLAY" FORTH-WORDLIST SEARCH-WORDLIST IF EXIT THEN
-    5200 LOAD
-    S" MP3-PLAY" FORTH-WORDLIST SEARCH-WORDLIST 0= IF -13 THROW THEN ;
+    S" MP3-PLAY" 5200 NEEDED ;
 @block title="FILE: the user's words 4" type=part
 FORTH-WORDLIST SET-CURRENT
 // PLAY ( "path" -- ) a sound, through a ring of 64 KB and the banks

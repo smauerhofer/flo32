@@ -1,6 +1,6 @@
 # flo32 FORTH word reference
 
-Every word, 1449 in all, by vocabulary: FORTH (416), ASSEMBLER (317), COMPUTER (278), EDITOR (102), FILE (280), ROOT (11), SYSTEM (45).
+Every word, 1457 in all, by vocabulary: FORTH (416), ASSEMBLER (317), COMPUTER (278), EDITOR (102), FILE (288), ROOT (11), SYSTEM (45).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `wordlists.fs`, `asm.fs`, `editor.fs` and `source/file.fb`
@@ -362,7 +362,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `SET-RANGE` | `( u n "name" -- )` |  | Add or change a range of the volume. |
 | `SET-SIZE` | `( w h "path" -- )` | F | a file's two cells for its kind: a picture's width, height (SHOW); a sound's rate, channels (2 stereo) |
 | `SHADOW` | `( u -- )` |  | Block u documents block SCR (0: none). |
-| `SHOW` | `( "path" -- )` | F | a picture at the top left corner, where the screen shows graphics (GRAPHIC); its colours go into the palette (0 256 PAL-START: the start's again). PIX, the flo32's own format: 1,024 bytes of PALETTE, then width x height pixels, a byte each (SET-SIZE), cut at 640 x 480. BMP: 1 to 32 bits a pixel, not packed; a larger one is made smaller to fit |
+| `SHOW` | `( "path" -- )` | F | a picture at the top left corner, where the screen shows graphics (GRAPHIC); its colours go into the palette (0 256 PAL-START: the start's again). PIX, the flo32's own format: 1,024 bytes of PALETTE, then width x height pixels, a byte each (SET-SIZE), cut at 640 x 480. BMP: 1 to 32 bits a pixel, not packed; PNG: all kinds. A larger one is made smaller to fit |
 | `SIGN` | `( n -- )` |  | Add a '-' if n is negative. |
 | `SLEEP` | `( task -- )` |  | Put a task to sleep, until WAKE; a wait in MS is over then. |
 | `SM/REM` | `( d n -- rem quot )` |  | Signed divide, symmetric (rounded toward 0). |
@@ -1160,7 +1160,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## FILE
 
-280 words.
+288 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -1208,6 +1208,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `ALLOC` | `( n -- u )` | F | n blocks in a row in DATA, behind all that was given out; at the end of DATA the first gap that is large enough |
 | `ANY-OPEN?` | `( -- f )` | F | some file is open |
 | `BAYER` | `( -- a )` | F | 4 x 4 bytes, 0 .. 7 |
+| `BE32` | `( a -- u )` | F | four bytes, the high one first, at any address |
 | `BEST-BOX` | `( n -- b\|0 )` | F | which of n boxes is to be cut |
 | `BETWEEN` | `( a -- n )` | F | of the two samples at a, by W-POS |
 | `BM-BITS` | `( -- a )` | F | BMP-HEAD: the bits of a pixel |
@@ -1221,6 +1222,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `BM-MEM` | `( -- a )` | F | the memory for a picture: a row, then the rest |
 | `BM-N` | `( -- a )` | F | BM-PAL: how many colours it has |
 | `BM-PAL` | `( -- )` | F | the file's palette, and BM-LUT |
+| `BM-PAL!` | `( -- )` | F | the BM-N colours at BM-MEM (4 bytes each, blue first) into the palette, and BM-LUT |
 | `BM-READ` | `( y -- )` | F | the file's row for row y of the screen, to BM-MEM |
 | `BM-RGB` | `( a -- x )` | F | blue, green, red at a as a colour of PAL! |
 | `BM-ROW` | `( -- a )` | F | BMP-HEAD: the bytes of a row |
@@ -1352,6 +1354,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `NBLK` | `( len -- n )` | F | the blocks for so many bytes |
 | `NEED-MP3` | `( -- xt )` | F | MP3-PLAY; the decoder (5200 ..) LOADed if needed |
 | `NEED-SCHEME` | `( -- )` | F | the Scheme's words (blocks 5002 ..), once |
+| `NEEDED` | `( a n u -- xt )` | F | the FORTH word a n; when it is not there, block u is LOADed first |
 | `NEW-H` | `( mode -- h )` | F | an open file more, not of any row yet (all in use: -281) |
 | `NEW-IN` | `( a n d -- f )` | F | a file still being written, in directory d, is named a n (n -1: has any name) |
 | `NEW-PIECE` | `( row off -- )` | F | one more piece for the file, from its block off on: 4 MB |
@@ -1367,6 +1370,8 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `PIECE?` | `( row file -- f )` | F | the row is a piece of that file |
 | `PLAY-PCM` | `( st h -- )` | F | a sound of the flo32's own format; st: stereo |
 | `PLAY-WAV` | `( h -- )` | F | the sound of an open WAV file into the ring |
+| `PNG-HEAD` | `( h -- )` | F | an open PNG file: BM-W, BM-H, BM-BITS (of a pixel) and BM-ROW from its header, which is in BM-HDR; no PNG: THROW -273 |
+| `PNG-KINDS` | `( -- a )` | F | 2 bytes for each kind of PNG, 0 .. 6: the samples of a pixel, the bits a sample can have (added up) |
 | `PRUNE` | `( -- )` | F | pieces without their file away (power was lost while it was closed) |
 | `REPLAY` | `( q1 q2 -- )` | F | the log's blocks q1 .. q2 into the table |
 | `REPLAY-REC` | `( r -- )` | F | a record of the log into the table |
@@ -1377,6 +1382,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `S-LAST` | `( u -- u' )` | F | the last block of the program from source block u: the chain of its next blocks (forward only), their shadow blocks counted; one that is not a source block: -259 |
 | `S-NAME` | `( -- a )` | F | ADD-SOURCE: the entry's name, from the title |
 | `S16` | `( x -- n )` | F | the low 16 bits of x, signed |
+| `SCAN+` | `( b -- )` | F | MARG + the pixels of box b |
 | `SCAN-BOX` | `( b -- )` | F | MARG for box b |
 | `SD-IO!` | `( a u n -- )` | F | n blocks from u on, read or written (X-WR) |
 | `SEG+` | `( e -- )` | F | a file's blocks counted in SEG-T |
@@ -1385,9 +1391,11 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `SEG-T` | `( -- a )` | F | a cell for each 4 MB of DATA, the blocks in use |
 | `SEGS` | `( -- n )` | F | how many 4 MB of DATA were given out so far |
 | `SHOW-BMP` | `( h -- )` | F | the picture of an open BMP file |
+| `SHOW-BOXES` | `( -- )` | F | a palette for the colours in T-HIST, then the picture in T-PIX drawn (PNG pictures too) |
 | `SHOW-FIRST` | `( -- a )` | F | an xt that SHOW runs before it draws, the picture in the middle of the screen; 0: at the top left |
 | `SHOW-INDEX` | `( -- )` | F | a picture with a palette |
 | `SHOW-PIX` | `( w h fileid -- )` | F | a picture of the flo32's own format |
+| `SHOW-PNG` | `( h -- )` | F | the picture of an open PNG file; the decoder (blocks 5350 ..) is LOADed if needed |
 | `SHOW-TRUE` | `( -- )` | F | a picture of 16 bits a pixel or more |
 | `SIDE` | `( b -- n c )` | F | its longest side (0: one colour), which (0 .. 2) |
 | `SLASH` | `( a n -- i )` | F | where the first / is in a n (-1: none) |
@@ -1402,10 +1410,10 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `STOP?` | `( -- f )` | F | a key or a click ends the sound |
 | `STOPPED` | `( -- a )` | F | STOP?: it was TRUE |
 | `T-ADD` | `( -- a )` | F | CUT5: what is added |
+| `T-DRAW` | `( pix lut a w h -- )` | F | w x h cells at pix, each a number in the bytes at lut, to the screen from a on |
 | `T-FORM` | `( -- )` | F | T-GET, T-MASKS from the header |
 | `T-GET` | `( -- a )` | F | an xt ( a -- r g b ), 0 .. 255 each |
 | `T-HIST` | `( -- a )` | F | how many pixels each of the 32768 colours has |
-| `T-I` | `( -- a )` | F | SCAN-BOX, BOX-COLOUR: the colour's red and green |
 | `T-LUT` | `( -- a )` | F | a byte for each of them: the number in the palette |
 | `T-MASKS` | `( -- a )` | F | 16, 32 bits: the masks of red, green, blue |
 | `T-PIX` | `( -- a )` | F | the pixels shown, a cell each: such a colour |

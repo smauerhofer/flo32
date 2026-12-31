@@ -1,0 +1,561 @@
+png.fb: the PNG decoder of the flo32, in source blocks from 5350.
+
+  make update PORT=COM4   sends it with the others; or make png, then
+  on the board:  5350 RECEIVE   then  5350 LOAD   (loads it)
+  SHOW picture.png shows a picture; it loads the decoder when needed.
+
+The words are in the vocabulary PNG. INFLATE's part (the blocks "PNG:
+unpack ...") knows nothing of pictures: it unpacks what ZIP and gzip
+files hold too.
+
+These lines, before the first @block, are a comment: they stay here.
+
+@block title="PNG: the decoder" type=app
+// 5350 LOAD loads the PNG decoder; SHOW does it when needed
+[DEFINED] PNG-SHOW [IF] \\S [THEN]             // loaded: done
+DECIMAL
+VOCABULARY PNG   ALSO FILE ALSO PNG DEFINITIONS
+// the unpacker: ZS +0 the next halfword, +4 bits (the next one is bit
+// 0), +8 how many, +12 where the next byte goes, +16 INFL's limit for
+// it, +20 its limit for +0, +24 the buffer's start, +28 how it ended:
+// 1 the block's end, 2 an error, 0 one of the limits
+CREATE ZS  8 CELLS ALLOT
+: Z-BAD ( -- )  -273 THROW ;
+// a code's table: 512 halfwords for its next 9 bits (length * 512 +
+// symbol; 0: longer), then for the lengths 0 .. 16 a cell, the first
+// code that is longer, to 16 bits; a cell, what makes the code the
+// place in the last part, the symbols in the order of their codes
+1736 CONSTANT /TAB
+CREATE LTAB  /TAB ALLOT               // literals and lengths
+CREATE DTAB  /TAB ALLOT               // distances
+// base + 65536 * extra bits for the symbols 256 .. 287 and 0 .. 31
+: E, ( base extra -- )  16 LSHIFT OR , ;
+: LEN-CODES ( -- )
+    0 ,  3 8 0 DO DUP 0 E, 1+ LOOP
+    6 1 DO 4 0 DO DUP J E,  1 J LSHIFT + LOOP LOOP DROP
+    258 0 E, 3 0 E, 3 0 E, ;
+: DIST-CODES ( -- )
+    1 4 0 DO DUP 0 E, 1+ LOOP
+    14 1 DO 2 0 DO DUP J E,  1 J LSHIFT + LOOP LOOP DROP
+    1 0 E, 1 0 E, ;
+CREATE LBASE  LEN-CODES
+CREATE DBASE  DIST-CODES
+@shadow
+SHOW calls PNG-SHOW ( h -- ), the only word in FORTH. The file's head
+is read by PNG-HEAD (FILE), the palette made and the picture drawn by
+the words for BMP pictures (FILE).
+
+The way of a picture: the chunks IDAT (READ-IN) -> unpacked (MORE) ->
+a row (RAW-ROW) -> its filter taken back (UNFILTER) -> the pixels that
+are shown (ROW-OUT). Only the last 32 KB of what was unpacked and two
+rows are kept, so a picture may be as large as it likes.
+
+All kinds of PNG: 1 to 16 bits (of 16 the upper 8), grey, colours, a
+palette, with alpha or one clear colour, interlaced or not. What is
+clear shows grey squares, as pictures black on clear and white on clear
+are both usual. Not looked at: gamma, colour profiles, the CRCs.
+
+A larger one than 640 x 480 is made smaller as BMP pictures are.
+
+@block title="PNG: unpack, the codes" type=part
+ALSO ASSEMBLER
+// macros: r1 the next halfword, r2 the bits, r3 how many; r15 16
+: BS>, ( -- )  R28 ZS LDA,  R1 R28 0 LDR3,  R2 R28 4 LDR3,
+    R3 R28 8 LDR3,  R15 16 MOVI2, ;
+: >BS, ( -- )  R1 R28 0 STR3,  R2 R28 4 STR3,  R3 R28 8 STR3, ;
+: REFILL, ( -- )   // 16 bits at least; r4 used
+    R3 R15 CMP2,  LO IF,  R4 R1 LDRH,  R1 2 ADDI2,  R4 R3 LSL2,
+    R2 R4 OR2,  R3 R15 ADD2,  THEN, ;
+: TAKE, ( reg -- )  R2 OVER LSR2,  R3 SWAP SUB2, ;
+CODE BITS ( n -- u )   // the next n bits, 0 .. 16
+    BS>,  REFILL,  R6 T MOVR,  R5 1 MOVI2,  R5 R6 LSL2,  R5 DECR,
+    R5 R2 AND2,  T R5 MOVR,  R6 TAKE,  >BS,  RET,
+END-CODE
+: SYM-REGS, ( -- )   // for SYM,
+    R13 511 LDA,  R17 9 MOVI2,  R18 1060 LDA,  R20 1160 LDA,
+    R0 0 MOVI2, ;
+: SYM, ( tab -- )   // the next symbol: r5; an error: r0 2, r11 0
+    >R  R4 R2 R13 AND3,  R4 R4 ADD2,  R5 R@ R4 LDRH3,
+    R5 0 CMPI2,  NE IF,  R6 R5 R17 LSR3,  R5 R13 AND2,  ELSE,
+        R19 9 MOVI2,  R6 R2 RBIT,  R6 R15 LSR2,  R7 R@ R18 ADD3,
+        BEGIN,  R19 INCR,  R7 INCWR,  R5 R7 LDR,  R6 R5 CMP2,
+        LO UNTIL,
+        R19 R15 CMP2,  EQ IF,
+            R0 2 MOVI2,  R11 0 MOVI2,  R5 0 MOVI2,  R6 0 MOVI2,
+        ELSE,  R4 R15 R19 SUB3,  R6 R4 LSR2,  R4 R7 68 LDR3,
+            R6 R4 ADD2,  R6 R6 ADD2,  R4 R> R20 ADD3,  R5 R4 R6 LDRH3,
+            R6 R19 MOV2,  THEN,
+    THEN,  R6 TAKE, ;
+CODE GETSYM ( tab -- sym )   // ZS + 28: 2 an error
+    BS>,  R9 T MOVR,  SYM-REGS,  REFILL,  R9 SYM,  T R5 MOVR,
+    R0 R28 28 STR3,  >BS,  RET,
+END-CODE
+: EXTRA, ( -- )   // r5, a cell of LBASE, DBASE: r6 with its bits
+    REFILL,  R7 R5 R15 LSR3,  R6 R24 R7 LSL3,  R6 DECR,  R6 R2 AND2,
+    R7 TAKE,  R5 R26 AND2,  R6 R5 ADD2, ;
+@shadow
+The bits come with the lowest first, the codes in them with their
+highest first: RBIT turns the next 16 round, then a code of n bits is
+less than the first longer one (both to 16 bits), for the least n.
+
+BITS     ( n -- u )
+GETSYM   ( tab -- sym ) a symbol by the table tab
+SYM,     the same as a macro: most codes are found by their next 9 bits
+         at once
+
+@block title="PNG: unpack, INFL" type=part
+CODE INFL ( -- )   // symbols into bytes, until ZS's limits
+    BS>,  SYM-REGS,  R8 R28 12 LDR3,  R11 R28 16 LDR3,
+    R12 R28 20 LDR3,  R21 R28 24 LDR3,  R14 256 LDA,  R9 LTAB LDA,
+    R10 DTAB LDA,  R22 LBASE LDA,  R23 DBASE LDA,  R24 1 MOVI2,
+    R26 65535 LDA,
+    BEGIN,  R8 R11 CMP2,  LO WHILE,  R1 R12 CMP2,  LO WHILE,
+        REFILL,  R9 SYM,
+        R5 R14 CMP2,  LO IF,  R5 R8 STRB,  R8 INCR,  ELSE,
+        R5 R14 SUB2,  EQ IF,  R11 0 MOVI2,  R0 1 MOVI2,  ELSE,
+            R5 R5 ADD2,  R5 R5 ADD2,  R5 R22 R5 LDR3,  EXTRA,
+            R25 R6 MOV2,  REFILL,  R10 SYM,
+            R5 R5 ADD2,  R5 R5 ADD2,  R5 R23 R5 LDR3,  EXTRA,
+            R4 R8 R6 SUB3,  R4 R21 CMP2,  LO IF,
+                R0 2 MOVI2,  R11 0 MOVI2,
+            ELSE,  R25 DECR,  BEGIN,  R5 R4 LDRB,  R4 INCR,
+                R5 R8 STRB,  R8 INCR,  R25 SWAP NEXT,
+            THEN,
+        THEN,  THEN,
+    REPEAT,  THEN,
+    R8 R28 12 STR3,  R0 R28 28 STR3,  >BS,  RET,
+END-CODE
+PREVIOUS
+// H-MAKE's: the table, the lengths, how many; codes of each length,
+// the next code of each length
+VARIABLE H-T   VARIABLE H-L   VARIABLE H-N
+CREATE H-CNT  17 CELLS ALLOT   CREATE H-NXT  17 CELLS ALLOT
+: HW! ( x a -- )  2DUP C!  SWAP 8 RSHIFT SWAP 1+ C! ;
+: H-SYM ( sym len -- )   // the symbol's code into the table
+    DUP CELLS H-NXT + DUP @ 1 ROT +!                  ( sym len code )
+    OVER CELLS H-T @ + 1092 + @ OVER +
+    2* H-T @ + 1160 + 3 PICK SWAP HW!
+    OVER 9 > IF 2DROP DROP EXIT THEN
+    RBIT 32 2 PICK - RSHIFT >R                    ( sym len, R: at )
+    DUP 9 LSHIFT ROT OR  1 ROT LSHIFT                  ( entry step )
+    512 R> DO OVER I 2* H-T @ + HW!  DUP +LOOP 2DROP ;
+@shadow
+INFL     ( -- ) a byte, or a length and a distance: that many bytes
+         again from so far back. A distance beyond the start: an error
+H-SYM    the code turned round is the place in the first part, and all
+         places with other bits above it
+@block title="PNG: unpack, the tables" type=part
+: H-MAKE ( lens n tab -- )   // the table for n codes' lengths
+    H-T ! H-N ! H-L !  H-CNT 68 0 FILL  H-T @ 1024 0 FILL
+    H-N @ 0 ?DO 1 H-L @ I + C@ CELLS H-CNT + +! LOOP
+    0 0 16 1 DO                                         ( code k )
+        OVER I CELLS H-NXT + !
+        2DUP SWAP -  I CELLS H-T @ + 1092 + !
+        I CELLS H-CNT + @ TUCK + >R + R>
+        OVER 1 I LSHIFT > IF Z-BAD THEN
+        OVER 16 I - LSHIFT  I CELLS H-T @ + 1024 + !
+        SWAP 2* SWAP
+    LOOP 2DROP  65536 H-T @ 1088 + !
+    H-N @ 0 ?DO H-L @ I + C@ ?DUP IF I SWAP H-SYM THEN LOOP ;
+CREATE LENS  320 ALLOT   VARIABLE #LIT   VARIABLE #DIST
+CREATE LORDER  16 C, 17 C, 18 C, 0 C, 8 C, 7 C, 9 C, 6 C, 10 C, 5 C,
+    11 C, 4 C, 12 C, 3 C, 13 C, 2 C, 14 C, 1 C, 15 C,  ALIGN
+: TABLES ( -- )
+    LENS #LIT @ LTAB H-MAKE  LENS #LIT @ + #DIST @ DTAB H-MAKE ;
+: FIXED ( -- )   // the lengths that are always the same
+    LENS 144 8 FILL  LENS 144 + 112 9 FILL  LENS 256 + 24 7 FILL
+    LENS 280 + 8 8 FILL  LENS 288 + 30 5 FILL
+    288 #LIT !  30 #DIST !  TABLES ;
+: AGAIN-LEN ( i s -- i v n )   // 16, 17, 18: n times the length v
+    DUP 16 = IF DROP DUP 0= IF Z-BAD THEN
+        DUP 1- LENS + C@  2 BITS 3 + EXIT THEN
+    17 = IF 0 3 BITS 3 + ELSE 0 7 BITS 11 + THEN ;
+: DYNAMIC ( -- )   // the lengths are in the block, packed themselves
+    5 BITS 257 + #LIT !  5 BITS 1+ #DIST !  4 BITS 4 +
+    LENS 19 0 FILL  0 DO 3 BITS LORDER I + C@ LENS + C! LOOP
+    LENS 19 DTAB H-MAKE
+    0 BEGIN DUP #LIT @ #DIST @ + < WHILE                       ( i )
+        DTAB GETSYM  ZS 28 + @ IF Z-BAD THEN
+        DUP 16 < IF OVER LENS + C! 1+ ELSE
+            AGAIN-LEN  2 PICK OVER + 320 > IF Z-BAD THEN
+            ROT 2DUP + >R  LENS +  SWAP ROT FILL  R> THEN
+    REPEAT DROP  TABLES ;
+@shadow
+H-MAKE   ( lens n tab -- ) n bytes at lens, the length of each symbol's
+         code (0: it has none). Codes of the same length follow each
+         other in the order of the symbols. Too many of them: an error
+DYNAMIC  ( -- ) the head of a block with codes of its own
+FIXED    ( -- ) of one with the usual ones
+@block title="PNG: unpack, the input" type=part
+32768 CONSTANT /IN                   // as much is read at once
+VARIABLE IN-B                        // its buffer, /IN + 2048
+VARIABLE IN-END   VARIABLE IN-EOF    // behind what is there; no more
+VARIABLE C-LEFT                      // bytes left of this IDAT
+CREATE C-HDR  12 ALLOT               // a CRC, a length, a name
+: NEXT-IDAT ( -- )   // the chunk that follows
+    C-HDR 12 BM-FILE @ READ-FILE THROW 12 =
+    C-HDR 8 + LE32 $54414449 = AND                       // "IDAT"
+    IF C-HDR 4 + BE32 DUP 0< IF Z-BAD THEN C-LEFT !
+    ELSE TRUE IN-EOF ! THEN ;
+: READ-SOME ( room -- )
+    C-LEFT @ 0= IF DROP NEXT-IDAT EXIT THEN
+    C-LEFT @ MIN  IN-END @ OVER BM-FILE @ READ-FILE THROW   ( n k )
+    TUCK <> IF TRUE IN-EOF ! THEN
+    DUP IN-END +!  NEGATE C-LEFT +! ;
+: READ-IN ( -- )   // 1 KB there, or all that is left of the file
+    IN-END @ ZS @ - 1024 > IN-EOF @ OR IF EXIT THEN
+    ZS @ 4 -  IN-B @ ZS @ 1 AND +  IN-END @ ZS @ - 0 MAX 4 +
+    2DUP + IN-END !  OVER 4 + ZS !  MOVE
+    BEGIN IN-B @ /IN + IN-END @ -  DUP 0> IN-EOF @ 0= AND WHILE
+        READ-SOME REPEAT DROP
+    IN-EOF @ IF IN-END @ 64 0 FILL  IN-END @ 8 +
+    ELSE IN-END @ 16 - THEN  ZS 20 + ! ;
+: ?LEFT ( -- )   // more was taken than there is: an error
+    IN-EOF @ IF ZS @ IN-END @ 4 + U> IF Z-BAD THEN THEN ;
+@shadow
+READ-IN  ( -- ) what is left goes to the buffer's start, at an even
+         address if it was at one (INFL reads halfwords), with the 4
+         bytes before it (COPY-BLOCK goes back over the bits), and the
+         file's next bytes come behind it. Behind the last IDAT are 0s
+C-LEFT   an IDAT can end anywhere, in the middle of a code too
+@block title="PNG: unpack, MORE" type=part
+VARIABLE Z-MODE          // 0 a head comes, 1 codes, 2 bytes
+VARIABLE Z-LAST   VARIABLE Z-N       // the last block; bytes to come
+: Z-DONE? ( -- f )  Z-MODE @ 0= Z-LAST @ AND ;
+: ?ODD ( -- )   // after bytes: to a halfword again
+    ZS @ 1 AND IF ZS @ C@ ZS 4 + !  8 ZS 8 + !  1 ZS +! THEN ;
+: COPY-BLOCK ( -- )   // the head of a block that is not packed
+    ZS 8 + @ 7 AND BITS DROP  16 BITS  16 BITS
+    65535 XOR OVER <> IF Z-BAD THEN  Z-N !
+    ZS 8 + @ 3 RSHIFT NEGATE ZS +!  0 ZS 4 + !  0 ZS 8 + ! ;
+: Z-HEAD ( -- )
+    1 BITS 0<> Z-LAST !  2 BITS  1 Z-MODE !
+    DUP 0= IF DROP COPY-BLOCK 2 Z-MODE ! ELSE
+    DUP 1 = IF DROP FIXED ELSE
+    2 = IF DYNAMIC ELSE Z-BAD THEN THEN THEN  ?LEFT ;
+: Z-CODES ( -- )
+    INFL  ZS 28 + @  DUP 2 = IF Z-BAD THEN  ?LEFT
+    IF 0 Z-MODE ! EXIT THEN
+    IN-EOF @ IF ZS @ ZS 20 + @ U< 0= IF Z-BAD THEN THEN ;
+: Z-BYTES ( -- )
+    IN-END @ ZS @ - 0 MAX  Z-N @ MIN  ZS 16 + @ ZS 12 + @ - MIN
+    DUP 0= Z-N @ 0<> AND IN-EOF @ AND IF Z-BAD THEN
+    ZS @ ZS 12 + @ 2 PICK MOVE
+    DUP ZS +!  DUP ZS 12 + +!  NEGATE Z-N +!
+    Z-N @ 0= IF ?ODD 0 Z-MODE ! THEN ;
+: MORE ( -- )   // some more bytes, or only the next block's head
+    READ-IN  Z-MODE @ DUP 0= IF DROP Z-HEAD ELSE
+        1 = IF Z-CODES ELSE Z-BYTES THEN THEN ;
+: Z-START ( -- )   // the packed bytes' own head: 2 bytes
+    IN-B @ 4 + DUP ZS ! IN-END !  FALSE IN-EOF !  0 ZS 4 + !
+    0 ZS 8 + !  0 Z-MODE !  FALSE Z-LAST !  READ-IN
+    8 BITS 15 AND 8 <>  8 BITS 32 AND OR IF Z-BAD THEN ;
+@shadow
+MORE     ( -- ) unpacks until ZS's limit for the bytes, or a block's
+         end, or the input is low; as long as not Z-DONE?
+COPY-BLOCK the bits that were read ahead are whole bytes: back to them
+A file that ends too early is an error, not a picture cut off.
+@block title="PNG: rows" type=part
+VARIABLE OUT-B   VARIABLE OUT-N      // the unpacked bytes, room for
+VARIABLE RD                          // the next row in them
+VARIABLE RL                          // a row's bytes, its filter's too
+: SLIDE ( -- )   // room: 32 KB stay, and all from RD on
+    RD @  ZS 12 + @ 32768 - MIN  OUT-B @ -                    ( n )
+    DUP 1 < IF DROP EXIT THEN
+    OUT-B @ OVER +  OUT-B @  ZS 12 + @ 3 PICK -
+    OUT-B @ -  MOVE
+    NEGATE DUP RD +!  ZS 12 + +! ;
+: RAW-ROW ( -- a )   // the next row: its filter, its bytes
+    BEGIN ZS 12 + @ RD @ - RL @ < WHILE
+        Z-DONE? IF Z-BAD THEN
+        ZS 12 + @ ZS 16 + @ U< 0= IF SLIDE THEN  MORE
+    REPEAT RD @  RL @ RD +! ;
+// FS +0 the row before, +4 the bytes of a pixel (1 at least)
+CREATE FS  2 CELLS ALLOT
+VARIABLE CUR                         // this row
+ALSO ASSEMBLER
+: SRC-DST-N, ( -- )  R2 T MOVR,  R1 S MOV2,  DROP,  DROP,
+    R0 T MOVR,  DROP,  R2 DECR, ;
+CODE F-ADD ( src dst a n -- )   // each byte and that at a
+    R2 T MOVR,  R4 S MOV2,  DROP,  DROP,  R1 T MOVR,  R0 S MOV2,
+    DROP,  DROP,  R2 DECR,
+    BEGIN,  R5 R0 LDRB,  R0 INCR,  R6 R4 LDRB,  R4 INCR,  R5 R6 ADD2,
+        R5 R1 STRB,  R1 INCR,  R2 SWAP NEXT,  RET,
+END-CODE
+CODE F-MEAN ( src dst n -- )   // and the mean of left and above
+    SRC-DST-N,  R28 FS LDA,  R4 R28 0 LDR3,  R3 R28 4 LDR3,
+    R3 R1 R3 SUB3,  R9 1 MOVI2,
+    BEGIN,  R5 R3 LDRB,  R3 INCR,  R6 R4 LDRB,  R4 INCR,
+        R5 R6 ADD2,  R5 R9 LSR2,  R6 R0 LDRB,  R0 INCR,  R5 R6 ADD2,
+        R5 R1 STRB,  R1 INCR,  R2 SWAP NEXT,  RET,
+END-CODE
+@shadow
+RAW-ROW  ( -- a ) unpacks until a whole row is there
+SLIDE    a distance goes back 32 KB at most: what is before can go
+F-ADD    the filter SUB (a: the pixel to the left) and UP (the row
+         above)
+The rows have 8 bytes of 0 in front: what is left of the first pixel.
+@block title="PNG: rows 2" type=part
+CODE F-PAETH ( src dst n -- )   // and the nearest of the three
+    SRC-DST-N,  R28 FS LDA,  R4 R28 0 LDR3,  R3 R28 4 LDR3,
+    R12 R4 R3 SUB3,  R3 R1 R3 SUB3,
+    BEGIN,  R6 R3 LDRB,  R3 INCR,  R7 R4 LDRB,  R4 INCR,
+        R8 R12 LDRB,  R12 INCR,
+        R9 R7 R8 SUB3,  R10 R6 R8 SUB3,  R11 R9 R10 ADD3,
+        R9 R9 ABS,  R10 R10 ABS,  R11 R11 ABS,
+        R10 R11 CMP2,  LS IF,  R8 R7 MOV2,  THEN,  R10 R11 MIN2,
+        R9 R10 CMP2,  LS IF,  R8 R6 MOV2,  THEN,
+        R5 R0 LDRB,  R0 INCR,  R5 R8 ADD2,  R5 R1 STRB,  R1 INCR,
+    R2 SWAP NEXT,  RET,
+END-CODE
+PREVIOUS
+: UNFILTER ( a -- )   // RAW-ROW's into CUR
+    COUNT DROP DUP 1- C@  CUR @ SWAP  RL @ 1- SWAP       ( a c n f )
+    DUP 0= IF DROP MOVE EXIT THEN
+    DUP 1 = IF DROP OVER FS 4 + @ - SWAP F-ADD EXIT THEN
+    DUP 2 = IF DROP FS @ SWAP F-ADD EXIT THEN
+    DUP 3 = IF DROP F-MEAN EXIT THEN
+    4 = IF F-PAETH ELSE Z-BAD THEN ;
+: NEXT-ROW ( -- )   // CUR is the row before, now
+    CUR @ FS @ CUR ! FS ! ;
+VARIABLE LIST   VARIABLE LIST2       // LIST-FOR's pixels
+VARIABLE LIST#                       // how many
+: LIST-FOR ( xs dx bytes -- )   // the columns shown that a pass has
+    0 LIST# !  BM-SW @ 0 DO                              ( xs dx b )
+        I BM-W @ BM-SW @ */  3 PICK -                         ( .. x )
+        DUP 0< 0= IF 2 PICK /MOD SWAP 0= IF
+            OVER * 10 LSHIFT I OR  LIST# @ CELLS LIST @ + !
+            I 4 * 10 LSHIFT I OR  LIST# @ CELLS LIST2 @ + !
+            1 LIST# +!  FALSE THEN THEN DROP
+    LOOP 2DROP DROP ;
+@shadow
+F-PAETH  left + above - (above left) is the guess; of these three the
+         one that is nearest to it (left first, then above)
+UNFILTER ( a -- ) the row's first byte says which filter
+LIST     a cell for each pixel to take of a row: 1024 * where it is in
+         the row (bytes; its number when IX-ROW takes it) + the column
+         it is shown in. LIST2: the same for a row that has been
+         made RGBA, 4 bytes for each column shown
+@block title="PNG: pixels" type=part
+// IX +0 the row, +4 log2 of a pixel's bits, +8 8 - these bits, +12
+// their mask
+CREATE IX  4 CELLS ALLOT
+// TS +0 where red, +4 green, +8 blue, +12 alpha is in a pixel (-1:
+// none), +16 the row of BAYER, +20 T-HIST, +24 the row of the screen
+CREATE TS  7 CELLS ALLOT
+CREATE PTAB  256 CELLS ALLOT         // the palette, RGBA
+ALSO ASSEMBLER
+CODE IX-ROW ( list dst n -- )   // pixels up to a byte: their numbers
+    SRC-DST-N,  R28 IX LDA,  R3 R28 0 LDR3,  R16 R28 4 LDR3,
+    R17 R28 8 LDR3,  R18 R28 12 LDR3,  R20 1023 LDA,  R21 10 MOVI2,
+    R22 7 MOVI2,  R23 3 MOVI2,
+    BEGIN,  R7 R0 LDR,  R0 INCWR,  R8 R7 R20 AND3,  R8 R1 ADD2,
+        R7 R21 LSR2,  R7 R16 LSL2,  R9 R7 R22 AND3,  R7 R23 LSR2,
+        R7 R3 R7 LDRB3,  R10 R17 R9 SUB3,  R7 R10 LSR2,  R7 R18 AND2,
+        R7 R8 STRB,  R2 SWAP NEXT,  RET,
+END-CODE
+: MIX, ( reg -- )   // reg * alpha and the ground, / 255
+    >R  S R@ MOV2,  T R12 MOVR,  MUL,  T R13 ADDR,  R@ T MOVR,
+    R15 R@ R25 LSR3,  R@ R15 ADD2,  R> R25 LSR2, ;
+: CUT, ( reg -- )   // the pattern added, 5 bits
+    >R  R@ R13 ADD2,  R@ R21 MIN2,  R> R24 LSR2, ;
+CODE TR-ROW ( list row dst n -- )   // pixels as 15-bit colours
+    R1 T MOVR,  R3 S MOV2,  DROP,  DROP,  R2 T MOVR,  R0 S MOV2,
+    DROP,  DROP,  R26 S MOV2,  R27 T MOVR,  R28 TS LDA,
+    R16 R28 0 LDR3,  R17 R28 4 LDR3,  R18 R28 8 LDR3,
+    R19 R28 12 LDR3,  R5 R28 16 LDR3,  R4 R28 20 LDR3,
+    R6 R28 24 LDR3,  R20 1023 LDA,  R21 255 LDA,  R22 5 MOVI2,
+    R23 10 MOVI2,  R24 3 MOVI2,  R25 8 MOVI2,  R1 DECR,
+    BEGIN,  R7 R0 LDR,  R0 INCWR,  R8 R7 R20 AND3,  R7 R23 LSR2,
+        R7 R2 ADD2,  R9 R7 R16 LDRB3,  R10 R7 R17 LDRB3,
+        R11 R7 R18 LDRB3,
+        R19 0 CMPI2,  GE IF,  R12 R7 R19 LDRB3,
+        R12 R21 CMP2,  NE IF,
+            R13 R8 R6 XOR3,  R13 R25 AND2,  R13 R24 LSL2,
+            R13 96 ADDI2,  S R21 MOV2,  S R12 SUB2,  T R13 MOVR,
+            MUL,  R13 T MOVR,  R13 127 ADDI2,  R13 INCR,
+            R9 MIX,  R10 MIX,  R11 MIX,
+        THEN,  THEN,
+        R13 R8 R24 AND3,  R13 R5 R13 LDRB3,  R9 CUT,  R10 CUT,
+        R11 CUT,  R9 R23 LSL2,  R10 R22 LSL2,  R9 R10 OR2,
+        R9 R11 OR2,  R8 R8 ADD2,  R8 R8 ADD2,  R8 R3 ADD2,
+        R9 R8 STR,  R9 R9 ADD2,  R9 R9 ADD2,  R9 R4 ADD2,
+        R8 R9 LDR,  R8 INCR,  R8 R9 STR,
+    R1 SWAP NEXT,  S R26 MOV2,  T R27 MOVR,  RET,
+END-CODE
+@shadow
+IX-ROW   the numbers of pixels in a palette, or greys (1, 2, 4, 8 bits;
+         of 16 the first 8), each to its column's byte at dst
+TR-ROW   red, green, blue as T-ROW makes them for BMP: BAYER's pattern
+         added, 5 bits each, into T-PIX and counted in T-HIST. Alpha:
+         mixed with the ground, squares of 8 x 8 in two greys
+@block title="PNG: pixels 2" type=part
+CODE LUT-ROW ( list from to n -- )   // numbers at from, RGBA by PTAB
+    R2 T MOVR,  R1 S MOV2,  DROP,  DROP,  R3 T MOVR,  R0 S MOV2,
+    DROP,  DROP,  R4 PTAB LDA,  R20 1023 LDA,  R2 DECR,
+    BEGIN,  R7 R0 LDR,  R0 INCWR,  R7 R20 AND2,  R8 R3 R7 LDRB3,
+        R8 R8 ADD2,  R8 R8 ADD2,  R8 R4 R8 LDR3,  R7 R7 ADD2,
+        R7 R7 ADD2,  R7 R1 ADD2,  R8 R7 STR,  R2 SWAP NEXT,  RET,
+END-CODE
+CODE IX-DRAW ( pix lut a w h -- )   // T-DRAW with bytes at pix
+    R5 T MOVR,  R4 S MOV2,  DROP,  DROP,  R3 T MOVR,  R2 S MOV2,
+    DROP,  DROP,  R1 T MOVR,  DROP,  R7 640 LDA,  R7 R4 SUB2,
+    R4 DECR,  R5 DECR,
+    BEGIN,  R6 R4 MOV2,  BEGIN,  R8 R1 LDRB,  R1 INCR,
+        R9 R2 R8 LDRB3,  R9 R3 STRB,  R3 INCR,  R6 SWAP NEXT,
+    R3 R7 ADD2,  R5 SWAP NEXT,  RET,
+END-CODE
+PREVIOUS
+: P-DEPTH ( -- u )  BM-HDR 24 + C@ ;      // bits of a sample
+: P-KIND ( -- u )  BM-HDR 25 + C@ ;       // 0 grey, 2 RGB, 3 a
+                                     // palette, 4 grey A, 6 RGBA
+CREATE KEYB  8 ALLOT   VARIABLE KEYS // the one clear colour, its bytes
+VARIABLE CLEAR?                      // PTAB has clear colours
+VARIABLE TRUE?                       // a palette is made (T-PIX)
+VARIABLE NUM   VARIABLE RGBA         // a row of numbers, of colours
+: RGB@ ( a o -- c )  TS + @ + C@ ;
+: KEY-HERE? ( a -- f )   // the pixel at a is the clear one
+    KEYS @ 0 DO DUP I + C@ KEYB I + C@ <> IF
+        DROP FALSE UNLOOP EXIT THEN LOOP DROP TRUE ;
+: KEY-ROW ( -- )   // the one clear colour, as RGBA
+    LIST# @ 0 ?DO
+        I CELLS LIST @ + @  DUP 10 RSHIFT CUR @ +
+        SWAP 1023 AND 4 * RGBA @ +                             ( p r )
+        OVER KEY-HERE? IF 0 ELSE $FF000000 THEN
+        2 PICK 0 RGB@ OR  2 PICK 4 RGB@ 8 LSHIFT OR
+        ROT 8 RGB@ 16 LSHIFT OR  SWAP !
+    LOOP ;
+: AS-RGBA ( -- )   // the row is one of RGBA now
+    0 TS !  1 TS 4 + !  2 TS 8 + !  3 TS 12 + ! ;
+@shadow
+LUT-ROW  numbers into RGBA by the palette PTAB (a cell a colour, red
+         the lowest byte)
+KEY-ROW  RGB, or grey of 16 bits, with one clear colour: rare, so in
+         FORTH. KEYB has the bytes a clear pixel has, KEYS of them
+@block title="PNG: the picture" type=part
+VARIABLE IMG                         // a byte a pixel shown (numbers)
+: NUMBERS ( dst -- )   // the row's numbers, to dst + column
+    CUR @ IX !  LIST @ SWAP LIST# @ IX-ROW ;
+: COLOURS ( y -- )   // the row for row y of the screen
+    DUP TS 24 + !  DUP 3 AND 4 * BAYER + TS 16 + !
+    T-HIST @ TS 20 + !  BM-SW @ * CELLS T-PIX @ + >R
+    KEYS @ IF
+        TS @ TS 4 + @ TS 8 + @  KEY-ROW AS-RGBA
+        LIST2 @ RGBA @ R> LIST# @ TR-ROW
+        TS 8 + ! TS 4 + ! TS !  EXIT THEN
+    BM-BITS @ 8 > IF LIST @ CUR @ ELSE
+        NUM @ NUMBERS  LIST @ NUM @ RGBA @ LIST# @ LUT-ROW
+        AS-RGBA  LIST2 @ RGBA @ THEN  R> LIST# @ TR-ROW ;
+: ROW-OUT ( y -- )   // row y of the picture, if it is shown
+    LIST# @ 0= IF DROP EXIT THEN
+    DUP BM-SH @ * BM-H @ 1- + BM-H @ /                      ( y j )
+    TUCK BM-H @ BM-SH @ */ <> OVER BM-SH @ < 0= OR IF DROP EXIT THEN
+    TRUE? @ IF COLOURS ELSE BM-SW @ * IMG @ + NUMBERS THEN ;
+: PASS ( xs ys dx dy -- )   // every dx-th pixel of every dy-th row
+    2SWAP >R >R                                 ( dx dy, R: ys xs )
+    BM-W @ R@ - 2 PICK + 1- 2 PICK / 0 MAX            ( dx dy w )
+    DUP 0= IF 2DROP DROP 2R> 2DROP EXIT THEN
+    BM-BITS @ * 7 + 3 RSHIFT 1+ RL !                    ( dx dy )
+    R> ROT  BM-BITS @ 8 < P-DEPTH 16 = BM-BITS @ 16 = AND
+        P-KIND 0= AND TRUE? @ 0= AND OR BM-BITS @ 8 = OR
+        IF 1 ELSE BM-BITS @ 3 RSHIFT THEN  LIST-FOR     ( dy, R: ys )
+    FS @ 8 - BM-ROW @ 8 + 0 FILL
+    R> BEGIN DUP BM-H @ < WHILE                             ( dy y )
+        RAW-ROW UNFILTER  DUP ROW-OUT  NEXT-ROW  OVER +
+    REPEAT 2DROP ;
+CREATE PASSES  0 C, 0 C, 8 C, 8 C,  4 C, 0 C, 8 C, 8 C,
+    0 C, 4 C, 4 C, 8 C,  2 C, 0 C, 4 C, 4 C,  0 C, 2 C, 2 C, 4 C,
+    1 C, 0 C, 2 C, 2 C,  0 C, 1 C, 1 C, 2 C,
+: ROWS ( -- )   // all of the picture
+    BM-HDR 28 + C@ 0= IF 0 0 1 1 PASS EXIT THEN
+    7 0 DO I 4 * PASSES + >R
+        R@ C@ R@ 1+ C@ R@ 2 + C@ R> 3 + C@ PASS LOOP ;
+@block title="PNG: SHOW" type=part
+VARIABLE P-MEM   VARIABLE P-PTR      // the memory, what is left of it
+: PART ( n var -- )   // n bytes of it, the address into var
+    P-PTR @ SWAP !  3 + -4 AND P-PTR +! ;
+: BUFFERS ( -- )
+    BM-ROW @ 1+ DUP 32768 MAX + 65536 + 258 + OUT-N !
+    BM-SW @ BM-SH @ * TRUE? @ IF 4 * 171040 + ELSE 1024 + THEN
+    OUT-N @ +  BM-ROW @ 2* +  8400 +  ALLOCATE THROW DUP P-MEM ! P-PTR !
+    2560 LIST PART  2560 LIST2 PART  2560 RGBA PART  640 NUM PART
+    BM-ROW @ 8 + CUR PART  BM-ROW @ 8 + FS PART
+    CUR @ 8 0 FILL  8 CUR +!  8 FS +!
+    OUT-N @ OUT-B PART  OUT-B @ DUP RD ! DUP ZS 12 + ! DUP ZS 24 + !
+    OUT-N @ + 258 - ZS 16 + !
+    TRUE? @ IF 131072 T-HIST PART  32768 T-LUT PART  7200 BOXES PART
+        BM-SW @ BM-SH @ * 4 * T-PIX PART  T-HIST @ 131072 0 FILL
+    ELSE 1024 BM-MEM PART  BM-SW @ BM-SH @ * IMG PART THEN ;
+: COLOUR! ( r g b i -- )
+    CELLS PTAB + >R  16 LSHIFT SWAP 8 LSHIFT OR OR  $FF000000 OR R> ! ;
+: IN-PLTE ( n -- )
+    768 MIN IN-B @ OVER BM-FILE @ READ-FILE THROW <> IF Z-BAD THEN ;
+: PALETTE-IN ( n -- )   // PLTE
+    P-KIND 3 <> IF DROP EXIT THEN  768 MIN 3 / DUP BM-N !
+    DUP 3 * IN-PLTE
+    0 ?DO I 3 * IN-B @ + DUP C@ OVER 1+ C@ ROT 2 + C@ I COLOUR! LOOP ;
+: CLEAR-IN ( n -- )   // tRNS: how clear each colour is, or one is
+    P-KIND 3 = IF 256 MIN DUP IN-PLTE
+        0 ?DO IN-B @ I + C@ I CELLS PTAB + 3 + C! LOOP
+        TRUE CLEAR? ! EXIT THEN
+    P-KIND 0= IF 2 ELSE 6 THEN  2DUP < IF 2DROP EXIT THEN  NIP
+    P-KIND 1 AND P-KIND 4 AND OR IF DROP EXIT THEN  DUP IN-PLTE  ( n )
+    P-KIND 0= P-DEPTH 9 < AND IF DROP  TRUE CLEAR? !
+        0 IN-B @ 1+ C@ CELLS PTAB + 3 + C! EXIT THEN
+    P-DEPTH 16 = IF DUP KEYS !  IN-B @ KEYB ROT MOVE
+    ELSE 2/ DUP KEYS ! 0 DO IN-B @ I 2* + 1+ C@ KEYB I + C! LOOP THEN ;
+: CHUNKS ( -- )   // up to the first IDAT
+    33 BEGIN                                                   ( at )
+        DUP 0 BM-FILE @ REPOSITION-FILE THROW
+        C-HDR 4 + 8 BM-FILE @ READ-FILE THROW 8 <> IF Z-BAD THEN
+        C-HDR 4 + BE32 DUP 0< IF Z-BAD THEN                  ( at n )
+        C-HDR 8 + LE32 $54414449 <> WHILE                 // "IDAT"
+        C-HDR 8 + LE32 $45544C50 = IF DUP PALETTE-IN THEN // "PLTE"
+        C-HDR 8 + LE32 $534E5274 = IF DUP CLEAR-IN THEN   // "tRNS"
+        + 12 +
+    REPEAT C-LEFT ! DROP ;
+@shadow
+BUFFERS  all in one piece: 32 KB and two rows of what was unpacked, and
+         64 KB so that SLIDE is not needed for every row; the rows, the
+         lists; the pixels shown, 4 bytes each with the tables for the
+         palette (as SHOW-BMP's), or 1
+IN-PLTE  ( n -- ) n bytes of a chunk to IN-B
+@block title="PNG: SHOW 2" type=part
+: HOW ( -- )   // the pixels' form, for IX-ROW, TR-ROW, UNFILTER
+    P-DEPTH LOG2 IX 4 + !  8 P-DEPTH 8 MIN - IX 8 + !
+    1 P-DEPTH 8 MIN LSHIFT 1- IX 12 + !
+    BM-BITS @ 3 RSHIFT 1 MAX FS 4 + !
+    P-DEPTH 3 RSHIFT                                            ( s )
+    P-KIND 2 AND IF 0 OVER DUP 2* ELSE 0 0 0 THEN
+    TS 8 + ! TS 4 + ! TS !
+    P-KIND 4 AND IF P-KIND 2 AND IF 3 * THEN ELSE DROP -1 THEN
+    TS 12 + !
+    P-KIND 3 <> P-KIND 0<> AND  CLEAR? @ OR  KEYS @ 0<> OR TRUE? ! ;
+: GREYS ( -- )   // the palette of a grey picture
+    P-KIND 3 = IF 0 BM-N ! EXIT THEN
+    1 P-DEPTH 8 MIN LSHIFT DUP BM-N !
+    0 DO I 255 BM-N @ 1- */ DUP DUP I COLOUR! LOOP ;
+: DRAW-NUMBERS ( -- )   // a picture with its own palette
+    BM-MEM @ 1024 0 FILL
+    BM-N @ 0 ?DO I CELLS PTAB + @                 // blue first there
+        DUP 16 RSHIFT 255 AND  OVER $FF00 AND OR
+        SWAP 255 AND 16 LSHIFT OR  I CELLS BM-MEM @ + ! LOOP
+    BM-SW @ BM-SH @ PIC-A >R  BM-PAL!
+    IMG @ BM-LUT R> BM-SW @ BM-SH @ IX-DRAW ;
+: (PNG) ( -- )
+    256 0 DO 0 0 0 I COLOUR! LOOP  FALSE CLEAR? !  0 KEYS !
+    GREYS CHUNKS HOW  BM-N @ 0= P-KIND 3 = AND IF Z-BAD THEN
+    BUFFERS  Z-START  ROWS
+    TRUE? @ IF SHOW-BOXES ELSE DRAW-NUMBERS THEN ;
+FORTH-WORDLIST SET-CURRENT
+// PNG-SHOW ( fileid -- ) for SHOW: the picture of an open PNG file
+: PNG-SHOW ( h -- )
+    PNG-HEAD BM-FIT  0 P-MEM !  /IN 2048 + ALLOCATE THROW IN-B !
+    ['] (PNG) CATCH
+    IN-B @ FREE DROP  P-MEM @ ?DUP IF FREE DROP THEN  THROW ;
+PREVIOUS PREVIOUS DEFINITIONS
+@shadow
+HOW      TRUE? : a palette is made for the picture; else its own is
+         used, as with BMP pictures of 8 bits and less
+GREYS    black .. white, for a grey picture
+A picture that is damaged is an error (-273) before anything is drawn.

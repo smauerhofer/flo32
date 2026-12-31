@@ -93,7 +93,7 @@ first, then the directories, then the files, both sorted by name as in BROWSE an
 | app (FB, SCM) | `RUN`: source blocks or a text file, FORTH or Scheme (which is loaded when needed) |
 | text (all but DOCX, PDF) | TEDIT |
 | source, part, doc (blocks) | LEDIT, at the first block |
-| image PIX, BMP | shown on the whole screen (`SHOW`), in the middle, until a key or a click |
+| image PIX, BMP, PNG | shown on the whole screen (`SHOW`), in the middle, until a key or a click |
 | sound PCM | played (`PLAY`); a key or a click stops it |
 | sound MP3, WAV | the player MUSIC, which starts with this file; BACK leads to the list again |
 | others | the message NO PROGRAM FOR THIS KIND |
@@ -105,7 +105,7 @@ brings the list back to it.
 
 After a program that runs inside the GUI the list is there again with the same entry
 selected. A program of your own takes a kind with `OPENS` ( xt kind format -- ), xt ( e -- )
-with the entry's record: `ALSO GUI  ' MY-VIEWER 17 3 OPENS  PREVIOUS` for PNG; format -1 is
+with the entry's record: `ALSO GUI  ' MY-VIEWER 17 5 OPENS  PREVIOUS` for GIF; format -1 is
 any, and the last one counts. The menu: OPEN, UP, ROOT, RENEW, BACK.
 
 BROWSE shows the current directory: its path, then `..` (the directory above; not in

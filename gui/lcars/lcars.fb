@@ -1912,8 +1912,9 @@ BR-SHOW  ( -- ) the pane anew; the status: how many entries
 : D-BITS ( n -- )  S" , " P-TYPE P-. S"  BITS" P-TYPE ;
 : D-IMAGE ( e -- )
     S" SIZE" D-ITEM
-    DUP E-FORMAT C@ 2 = IF
-        ['] BMP-HEAD D-HEAD 0= IF S" NOT KNOWN" P-TYPE EXIT THEN
+    DUP E-FORMAT C@ 2 4 WITHIN IF
+        DUP E-FORMAT C@ 2 = IF ['] BMP-HEAD ELSE ['] PNG-HEAD THEN
+        D-HEAD 0= IF S" NOT KNOWN" P-TYPE EXIT THEN
         BM-W @ P-. S"  X " P-TYPE BM-H @ P-. S"  PIXELS" P-TYPE
         BM-BITS @ D-BITS EXIT THEN  
     DUP E-W @ 0= IF DROP S" NOT SET" P-TYPE EXIT THEN
@@ -1944,9 +1945,9 @@ P-BYTES  ( u -- ) a number of bytes, from 1024 on in KB or MB too
 D-BLOCKS ( row -- ) the blocks: how many (ROOM), the first and the last
          (or how many pieces), the area: SOURCE (LOAD, LIST) or DATA
 D-PROGRAM ( e -- ) for source, part, app, doc: source blocks or a text
-D-IMAGE  ( e -- ) width x height (PIX: SET-SIZE; BMP: the file says it)
+D-IMAGE  ( e -- ) width x height (PIX: SET-SIZE; BMP, PNG: its head)
 D-SOUND  ( e -- ) minutes:seconds; WAV: its rate, channels, bits too
-D-HEAD   ( e xt -- f ) FILE's BMP-HEAD or WAV-HEAD for the entry
+D-HEAD   ( e xt -- f ) FILE's BMP-HEAD, PNG-HEAD or WAV-HEAD
 D-DIR    ( row -- ) how many entries, the bytes of the files in it (not
          of those in its directories)
 
@@ -2253,13 +2254,13 @@ VARIABLE MUSIC-ROW   0 MUSIC-ROW !   // the file it is to play first
 ' AS-TEXT 16 -1 OPENS    ' AS-NONE 16 5 OPENS   // DOCX,
 ' AS-NONE 16 6 OPENS                            // PDF
 ' AS-IMAGE 17 1 OPENS    ' AS-SOUND 18 1 OPENS  // PIX, PCM
-' AS-IMAGE 17 2 OPENS                           // BMP
+' AS-IMAGE 17 2 OPENS    ' AS-IMAGE 17 3 OPENS  // BMP, PNG
 ' AS-MUSIC 18 2 OPENS    ' AS-MUSIC 18 3 OPENS  // WAV, MP3
 @shadow
 OPENS    ( xt kind format -- ) files of that kind and format (-1: any)
          are opened by xt ( e -- ), e the entry's record. A program of
          its own says so after LCARS is loaded:  ALSO GUI
-         ' MY-VIEWER 17 3 OPENS  PREVIOUS   (PNG). The last one counts
+         ' MY-VIEWER 17 5 OPENS  PREVIOUS   (GIF). The last one counts
 OPENER   ( e -- xt|0 ) the xt for an entry; AS-ANY ( e -- ) runs it
 AS-APP   an app (block "browse 3"): run after the GUI
 AS-BLOCKS source, part, doc: LEDIT; AS-TEXT: TEDIT; after both the list
