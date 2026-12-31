@@ -773,10 +773,11 @@ CREATE T-DO  ' UNDO , ' SAVE , ' AGAIN-READ , ' FIND-ASK ,
 : T-BUTTONS ( -- )
     T-LABELS 12 EF-KEYS  S" CTL R" S" REPL" 12 EF-BUTTON
     S" CTL W" S" WRAP" 13 EF-BUTTON ;
-: T-HOT ( x -- x' )   // a click on a button, Ctrl-B C X V Z: its key
+: T-HOT ( x -- x' )   // a click on a button, Ctrl-B C .. : its key
     DUP CLICK 100 + - DUP 0 12 WITHIN IF NIP K-F1 + EXIT THEN
     DUP 12 = IF 2DROP ^R EXIT THEN  13 = IF DROP ^W EXIT THEN
     DUP 26 = IF DROP K-F1 EXIT THEN
+    DUP 6 = OVER 7 = OR IF 3 - K-F1 + EXIT THEN
     DUP 2 = IF DROP K-F1 5 + EXIT THEN
     DUP 3 = IF DROP K-F1 6 + EXIT THEN
     DUP 24 = IF DROP K-F1 7 + EXIT THEN
@@ -794,7 +795,8 @@ MARK-KEY ( x -- x ) text the mouse has marked: a character, Enter or
 T-LABELS T-DO  the keys F1 .. F12: their labels in the left bar, their
          words
 T-HOT    ( x -- x' ) a click on a button is its key; Ctrl-B Ctrl-C
-         Ctrl-X Ctrl-V Ctrl-Z, LEDIT's keys, are F6 F7 F8 F9 F1
+         Ctrl-X Ctrl-V Ctrl-Z Ctrl-F Ctrl-G, LEDIT's keys, are F6 F7 F8
+         F9 F1 F4 F5
 
 @block title="TEDIT: TEDIT" type=part
 : T-KEY ( x -- )

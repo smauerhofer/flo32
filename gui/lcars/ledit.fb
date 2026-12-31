@@ -41,6 +41,8 @@ there, a click on a key in the menu on the left is that key.
 Ctrl-B marks, Ctrl-C copies, Ctrl-X cuts, Ctrl-V pastes, also from
 block to block and to and from TEDIT; dragging the mouse marks too.
 Ctrl-Z undoes the last change, then the one before, ...
+Ctrl-F finds, Ctrl-G again (on through the blocks that follow), Ctrl-R
+replaces in the block.
 
 (NEED-LCARS) ( -- ) the vocabulary GUI is there (FORTH has it), or
          10000 LOAD loads LCARS: GUI-CODE is -1 meanwhile, so its last
@@ -84,6 +86,7 @@ VARIABLE LT-BLK  VARIABLE LT-CHG  VARIABLE LT-T
     2 ED-CHANGED? @ IF RED ELSE ORANGE THEN BAR-AT
     ED-BLK @ 5 PART#R SEP
     ED-TITLE 32 PART SEP
+    S" ^F FIND" PART SEP  S" ^G AGAIN" PART SEP  S" ^R REPL" PART
     ED-TITLE? @ IF                      // the title's cursor
         SC @ FULL 0 G-COLOURS
         ED-TITLE ED-TCOL @ + C@  LE-TX ED-TCOL @ 8 * +  4 GLYPH
@@ -119,13 +122,16 @@ CREATE LE-CODES
 K-F1 , K-F1 1 + , K-F1 2 + , K-F1 3 + , K-F1 4 + , K-F1 5 + ,
 K-F1 6 + , K-F1 7 + , K-F1 8 + , K-F1 9 + , K-F1 10 + , K-F1 11 + ,
 2 , 3 , 24 , 22 , 26 ,               // Ctrl-B C X V Z
+6 , 7 , 18 ,                         // Ctrl-F G R, in the top bar
 12 CONSTANT #LE-KEYS                 // F1 .. F12
 : LE-BUTTONS ( -- )
     LE-LABELS #LE-KEYS EF-KEYS
     S" CTL B" S" MARK" 12 EF-BUTTON  S" CTL C" S" COPY" 13 EF-BUTTON
     S" CTL X" S" CUT" 14 EF-BUTTON
     S" CTL V" S" PASTE" 15 EF-BUTTON
-    S" CTL Z" S" UNDO" 16 EF-BUTTON ;
+    S" CTL Z" S" UNDO" 16 EF-BUTTON
+    382 2 64 H-H 117 HOT+  448 2 72 H-H 118 HOT+
+    522 2 64 H-H 119 HOT+ ;
 
 // the bottom bar: its labels once, then the fields that changed
 VARIABLE LB-MODE  VARIABLE LB-ROW  VARIABLE LB-COL  VARIABLE LB-CHG
@@ -353,6 +359,114 @@ LE-DRAW  ( -- ) the two bars, then the lines: all when ED-ALL? (a new
          left; the cursor; a message of EDIT's words (ED-SAY) as a
          status message
 
+@block title="LEDIT: find" type=part
+CREATE SF$ 64 ALLOT   VARIABLE SF#   0 SF# !    // what, in capitals
+: SF-AT? ( a p -- f )   // it is at place p of the text at a
+    DUP 72 MOD SF# @ + 72 > IF 2DROP FALSE EXIT THEN  +
+    SF# @ 0 DO DUP I + C@ UPC SF$ I + C@ <> IF
+        DROP FALSE UNLOOP EXIT THEN LOOP DROP TRUE ;
+: SF-SCAN ( a p1 p2 -- p|-1 )   // the first from p1 to before p2
+    2DUP < 0= IF 2DROP DROP -1 EXIT THEN
+    SWAP DO DUP I SF-AT? IF DROP I UNLOOP EXIT THEN LOOP DROP -1 ;
+: SF-TEXT ( u -- a|0 )   // block u's text; 0: no source block
+    DUP ED-BLK @ = IF DROP 0 P>A EXIT THEN
+    DUP 0< IF DROP 0 EXIT THEN
+    ['] BLOCK CATCH IF DROP 0 EXIT THEN
+    DUP @ $900DF00D = IF 64 + ELSE DROP 0 THEN ;
+: SF-FIRST ( u -- u' )   // the first of the row u is in
+    BEGIN DUP 2 - SF-TEXT WHILE 2 - REPEAT ;
+: SF-ON ( u -- u' )   // the next one, after the last the first
+    2 + DUP SF-TEXT 0= IF 2 - SF-FIRST THEN ;
+VARIABLE SF-U
+: (FOUND) ( -- )
+    ." FOUND IN " SF-U @ 0 .R ." : F2 WRITES, F3 RESTORES" ;
+: (IN) ( -- )  ." BLOCK " SF-U @ 0 .R ;
+: SF-GO ( u p -- )   // to place p of block u
+    OVER SF-U !  ED-CHANGED? @ IF
+        2DROP ['] (FOUND) CAPTURE$ ED-SAY EXIT THEN
+    SWAP ED-GO? IF LP! ['] (IN) CAPTURE$ ED-SAY ELSE DROP THEN ;
+: SF-BLOCKS ( -- f )   // in the other blocks of the row; f: done
+    ED-BLK @ BEGIN SF-ON DUP ED-BLK @ <> WHILE              ( u )
+        KEY? IF DROP EKEY DROP S" STOPPED" ED-SAY TRUE EXIT THEN
+        DUP SF-TEXT DUP IF 0 /TEXT SF-SCAN ELSE DROP -1 THEN
+        DUP 0< IF DROP ELSE SF-GO TRUE EXIT THEN
+    REPEAT DROP FALSE ;
+: L-AGAIN ( -- )
+    SF# @ 0= IF S" NOTHING TO FIND" ED-SAY EXIT THEN
+    FALSE ED-TITLE? !
+    0 P>A LP 1+ /TEXT SF-SCAN  DUP 0< 0= IF LP! EXIT THEN  DROP
+    SF-BLOCKS IF EXIT THEN
+    0 P>A 0 LP 1+ SF-SCAN  DUP 0< IF DROP S" NOT FOUND" ELSE
+        LP! S" ONLY IN THIS BLOCK" THEN ED-SAY ;
+: SF-ASK ( -- f )   // asked for, there is something to look for
+    TRUE IN-FRESH !  S" FIND:" SF$ SF# @ ASK$
+    0= IF 2DROP FALSE EXIT THEN
+    DUP SF# !  0 ?DO DUP I + C@ UPC SF$ I + C! LOOP DROP
+    SF# @ 0<> ;
+: L-FIND ( -- )  SF-ASK IF L-AGAIN THEN ;
+@shadow
+L-FIND   ( -- ) Ctrl-F: a pop-up asks what   L-AGAIN ( -- ) Ctrl-G
+The next place after the cursor; then in the blocks after this one, as
+Page Down goes (from a source block the source blocks, from a shadow
+block the shadow blocks), to the first that is none; from there on in
+the first one of this row. So a program is searched whole, wherever
+one is in it. Small and capital letters are the same; a place is
+whole in one line. A key stops it.
+
+SF-TEXT  ( u -- a|0 ) the block on the screen: as it is there
+SF-GO    ( u p -- ) with changes not written it only says where; F2,
+         then Ctrl-G goes there
+
+@block title="LEDIT: replace" type=part
+CREATE SR$ 64 ALLOT   VARIABLE SR#   0 SR# !   // what comes there
+VARIABLE SR-P   VARIABLE SR-E        // where to look: from, to before
+VARIABLE SR-N   VARIABLE SR-X        // how many; the line too long
+VARIABLE SR-A                        // all, without asking
+MENU M-SR
+' DROP ITEM" YES"  ' DROP ITEM" NO"  ' DROP ITEM" ALL"  END-MENU
+: SR-NEXT ( -- p|-1 )  0 P>A SR-P @ SR-E @ SF# @ - 1+ SF-SCAN ;
+: SR-END ( p -- )   // SR-E moves with the text, when it is in p's line
+    72 / DUP SR-E @ 72 / = IF
+        1+ 72 *  SR-E @ SR# @ + SF# @ -  MIN SR-E !
+    ELSE DROP THEN ;
+: SR-DO ( p -- )   // the place p replaced
+    DUP DUP SF# @ + SR$ SR# @ REPLACED
+    O-E @ IF 1 SR-X +!  SF# @ + SR-P !  0 0 ED-SAY ELSE
+        1 SR-N +!  DUP SR-END  SR# @ + SR-P ! THEN ;
+: SR-ASK ( p -- i )   // it marked; 0 yes, 1 no, 2 all, -1 stop
+    DUP LM !  SF# @ + LP!  TRUE ED-ALL? !  LE-DRAW
+    M-SR 536  ED-ROW @ 28 < IF 392 ELSE 32 THEN  POPUP  L-UNMARK ;
+: SR-PASS ( -- f )   // from SR-P to SR-E; f: stopped
+    BEGIN SR-NEXT DUP 0< IF DROP FALSE EXIT THEN
+        SR-A @ IF SR-DO ELSE  DUP SR-ASK                  ( p i )
+            DUP 0< IF 2DROP TRUE EXIT THEN
+            DUP 1 = IF DROP SF# @ + SR-P ! ELSE
+                2 = SR-A !  SR-DO THEN THEN
+    AGAIN ;
+: (SR) ( -- )
+    SR-N @ . ." REPLACED"
+    SR-X @ ?DUP IF ." , " . ." DO NOT FIT" THEN ;
+: L-REPL ( -- )
+    SF-ASK 0= IF EXIT THEN
+    TRUE IN-FRESH !  S" REPLACE WITH:" SR$ SR# @ ASK$
+    0= IF 2DROP EXIT THEN  DUP SR# !  SR$ SWAP MOVE
+    0 SR-N !  0 SR-X !  FALSE ED-TITLE? !
+    LM @ 0< IF
+        FALSE SR-A !  LP DUP SR-P !  /TEXT SR-E !  SR-PASS
+        IF DROP ELSE SR-E !  0 SR-P !  SR-PASS DROP THEN
+    ELSE
+        TRUE SR-A !  L-MARKED SR-E ! SR-P !  L-UNMARK  SR-PASS DROP
+    THEN ['] (SR) CAPTURE$ ED-SAY ;
+@shadow
+L-REPL   ( -- ) Ctrl-R, in this block only: what to find, what to put
+         there (nothing: the places are taken out). With a mark all in
+         the marked text at once; else from the cursor to the end, then
+         from the start to where the cursor was, each place shown
+         marked: YES, NO, ALL (this one and all that follow), ESC:
+         enough. All of it is one step of undo.
+SR-DO    ( p -- ) by REPLACED: a line that gets longer than 72
+         characters stays as it is, and is counted (SR-X)
+
 @block title="LEDIT: the keys" type=part
 : LE-SET ( a n u0 off -- )   // a block number into the header
     >R ASK# IF R@ HDR@ OVER <> IF R@ HDR! ED-CHANGE ELSE DROP THEN
@@ -394,12 +508,12 @@ LE-TEXT-CLICK ( -- ) the text's cursor where the pointer is
 LE-DRAG  ( -- ) the pointer moved, the button still down
 LE-TITLE-CLICK ( -- ) the title's cursor where the pointer is
 
-@block title="LEDIT: LEDIT" type=part
+@block title="LEDIT: a key" type=part
 : LE-DO ( x -- )   // a key or a click, as EDIT's ED-KEY
     DUP CLICK 240 + = IF DROP LE-TEXT-CLICK EXIT THEN
     DUP CLICK 241 + = IF DROP LE-TITLE-CLICK EXIT THEN
     DUP CLICK AND IF                     // a key of the bottom bar
-        CLICK - 100 -  DUP 0 #LE-KEYS 5 + WITHIN 0= IF DROP EXIT THEN
+        CLICK - 100 -  DUP 0 #LE-KEYS 8 + WITHIN 0= IF DROP EXIT THEN
         CELLS LE-CODES + @
     THEN
     DUP DRAGGED 240 + = IF DROP LE-DRAG EXIT THEN
@@ -408,7 +522,10 @@ LE-TITLE-CLICK ( -- ) the title's cursor where the pointer is
     DUP 24 = IF DROP L-CUT EXIT THEN
     DUP 22 = IF DROP L-PASTE EXIT THEN
     DUP 26 = IF DROP L-UNDO EXIT THEN
+    DUP 18 = IF DROP L-REPL EXIT THEN
     L-KEY IF EXIT THEN
+    DUP 6 = IF DROP L-FIND EXIT THEN
+    DUP 7 = IF DROP L-AGAIN EXIT THEN
     DUP K-F1 = IF DROP ED-TITLE? @ 0= ED-TITLE? ! EXIT THEN
     DUP K-F1 1 + = IF DROP ED-SAVE LU-SAVED EXIT THEN
     DUP K-F1 2 + = IF DROP ED-RESTORE EXIT THEN
@@ -427,6 +544,16 @@ LE-TITLE-CLICK ( -- ) the title's cursor where the pointer is
     DUP K-NEXT = IF DROP ED-ON EXIT THEN
     DUP K-INSERT = IF DROP ED-INSERT? @ 0= ED-INSERT? ! EXIT THEN
     ED-TITLE? @ IF ED-TITLE-KEY ELSE ED-TEXT-KEY THEN ;
+@shadow
+LE-DO    ( x -- ) a key or a click: on the text or the title the
+         cursor there, on a button its key; the copy's keys, then
+         EDIT's
+         (EDITOR's words do the work: ED-SAVE ED-RESTORE ED-INS-LINE
+         ED-DEL-LINE ED-NEXT-TYPE ED-FLIP ED-BACK ED-ON ED-TITLE-KEY
+         ED-TEXT-KEY); F4 and F11 ask with ASK#, F8 is LE-INFO, F9
+         ED-NEXT-LANG (the language: FORTH or Scheme), F12 LE-EXIT
+
+@block title="LEDIT: LEDIT" type=part
 : LE-KEY ( x -- )  FALSE LE-FLASH  0 0 ED-SAY
     LU-PRE  DUP LU-KIND >R  LE-DO  R> LU-POST  LE-DRAW ;
 : LE-INIT ( -- )   // the block LE-BLK, the bars, the text
@@ -452,12 +579,6 @@ LEDITOR DEFINITIONS
     SCR @ 1024 MAX LEDIT ;
 (START)
 @shadow
-LE-DO    ( x -- ) a key or a click: on the text or the title the
-         cursor there, on a button its key; the copy's keys, then EDIT's
-         (EDITOR's words do the work: ED-SAVE ED-RESTORE ED-INS-LINE
-         ED-DEL-LINE ED-NEXT-TYPE ED-FLIP ED-BACK ED-ON ED-TITLE-KEY
-         ED-TEXT-KEY); F4 and F11 ask with ASK#, F8 is LE-INFO, F9
-         ED-NEXT-LANG (the language: FORTH or Scheme), F12 LE-EXIT
 LE-KEY   ( x -- ) S-EDIT's handler: LE-DO, then LE-DRAW; LU-PRE and
          LU-POST around it for undo
 LE-INIT  ( -- ) S-EDIT's init: the block into ED-BUF (ED-LOAD), insert

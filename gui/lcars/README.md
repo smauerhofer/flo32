@@ -17,7 +17,7 @@ make send PORT=COM4        build/lcars.blk then the terminal
 ```
 
 The blocks 10000 .. 19999 are reserved for LCARS and the programs that belong to it:
-LCARS itself 10000 .. 10083, LEDIT (source blocks) 11000 .. 11017, TEDIT (text files)
+LCARS itself 10000 .. 10083, LEDIT (source blocks) 11000 .. 11023, TEDIT (text files)
 12000 .. 12029, the MP3 and WAV player 13000 .. 13023 (loaded when it is first used). **`10000 LOAD` loads the first three** (about a second, 136 KB of the dictionary),
 then starts LCARS; `11000 LOAD` and `12000 LOAD` without LCARS load all three too. So
 after `make send` the card needs the blocks of LEDIT and TEDIT of the same version
@@ -330,14 +330,14 @@ the editor.
 
 ## LEDIT: the block editor
 
-`ledit.fb`, blocks 11000 .. 11017: EDIT in an LCARS frame. The same block on the whole
+`ledit.fb`, blocks 11000 .. 11023: EDIT in an LCARS frame. The same block on the whole
 screen (the 72 x 56 characters all shown), the same keys and the same words underneath
 (the vocabulary EDITOR: `ED-BUF ED-LOAD ED-SAVE ED-TEXT-KEY ...`); only the screen and
 the questions for a number are its own.
 
 ```
 make send-ledit PORT=COM4       build/ledit.blk, then the terminal
-> 11000 RECEIVE                 on the board: the blocks 11000 .. 11017
+> 11000 RECEIVE                 on the board: the blocks 11000 .. 11023
 > 11000 LOAD                    loads it (LCARS and TEDIT too, not started, when
                                 not loaded) and edits block SCR (1024 below 1024);
                                 once loaded it only edits
@@ -368,6 +368,9 @@ A click on the text or the title puts the cursor there.
 | Ctrl-B | the mark, on and off: what is between it and the cursor is marked (new, as the next three) |
 | Ctrl-C Ctrl-X Ctrl-V | copy, cut, paste: the marked text, or the whole line when nothing is marked |
 | Ctrl-Z | undo: the last change back, then the one before (new) |
+| Ctrl-F | find: a pop-up asks what (new, as the next two; the three are buttons in the top bar) |
+| Ctrl-G | find the next one, in this block and in those that follow |
+| Ctrl-R | replace, in this block |
 | Delete, Backspace | a character, or the marked text |
 | Insert | insert / overwrite |
 | dragging the mouse | marks |
@@ -391,6 +394,20 @@ Backspaces and Deletes. F3 (the block from the card) can be undone too, and undo
 F2: the block is then CHANGED again. Back at what the card has, CHANGED goes out. The steps are
 those of the block on the screen: with another block, or out of LEDIT, they are forgotten.
 There is no redo.
+
+**Find.** Ctrl-F and Ctrl-G go to the next place after the cursor. After the last one in the block
+the search goes on in the block 2 further, as Page Down does (source blocks from a source
+block, shadow blocks from a shadow block), up to the last source block without a gap, and from
+there on in the first one of this row. So a whole program is searched, wherever one is in it.
+Small and capital letters are the same. A place is whole in one line. With changes not
+written LEDIT stays and says in which block the next place is: F2, then Ctrl-G goes there. A key
+stops a long search.
+
+**Replace.** Ctrl-R asks what to find and what to put there (nothing: the places are taken
+out), then shows each place, from the cursor to the end of the block and on from its start: YES,
+NO, ALL (this one and all that follow), ESC stops. With text marked it replaces all in the
+marked text at once. A line that would get longer than 72 characters stays as it is; LEDIT
+says how many DO NOT FIT. All of it is one step of undo.
 
 As in TEDIT, what the mouse has marked is replaced by a character typed, and an arrow ends the
 mark; Ctrl-B's mark stays while the cursor moves, any other key ends it.
@@ -424,7 +441,7 @@ console.
 | F6 | the mark, on and off: what is between it and the cursor is marked |
 | F7 F8 F9 | copy, cut, paste: the marked text, or the whole line when nothing is marked. The copy stays for the next file, and LEDIT has it too |
 | Ctrl-B, Ctrl-C Ctrl-X Ctrl-V | LEDIT's keys for F6, F7 F8 F9 |
-| Ctrl-Z | LEDIT's key for F1 |
+| Ctrl-Z, Ctrl-F Ctrl-G | LEDIT's keys for F1, F4 F5 |
 | F10 | go to a line |
 | F11 | save under another name, which is the file from then on |
 | F12, ESC, an elbow | exit; with changes not saved a confirmation first |
