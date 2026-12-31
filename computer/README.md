@@ -617,7 +617,8 @@ It answers at `$40` (the jumpers A0 .. A5 open; A0 closed `$41`, ... up to `$7F`
 and to ALL CALL at `$70` until it is set up; the bus's others are `$57` (the EEPROM)
 and `$68` (the DS3231). The FORTH words: `../forth/source/pwm.fb` on the card (blocks
 1900 .., `1900 LOAD`): `PCA-INIT`, `PCA-HZ`, `PWM!`, `DUTY!`, `SERVO`, `SERVO-US`,
-`SWEEP`, `.PCA`, `PCA-OFF`.
+`SWEEP`, `.PCA`, `PCA-OFF`. The first LOAD starts the module, or says that there is none;
+once loaded, another LOAD (or `RUN apps/PWM`) only shows its state (`.PCA`).
 
 ## The fonts
 
