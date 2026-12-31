@@ -64,6 +64,7 @@ pins are the interrupt inputs).
 | `tools/card.py` | a new board and a new card in one go: the bitstream into the flash, then over the serial port the kernel, NEW-VOLUME, INSTALL, every app and the LCARS GUI (`make card PORT=COM4`; `../docs/boot-images.md`) |
 | `tools/mp3gen.py` | makes and checks the transforms (DCT, IMDCT) of `source/mp3.fb` in assembler (`make mp3gen`) |
 | `tools/put.py` | files and directories from the PC onto the card, fast (`make put`) |
+| `tools/get.py` | the other way: files and directories from the card onto the PC (`make get`) |
 | `tools/blocks.py` | makes source blocks of a text file (`.fb`) for `RECEIVE` (`make blocks`) |
 | `tools/fetch.py` | the other way: blocks edited on the board back into their `.fb` and `.scm` files (`make fetch`) |
 | `tools/update.py` | the changed blocks of the `.fb` and `.scm` files onto the card, nothing to type (`make update`) |
@@ -795,7 +796,17 @@ Each file is read back and compared; one that is there already with the same con
 left out, so a transfer that was stopped goes on when it is started again. Several at once:
 `python tools/put.py --port COM4 --to music a.mp3 b.mp3 "Some Directory"`.
 
-It is a word of the kernel, `SERIAL-GET` ( u xt -- ior ): u bytes from the PC at 2,625,000 baud
+**Files to the PC.** `make get FILE=music/song.mp3 TO=C:/some/directory PORT=COM4` brings a file, or a
+directory with all in it, from the card into a directory of the PC; `FILE=.` is all of the card.
+`make get LIST=1` shows what is there, `make get LIST=1 FILE=music` only that directory. As with `make put` FORTH
+shows its prompt, no terminal is open, and paths on the card have no `/` in front. Each piece has its CRC-32,
+a file there already with the same contents is left out, and one with other contents stays as it is unless
+`FORCE=1` is given. Files keep the time they have on the card. It takes 73 KB a second (3 MB in 41 s), a third of
+`make put`: the board's USB bridge passes no more than about 84 KB a second to the PC and loses what is above,
+so it runs at 807,692 baud. For all of a full card the adapter and `flo32card get` are faster. An app
+in source blocks comes as these blocks (4 KB each); `make fetch` makes a `.fb` of them.
+
+The kernel's word for `make put` is `SERIAL-GET` ( u xt -- ior ): u bytes from the PC at 2,625,000 baud
 (16 ticks a bit, the least the serial port does) in pieces of 128 KB, each with its CRC-32; a piece that
 arrived wrong comes again, and `xt` ( a n -- ) takes each. `size GET-FILE path` (FILE)
 writes them into a file, `FILE-CRC path` ( -- u ) gives a file's CRC-32. The protocol is in
@@ -960,7 +971,7 @@ spot; `MOUSE-HIDE`, `MOUSE-SHOW`, `MOUSE-OFF`.
 - the card's waits (a write can take up to a second) do not `PAUSE` yet
 - other keyboard layouts (the table `kbd_table` at the end of `forth.s`)
 - the PC's card tool (`flo32card`, `../toolchain/README.md`) puts a whole backup onto a card, but
-  no single files (`make put` does, over the serial port)
+  no single files (`make put` does, over the serial port; `make get` brings them back)
 - the simulation's card (`../sdcard/sd_model.v`) does not know the commands for many
   blocks yet (CMD12, 13, 18, 23, 25, 32, 33, 38): `BLOCK` fails there
 - `SHOW` at a place other than the top left corner; decoders for PNG, JPEG and GIF

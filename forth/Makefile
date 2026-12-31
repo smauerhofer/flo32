@@ -70,6 +70,11 @@
 #                   when it is not there; each file read back and checked. Nothing to
 #                   type on the board, no terminal open; FILE with spaces in quotes
 #                   (tools/put.py, which takes several at once)
+#   make get FILE=music/song.mp3 TO=C:/some/directory [FORCE=1] PORT=COM4
+#                   the other way: a file of the card, or a directory with all in it (.
+#                   all of the card), into the directory TO of the PC, 73 KB a
+#                   second (tools/get.py). A file there with other contents stays (FORCE=1: it is
+#                   replaced). make get LIST=1 [FILE=music] only shows what is there
 #   make card PORT=COM4 [VOLUME=flo32] [BURN=0] [SLIDES=0]
 #                   a new board and a new SD card in one go, nothing to type on the
 #                   board (tools/card.py): the bitstream into the flash (BURN=0: not),
@@ -223,6 +228,10 @@ put:
 	@test -n "$(FILE)" || { echo "make put FILE=name [TO=directory] PORT=COM4"; exit 1; }
 	$(PYTHON) tools/put.py --port $(PORT) $(if $(TO),--to "$(TO)") "$(FILE)"
 
+get:
+	@test -n "$(LIST)" || test -n "$(FILE)" -a -n "$(TO)" || { echo "make get FILE=name TO=directory PORT=COM4, or make get LIST=1"; exit 1; }
+	$(PYTHON) tools/get.py --port $(PORT) $(if $(LIST),--list,--to "$(TO)") $(if $(FORCE),--force) $(if $(FILE),"$(FILE)")
+
 install: $(BUILD)/forth.img
 	$(PYTHON) $(COMP)/boot_serial.py --port $(PORT) --terminal-only --send $(BUILD)/forth.img
 
@@ -320,5 +329,5 @@ burn: $(BUILD)/forth.img
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all heads reference test test-quick test-edit boot-serial send term install card dirs fetch update file put system mp3 words mp3gen blocks fonts burn clean
+.PHONY: all heads reference test test-quick test-edit boot-serial send term install card dirs fetch update file put get system mp3 words mp3gen blocks fonts burn clean
 .PRECIOUS: $(BUILD)/forth.o $(BUILD)/forth.bin
