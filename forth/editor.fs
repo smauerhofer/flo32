@@ -1598,6 +1598,19 @@ CREATE ESC-LETTERS
     DUP [CHAR] [ = IF DROP ESC-CSI EXIT THEN
     DUP [CHAR] O = IF DROP KEY ESC-LETTER EXIT THEN ;
 
+// ================================================================ a word's source block
+SYSTEM-WORDLIST SET-CURRENT
+// SRC-LOG ( -- a ) which block was compiled where: the last entry's address, the end of
+// the log, then up to 1024 entries of LOAD's: HERE, the block (0: none)
+CREATE SRC-LOG 8200 ALLOT
+SRC-LOG 8 + DUP SRC-LOG !  8 0 FILL   SRC-LOG 8200 + SRC-LOG CELL+ !
+SRC-LOG $77010C !                       // from now on LOAD writes it
+FORTH-WORDLIST SET-CURRENT
+// SOURCE-OF ( xt -- u ) the source block the word xt was LOADed from (0: none: a word of
+// the kernel, of a text file, or typed)
+: SOURCE-OF ( xt -- u )
+    SRC-LOG @ BEGIN 2DUP @ U< WHILE 8 - REPEAT NIP CELL+ @ ;
+
 // ================================================================ the editor's words
 // from here to EDIT: in the vocabulary EDITOR (ALSO EDITOR finds them)
 

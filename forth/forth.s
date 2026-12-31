@@ -6950,6 +6950,31 @@ block_common:
         SET     TZ
         INV
         RET
+; src_note: from HERE on block r2 is compiled (0: none, a line typed): an entry (HERE, r2)
+; into the log SRC-LOG (editor.fs), for SOURCE-OF. LOAD calls it when it begins with a
+; block and when it is back in the one before. An entry with the same HERE is replaced;
+; the log full: the words from here on have no block. Uses r0 .. r4.
+src_note:
+        LDA     r1, SRC_LOG_P
+        LDR     r1, r1                  ; the log: the last entry, its end, the entries
+        CMPI2   r1, 0
+        B       EQ, @no
+        LDR     r3, r1
+        LDR3    r0, r31, U_DP
+        LDR     r4, r3
+        CMP2    r4, r0
+        B       EQ, @same
+        ADDI2   r3, 8
+        LDR3    r4, r1, 4
+        CMP2    r3, r4
+        B       EQ, @full
+        STR     r3, r1
+        STR     r0, r3
+@same:  STR3    r2, r3, 4
+@no:    RET
+@full:  MOVI2   r2, 0
+        STR3    r2, r3, -4
+        RET
         HEAD    w_load, w_again, "LOAD", 4, 0, 0
         LDR3    r0, r30, G_BLK          ; ( u -- ): interpret block u
         DUP
@@ -6971,6 +6996,8 @@ block_common:
         MOVR    T, r16
         PUSH                            ; the buffer kept on the return stack
         DROP
+        LDR3    r2, r30, G_BLK          ; its words begin at HERE
+        CALL    src_note
         ADDI2   T, SRC_HEAD
         PUSHL   SRC_COLS * SRC_ROWS
         PUSHL   w_evaluate              ; caught: an error unpins it too
@@ -6996,8 +7023,9 @@ block_common:
         B       NE, @blk
 @end:   POP
         STR3    T, r30, G_BLK
+        MOVR    r2, T                   ; on in the block with the LOAD (0: none)
         DROP
-        RET
+        B       A, src_note
 @scm:   LDA     r0, -278                ; a Scheme block: (load u) in Scheme
         B       A, throw_r0
 @thr:   MOVR    r0, T                   ; an error in the text: BLK as before the
@@ -7005,7 +7033,11 @@ block_common:
         DROP
         POP                             ; text: the old BLK in its place
         STR3    T, r30, G_BLK
+        MOVR    r2, T
         DROP
+        MOV2    r10, r0                 ; (the code)
+        CALL    src_note
+        MOV2    r0, r10
         B       A, throw_r0
         HEAD    w_thru, w_cmove, "THRU", 4, 0, 0
 @l:     CMP                             ; ( u1 u2 -- ): LOAD u1 .. u2

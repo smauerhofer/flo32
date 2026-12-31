@@ -1,6 +1,6 @@
 # flo32 FORTH word reference
 
-Every word, 1441 in all, by vocabulary: FORTH (413), ASSEMBLER (317), COMPUTER (278), EDITOR (102), FILE (280), ROOT (11), SYSTEM (40).
+Every word, 1443 in all, by vocabulary: FORTH (414), ASSEMBLER (317), COMPUTER (278), EDITOR (102), FILE (280), ROOT (11), SYSTEM (41).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `wordlists.fs`, `asm.fs`, `editor.fs` and `source/file.fb`
@@ -19,7 +19,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## FORTH
 
-413 words.
+414 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -366,6 +366,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `SM/REM` | `( d n -- rem quot )` |  | Signed divide, symmetric (rounded toward 0). |
 | `SOURCE` | `( -- a n )` |  | The current input: address and length. |
 | `SOURCE-BLOCK?` | `( a -- f )` | F | the block (its buffer a) is a source block |
+| `SOURCE-OF` | `( xt -- u )` | F | the source block the word xt was LOADed from (0: none: a word of the kernel, of a text file, or typed) |
 | `SPACE` | `( -- )` |  | Output a space. |
 | `SPACES` | `( n -- )` |  | Output n spaces. |
 | `STARTUP` | `( u -- )` |  | COLD loads block u at start (0: none). |
@@ -1462,7 +1463,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## SYSTEM
 
-40 words.
+41 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -1505,4 +1506,5 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `SG-SENT` | `( -- )` | F | SERIAL-GET: waits until the last byte is out |
 | `SG-START` | `( -- )` | F | SERIAL-GET: tells the PC that the board is fast now, until it sends |
 | `SG-XT` | `( -- a )` | F | SERIAL-GET: the word that takes a piece |
+| `SRC-LOG` | `( -- a )` | F | which block was compiled where: the last entry's address, the end of the log, then up to 1024 entries of LOAD's: HERE, the block (0: none) |
 | `VOC-LINK` | `( -- a )` | F | the newest vocabulary's body (0: none); each body links to the one before |

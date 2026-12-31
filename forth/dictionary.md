@@ -123,6 +123,20 @@ The search loop became shorter too, and the headers of a search now fit into the
 Searching is still about 70 % of that `EVALUATE` (97 % with 1 thread). `WORDS` still lists
 the newest word first: it takes the highest xt of all the threads each time.
 
+## Where a word comes from
+
+`' name SOURCE-OF .` ( xt -- u ) gives the source block a word was LOADed from, 0 for a word
+of the kernel, of a text file typed in or INCLUDEd at the prompt, or typed. Nothing of it is in
+the word's header: words lie in memory in the order they were compiled, so it is enough to know
+where each block began. `LOAD` writes an entry (HERE, the block) into `SRC-LOG` (SYSTEM) when it
+begins with a block, also with one it CHAINs to, and when a LOAD in a block is done and that
+block goes on (`src_note` in `forth.s`; a second entry with the same HERE replaces the first).
+SOURCE-OF looks from the last entry back for the first one not above the xt. The log has room for
+1024 entries (FILE and all of LCARS: 111); when it is full, the words after it have no block. A
+text file INCLUDEd in a block counts as that block.
+
+LEDIT's Ctrl-D uses it (`../gui/lcars/README.md`).
+
 ## Compiling
 
 ### Calls

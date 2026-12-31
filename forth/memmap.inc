@@ -272,6 +272,8 @@ G_I2C       = $FC - $80         ; $FFFF_0900 the real-time clock's I2C bus (for 
 GUI_CODE    = GLOBALS + $100    ; GUI-CODE: the GUI that runs now, by its code (0: none)
 GUI_XT      = GLOBALS + $104    ; GUI-XT: the xt that starts the GUI loaded last (0: none)
 LISP_HEAP   = GLOBALS + $108    ; LISP-HEAP: the Lisp heap's start = the FORTH heap's end
+SRC_LOG_P   = GLOBALS + $10C    ; where LOAD writes which block is compiled where (editor.fs,
+                                ; SRC-LOG; 0: nowhere): src_note in forth.s
 ; the compiler's peephole (forth.s, c_peep; only OPERATOR compiles): the last literal
 ; and the last comparison compiled, so the word after them can fuse with them
 PEEP        = GLOBALS + $110    ; its base (LDA a register, then LDR3 / STR3 P_...)

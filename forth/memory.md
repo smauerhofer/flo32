@@ -170,7 +170,7 @@ in one set. The globals stay where they were (apps use their addresses).
 | `0100` | | `GUI-CODE` | the GUI that runs now, by its code: 0 none, 1 LCARS (see below) |
 | `0104` | | `GUI-XT` | the xt that starts the GUI loaded last, 0 none |
 | `0108` | | `LISP-HEAP` | the Lisp heap's start, the FORTH heap's end (`LISP-LIMIT!`) |
-| `010C` | | | free |
+| `010C` | | `SRC_LOG_P` | where `LOAD` writes which block is compiled where: `SRC-LOG` (`dictionary.md`), 0 nowhere |
 | `0110 - 013F` | | `PEEP` | the compiler's peephole (`memmap.inc`: `P_LITAT` `P_LITEND` `P_LITVAL` `P_LITOP` `P_LITXT` the last literal or push, `P_CMPAT` `P_CMPEND` `P_CMPCC` `P_CMPN` `P_CMPV` the last comparison, `P_POPEND` `P_POPOP` the last pop of S; `dictionary.md`) |
 | `0140` | | `INLINE-MAX` | `;` marks a colon word of at most so many bytes to be inlined (15 at COLD; `dictionary.md`) |
 | `0144 - 017F` | | | free |

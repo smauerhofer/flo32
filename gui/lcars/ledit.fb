@@ -42,7 +42,8 @@ Ctrl-B marks, Ctrl-C copies, Ctrl-X cuts, Ctrl-V pastes, also from
 block to block and to and from TEDIT; dragging the mouse marks too.
 Ctrl-Z undoes the last change, then the one before, ...
 Ctrl-F finds, Ctrl-G again (on through the blocks that follow), Ctrl-R
-replaces in the block.
+replaces in the block. Ctrl-D goes to where the word under the cursor
+is defined, Ctrl-O back.
 
 (NEED-LCARS) ( -- ) the vocabulary GUI is there (FORTH has it), or
          10000 LOAD loads LCARS: GUI-CODE is -1 meanwhile, so its last
@@ -122,7 +123,7 @@ CREATE LE-CODES
 K-F1 , K-F1 1 + , K-F1 2 + , K-F1 3 + , K-F1 4 + , K-F1 5 + ,
 K-F1 6 + , K-F1 7 + , K-F1 8 + , K-F1 9 + , K-F1 10 + , K-F1 11 + ,
 2 , 3 , 24 , 22 , 26 ,               // Ctrl-B C X V Z
-6 , 7 , 18 ,                         // Ctrl-F G R, in the top bar
+6 , 7 , 18 , 4 ,                     // Ctrl-F G R D, in the bars
 12 CONSTANT #LE-KEYS                 // F1 .. F12
 : LE-BUTTONS ( -- )
     LE-LABELS #LE-KEYS EF-KEYS
@@ -131,7 +132,7 @@ K-F1 6 + , K-F1 7 + , K-F1 8 + , K-F1 9 + , K-F1 10 + , K-F1 11 + ,
     S" CTL V" S" PASTE" 15 EF-BUTTON
     S" CTL Z" S" UNDO" 16 EF-BUTTON
     382 2 64 H-H 117 HOT+  448 2 72 H-H 118 HOT+
-    522 2 64 H-H 119 HOT+ ;
+    522 2 64 H-H 119 HOT+  576 466 56 H-H 120 HOT+ ;
 
 // the bottom bar: its labels once, then the fields that changed
 VARIABLE LB-MODE  VARIABLE LB-ROW  VARIABLE LB-COL  VARIABLE LB-CHG
@@ -139,7 +140,7 @@ VARIABLE LB-NEXT  VARIABLE LB-TYPE  VARIABLE LB-LANG
 : LE-BOTTOM-ALL ( -- )   // the bar, the labels; the fields after it
     466 ORANGE BAR-AT  146 LINE|  S" LINE" 152 FIELD  212 LINE|
     S" COLUMN" 218 FIELD  294 LINE|  S" NEXT" 300 FIELD  400 LINE|
-    450 LINE|  508 LINE|
+    450 LINE|  508 LINE|  574 LINE|  S" ^D DEF" 578 FIELD
     1 LB-MODE !  -1 LB-ROW !  -1 LB-COL !  1 LB-CHG !
     -1 LB-NEXT !  -1 LB-TYPE !  -1 LB-LANG ! ;
 : LE-BOTTOM ( -- )   // only the fields that changed
@@ -152,8 +153,8 @@ VARIABLE LB-NEXT  VARIABLE LB-TYPE  VARIABLE LB-LANG
     ED-BUF 56 + C@ LB-TYPE NEW? NIP IF LE-TYPE 406 FIELD THEN
     ED-BUF 57 + C@ LB-LANG NEW? NIP IF LE-LANG 456 FIELD THEN
     ED-CHANGED? @ DUP LB-CHG @ <> IF DUP LB-CHG !
-        IF S" CHANGED" 514 FIELD 574 LINE|
-        ELSE 514 466 62 H-H ORANGE RECT THEN
+        IF S" CHANGED" 514 FIELD
+        ELSE 514 466 56 H-H ORANGE RECT THEN
     ELSE DROP THEN ;
 
 @shadow
@@ -360,7 +361,10 @@ LE-DRAW  ( -- ) the two bars, then the lines: all when ED-ALL? (a new
          status message
 
 @block title="LEDIT: find" type=part
-CREATE SF$ 64 ALLOT   VARIABLE SF#   0 SF# !    // what, in capitals
+CREATE SF-B 68 ALLOT   0 SF-B !      // what: its length, in capitals
+VARIABLE 'SF   SF-B 'SF !            // (Ctrl-D looks for another one)
+: SF# ( -- a )  'SF @ ;
+: SF$ ( -- a )  'SF @ CELL+ ;
 : SF-AT? ( a p -- f )   // it is at place p of the text at a
     DUP 72 MOD SF# @ + 72 > IF 2DROP FALSE EXIT THEN  +
     SF# @ 0 DO DUP I + C@ UPC SF$ I + C@ <> IF
@@ -416,6 +420,114 @@ whole in one line. A key stops it.
 SF-TEXT  ( u -- a|0 ) the block on the screen: as it is there
 SF-GO    ( u p -- ) with changes not written it only says where; F2,
          then Ctrl-G goes there
+
+@block title="LEDIT: to the definition" type=part
+CREATE JD-B 68 ALLOT   VARIABLE JD-S   // the word; it is Scheme
+CREATE JD-D   16 ," :"  16 ," CODE"  16 ," CREATE"  16 ," VARIABLE"
+16 ," CONSTANT"  16 ," VALUE"  16 ," 2CONSTANT"  16 ," 2VARIABLE"
+16 ," VOCABULARY"  16 ," MENU"  16 ," SCREEN"  16 ," TASK"
+16 ," DEFINE"  16 ," DEFINE-MACRO"  16 ," DEFINE-SYNTAX"
+: BETWEEN? ( c -- f )   // it ends a word
+    DUP BL > 0= IF DROP TRUE EXIT THEN
+    JD-S @ 0= IF DROP FALSE EXIT THEN
+    DUP [CHAR] ( = OVER [CHAR] ) = OR  SWAP [CHAR] ' = OR ;
+: JD-L ( l i -- i' )   // from i to the left while in a word
+    BEGIN DUP WHILE 2DUP + 1- C@ BETWEEN? 0= WHILE 1- REPEAT THEN
+    NIP ;
+: JD-R ( l i -- i' )   // to the right, behind the word
+    BEGIN DUP 72 < WHILE 2DUP + C@ BETWEEN? 0= WHILE 1+ REPEAT THEN
+    NIP ;
+: JD-WHOLE? ( l i -- f )   // the word found at i is a whole one
+    2DUP JD-L OVER = -ROT  TUCK JD-R  SWAP SF# @ + = AND ;
+: JD-DEFINES? ( a n -- f )   // it is one of JD-D
+    15 0 DO 2DUP JD-D I 16 * + COUNT SAME-NAME? IF
+        2DROP TRUE UNLOOP EXIT THEN LOOP 2DROP FALSE ;
+: JD-OK? ( a p -- f )   // it is defined there
+    72 /MOD 72 * ROT + SWAP                               ( l i )
+    2DUP JD-WHOLE? 0= IF 2DROP FALSE EXIT THEN
+    BEGIN DUP WHILE 2DUP + 1- C@ BETWEEN? WHILE 1- REPEAT THEN
+    2DUP JD-L  TUCK - >R + R> JD-DEFINES? ;     // the word before it
+: JD-IN ( a -- p|-1 )   // where in the text at a
+    0 BEGIN 2DUP /TEXT SF-SCAN NIP                        ( a p )
+        DUP 0< IF NIP EXIT THEN
+        2DUP JD-OK? IF NIP EXIT THEN  1+ AGAIN ;
+: JD-TRY ( u -- p|-1|-2 )   // in block u; -2: no source block
+    SF-TEXT ?DUP IF JD-IN ELSE -2 THEN ;
+: JD-NEAR ( u -- u' p | -1 )   // in u's row: back from u, then on
+    DUP BEGIN DUP JD-TRY DUP -2 <> WHILE                 ( u u' p )
+        DUP 0< 0= IF ROT DROP EXIT THEN DROP 2 - REPEAT 2DROP
+    BEGIN 2 + DUP JD-TRY DUP -2 <> WHILE
+        DUP 0< 0= IF EXIT THEN DROP REPEAT 2DROP -1 ;
+@shadow
+Which place in a text defines a word: it stands there as a whole word
+(BETWEEN?: blanks, in Scheme brackets and ' too) and the word before it
+in its line is one of JD-D.
+
+JD-B     the word, as SF-B: 'SF points to it while Ctrl-D looks
+JD-L JD-R ( l i -- i' ) the ends of the word at column i, l the address
+         of the line
+JD-NEAR  ( u -- u' p | -1 ) the program block u is in: first the last
+         one at or before u, as FORTH would take it
+
+@block title="LEDIT: to the definition 2" type=part
+ALSO SYSTEM ALSO GUI CONTEXT @ PREVIOUS PREVIOUS CONSTANT GUI-WID
+VARIABLE JD-X                        // 0 not found, -1 no block
+: JD-ASK ( wid -- )   // a word of that list? the block it is from
+    JD-X @ IF DROP EXIT THEN
+    SF$ SF# @ ROT SEARCH-WORDLIST IF
+        SOURCE-OF ?DUP 0= IF -1 THEN  JD-X ! THEN ;
+: JD-LOADED ( -- u|0|-1 )   // from the dictionary
+    0 JD-X !
+    ED-BLK @ 10000 20000 WITHIN IF GUI-WID JD-ASK THEN
+    FORTH-WORDLIST JD-ASK  COMPUTER-WORDLIST JD-ASK
+    SYSTEM-WORDLIST JD-ASK  ROOT-WORDLIST JD-ASK
+    [ ALSO SYSTEM ] VOC-LINK [ PREVIOUS ] @
+    BEGIN DUP WHILE DUP JD-ASK 32 CELLS + @ REPEAT DROP  JD-X @ ;
+: JD-FIRST ( a -- p )   // no JD-D before it: the first whole one
+    0 BEGIN 2DUP /TEXT SF-SCAN NIP DUP 0< IF 2DROP 0 EXIT THEN
+        2DUP 72 /MOD 72 * ROT + SWAP JD-WHOLE? IF NIP EXIT THEN
+        1+ AGAIN ;
+: JD-WORD ( -- f )   // the word at the cursor, or left of it
+    ED-BUF 57 + C@ 1 = JD-S !
+    ED-ROW @ ED-LINE ED-COL @ 2DUP + C@ BETWEEN? 0= IF 1+ THEN
+    OVER SWAP JD-L 2DUP JD-R OVER - 63 MIN  DUP SF# !     ( l i n )
+    -ROT + SWAP 0 ?DO DUP I + C@ UPC SF$ I + C! LOOP DROP
+    SF# @ 0<> ;
+// the places Ctrl-D was used at: block, place; 16 of them
+CREATE JB 128 ALLOT   VARIABLE JB#   0 JB# !
+: JB-PUSH ( u p -- )
+    JB# @ 16 = IF JB 8 + JB 120 MOVE  -1 JB# +! THEN
+    JB JB# @ 8 * + 2!  1 JB# +! ;
+: JD-GO ( u p -- )
+    ED-BLK @ LP 2>R  OVER ED-BLK @ = IF NIP LP! ELSE SF-GO THEN
+    2R> ED-BLK @ LP 2OVER D= IF 2DROP ELSE JB-PUSH THEN ;
+: (JD) ( -- )  SF$ SF# @ TYPE ." : " JD-X @ IF ." NOT FROM A BLOCK"
+    ELSE ." NOT FOUND" THEN ;
+: JD-SEEK ( -- )
+    0 JD-X !  JD-WORD 0= IF S" NO WORD HERE" ED-SAY EXIT THEN
+    ED-SHADOW? IF ED-PARTNER ELSE ED-BLK @ THEN
+    JD-NEAR DUP 0< 0= IF JD-GO EXIT THEN DROP
+    JD-S @ 0= IF JD-LOADED DUP 0> IF
+        DUP SF-TEXT ?DUP IF DUP JD-IN DUP 0< IF DROP JD-FIRST
+            ELSE NIP THEN JD-GO EXIT THEN THEN DROP THEN
+    ['] (JD) CAPTURE$ ED-SAY ;
+: L-JUMP ( -- )  FALSE ED-TITLE? !
+    JD-B 'SF !  ['] JD-SEEK CATCH  SF-B 'SF !  THROW ;
+: L-BACK ( -- )
+    JB# @ 0= IF S" NO WAY BACK" ED-SAY EXIT THEN
+    JB JB# @ 1- 8 * + 2@  OVER ED-BLK @ = IF NIP ELSE
+        SWAP ED-GO? 0= IF DROP EXIT THEN THEN
+    LP!  FALSE ED-TITLE? !  -1 JB# +! ;
+@shadow
+L-JUMP   ( -- ) Ctrl-D: first a definition in the text of the program
+         the cursor is in, loaded or not; then the word in the
+         dictionary: SOURCE-OF (the kernel) says from which block it
+         was LOADed. In a shadow block: the source blocks are searched
+JD-LOADED ( -- u|0|-1 ) in LCARS's blocks GUI's words first, then FORTH
+         COMPUTER SYSTEM ROOT, then all vocabularies, the newest first;
+         -1: a word of the kernel (or typed), its text is not on the
+         card
+L-BACK   ( -- ) Ctrl-O: where Ctrl-D was used last, up to 16 times
 
 @block title="LEDIT: replace" type=part
 CREATE SR$ 64 ALLOT   VARIABLE SR#   0 SR# !   // what comes there
@@ -513,7 +625,7 @@ LE-TITLE-CLICK ( -- ) the title's cursor where the pointer is
     DUP CLICK 240 + = IF DROP LE-TEXT-CLICK EXIT THEN
     DUP CLICK 241 + = IF DROP LE-TITLE-CLICK EXIT THEN
     DUP CLICK AND IF                     // a key of the bottom bar
-        CLICK - 100 -  DUP 0 #LE-KEYS 8 + WITHIN 0= IF DROP EXIT THEN
+        CLICK - 100 -  DUP 0 #LE-KEYS 9 + WITHIN 0= IF DROP EXIT THEN
         CELLS LE-CODES + @
     THEN
     DUP DRAGGED 240 + = IF DROP LE-DRAG EXIT THEN
@@ -526,6 +638,8 @@ LE-TITLE-CLICK ( -- ) the title's cursor where the pointer is
     L-KEY IF EXIT THEN
     DUP 6 = IF DROP L-FIND EXIT THEN
     DUP 7 = IF DROP L-AGAIN EXIT THEN
+    DUP 4 = IF DROP L-JUMP EXIT THEN
+    DUP 15 = IF DROP L-BACK EXIT THEN
     DUP K-F1 = IF DROP ED-TITLE? @ 0= ED-TITLE? ! EXIT THEN
     DUP K-F1 1 + = IF DROP ED-SAVE LU-SAVED EXIT THEN
     DUP K-F1 2 + = IF DROP ED-RESTORE EXIT THEN
@@ -560,7 +674,7 @@ LE-DO    ( x -- ) a key or a click: on the text or the title the
     LE-BLK @ ED-LOAD  LU-NEW  TRUE ED-INSERT? !  0 LE-OLD !
     ['] LE-EXIT G-BACK !
     0 PANE  64 16 576 448 240 HOT+  LE-TX 2 256 H-H 241 HOT+
-    LE-BUTTONS  LE-BOTTOM-ALL  -1 LM !  FALSE LMM !
+    LE-BUTTONS  LE-BOTTOM-ALL  -1 LM !  FALSE LMM !  0 JB# !
     -1 LT-BLK !  TRUE ED-ALL? !  LE-DRAW ;
 0 0 ' LE-KEY ' LE-INIT ' L-EDIT SCREEN S-EDIT  TEXT" EDIT"  TEXT" "
 : (LEDIT) ( -- )   // as the top screen, or over LCARS when it runs

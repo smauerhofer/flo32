@@ -17,7 +17,7 @@ make send PORT=COM4        build/lcars.blk then the terminal
 ```
 
 The blocks 10000 .. 19999 are reserved for LCARS and the programs that belong to it:
-LCARS itself 10000 .. 10083, LEDIT (source blocks) 11000 .. 11023, TEDIT (text files)
+LCARS itself 10000 .. 10083, LEDIT (source blocks) 11000 .. 11027, TEDIT (text files)
 12000 .. 12029, the MP3 and WAV player 13000 .. 13023 (loaded when it is first used). **`10000 LOAD` loads the first three** (about a second, 136 KB of the dictionary),
 then starts LCARS; `11000 LOAD` and `12000 LOAD` without LCARS load all three too. So
 after `make send` the card needs the blocks of LEDIT and TEDIT of the same version
@@ -330,14 +330,14 @@ the editor.
 
 ## LEDIT: the block editor
 
-`ledit.fb`, blocks 11000 .. 11023: EDIT in an LCARS frame. The same block on the whole
+`ledit.fb`, blocks 11000 .. 11027: EDIT in an LCARS frame. The same block on the whole
 screen (the 72 x 56 characters all shown), the same keys and the same words underneath
 (the vocabulary EDITOR: `ED-BUF ED-LOAD ED-SAVE ED-TEXT-KEY ...`); only the screen and
 the questions for a number are its own.
 
 ```
 make send-ledit PORT=COM4       build/ledit.blk, then the terminal
-> 11000 RECEIVE                 on the board: the blocks 11000 .. 11023
+> 11000 RECEIVE                 on the board: the blocks 11000 .. 11027
 > 11000 LOAD                    loads it (LCARS and TEDIT too, not started, when
                                 not loaded) and edits block SCR (1024 below 1024);
                                 once loaded it only edits
@@ -371,6 +371,8 @@ A click on the text or the title puts the cursor there.
 | Ctrl-F | find: a pop-up asks what (new, as the next two; the three are buttons in the top bar) |
 | Ctrl-G | find the next one, in this block and in those that follow |
 | Ctrl-R | replace, in this block |
+| Ctrl-D | go to where the word under the cursor is defined (new; a button in the bottom bar) |
+| Ctrl-O | back to where Ctrl-D was used, up to 16 times |
 | Delete, Backspace | a character, or the marked text |
 | Insert | insert / overwrite |
 | dragging the mouse | marks |
@@ -402,6 +404,17 @@ there on in the first one of this row. So a whole program is searched, wherever 
 Small and capital letters are the same. A place is whole in one line. With changes not
 written LEDIT stays and says in which block the next place is: F2, then Ctrl-G goes there. A key
 stops a long search.
+
+**To the definition.** Ctrl-D takes the word under the cursor (or left of it). It looks in the
+text of the program on the screen first, loaded or not: in this block and those before it, then
+in those after it, for the word behind `:` `CODE` `CREATE` `VARIABLE` `CONSTANT` `VALUE` `MENU`
+... (in a Scheme block `define`, `define-macro`, `define-syntax`). If it is not there, the word is
+looked up in the dictionary, and the kernel's `SOURCE-OF` tells the block it was LOADed from: so
+it goes from LEDIT's source into LCARS's or into `file.fb`. A word of the kernel, or one typed, is
+NOT FROM A BLOCK; a word of another program that is not loaded is NOT FOUND. When
+several vocabularies have the word, in LCARS's blocks (10000 .. 19999) GUI's is taken, then those of
+FORTH, COMPUTER and SYSTEM, then the newest vocabulary's. From a shadow block it goes to the
+source. As with Find, changes must be written before another block comes on the screen.
 
 **Replace.** Ctrl-R asks what to find and what to put there (nothing: the places are taken
 out), then shows each place, from the cursor to the end of the block and on from its start: YES,
