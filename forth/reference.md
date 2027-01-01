@@ -1,6 +1,6 @@
 # flo32 FORTH word reference
 
-Every word, 1571 in all, by vocabulary: FORTH (423), ASSEMBLER (317), COMPUTER (281), EDITOR (102), FILE (392), ROOT (11), SYSTEM (45).
+Every word, 1572 in all, by vocabulary: FORTH (423), ASSEMBLER (317), COMPUTER (282), EDITOR (102), FILE (392), ROOT (11), SYSTEM (45).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `wordlists.fs`, `asm.fs`, `editor.fs` and `source/file.fb`
@@ -136,9 +136,9 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `BL` | `( -- 32 )` |  | The space character. |
 | `BLK` | `( -- a )` |  | Variable: the block being LOADed (0: none). |
 | `BLOCK` | `( u -- addr )` |  | FORTH block u (4 KB) in a buffer, read from the card if needed. |
-| `BLOCK-FORMAT` | `( n -- )` | F | the format of block SCR, the language of its text: 0 FORTH (LOAD), 1 Scheme (its (load u), SCM-LOAD; LOAD refuses it: -278) |
+| `BLOCK-FORMAT!` | `( n -- )` | F | the format of block SCR, the language of its text: 0 FORTH (LOAD), 1 Scheme (its (load u), SCM-LOAD; LOAD refuses it: -278) |
 | `BLOCK-FORMAT@` | `( u -- n )` | F | the format of block u (-1: not a source block) |
-| `BLOCK-TYPE` | `( n -- )` | F | the type of block SCR: 0 ordinary, 1 a part of a larger program, 2 an application, 4 documentation |
+| `BLOCK-TYPE!` | `( n -- )` | F | the type of block SCR: 0 ordinary, 1 a part of a larger program, 2 an application, 4 documentation |
 | `BLOCK-TYPE@` | `( u -- n )` | F | the type of block u (-1: not a source block) |
 | `BLOCKS` | `( -- u )` |  | The number of FORTH blocks (4 KB) on the card. |
 | `BREAK-OFF` | `( -- )` |  | From here on a Ctrl-C waits: the task is in the middle of something that must be finished. Counted: as many BREAK-ONs end it, or a THROW. |
@@ -773,7 +773,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## COMPUTER
 
-281 words.
+282 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -823,7 +823,8 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `BEEP` | `( -- )` | F | a short beep: 880 Hz, 100 ms (the program goes on) |
 | `BFILL` | `( a w h stride x -- )` | F | start filling the rectangle at a with the 32-bit pattern x: byte k of every aligned word gets byte k of x (a colour c of the pixels: c $01010101 *; a text cell: the cell) |
 | `BLINK` | `( -- )` |  | What EMIT and T! write from now on blinks (bit 15 of COLOURS). |
-| `BLINK-RATE` | `( n -- )` |  | Blinking characters are shown for n frames, then hidden for n (0 .. 63; 30 after the FPGA is loaded: once a second; 0: they do not blink, and the cursor stays inverted). |
+| `BLINK-RATE!` | `( n -- )` |  | Blinking characters are shown for n frames, then hidden for n (0 .. 63; 30 after the FPGA is loaded: once a second; 0: they do not blink, and the cursor stays inverted). |
+| `BLINK-RATE@` | `( -- n )` |  | The frames blinking characters are shown, then hidden (see BLINK-RATE!). |
 | `BLIT` | `( src dst w h sstride dstride -- )` | F | start copying the rectangle at src to dst. When dst lies above src and inside the source's bytes (scrolling down or right), it copies a row at a time from the last row (rows overlapping themselves through BLIT-ROW), and waits; give both the same stride then |
 | `BLIT-IO` | `( -- a )` | F | the blitter: +0 SRC, +4 DST, +8 SIZE (w bits 9..0, h bits 25..16), +12 STRIDE (source 15..0, destination 31..16), +16 COLOUR, +20 CMD (0 FILL, 1 COPY, 2 COPY-KEY; +4 IE), +24 ACK; a read: STATUS (bit 0 BUSY, 1 DONE, 2 IE, 3 there) |
 | `BLIT-KEY` | `( src dst w h sstride dstride -- )` | F | start copying the rectangle at src to dst, but not the bytes 0 of src: they are transparent (as a sprite's pixel 0). src and dst must not overlap |
@@ -872,8 +873,8 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `G-RECT` | `( x y w h colour -- )` | F | a filled rectangle: x y its top left corner, w h its size; the blitter fills it (BFILL, waited for), else FILL a row at a time |
 | `G-ROW` | `( row -- )` |  | Make a row of 8x8 blocks show graphics. |
 | `G-XY` | `( col row -- )` |  | Make one 8x8 block show graphics: 1 LAYER-XY!. |
-| `GAIN` | `( l r -- )` | F | the volume, left and right, 0 .. 65535 each: 32768 is 1.0 (as at COLD), 16384 half as loud, 0 silent, 65535 almost twice (loud sounds held at the limits). For all of the sound: the queue, the banks and the tone, on the speaker and the HDMI cable (the hardware's two multipliers) |
-| `GAIN@` | `( -- l r )` | F | the volume, left and right (GAIN) |
+| `GAIN!` | `( l r -- )` | F | the volume, left and right, 0 .. 65535 each: 32768 is 1.0 (as at COLD), 16384 half as loud, 0 silent, 65535 almost twice (loud sounds held at the limits). For all of the sound: the queue, the banks and the tone, on the speaker and the HDMI cable (the hardware's two multipliers) |
+| `GAIN@` | `( -- l r )` | F | the volume, left and right (GAIN!) |
 | `GRAB` | `( x y p -- )` | F | the 16 x 16 pixels of the graphics (PIXEL-RAM) at x y (0 .. 624, 0 .. 464) into pattern p: draw a sprite with P! P-LINE G-RECT .., then GRAB it |
 | `GRAPHIC` | `( -- )` |  | Make the whole screen show graphics (every block): 1 LAYER-ALL. After CLS, not before: CLS and every character written make their blocks text again. |
 | `GUI-CODE` | `( -- a )` |  | Variable: the GUI running now, by its code: 0 none, 1 LCARS (another GUI takes a code of its own). A GUI sets it when it starts and sets it to 0 when it ends (0 at COLD). |
@@ -1011,7 +1012,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `SPRITE-POS` | `( n -- a )` | F | where sprite n's POS is in SPRITE-RAM (its LOOK at a + 4) |
 | `SPRITE-RAM` | `( -- a )` | F | the sprite table: sprite n's POS at SPRITE-RAM + 8 n (x bits 10..0, y bits 26..16, both signed), its LOOK at + 4 (bits 4..0 the pattern, S-ON ..) |
 | `SPRITE-SET` | `( x n -- )` | F | the bits x of sprite n's LOOK set (S-ON S-HFLIP S-VFLIP S-X2 S-Y2, ORed) |
-| `SPRITE-XY` | `( x y n -- )` | F | put sprite n's top left corner at x y (pixels, -1024 .. 1023) |
+| `SPRITE-XY!` | `( x y n -- )` | F | put sprite n's top left corner at x y (pixels, -1024 .. 1023) |
 | `SPRITE-XY@` | `( n -- x y )` | F | where sprite n's top left corner is |
 | `SPRITES-HOLD` | `( -- )` | F | the screen keeps the sprites as they are until SPRITES-SHOW |
 | `SPRITES-OFF` | `( -- )` | F | hide all 32 sprites (the mouse's pointer too) |

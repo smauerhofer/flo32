@@ -520,7 +520,7 @@ lock-screen (lock-screen)
 log n / n [base]
   e to the power n; the natural logarithm, or the one to a base
 loudness! (loudness! n)
-  0 .. 32767; 0 .. 65535 (32768 at the start) FORTH: LOUDNESS GAIN
+  0 .. 32767; 0 .. 65535 (32768 at the start) FORTH: LOUDNESS GAIN!
 macroexpand (macroexpand x)
   the form x after its macro (and the macro of the result ...)
 macroexpand (macroexpand 'form)
@@ -741,7 +741,7 @@ spawn (spawn thunk [cells])
   8192 (1024)
 sprite (sprite x y p n)
   sprite n (0 .. 31) shows pattern p at x y; move it; where it is
-  FORTH: SPRITE SPRITE-XY SPRITE-XY@
+  FORTH: SPRITE SPRITE-XY! SPRITE-XY@
 sprite-double! (sprite-double! wide high n)
   h v wide high: #t or #f FORTH: SPRITE-SET SPRITE-CLEAR
 sprite-flip! (sprite-flip! h v n)
@@ -758,13 +758,13 @@ sprite-pattern! (sprite-pattern! p n)
   FORTH: SPRITE-PATTERN SPRITE-ON SPRITE-OFF SPRITES-OFF
 sprite-x (sprite-x n)
   sprite n (0 .. 31) shows pattern p at x y; move it; where it is
-  FORTH: SPRITE SPRITE-XY SPRITE-XY@
+  FORTH: SPRITE SPRITE-XY! SPRITE-XY@
 sprite-xy! (sprite-xy! x y n)
   sprite n (0 .. 31) shows pattern p at x y; move it; where it is
-  FORTH: SPRITE SPRITE-XY SPRITE-XY@
+  FORTH: SPRITE SPRITE-XY! SPRITE-XY@
 sprite-y (sprite-y n)
   sprite n (0 .. 31) shows pattern p at x y; move it; where it is
-  FORTH: SPRITE SPRITE-XY SPRITE-XY@
+  FORTH: SPRITE SPRITE-XY! SPRITE-XY@
 sprites-hold (sprites-hold)
   changes shown together; the next frame FORTH: the same
 sprites-off (sprites-off)
@@ -884,7 +884,7 @@ vector-set! (vector-set! v k x)
 vector?
   x
 volume! (volume! left right)
-  0 .. 32767; 0 .. 65535 (32768 at the start) FORTH: LOUDNESS GAIN
+  0 .. 32767; 0 .. 65535 (32768 at the start) FORTH: LOUDNESS GAIN!
 when (when c e ...)
   the e if c is true / false, else no value
 with-exception-handler (with-exception-handler f thunk)
@@ -1581,12 +1581,15 @@ BL ( -- 32 )  FORTH
   The space character.
 BLINK ( -- )  COMPUTER
   What EMIT and T! write from now on blinks (bit 15 of COLOURS).
-BLINK-RATE ( n -- )  COMPUTER
+BLINK-RATE! ( n -- )  COMPUTER
   Blinking characters are shown for n frames, then hidden for n (0 ..
   63; 30 after the FPGA is loaded: once a second; 0: they do not blink,
   and the cursor stays inverted).
 @block title="WORDS: FORTH" type=doc lang=forth
 \\S what each word does: Ctrl-W in LEDIT
+BLINK-RATE@ ( -- n )  COMPUTER
+  The frames blinking characters are shown, then hidden (see
+  BLINK-RATE!).
 BLIT ( src dst w h sstride dstride -- )  COMPUTER
   start copying the rectangle at src to dst. When dst lies above src
   and inside the source's bytes (scrolling down or right), it copies a
@@ -1612,12 +1615,12 @@ BLK ( -- a )  FORTH
   Variable: the block being LOADed (0: none).
 BLOCK ( u -- addr )  FORTH
   FORTH block u (4 KB) in a buffer, read from the card if needed.
-BLOCK-FORMAT ( n -- )  FORTH
+BLOCK-FORMAT! ( n -- )  FORTH
   the format of block SCR, the language of its text: 0 FORTH (LOAD), 1
   Scheme (its (load u), SCM-LOAD; LOAD refuses it: -278)
 BLOCK-FORMAT@ ( u -- n )  FORTH
   the format of block u (-1: not a source block)
-BLOCK-TYPE ( n -- )  FORTH
+BLOCK-TYPE! ( n -- )  FORTH
   the type of block SCR: 0 ordinary, 1 a part of a larger program, 2 an
   application, 4 documentation
 BLOCK-TYPE@ ( u -- n )  FORTH
@@ -1638,12 +1641,12 @@ BM-HDR ( -- a )  FILE
   the first bytes of a BMP or WAV file
 BM-INDEX ( x -- i )  FILE
   pixel x of the row at BM-MEM: its number
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 BM-LUT ( -- a )  FILE
   a pixel's number in the file: its colour's number
 BM-MEM ( -- a )  FILE
   the memory for a picture: a row, then the rest
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 BM-N ( -- a )  FILE
   BM-PAL: how many colours it has
 BM-PAL ( -- )  FILE
@@ -1693,14 +1696,14 @@ BREAK-ON ( -- )  FORTH
   stops the task (THROW -28).
 BUFFER ( u -- addr )  FORTH
   A buffer for block u, not read.
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 BUILD ( task -- )  FORTH
   its user area again: asleep, the stacks empty with their limits (from
   S0 and R0: a parameter stack of 1 KB, a return stack of 1 KB), BASE
   10, HLD, no CATCH, no wait in MS, no BREAK-OFF, no Lisp stack (one
   from the FORTH heap FREEd: 'LSTACK); the search order, 'KEY and 'EMIT
   as OPERATOR's
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 BUTTON? ( n -- f )  COMPUTER
   button n (1 S1, 2 S2) pressed since the last BUTTON? n; S1 only after
   S1-BUTTON
@@ -1750,14 +1753,14 @@ CD ( "path" -- )  FORTH
   one above)
 CD.. ( -- )  FORTH
   the current directory the one above
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 CDR, ( -- )  ASSEMBLER
   CDR ($2D): T = the word at T + 3
 CELL+ ( a -- a+4 )  FORTH
   Add the size of a cell (4 bytes).
 CELLS ( n -- n*4 )  FORTH
   Bytes in n cells.
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 CHAIN ( u -- )  FORTH
   LOAD of block SCR continues with block u (0: none).
 CHAR ( "c" -- c )  FORTH
@@ -1807,14 +1810,14 @@ CLOSE-FILE ( fileid -- ior )  FORTH
   what was written counts from now on
 CLRC, ( -- )  ASSEMBLER
   CLRC ($7F $00): C = 0
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 CLRE, ( -- )  ASSEMBLER
   CLRE ($7F $08): E = 0
 CLRN, ( -- )  ASSEMBLER
   CLRN ($7F $04): N = 0
 CLRV, ( -- )  ASSEMBLER
   CLRV ($7F $06): V = 0
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 CLRZ, ( -- )  ASSEMBLER
   CLRZ ($7F $02): Z = 0
 CLS ( -- )  COMPUTER
@@ -1864,14 +1867,14 @@ COLOURS ( -- a )  COMPUTER
   Variable: the colours EMIT and T! write in, the text cell's bytes 1
   .. 3: the font + LAYER ($1000 .. $3000) + BLINK ($8000), the paper <<
   16, the ink << 24.
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 COMMIT ( -- )  FILE
   the records in LOG-BUF onto the card: from now on it is so; a
   checkpoint when the log since the last has grown long, or MOUNT found
   damaged blocks in it
 COMPILE, ( xt -- )  FORTH
   Compile a call to xt (or inline its code).
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 COMPUTER ( -- )  FORTH
   the word list COMPUTER (the hardware's words) in place of the first
   of the search order
@@ -1920,14 +1923,14 @@ CP-SHOW ( -- a )  FILE
   i of n; 2DROP: nothing is shown
 CP-SUB ( d -- row )  FILE
   a new directory named CN$ in directory d
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 CPU-HZ ( -- u )  COMPUTER
   the processor's ticks a second (the timers' FREQ: 42,000,000)
 CR ( -- )  FORTH
   Output a new line (CR LF).
 CRC32 ( a n -- u )  COMPUTER
   The CRC-32 of n bytes from a on (as zlib's).
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 CRC32+ ( u a n -- u' )  COMPUTER
   The CRC-32 u of the bytes before goes on over n bytes from a on (u 0:
   the first ones).
@@ -1977,14 +1980,14 @@ D2* ( d -- d' )  FORTH
   Shift a double left by one bit.
 D2/ ( d -- d' )  FORTH
   Shift a double right by one bit, the sign kept.
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 D< ( d1 d2 -- f )  FORTH
   True if d1 < d2 (signed).
 D= ( d1 d2 -- f )  FORTH
   True if the doubles are equal.
 D>S ( d -- n )  FORTH
   a double as a single (its low cell)
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 DABS ( d -- ud )  FORTH
   Absolute value of a double.
 DAMAGED? ( -- f )  FORTH
@@ -2034,14 +2037,14 @@ DIGIT? ( c -- f )  FORTH
   c is '0' .. '9'
 DIP, ( -- )  ASSEMBLER
   DIP ($06): push S; S and T stay
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 DIR ( -- )  FORTH
   the current directory: its path, then a line for each entry,
   directories first, by name: name, kind, format, first block, blocks,
   bytes, when written; a new line at the end
 DIR-UP ( d -- d' )  FILE
   the directory above (the root: the root)
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 DIR? ( row -- f )  FILE
   a directory
 DIVS, ( -- )  ASSEMBLER
@@ -2089,6 +2092,8 @@ E-FIRST ( e -- a )  FILE
   its first block
 E-FORMAT ( e -- a )  FILE
   its format (a byte)
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 E-H ( e -- a )  FILE
   the second one: a picture's height, a sound's channels: 2 stereo,
   else mono
@@ -2096,8 +2101,6 @@ E-KIND ( e -- a )  FILE
   its kind (a byte; 255: a piece of a file)
 E-LEN ( e -- a )  FILE
   its length in bytes
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 E-MORE ( e -- a )  FILE
   how many pieces the file has besides the first
 E-NAME ( e -- a n )  FILE
@@ -2146,14 +2149,14 @@ ED-BLANK? ( l -- f )  EDITOR
   line l all spaces
 ED-BLK ( -- a )  EDITOR
   the block being edited
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 ED-BRIGHT ( -- )  EDITOR
   write in pale yellow on dark grey (the status row's messages)
 ED-BS ( -- )  EDITOR
   backspace: the character left of the cursor out (overwrite: blank)
 ED-BUF ( -- a )  EDITOR
   the copy of the block being edited, 4 KB
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 ED-CELL ( col row -- a )  EDITOR
   the screen cell col row in the text memory
 ED-CHANGE ( -- )  EDITOR
@@ -2203,14 +2206,14 @@ ED-FRAME ( -- )  EDITOR
   write in periwinkle on black (the bars around the text)
 ED-FRESH? ( -- a )  EDITOR
   true: ED-ASK shows its first number, the first digit replaces it
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 ED-GAP ( -- )  EDITOR
   write on black (the gaps between the function keys)
 ED-GO ( u -- )  EDITOR
   edit block u instead (refused while there are changes)
 ED-GO? ( u -- f )  EDITOR
   edit block u instead (refused while there are changes); f: done
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 ED-HEAD ( -- )  EDITOR
   write in black on pastel blue (the header's labels)
 ED-HEADER ( -- )  EDITOR
@@ -2260,12 +2263,12 @@ ED-MOUSE-OFF ( -- )  EDITOR
 ED-MOUSE-ON ( -- )  EDITOR
   EDIT starts: the mouse followed and its pointer shown (where it was,
   when it was already followed), no click from before
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 ED-MOUSE-WAS ( -- a )  EDITOR
   MOUSE-FLAGS as EDIT found them (put back at the end)
 ED-MSG ( -- a )  EDITOR
   the message in the status row: its address and length (2 cells)
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 ED-NEW ( u -- )  EDITOR
   ED-BUF a new source block u: the magic, the header 0 (an even block:
   its shadow block u + 1), the title and the text blank
@@ -2317,12 +2320,12 @@ ED-SHADOW@ ( -- u )  EDITOR
   the shadow block in ED-BUF's header (0: none)
 ED-SPACES ( n -- )  EDITOR
   n spaces (none for n < 1)
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 ED-STAMP ( secs -- )  EDITOR
   a time stamp (the seconds since 2020-01-01): yyyy-mm-dd hh:mm
 ED-STAT ( -- )  EDITOR
   write in pale cyan on dark grey (the status row)
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 ED-STATUS ( -- )  EDITOR
   draw row 58
 ED-T-DEL ( -- )  EDITOR
@@ -2373,10 +2376,10 @@ EE-WRITE ( a n ee -- )  COMPUTER
   time, each waited for
 EEC! ( c ee -- )  COMPUTER
   byte ee (0 .. 4095) of the EEPROM; waits until it is written
-EEC@ ( ee -- c )  COMPUTER
-  byte ee (0 .. 4095) of the EEPROM
 @block title="WORDS: FORTH" type=doc lang=forth
 \\S what each word does: Ctrl-W in LEDIT
+EEC@ ( ee -- c )  COMPUTER
+  byte ee (0 .. 4095) of the EEPROM
 EKEY ( -- x )  FORTH
   the next key: a character (0 .. 255), or a key without one: K-UP,
   K-F1, ... (0: a sequence it does not know). ESC alone (nothing after
@@ -2428,11 +2431,11 @@ ESC-TABLE ( -- a )  FORTH
   EKEY's table: the keys of ESC [ n ~, n 0 .. 24 (0: none)
 ESC-WAIT ( -- f )  FORTH
   after an ESC: does another byte come (within 3 frames, 50 ms)?
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 EVALUATE ( a n -- )  FORTH
   Interpret a string; the previous input is restored after, also when
   an error ends it.
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 EX@ ( a n -- x )  FILE
   a number of n bytes (2, 4) in the camera's notes
 EXC, ( u -- )  ASSEMBLER
@@ -2485,10 +2488,10 @@ FILE-CRC ( "path" -- u )  FORTH
   the CRC-32 of a file, read from the card
 FILE-POSITION ( fileid -- ud ior )  FORTH
   where the next byte is read
-FILE-SIZE ( fileid -- ud ior )  FORTH
-  the length in bytes
 @block title="WORDS: FORTH" type=doc lang=forth
 \\S what each word does: Ctrl-W in LEDIT
+FILE-SIZE ( fileid -- ud ior )  FORTH
+  the length in bytes
 FILL ( a n c -- )  FORTH
   Fill n bytes at a with c.
 FIND ( a n -- row )  FILE
@@ -2610,14 +2613,14 @@ G-ROW ( row -- )  COMPUTER
   Make a row of 8x8 blocks show graphics.
 G-XY ( col row -- )  COMPUTER
   Make one 8x8 block show graphics: 1 LAYER-XY!.
-GAIN ( l r -- )  COMPUTER
+GAIN! ( l r -- )  COMPUTER
   the volume, left and right, 0 .. 65535 each: 32768 is 1.0 (as at
   COLD), 16384 half as loud, 0 silent, 65535 almost twice (loud sounds
   held at the limits). For all of the sound: the queue, the banks and
   the tone, on the speaker and the HDMI cable (the hardware's two
   multipliers)
 GAIN@ ( -- l r )  COMPUTER
-  the volume, left and right (GAIN)
+  the volume, left and right (GAIN!)
 GAP ( n -- u )  FILE
   the first gap of n blocks from FIT-AT on, then from the start of DATA
   on (none: -271)
@@ -4207,7 +4210,7 @@ SPRITE-RAM ( -- a )  COMPUTER
 SPRITE-SET ( x n -- )  COMPUTER
   the bits x of sprite n's LOOK set (S-ON S-HFLIP S-VFLIP S-X2 S-Y2,
   ORed)
-SPRITE-XY ( x y n -- )  COMPUTER
+SPRITE-XY! ( x y n -- )  COMPUTER
   put sprite n's top left corner at x y (pixels, -1024 .. 1023)
 SPRITE-XY@ ( n -- x y )  COMPUTER
   where sprite n's top left corner is

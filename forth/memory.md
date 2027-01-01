@@ -483,10 +483,10 @@ holds RATE, the frames it is shown and then hidden (30 after reset, once a secon
 0: no blinking). With the bit in `COLOURS`, everything `EMIT` and `T!` write blinks.
 Bit 6 of byte 1 (`$4000`), FLASH, swaps the cell's ink and paper while blinking
 characters are shown, and not while they are hidden: the cursor is a FLASH cell
-(with `0 BLINK-RATE` it stays inverted).
+(with `0 BLINK-RATE!` it stays inverted).
 
     BLINK ." ALARM" -BLINK  // ALARM blinks, what follows does not
-    15 BLINK-RATE           // twice as fast
+    15 BLINK-RATE!           // twice as fast
 
 A **source block** (what `LOAD` and `LIST` take) is a header of 64 bytes, its first
 word `SRC_MAGIC` = `$900DF00D`, then the text: 56 lines of 72 characters (`SRC_ROWS`,

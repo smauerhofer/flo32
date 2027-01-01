@@ -235,9 +235,9 @@ killed. A hardware reset always starts from scratch: the loader reads the kernel
 | tasks | `PAUSE STOP WAKE SLEEP UP@` (kernel); `TASK TERMINAL BUILD ACTIVATE HALT KILL TASK-NAME GET RELEASE HIS USER .TASKS .NAME OPERATOR STATUS LINK S0 R0 'LSP L0 'LSTACK` and the facilities `SCREEN SERIAL KEYS` (`tasks.md`) |
 | terminal | `EMIT KEY KEY? EKEY TYPE CR SPACE SPACES PAGE AT-XY ACCEPT` (and `(EMIT) (KEY)`, the vectors' defaults) |
 | keys (`EKEY`) | `K-UP K-DOWN K-RIGHT K-LEFT K-HOME K-END K-INSERT K-DELETE K-PRIOR K-NEXT K-F1` (Fn is `K-F1 n + 1-`) |
-| text and graphics (COMPUTER) | `TEXT-WINDOW TEXT-WINDOW@ CLS CLG T-ROW G-ROW T-COL G-COL T-XY G-XY TEXT GRAPHIC T-WINDOW T! COLOURS LAYER! LAYER@ LAYER-XY! LAYER-XY@ LAYER-ALL BLINK -BLINK BLINK-RATE PAL! ALPHA! PAL-START START-COLOUR P! P@ P-HLINE P-VLINE P-LINE P-RECT G-RECT SCREEN-SAVE SCREEN-RESTORE` |
+| text and graphics (COMPUTER) | `TEXT-WINDOW TEXT-WINDOW@ CLS CLG T-ROW G-ROW T-COL G-COL T-XY G-XY TEXT GRAPHIC T-WINDOW T! COLOURS LAYER! LAYER@ LAYER-XY! LAYER-XY@ LAYER-ALL BLINK -BLINK BLINK-RATE! BLINK-RATE@ PAL! ALPHA! PAL-START START-COLOUR P! P@ P-HLINE P-VLINE P-LINE P-RECT G-RECT SCREEN-SAVE SCREEN-RESTORE` |
 | the blitter (COMPUTER) | `BLIT? BLIT-WAIT BFILL BLIT BLIT-KEY SPARE-RAM BLIT-ROW BLIT-IO` (and `(BLIT) (BLIT-ROW) (BLIT-UP)`) |
-| sprites (COMPUTER) | `SPRITE SPRITE-XY SPRITE-XY@ SPRITE-PATTERN SPRITE-ON SPRITE-OFF SPRITE-SET SPRITE-CLEAR SPRITE-LOOK! SPRITE-LOOK@ SPRITES-OFF SPRITES-HOLD SPRITES-SHOW S-ON S-HFLIP S-VFLIP S-X2 S-Y2 PATTERN PATTERN! PATTERN-FILL PATTERN-PIXEL! GRAB COLLISIONS SPRITES-OVER? FRAME-WAIT SPRITE-RAM SPRITE-IO PATTERN-RAM` |
+| sprites (COMPUTER) | `SPRITE SPRITE-XY! SPRITE-XY@ SPRITE-PATTERN SPRITE-ON SPRITE-OFF SPRITE-SET SPRITE-CLEAR SPRITE-LOOK! SPRITE-LOOK@ SPRITES-OFF SPRITES-HOLD SPRITES-SHOW S-ON S-HFLIP S-VFLIP S-X2 S-Y2 PATTERN PATTERN! PATTERN-FILL PATTERN-PIXEL! GRAB COLLISIONS SPRITES-OVER? FRAME-WAIT SPRITE-RAM SPRITE-IO PATTERN-RAM` |
 | the mouse (COMPUTER) | `MOUSE-ON MOUSE-OFF MOUSE-SHOW MOUSE-HIDE MOUSE@ MOUSE-X MOUSE-Y MOUSE-XY! MOUSE-CELL MOUSE-BUTTONS MOUSE-BUTTON? MOUSE-CLICK? MOUSE-WHEEL MOUSE-WHEEL? WHEEL-KEY WHEEL-SKIP WHEEL-DIV WHEEL-REST K-WHEEL-UP K-WHEEL-DOWN MOUSE-POINTER MOUSE-ARROW MOUSE-HOT` |
 | numbers out | `HOLD <# # #S #> SIGN . U. .R U.R ? .S DUMP` |
 | numbers in, parsing | `NUMBER? PARSE-NAME PARSE WORD CHAR ( // /* .(` |
@@ -253,7 +253,7 @@ killed. A hardware reset always starts from scratch: the loader reads the kernel
 | the fast transfer | `SERIAL-GET`; `UART-READ SERIAL-FAST` (COMPUTER) |
 | blocks | `BLOCKS BLOCK BUFFER UPDATE SAVE-BUFFERS EMPTY-BUFFERS FLUSH BLK SCR NEW-SOURCE LINE LOAD THRU \S ?\S \\S ?\\S LIST` |
 | conditional text | `[IF] [ELSE] [THEN] [DEFINED] [UNDEFINED]` (and their helpers `(SKIP) SAME-NAME? C-UPPER`) |
-| source blocks | `TITLE CHAIN SHADOW DOC INDEX EDIT BLOCK-TYPE BLOCK-TYPE@ BLOCK-FORMAT BLOCK-FORMAT@ MODIFIED@ TYPE-INDEX APPS SOURCE-BLOCK? SOURCE-OF` (the block a word was LOADed from: `dictionary.md`), `LOAD-ERROR` (where the last LOAD failed), `.ERROR` (THROW's texts) |
+| source blocks | `TITLE CHAIN SHADOW DOC INDEX EDIT BLOCK-TYPE! BLOCK-TYPE@ BLOCK-FORMAT! BLOCK-FORMAT@ MODIFIED@ TYPE-INDEX APPS SOURCE-BLOCK? SOURCE-OF` (the block a word was LOADed from: `dictionary.md`), `LOAD-ERROR` (where the last LOAD failed), `.ERROR` (THROW's texts) |
 | the volume | `NEW-VOLUME VOLUME RANGE SET-RANGE STARTUP RECEIVE RECEIVED INSTALL` |
 | files | `OPEN-FILE CREATE-FILE NEW-FILE CLOSE-FILE FLUSH-FILE READ-FILE WRITE-FILE READ-LINE WRITE-LINE FILE-SIZE FILE-POSITION REPOSITION-FILE RESIZE-FILE APPEND-FILE DELETE-FILE RENAME-FILE R/O W/O R/W BIN IN-PLACE SAVE-FILE LOAD-FILE INCLUDED INCLUDE CAT` (the vocabulary FILE, from the card: `source/file.fb`; its helpers: `ALSO FILE`) |
 | directories | `DIR LS PWD CD CD.. MKDIR RMDIR RMTREE RM MV CP FIND-FILES FIND-TEXT UNDELETE CLEAN DF ADD-FILE ADD-SOURCE OPEN SET-SIZE DELETE RUN FREE-RANGE RECEIVE-FILE GET-FILE FILE-CRC SHOW PLAY UNZIP ZIP-LS .FORMATS` (from there too) |
@@ -293,7 +293,7 @@ y 0 .. 479, one byte each, a colour of the palette. What lies outside is left ou
 | `T!` | ( c row col ink paper -- ) | a character in its colours (the font, the LAYER and BLINK of `COLOURS`) |
 | `COLOURS` | ( -- a ) | the colours `EMIT` and `T!` write in: font + LAYER (`$1000` .. `$3000`) + BLINK (`$8000`), paper << 16, ink << 24 |
 | `BLINK` `-BLINK` | ( -- ) | what `EMIT` and `T!` write from now on blinks, does not |
-| `BLINK-RATE` | ( n -- ) | blinking characters shown n frames, then hidden n (30 after reset: once a second; 0: no blinking); the cursor flashes at the same rate |
+| `BLINK-RATE!` `BLINK-RATE@` | ( n -- ) ( -- n ) | blinking characters shown n frames, then hidden n (30 after reset: once a second; 0: no blinking); the cursor flashes at the same rate |
 | `P!` | ( x y colour -- ) | a pixel |
 | `P@` | ( x y -- colour ) | a pixel's colour (0 outside) |
 | `P-HLINE` | ( x0 x1 y colour -- ) | a horizontal line |
@@ -391,8 +391,8 @@ byte 1 shows bold. `FONT-ADDR` ( f -- a ) is where font f is ($FFFF8000 + 2048 f
 | 44 .. 47 | the version: + 1 each time the block is written |
 | 48 .. 51 | the CRC-32 of the text, written with it, checked when it is read |
 | 52 .. 55 | last modified: when it was last written, the seconds since 2020-01-01 (the clock, `DAYS` × 86400 + `CLOCK`; put there with the version) |
-| 56 | the type: 0 an ordinary block, 1 a part of a larger program, 2 a whole application, 3 a directory, 4 documentation (`BLOCK-TYPE`) |
-| 57 | the format, the language of the text: 0 FORTH, 1 Scheme (`BLOCK-FORMAT`) |
+| 56 | the type: 0 an ordinary block, 1 a part of a larger program, 2 a whole application, 3 a directory, 4 documentation (`BLOCK-TYPE!`) |
+| 57 | the format, the language of the text: 0 FORTH, 1 Scheme (`BLOCK-FORMAT!`) |
 | 58 | flags: bit 3, Scheme's `(save u)` wrote the block and may write over it (`lisp.md`); bits 0 .. 2 are planned (`memory.md`) |
 | 59 .. 63 | not defined yet (0) |
 | 64 .. 4095 | the text: 56 lines of 72 characters |
@@ -431,12 +431,12 @@ The skipped text is read word by word within one source: a block (all of it), an
 
 **Types and the last change.** Each source block has a type (its kind, byte 56): 0 an
 ordinary block, 1 a part of a larger program, 2 a whole application, 4 documentation
-(3 is a directory block's; byte 57 is the format, 58 the flags). `2 BLOCK-TYPE` sets it for the block
+(3 is a directory block's; byte 57 is the format, 58 the flags). `2 BLOCK-TYPE!` sets it for the block
 SCR (`F7` in the editor), `u BLOCK-TYPE@` gives it (-1: not a source block).
 
 **The language.** The format (byte 57) says what the text is: 0 FORTH, 1 Scheme
 (`lisp.md`). `LOAD` refuses a Scheme block (-278); Scheme reads it with `(load u)`, and
-FORTH with `u SCM-LOAD` once the Scheme is loaded. `1 BLOCK-FORMAT` makes block SCR a
+FORTH with `u SCM-LOAD` once the Scheme is loaded. `1 BLOCK-FORMAT!` makes block SCR a
 Scheme block, `u BLOCK-FORMAT@` gives its format; on the PC, `tools/blocks.py` makes
 Scheme blocks of a `.scm` file (or `@block ... lang=scheme`).
 
@@ -1024,7 +1024,7 @@ the ones it shows with `PATTERN!` when they change (Lunar Lander does so for its
 0 0 5 GRAB                       // shown or not) into pattern 5
 100 80 5 1 SPRITE                // sprite 1 shows it at 100 80
 S-X2 S-Y2 OR 1 SPRITE-SET        // twice as big
-: FLY  300 0 DO  I 80 1 SPRITE-XY  FRAME-WAIT  LOOP ;   FLY
+: FLY  300 0 DO  I 80 1 SPRITE-XY!  FRAME-WAIT  LOOP ;   FLY
 COLLISIONS . .                   // who touched what (bit n: sprite n)
 ```
 

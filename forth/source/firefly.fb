@@ -612,7 +612,7 @@ PLAY-TUNE ( a -- ) start a tune (0 TUNE ! stops it)
     >R OR S-ON OR S-X2 OR S-Y2 OR  R> SPRITE-LOOK! ;
 : ICONS ( -- )   // the spiders beside their names: sprites 20 .. 27
     4 0 DO
-      464 I 32 * 248 +  2DUP I 20 + SPRITE-XY  I 24 + SPRITE-XY
+      464 I 32 * 248 +  2DUP I 20 + SPRITE-XY!  I 24 + SPRITE-XY!
       22 0 I 20 + LOOK   I 2* 10 + 0 I 24 + LOOK
     LOOP ;
 @shadow
@@ -988,7 +988,7 @@ TOUCH    a spider out on the firefly's tile: scared, caught; else the
 @block title="Firefly: sprites" type=part
 // the sprites as the actors are: 1 .. 4 eyes, 5 .. 8 bodies,
 // 9 the firefly, 10 the bonus
-: PUT-SPRITE ( x y n -- )  >R 2* 24 - SWAP 2* 16 - SWAP R> SPRITE-XY ;
+: PUT-SPRITE ( x y n -- )  >R 2* 24 - SWAP 2* 16 - SWAP R> SPRITE-XY! ;
 : SEEN? ( x -- f )  8 217 WITHIN ;
 : WAY-LOOK ( p up d -- p' flags )   // a picture for the way d
     CASE

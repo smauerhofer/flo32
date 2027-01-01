@@ -1717,7 +1717,7 @@ blank_words:
         UNEXT   @l
         RET
 
-; the cursor: the cell's FLASH bit set while KEY waits (it flashes at BLINK-RATE)
+; the cursor: the cell's FLASH bit set while KEY waits (it flashes at BLINK-RATE!)
 cursor_on:
         LDR3    r0, r30, G_CURSOR
         CMPI2   r0, 0
@@ -1736,7 +1736,7 @@ cursor_flip:                            ; uses r0 .. r4
         LDR     r1, r0                  ; ink (byte 3), paper (byte 2), font, code
         LDA     r4, FLASH
         XOR2    r1, r4                  ; the cell's FLASH: the video unit swaps its
-        STR     r1, r0                  ; ink and paper at BLINK-RATE
+        STR     r1, r0                  ; ink and paper at BLINK-RATE!
 cursor_ret:
         RET
 
@@ -5224,10 +5224,18 @@ need2:  MOV2    r0, T
         AND2    r0, T
         DROP
         B       A, layer_all
-; BLINK-RATE ( n -- ): blinking characters shown for n frames, then hidden for n
+; BLINK-RATE@ ( -- n ): the frames blinking characters are shown, then hidden (BLINK-RATE!)
+        HEAD    w_blinkrateat, w_clg, "BLINK-RATE@", 11, 0, 0
+        DUP
+        LDR3    r2, r30, G_VIDEO
+        LDR3    T, r2, V_BLINK
+        MOVI2   r1, 63                  ; without bit 8, HIDDEN
+        AND2    T, r1
+        RET
+; BLINK-RATE! ( n -- ): blinking characters shown for n frames, then hidden for n
 ; (the video unit's BLINK, 0 .. 63; 30 after the FPGA is loaded: once a second;
 ; 0: they do not blink)
-        HEAD    w_blinkrate, w_graphic, "BLINK-RATE", 10, 0, 0
+        HEAD    w_blinkrate, 0, "BLINK-RATE!", 11, 0, 0
         MOVR    r1, T
         DROP
         MOVI2   r2, 63
@@ -7247,7 +7255,7 @@ c_string:
         CALL    crc32_on
         MOVR    T, r1
         RET
-        HEAD    w_sdreads, 0, "SD-READS", 8, 0, 0
+        HEAD    w_sdreads, w_blinkrate, "SD-READS", 8, 0, 0
         LDA     r6, sd_reads            ; ( addr lba n -- ior ): n of the card's blocks
 sd_many:                                ; from lba on to addr, in one go
         MOVR    r18, T
@@ -8465,8 +8473,8 @@ wl_init:
         .word   w_pdoes, w_pabortq, w_buffer, w_blocks, w_install, w_newvolume, w_receive, w_literal
 ; @last COMPUTER
         .word   w_sderase, w_layerall, 0, w_scrsave, w_gxy, w_tcol, w_scrrestore, w_clockj
-        .word   0, w_sdinfo, 0, 0, w_text, w_clg, w_sdinit, w_sderrors
-        .word   w_trow, w_blinkrate, w_pixfetch, w_pixstore, w_crc32on, w_layerxyat, w_layerxy, w_tstore
+        .word   0, w_sdinfo, 0, 0, w_text, w_blinkrateat, w_sdinit, w_sderrors
+        .word   w_trow, w_graphic, w_pixfetch, w_pixstore, w_crc32on, w_layerxyat, w_layerxy, w_tstore
         .word   w_gcol, w_cls, w_crc32, w_pline, w_pvline, w_sdcid, w_font, w_frames
 ; @last SYSTEM
         .word   w_fheap, w_unclosed, 0, 0, 0, w_lheap, 0, 0

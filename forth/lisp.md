@@ -271,13 +271,13 @@ a wrong number of them, or one that is not a number, is an error. x 0 .. 639, y
 | `(cls)` `(page)` `(at-xy col row)` `(text-color ink paper)` | the text | `CLS PAGE AT-XY COLOURS` |
 | `(pattern-fill! c p)` `(pattern-pixel! c col row p)` `(pattern-grab! x y p)` | sprite pattern p (0 .. 31, 16 x 16; colour 0 transparent) | `PATTERN-FILL PATTERN-PIXEL! GRAB` |
 | `(pattern! p c "..##.." ...)` | up to 16 rows as strings: a blank or `.` leaves the pixel, any other character gives it the colour c; a call for each colour | |
-| `(sprite x y p n)` `(sprite-xy! x y n)` `(sprite-x n)` `(sprite-y n)` | sprite n (0 .. 31) shows pattern p at x y; move it; where it is | `SPRITE SPRITE-XY SPRITE-XY@` |
+| `(sprite x y p n)` `(sprite-xy! x y n)` `(sprite-x n)` `(sprite-y n)` | sprite n (0 .. 31) shows pattern p at x y; move it; where it is | `SPRITE SPRITE-XY! SPRITE-XY@` |
 | `(sprite-pattern! p n)` `(sprite-on n)` `(sprite-off n)` `(sprites-off)` | | `SPRITE-PATTERN SPRITE-ON SPRITE-OFF SPRITES-OFF` |
 | `(sprite-flip! h v n)` `(sprite-double! wide high n)` | h v wide high: #t or #f | `SPRITE-SET SPRITE-CLEAR` |
 | `(sprites-hold)` `(sprites-show)` `(frame-wait)` | changes shown together; the next frame | the same |
 | `(sprite-hits)` | since the last one: a list of the sprites that touched a sprite, and one of those that touched the background: `((0 3) (5))` | `COLLISIONS` |
 | `(tone hz ms)` `(note hz ms)` `(tone?)` `(beep)` `(sound-off)` | `tone` goes on by itself, `note` waits for its end | the same |
-| `(loudness! n)` `(volume! left right)` | 0 .. 32767; 0 .. 65535 (32768 at the start) | `LOUDNESS GAIN` |
+| `(loudness! n)` `(volume! left right)` | 0 .. 32767; 0 .. 65535 (32768 at the start) | `LOUDNESS GAIN!` |
 | `(mouse-on)` `(mouse-off)` `(mouse-show)` `(mouse-hide)` `(mouse-xy! x y)` | the pointer is sprite 0, pattern 31 | the same |
 | `(mouse-x)` `(mouse-y)` `(mouse-wheel)` `(mouse-button? n)` `(mouse-click? n)` | button 0 left, 1 right, 2 middle: held now, pressed since the last look | the same |
 | `(sleep ms)` `(millis)` `(frames)` | wait; the ms, the frames since COLD (0 again after 2^29) | `MS MILLIS FRAMES` |
@@ -1110,7 +1110,7 @@ the eight queens: (queens n) prints the solutions for an n x n board
     make blocks FB=source/queens.scm FIRST=6000 PORT=COM4     on the board: 6000 RECEIVE
     make update FB=source/queens.scm FIRST=6000 PORT=COM4     or this, nothing to type
 
-On the board, `1 BLOCK-FORMAT` makes block SCR a Scheme block (`u BLOCK-FORMAT@`
+On the board, `1 BLOCK-FORMAT!` makes block SCR a Scheme block (`u BLOCK-FORMAT@`
 gives it); in the editor (`EDIT`), **F9** switches the block between FORTH and Scheme,
 and the status line shows which it is (`app   scheme`); LCARS's editor `LEDIT` has the
 same F9, and shows the language in its bottom bar (with the next block and the

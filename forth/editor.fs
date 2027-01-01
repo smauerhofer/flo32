@@ -11,12 +11,12 @@
 //               stamp, the seconds since 2020-01-01
 //   RTC-LOAD RTC@ RTC! .RTC I2C-...   the real-time clock (a DS3231 on I2C) that keeps
 //               the time while the board is off; EEC@ EEC! EE-READ EE-WRITE its EEPROM
-//   BLOCK-TYPE BLOCK-FORMAT MODIFIED@ TYPE-INDEX APPS   a source block's type, its
+//   BLOCK-TYPE! BLOCK-FORMAT! MODIFIED@ TYPE-INDEX APPS   a source block's type, its
 //               language: FORTH or Scheme, and its last change
 //   P-RECT G-RECT   a rectangle's outline, a filled rectangle
 //   BLIT? BLIT-WAIT BFILL BLIT BLIT-KEY   the blitter (../display/blitter.v): it fills
 //               and copies rectangles in the screen's region by itself
-//   SPRITE SPRITE-XY PATTERN GRAB ...   the 32 sprites (sprites.v); MOUSE-ON MOUSE@ ...
+//   SPRITE SPRITE-XY! PATTERN GRAB ...   the 32 sprites (sprites.v); MOUSE-ON MOUSE@ ...
 //               the mouse, sprite 0 its pointer
 //   D. D.R D>S DMAX DMIN 2CONSTANT 2VARIABLE VALUE TO CASE OF ENDOF ENDCASE   the
 //               doubles' printing, values, CASE (FORTH 2012)
@@ -472,13 +472,13 @@ VARIABLE SOUND-OUT  1 SOUND-OUT !
 // SAMPLE2 ( l r -- ) a stereo sample, left and right (-32768 .. 32767 each), into the
 // queue; waits while it is full (STEREO and SOUND-ON first)
 : SAMPLE2 ( l r -- )  16 LSHIFT SWAP $FFFF AND OR  SOUND-IO ! ;
-// GAIN ( l r -- ) the volume, left and right, 0 .. 65535 each: 32768 is 1.0 (as at
+// GAIN! ( l r -- ) the volume, left and right, 0 .. 65535 each: 32768 is 1.0 (as at
 // COLD), 16384 half as loud, 0 silent, 65535 almost twice (loud sounds held at the
 // limits). For all of the sound: the queue, the banks and the tone, on the speaker and
 // the HDMI cable (the hardware's two multipliers)
-: GAIN ( l r -- )
+: GAIN! ( l r -- )
     0 MAX $FFFF MIN 16 LSHIFT  SWAP 0 MAX $FFFF MIN OR  SOUND-IO 36 + ! ;
-// GAIN@ ( -- l r ) the volume, left and right (GAIN)
+// GAIN@ ( -- l r ) the volume, left and right (GAIN!)
 : GAIN@ ( -- l r )  SOUND-IO 36 + @ DUP $FFFF AND SWAP 16 RSHIFT ;
 
 // ---- the banks: a long sound from a ring in RAM
@@ -949,8 +949,8 @@ $100000 CONSTANT S-Y2
 
 // SPRITE-POS ( n -- a ) where sprite n's POS is in SPRITE-RAM (its LOOK at a + 4)
 : SPRITE-POS ( n -- a )  31 AND 8 * SPRITE-RAM + ;
-// SPRITE-XY ( x y n -- ) put sprite n's top left corner at x y (pixels, -1024 .. 1023)
-: SPRITE-XY ( x y n -- )  >R  $7FF AND 16 LSHIFT  SWAP $7FF AND OR  R> SPRITE-POS ! ;
+// SPRITE-XY! ( x y n -- ) put sprite n's top left corner at x y (pixels, -1024 .. 1023)
+: SPRITE-XY! ( x y n -- )  >R  $7FF AND 16 LSHIFT  SWAP $7FF AND OR  R> SPRITE-POS ! ;
 // (S11) ( u -- n ) the low 11 bits of u, signed
 : (S11) ( u -- n )  $7FF AND  DUP $400 AND IF $800 - THEN ;
 // SPRITE-XY@ ( n -- x y ) where sprite n's top left corner is
@@ -961,7 +961,7 @@ $100000 CONSTANT S-Y2
 // SPRITE-LOOK@ ( n -- look ) sprite n's LOOK
 : SPRITE-LOOK@ ( n -- look )  SPRITE-POS CELL+ @ ;
 // SPRITE ( x y p n -- ) sprite n shows pattern p at x y: on, not flipped, not enlarged
-: SPRITE ( x y p n -- )  >R  31 AND S-ON OR  R@ SPRITE-LOOK!  R> SPRITE-XY ;
+: SPRITE ( x y p n -- )  >R  31 AND S-ON OR  R@ SPRITE-LOOK!  R> SPRITE-XY! ;
 // SPRITE-PATTERN ( p n -- ) sprite n shows pattern p (the rest of its LOOK stays)
 : SPRITE-PATTERN ( p n -- )
     DUP >R SPRITE-LOOK@ -32 AND  SWAP 31 AND OR  R> SPRITE-LOOK! ;
@@ -1476,15 +1476,15 @@ $770044 CONSTANT KEYS
 
 // SOURCE-BLOCK? ( a -- f ) the block (its buffer a) is a source block
 : SOURCE-BLOCK? ( a -- f )  @ $900DF00D = ;
-// BLOCK-TYPE ( n -- ) the type of block SCR: 0 ordinary, 1 a part of a larger program,
+// BLOCK-TYPE! ( n -- ) the type of block SCR: 0 ordinary, 1 a part of a larger program,
 // 2 an application, 4 documentation
-: BLOCK-TYPE ( n -- )
+: BLOCK-TYPE! ( n -- )
     SCR @ BLOCK DUP SOURCE-BLOCK? 0= IF -259 THROW THEN  56 + C! UPDATE ;
 // BLOCK-TYPE@ ( u -- n ) the type of block u (-1: not a source block)
 : BLOCK-TYPE@ ( u -- n )  BLOCK DUP SOURCE-BLOCK? IF 56 + C@ ELSE DROP -1 THEN ;
-// BLOCK-FORMAT ( n -- ) the format of block SCR, the language of its text: 0 FORTH
+// BLOCK-FORMAT! ( n -- ) the format of block SCR, the language of its text: 0 FORTH
 // (LOAD), 1 Scheme (its (load u), SCM-LOAD; LOAD refuses it: -278)
-: BLOCK-FORMAT ( n -- )
+: BLOCK-FORMAT! ( n -- )
     SCR @ BLOCK DUP SOURCE-BLOCK? 0= IF -259 THROW THEN  57 + C! UPDATE ;
 // BLOCK-FORMAT@ ( u -- n ) the format of block u (-1: not a source block)
 : BLOCK-FORMAT@ ( u -- n )  BLOCK DUP SOURCE-BLOCK? IF 57 + C@ ELSE DROP -1 THEN ;

@@ -1027,18 +1027,18 @@ VARIABLE TT  VARIABLE GA               // the time (frames), an angle
     -64 0 PAT-GLIDER 5 SPRITE  -64 0 PAT-GLIDER 6 SPRITE
     7 1 DO S-X2 S-Y2 OR I SPRITE-SET LOOP  TRUE 3 FACE ;
 : CRUISE ( -- )   // three planes across, one of them back
-    TT @ 2* 700 MOD 32 -  150 1 SPRITE-XY
-    TT @ 3 * 300 + 700 MOD 32 -  300 2 SPRITE-XY
-    640 TT @ 2* 100 + 700 MOD -  220 3 SPRITE-XY ;
+    TT @ 2* 700 MOD 32 -  150 1 SPRITE-XY!
+    TT @ 3 * 300 + 700 MOD 32 -  300 2 SPRITE-XY!
+    640 TT @ 2* 100 + 700 MOD -  220 3 SPRITE-XY! ;
 : HELI ( -- )   // to and fro, bobbing, its rotor turning
     TT @ 6 /  DUP SIN60 120 * 100 / 300 +
-    TT @ 2/ SIN60 10 * 100 / 104 +  4 SPRITE-XY
+    TT @ 2/ SIN60 10 * 100 / 104 +  4 SPRITE-XY!
     COS60 0< 4 FACE
     TT @ 3 / 1 AND PAT-HELI + 4 SPRITE-PATTERN ;
 : GLIDER ( cx cy r a n -- )   // round the circle cx cy r, at a
     >R GA !  >R
     SWAP GA @ COS60 R@ * 100 / +  SWAP GA @ SIN60 R> * 100 / +
-    R@ SPRITE-XY  GA @ SIN60 0> R> FACE ;
+    R@ SPRITE-XY!  GA @ SIN60 0> R> FACE ;
 : FLIGHTS ( -- )   // 8 seconds of flying
     0 TT !  480 0 DO
         CRUISE HELI

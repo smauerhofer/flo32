@@ -795,7 +795,7 @@ CRASH    ( why -- ) CRASHED, why, 200 units of fuel lost (what is left
 // sprite 1 the lander, 2 its flame, 3 the fireball, 4 .. 11 pieces
 : LOOK ( p flags n -- )   // sprite n: pattern p, twice as big
     >R OR S-ON OR S-X2 OR S-Y2 OR  R> SPRITE-LOOK! ;
-: AT-SPRITE ( x y n -- )  >R 16 - SWAP 16 - SWAP R> SPRITE-XY ;
+: AT-SPRITE ( x y n -- )  >R 16 - SWAP 16 - SWAP R> SPRITE-XY! ;
 : LEM-LOOK ( -- )
     K @ ANGLE-PATS  0 0 1 LOOK  PX PY 1 AT-SPRITE
     BURN @ IF

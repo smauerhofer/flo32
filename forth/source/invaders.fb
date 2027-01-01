@@ -497,7 +497,7 @@ RACK-STEP  once a frame (not while an invader explodes)
 : PLAYER-STEP ( -- )
     $50 HELD? $04 HELD? OR IF -1 PX +! THEN     // Left, A
     $4F HELD? $07 HELD? OR IF  1 PX +! THEN     // Right, D
-    PX @ 8 MAX 203 MIN PX !  PX @ 2* 424 1 SPRITE-XY ;
+    PX @ 8 MAX 203 MIN PX !  PX @ 2* 424 1 SPRITE-XY! ;
 : FIRE ( -- )   // Up or W: a shot, when none is flying
     FIRE-KEY? FIRE-WAS EDGE?  SHOT? @ 0= AND IF
       PX @ 6 + SX !  208 SY !  TRUE SHOT? !  1 SHOTS +!
@@ -548,7 +548,7 @@ CREATE UFO-PTS  100 , 50 , 50 , 100 , 150 , 100 , 100 , 50 , 300 ,
       EXIT
     THEN
     UDX @ UX +!  UX @ -16 < UX @ 224 > OR IF UFO-GONE EXIT THEN
-    UX @ 2* 32 6 SPRITE-XY ;
+    UX @ 2* 32 6 SPRITE-XY! ;
 : UFO-HIT? ( -- f )
     UFO? @ UFO-BOOM @ 0= AND 0= IF FALSE EXIT THEN
     SX @ UX @ - 16 U<  SY @ 16 - 8 U< AND ;
@@ -560,7 +560,7 @@ CREATE UFO-PTS  100 , 50 , 50 , 100 , 150 , 100 , 100 , 50 , 300 ,
       SHOT-HIT? IF END-SHOT UNLOOP EXIT THEN
     LOOP
     UFO-HIT? IF UFO-KILL END-SHOT EXIT THEN
-    SX @ 2* SY @ 2* 2 SPRITE-XY ;
+    SX @ 2* SY @ 2* 2 SPRITE-XY! ;
 @shadow
 UFO-PTS  the UFO's points by the number of shots fired, MOD 15 (as the
          original's table: 50 .. 300)
@@ -602,7 +602,7 @@ SHOT-STEP  4 pixels a frame, each looked at (SHOT-HIT?); at the top
     BOMB-SPEED 0 DO BOMB-DOWN IF BOMB-END UNLOOP EXIT THEN LOOP
     BOMB-SHOT? IF BOMB-END END-SHOT EXIT THEN
     FRAMES @ 2/ 2/ 3 AND  BT BA @ 4 * + 12 +  BI @ 3 + SPRITE-PATTERN
-    BX BA @ 2*  BY BA @ 2*  BI @ 3 + SPRITE-XY ;
+    BX BA @ 2*  BY BA @ 2*  BI @ 3 + SPRITE-XY! ;
 : BOMB-NEW ( -- )   // from the bottom invader of a column
     BTYPE @ 1+ 3 MOD BTYPE !
     BTYPE @ 0= IF PX @ 6 + REFX @ - 16 / ELSE 11 RND THEN

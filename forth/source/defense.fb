@@ -399,7 +399,7 @@ CREATE EX-T 7 CELLS ALLOT   // its age in frames 0 .. 63, -1 free
     LOOP ;
 VARIABLE EXX  VARIABLE EXY  VARIABLE EN  VARIABLE EP
 : QUART ( flags dx dy -- )   // the next sprite: a quarter
-    EXY @ +  SWAP EXX @ +  SWAP  EN @ SPRITE-XY
+    EXY @ +  SWAP EXX @ +  SWAP  EN @ SPRITE-XY!
     EP @ OR S-ON OR S-X2 OR S-Y2 OR  EN @ SPRITE-LOOK!  1 EN +! ;
 : EX-SHOW ( s -- )
     DUP 4 * 1+ EN !  DUP EX-R 1- EP !
@@ -633,7 +633,7 @@ VARIABLE DROP1  VARIABLE DROP2
 : BOMBER-LOOK ( -- )
     B-ON @ IF
       BOMBER-P S-ON OR S-X2 OR S-Y2 OR  B-VX @ 0< IF S-HFLIP OR THEN
-      29 SPRITE-LOOK!  BX@ 16 -  B-Y @ 16 -  29 SPRITE-XY
+      29 SPRITE-LOOK!  BX@ 16 -  B-Y @ 16 -  29 SPRITE-XY!
     ELSE 29 SPRITE-OFF THEN ;
 @shadow
 The bomber flies across at y 110 .. 249, from the left or the right

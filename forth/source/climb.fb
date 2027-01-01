@@ -519,7 +519,7 @@ PANEL    the whole panel: the title, the labels, the points, the keys
 : LOOK ( p flip -- look )
     IF S-HFLIP OR THEN  S-ON OR S-X2 OR S-Y2 OR ;
 : PUT ( x y look n -- )   // sprite n: look, its top left at x y
-    TUCK SPRITE-LOOK!  >R 2* SWAP 2* SWAP R> SPRITE-XY ;
+    TUCK SPRITE-LOOK!  >R 2* SWAP 2* SWAP R> SPRITE-XY! ;
 : NEAR? ( a b d -- f )  >R - ABS R> < ;
 VARIABLE POP-T  VARIABLE POP-COL  VARIABLE POP-ROW
 : (POP-OFF) ( -- )

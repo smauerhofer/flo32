@@ -328,7 +328,7 @@ SP-SETUP the patterns, then sprites 1 .. 24 at random places with
         DUP CELLS SVX + @ 0< IF S-HFLIP OVER SPRITE-SET
         ELSE S-HFLIP OVER SPRITE-CLEAR THEN
     THEN
-    DUP CELLS SPX + @  OVER CELLS SPY + @  ROT SPRITE-XY ;
+    DUP CELLS SPX + @  OVER CELLS SPY + @  ROT SPRITE-XY! ;
 : RECOLOUR ( ss -- )   // a ball that touched a sprite: the next colour
     21 1 DO
         DUP 1 I LSHIFT AND IF
@@ -354,7 +354,7 @@ BOUNCE   ( a va lim -- ) the place at a on by the speed at va; past 0
          or lim the speed turns round and the place goes the other way
 SP-STEP  ( n -- ) sprite n one frame on: x 0 .. 608, y 0 .. 440; a
          rocket (21 .. 24) flipped (S-HFLIP) when it flies left; then
-         SPRITE-XY. The hardware takes the whole sprite table in the
+         SPRITE-XY!. The hardware takes the whole sprite table in the
          vertical blank (line 522), so all 24 move in the same frame
 RECOLOUR ( ss -- ) the balls whose bit is in ss (COLLISIONS: they
          touched another sprite, the mouse's pointer too) get the next

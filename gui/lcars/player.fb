@@ -37,7 +37,7 @@ PLAY     plays the selected file; while one plays the button is PAUSE,
          then RESUME: it goes on where it was. The same with Space,
          and with Enter or a double-click on the file playing
 STOP NEXT PREV
-LOUDER SOFTER  the volume (GAIN), 100 % as at COLD
+LOUDER SOFTER  the volume (GAIN!), 100 % as at COLD
 -10 S +10 S    back, on
 The keys: Space as PLAY, Left Right 10 seconds, + - the volume,
 Up Down Page Up Page Down Home End select, Backspace the directory
@@ -534,7 +534,7 @@ J-TICK   the page while it waits: bar, time, spectrum, the next file
 : J-BUTTON ( -- )   // PLAY: the selected one; pause; on again
     J-STATE @ IF J-PAUSE J-STATUS ELSE J-ENTER THEN ;
 : J-VOL ( d -- )   // d percent more
-    J-PERCENT + 0 MAX 199 MIN  32768 100 */ DUP GAIN
+    J-PERCENT + 0 MAX 199 MIN  32768 100 */ DUP GAIN!
     1 PANE J-VOLUME 0 PANE ;
 : J-LOUDER ( -- )  10 J-VOL ;   : J-SOFTER ( -- )  -10 J-VOL ;
 : J-BACK10 ( -- )  -10 J-SKIP J-STATUS ;
@@ -571,7 +571,7 @@ J-TICK   the page while it waits: bar, time, spectrum, the next file
 J-KEYS   ( x -- ) the page's handler: click 250 is the list, 240 the
          bar, 251 the scroll bar
 J-DIR    ( row -- ) P-PAGE in pane 0 ends G-TICK: it is set again
-J-VOL    ( d -- ) GAIN, both sides: 0 .. 199 %
+J-VOL    ( d -- ) GAIN!, both sides: 0 .. 199 %
 
 @block title="MUSIC: the word" type=part
 : J-LEAVE ( -- )  J-CLOSE BACK ;     // the sound first, it takes time

@@ -1940,8 +1940,8 @@ CREATE D-AT 8 ALLOT   CREATE E-AT 12 ALLOT   // the datum; an error
 @shadow
 Scheme source blocks: source blocks (magic, title, next, CRC ...) whose
 format (byte 57) is 1, FMT-SCHEME: Scheme text. FORTH's LOAD refuses
-them (-278); 1 BLOCK-FORMAT marks block SCR as one, blocks.py makes them
-of a .scm file (lisp.md).
+them (-278); 1 BLOCK-FORMAT! marks block SCR as one, blocks.py makes
+them of a .scm file (lisp.md).
 SCHEME-BLOCK ( u -- a ) block u, checked: a source block, not damaged,
          a Scheme block
 BLOCK-REFILL the reader's lines from SRC-BLK, line SRC-LINE (trailing
@@ -2122,7 +2122,7 @@ All of 2 and 3 letters, and cadddr cddddr.
                 3 PICK I 3 PICK 7 PICK PATTERN-PIXEL! THEN
         LOOP DROP  1+ SWAP CDR SWAP
     REPEAT 2DROP 2DROP UNSPEC ;
-' SPRITE 4 HW! sprite          ' SPRITE-XY 3 HW! sprite-xy!
+' SPRITE 4 HW! sprite          ' SPRITE-XY! 3 HW! sprite-xy!
 ' SPRITE-PATTERN 2 HW! sprite-pattern!
 ' SPRITE-ON 1 HW! sprite-on    ' SPRITE-OFF 1 HW! sprite-off
 @shadow
@@ -2168,7 +2168,7 @@ P-PATTERN! (pattern! p colour row ...): up to 16 strings of up to 16
 : LOUD! ( n -- )  LOUDNESS ! ;
 ' TONE 2 HW! tone    ' NOTE 2 HW! note    ' TONE? 0 HW? tone?
 ' BEEP 0 HW! beep    ' SOUND-OFF 0 HW! sound-off
-' LOUD! 1 HW! loudness!    ' GAIN 2 HW! volume!
+' LOUD! 1 HW! loudness!    ' GAIN! 2 HW! volume!
 : M-X ( -- x )  MOUSE-X @ ;    : M-Y ( -- y )  MOUSE-Y @ ;
 : M-W ( -- n )  MOUSE-WHEEL @ ;
 ' MOUSE-ON 0 HW! mouse-on      ' MOUSE-OFF 0 HW! mouse-off

@@ -386,7 +386,7 @@ a colour number a pixel (0 transparent), flips and X2 / Y2 per sprite, 32 patter
 (until 2026-12-15 64; 4 block RAMs instead of 8),
 sprite 0 in front. The sprite table is copied to the screen in line 522 (unless HOLD),
 so a frame shows one table. Collisions sprite-sprite and sprite-background are
-collected in SS_COLL and SB_COLL. In FORTH: `SPRITE`, `SPRITE-XY`, `PATTERN`, `GRAB`,
+collected in SS_COLL and SB_COLL. In FORTH: `SPRITE`, `SPRITE-XY!`, `PATTERN`, `GRAB`,
 `COLLISIONS`, ...; the mouse's pointer is sprite 0 (`MOUSE-ON`).
 
 ## The blitter
@@ -489,7 +489,7 @@ sound's irq: the handler fills that bank, writes READY and clears DONE. The irq 
 line 2 of the interrupt controller: vector 18. All the registers are described in `audio.v`.
 The volume (VOL, +36) scales the sum of the queue, the banks and the tone, left and right
 each on one of the chip's 18 x 18 multipliers (two MULT18X18; the CPU's multiplier takes
-four, its shifter four more, the picture's mixing three): 32768 is 1.0, from reset. FORTH: `GAIN ( l r -- )`, `GAIN@`.
+four, its shifter four more, the picture's mixing three): 32768 is 1.0, from reset. FORTH: `GAIN! ( l r -- )`, `GAIN@`.
 The FORTH kernel's handler (`irq_sound` in `../forth/forth.s`) refills the banks from a
 ring in RAM: `SND-START`, `SND-PUT2`, `SND-WAIT`, `SND-STOP`, and `PLAY` for a file.
 
