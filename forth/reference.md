@@ -1,6 +1,6 @@
 # flo32 FORTH word reference
 
-Every word, 1518 in all, by vocabulary: FORTH (421), ASSEMBLER (317), COMPUTER (278), EDITOR (102), FILE (344), ROOT (11), SYSTEM (45).
+Every word, 1541 in all, by vocabulary: FORTH (421), ASSEMBLER (317), COMPUTER (278), EDITOR (102), FILE (367), ROOT (11), SYSTEM (45).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `wordlists.fs`, `asm.fs`, `editor.fs` and `source/file.fb`
@@ -159,7 +159,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `CHAR` | `( "c" -- c )` |  | The first character of the next word. |
 | `CHAR+` | `( a -- a+1 )` |  | Add the size of a character (1 byte). |
 | `CHARS` | `( n -- n )` |  | Bytes in n characters (no change). |
-| `CLEAN` | `( -- )` | F | DATA tidied up: small files out of 4 MB that are hardly used, then the free 4 MB erased for good, as far as files ever were (no UNDELETE of what was deleted before). Not while a file is open (-280) |
+| `CLEAN` | `( -- )` | F | DATA tidied up: small files out of 4 MB that are hardly used, then the free 4 MB erased for good, as far as files ever were (no UNDELETE of what was deleted before). Not while a file is open (-280), nor when changes in the log were lost (-284: see DF; files may be missing in the table, their bytes would be erased) |
 | `CLOSE-FILE` | `( fileid -- ior )` | F | what was written counts from now on |
 | `CLZ` | `( x -- n )` |  | The number of leading 0 bits of x, 0 .. 32 (32 for 0). |
 | `CMOVE` | `( from to n -- )` |  | Copy n bytes, lowest address first. |
@@ -1165,24 +1165,30 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## FILE
 
-344 words.
+367 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
+| `#BAD` | `( q1 q2 -- n )` | F | how many of the blocks q1 .. q2 are damaged |
 | `#H` | `( -- n )` | F | how many files can be open at once |
 | `(ADD)` | `( u n len kind format d a n' -- )` | F | a new entry named a n' in directory d: blocks u .. u + n - 1, len bytes, that kind and format |
+| `(CKPT)` | `( -- )` | F | CHECKPOINT's work |
 | `(CLOSE)` | `( h -- )` | F | CLOSE-FILE's work |
 | `(COPY)` | `( a1 n1 a2 n2 -- )` | F | the file or the directory of path 1, with all that is in it, also under path 2 |
+| `(COW)` | `( -- )` | F | COW's work, for C-H |
 | `(CP)` | `( buf from to -- )` | F | all bytes of an open file into another one, through a buffer of 128 KB; its kind, format and two cells |
 | `(CPF)` | `( a n h -- )` | F | the open file h also under the path a n; h is closed |
 | `(CPTREE)` | `( a n row -- )` | F | the directory also under the path a n, which is new (else -268) and not in the directory itself (else -266), if there is room (else -271). An error, a Ctrl-C: what was copied is deleted again |
 | `(CREATE)` | `( size a n mode -- h )` | F | a new file; size -1: not known. One that has the name already stays until this one is closed |
 | `(DEL)` | `( a n -- )` | F | DELETE-FILE's |
 | `(FLUSH)` | `( h -- )` | F | FLUSH-FILE's work |
+| `(GONE)` | `( row -- )` | F | GONE's work |
+| `(H-COMMIT)` | `( h -- )` | F | H-COMMIT's work |
 | `(IMPORT)` | `( row old up -- )` | F | one entry of an old directory block into a row of the table, in directory up; old: its address |
 | `(IN-LOG)` | `( q -- f )` | F | block q is there, or one of the two behind it (a single damaged block does not end the log) |
 | `(INC)` | `( buf -- )` | F | INCLUDED: the lines of the file whose fileid is at buf; an error in one closes it |
 | `(LINE)` | `( a u h -- u2 f )` | F | READ-LINE's work |
+| `(LOG-WRITE)` | `( type -- )` | F | LOG-WRITE's work |
 | `(LS)` | `( e -- )` | F | LS: an entry's name, / after a directory's, in columns of 16; a new line when it would go past column 79 |
 | `(MAP)` | `( fb e -- u n )` | F | the file's block fb is in the piece e: block u of the card, n in a row from there on |
 | `(MKDIR)` | `( a n -- )` | F | MKDIR, the path at a n |
@@ -1192,11 +1198,15 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `(POS)` | `( h -- u )` | F | FILE-POSITION's |
 | `(PWD)` | `( d -- )` | F | the path of directory d below the root: /name/name |
 | `(READ)` | `( a u h -- u2 )` | F | READ-FILE's work |
+| `(RENAME)` | `( d a n row -- )` | F | the entry gets the name a n in directory d |
 | `(RM)` | `( row -- )` | F | an entry away: a file, or an empty directory (-270) |
 | `(RMTREE)` | `( row -- )` | F | RMTREE's work. Nothing is deleted when one of the files is open; a Ctrl-C waits until all is done |
+| `(SAVE-ROW)` | `( row -- )` | F | SAVE-ROW's work |
 | `(SEEK)` | `( ud h -- )` | F | REPOSITION-FILE's: up to the file's end (-36) |
 | `(SIZE)` | `( h -- u )` | F | FILE-SIZE's |
 | `(TIDY)` | `( buf -- )` | F | the small files of hardly used 4 MB moved, by SEG-T |
+| `(TR-ALL)` | `( row -- )` | F | the directory away with all that is in it |
+| `(U-SAVE)` | `( -- )` | F | the row U-ROW and its pieces into the log |
 | `(UNDEL)` | `( d a n -- )` | F | UNDELETE's work (not there, or its blocks were used again: -266) |
 | `(UNDELETE)` | `( a n -- )` | F | UNDELETE, the path at a n |
 | `(WRITE)` | `( a u h -- )` | F | WRITE-FILE's work |
@@ -1249,13 +1259,18 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `BY-MASK` | `( x m -- u )` | F | the bits of m of x, the highest one bit 7 |
 | `C-H` | `( -- a )` | F | COW: the open file |
 | `C-LOWER` | `( c -- c' )` | F | a capital A .. Z as a small letter |
+| `C-ROW` | `( -- a )` | F | COW: the new row, until it is the open file's |
 | `CAPACITY` | `( n row -- )` | F | the file has room for n blocks |
 | `CHECKPOINT` | `( -- )` | F | all records again, so MOUNT begins here. Until its last block is written the one before counts |
+| `CK-BACK` | `( c -- c' )` | F | where the checkpoint before that at c begins: the block before c says it (-1: none) |
+| `CK-END` | `( c -- q )` | F | a damaged checkpoint's last block: its type says so, or changes follow: then the (first) damaged one |
+| `CK-GOOD` | `( c -- c' )` | F | the last undamaged checkpoint, from c back (-1: none) |
+| `CK-OK?` | `( c -- f )` | F | the checkpoint that begins with block c is there, undamaged, up to its last block |
 | `CLASH` | `( u n -- u' )` | F | of the files with blocks in u .. u + n - 1 one: the block behind it (0: they are free) |
 | `CN!` | `( a n -- )` | F | a name into CN$ (the table may move: NEW-ROW) |
 | `CN$` | `( -- a )` | F | CP: the name of the entry being copied (counted) |
-| `COMMIT` | `( -- )` | F | the records in LOG-BUF onto the card: from now on it is so; a checkpoint when the log since the last has grown long |
-| `COW` | `( h -- )` | F | before the first change of a file that is there: its bytes into a new row of blocks; the old ones are the file until the new ones are complete (CLOSE-FILE) |
+| `COMMIT` | `( -- )` | F | the records in LOG-BUF onto the card: from now on it is so; a checkpoint when the log since the last has grown long, or MOUNT found damaged blocks in it |
+| `COW` | `( h -- )` | F | before the first change of a file that is there: its bytes into a new row of blocks; the old ones are the file until the new ones are complete (CLOSE-FILE). An error: the new ones are free |
 | `CP-ADD` | `( row -- )` | F | CP-BLKS: a file more |
 | `CP-ALL` | `( d1 d2 -- )` | F | all that is in directory d1 also in d2 |
 | `CP-BLKS` | `( -- a )` | F | CP: how many blocks the copy of a directory needs |
@@ -1321,6 +1336,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `FREE-ROW` | `( row -- )` | F | the row is free |
 | `FS-BAD` | `( -- a )` | F | MOUNT: the damaged blocks it left out |
 | `FS-FREE` | `( -- a )` | F | NEW-ROW: no free row before this one |
+| `FS-LOST` | `( -- a )` | F | so many damaged blocks of the log may have held changes: files may be missing, so CLEAN refuses (0 FS-LOST !: it may). Each block of the log has it |
 | `FS-MAX` | `( -- a )` | F | how many rows there is room for |
 | `FS-ROWS` | `( -- a )` | F | the rows in use: 0 .. FS-ROWS - 1 (some are free) |
 | `FS-SER` | `( -- a )` | F | the highest serial number so far |
@@ -1332,6 +1348,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `GF-H` | `( -- a )` | F | GET-FILE, FILE-CRC: the open file |
 | `GF-PUT` | `( a n -- )` | F | GET-FILE: a piece into the file |
 | `GIVE-BACK` | `( end end' -- )` | F | blocks given out up to end are needed only up to end': they are free again when nothing came behind them |
+| `GONE` | `( row -- )` | F | the entry away |
 | `GROW` | `( row -- )` | F | 4 MB more for the file: right behind it if nothing is there, else a new piece |
 | `H-BUF` | `( h -- a )` | F | its buffer of 32 KB (the FORTH heap) |
 | `H-COMMIT` | `( h -- )` | F | what was written is the file from now on |
@@ -1369,18 +1386,20 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `LIVE?` | `( row -- f )` | F | a file or a directory, or a piece of a file |
 | `LOG#` | `( -- a )` | F | the records in LOG-BUF |
 | `LOG-AT` | `( i -- q )` | F | the number of the block at place i (-1: none) |
-| `LOG-BUF` | `( -- a )` | F | a block of the log: +0 its magic number, +4 LOG-ID, +8 its number, +12 its type (1 changes, 2 a checkpoint goes on, 3 its last block, 4 CLEAN was here), +16 LOG-CK, +20 the records in it, +24 the time, +28 the CRC (0 while it is made), +32 HI-AT; from +64 on 31 records |
+| `LOG-BUF` | `( -- a )` | F | a block of the log: +0 its magic number, +4 LOG-ID, +8 its number, +12 its type (1 changes, 2 a checkpoint goes on, 3 its last block, 4 CLEAN was here), +16 LOG-CK, +20 the records in it, +24 the time, +28 the CRC (0 while it is made), +32 HI-AT, +36 FS-LOST; from +64 on 31 records |
 | `LOG-CK` | `( -- a )` | F | the number of the last checkpoint's first block |
 | `LOG-CRC` | `( -- u )` | F | the CRC of LOG-BUF |
 | `LOG-GET` | `( q -- f )` | F | block q into LOG-BUF; f: it is there, undamaged |
 | `LOG-HEAD` | `( -- q )` | F | the number of the last block (-1: no log). In this round of the log the numbers go up from place 0; behind the last are older ones or none: half the distance each time |
 | `LOG-ID` | `( -- a )` | F | the log's number, as in block 0 |
+| `LOG-IN` | `( lba -- f )` | F | a block of the log into LOG-BUF, tried 3 times. False: the card cannot read it, but it can read block 0; not that either: it is the card (-33) |
 | `LOG-LBA` | `( q -- lba )` | F | where block q is on the card |
 | `LOG-LO` | `( -- a )` | F | the log's first block |
+| `LOG-LOAD` | `( -- )` | F | the table from the log |
 | `LOG-MAGIC` | `( -- x )` | F | a log block's first cell |
 | `LOG-N` | `( -- a )` | F | how many blocks it has |
 | `LOG-R` | `( i -- r )` | F | record i of LOG-BUF |
-| `LOG-REC` | `( row state -- )` | F | the row's record into LOG-BUF |
+| `LOG-REC` | `( row state -- )` | F | the row's record into LOG-BUF (a full one is written first) |
 | `LOG-SEQ` | `( -- a )` | F | the number of the last block written (-1: none) |
 | `LOG-WRITE` | `( type -- )` | F | LOG-BUF, the next block of the log. An error: UNMOUNT, so the table is again what the card has |
 | `LS-COL` | `( -- a )` | F | LS: the column the next name begins at |
@@ -1404,6 +1423,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `NEW-SER` | `( -- u )` | F | a new serial number |
 | `NEXT-IN` | `( row d -- row' )` | F | the next entry of directory d behind row (0: from the first on; row' 0: no more) |
 | `NL` | `( -- a )` | F | a LF |
+| `NO-BREAK` | `( .. xt -- .. )` | F | xt run; a Ctrl-C waits until it is done: for what must not stop between the table, LOG-BUF and the card |
 | `NO-GAP` | `( -- a )` | F | CLEAN: FIT gives no gaps (-271) |
 | `OVERLAP?` | `( r -- f )` | F | a record of the log has blocks of U-REC's, and is not itself |
 | `P-DIR` | `( -- a )` | F | PATH: the directory reached so far |
@@ -1415,6 +1435,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `PNG-HEAD` | `( h -- )` | F | an open PNG file: BM-W, BM-H, BM-BITS (of a pixel) and BM-ROW from its header, which is in BM-HDR; no PNG: THROW -273 |
 | `PNG-KINDS` | `( -- a )` | F | 2 bytes for each kind of PNG, 0 .. 6: the samples of a pixel, the bits a sample can have (added up) |
 | `PRUNE` | `( -- )` | F | pieces without their file away (power was lost while it was closed) |
+| `REPAIR` | `( -- )` | F | a block was damaged. In the last checkpoint: the table from the one before and all changes since, nothing is missing. Elsewhere it may have been a change: FS-LOST |
 | `REPLAY` | `( q1 q2 -- )` | F | the log's blocks q1 .. q2 into the table |
 | `REPLAY-REC` | `( r -- )` | F | a record of the log into the table |
 | `ROOM` | `( row -- n )` | F | how many blocks the file has |
@@ -1424,6 +1445,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `S-LAST` | `( u -- u' )` | F | the last block of the program from source block u: the chain of its next blocks (forward only), their shadow blocks counted; one that is not a source block: -259 |
 | `S-NAME` | `( -- a )` | F | ADD-SOURCE: the entry's name, from the title |
 | `S16` | `( x -- n )` | F | the low 16 bits of x, signed |
+| `SAVE-ROW` | `( row -- )` | F | the row is a file or a directory, as it is now |
 | `SCAN+` | `( b -- )` | F | MARG + the pixels of box b |
 | `SCAN-BOX` | `( b -- )` | F | MARG for box b |
 | `SD-IO!` | `( a u n -- )` | F | n blocks from u on, read or written (X-WR) |
@@ -1463,6 +1485,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `T-PIX` | `( -- a )` | F | the pixels shown, a cell each: such a colour |
 | `T-ROW` | `( y -- )` | F | a row: into T-PIX, counted in T-HIST |
 | `T-XS` | `( -- a )` | F | for each column shown: where its pixel is in the row |
+| `TAB-NEW` | `( -- )` | F | the table empty: only the root |
 | `TIDY` | `( -- )` | F | (TIDY) with its table and buffer; it ends without an error when there is no empty 4 MB to move files to |
 | `TIGHT` | `( b -- )` | F | its limits up to its outer pixels, their number, and that times its longest side |
 | `TOP-FILE` | `( -- u )` | F | behind the last block of a file in DATA |

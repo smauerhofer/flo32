@@ -108,6 +108,9 @@
 #   make fonts PORT=COM4
 #                   the terminal; type 256 RECEIVE: ../computer/build/fonts.bin goes
 #                   onto the card (the range FONTS)
+#   make test-files the file system (source/file.fb) tested on the PC, on a card that is
+#                   only in its memory (tools/filetest.py): damaged and unreadable blocks,
+#                   refused writes, the power off and Ctrl-C at any moment. No board
 #   make burn       write build/forth.img into the board's flash at $400000, where the
 #                   boot loader looks first (the bitstream at 0 stays)
 #   make clean
@@ -323,6 +326,9 @@ card: $(BUILD)/forth.img $(if $(filter 0,$(SLIDES)),,$(BUILD)/entris.fnt $(BUILD
 		--kernel $(BUILD)/forth.img --volume $(VOLUME) --build $(BUILD)/card \
 		$(if $(filter 0,$(BURN)),--no-burn) $(DIRS) $(CARD_ALL)
 
+test-files:
+	$(PYTHON) tools/filetest.py
+
 fetch:
 	$(PYTHON) tools/fetch.py --port $(PORT) $(if $(LIST),--list) $(if $(FORCE),--force) \
 		$(if $(FB),$(FB):$(FIRST),$(CARD))
@@ -355,5 +361,5 @@ burn: $(BUILD)/forth.img
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all heads reference test test-quick test-edit boot-serial send term install card dirs fetch update file put get system mp3 fft png jpeg jpegp words mp3gen blocks fonts burn clean
+.PHONY: all heads reference test test-quick test-edit test-files boot-serial send term install card dirs fetch update file put get system mp3 fft png jpeg jpegp words mp3gen blocks fonts burn clean
 .PRECIOUS: $(BUILD)/forth.o $(BUILD)/forth.bin

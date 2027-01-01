@@ -82,6 +82,12 @@ yet gets their entries (IMPORT), they themselves stay. Block 0 has the
 log's number at +48 (0: no log), written when the first checkpoint is
 complete.
 
+A damaged block of the log is left out (FS-BAD). If it is in the last
+checkpoint, the one before and all changes since are read instead
+(REPAIR): nothing is missing. If it may have been a change, FS-LOST
+remembers it: DF says so, and CLEAN refuses. The next change writes a
+new checkpoint.
+
 The rows of the table are the files' numbers; row 0 is the root.
 
 @block title="FILE: kinds and formats" type=part
@@ -285,11 +291,17 @@ VARIABLE LOG-ID
 VARIABLE LOG#
 // HI-AT ( -- a ) DATA: behind the last block given out
 VARIABLE HI-AT
+// FS-BAD ( -- a ) MOUNT: the damaged blocks it left out
+VARIABLE FS-BAD
+// FS-LOST ( -- a ) so many damaged blocks of the log may have held
+// changes: files may be missing, so CLEAN refuses (0 FS-LOST !: it
+// may). Each block of the log has it
+VARIABLE FS-LOST
 // LOG-BUF ( -- a ) a block of the log: +0 its magic number, +4 LOG-ID,
 // +8 its number, +12 its type (1 changes, 2 a checkpoint goes on, 3
 // its last block, 4 CLEAN was here), +16 LOG-CK, +20 the records in
-// it, +24 the time, +28 the CRC (0 while it is made), +32 HI-AT; from
-// +64 on 31 records
+// it, +24 the time, +28 the CRC (0 while it is made), +32 HI-AT, +36
+// FS-LOST; from +64 on 31 records
 CREATE LOG-BUF  4096 ALLOT
 // LOG-MAGIC ( -- x ) a log block's first cell
 $900D106B CONSTANT LOG-MAGIC
@@ -302,43 +314,67 @@ $900D106B CONSTANT LOG-MAGIC
 : UNMOUNT ( -- )
     #H 0 DO H-TAB I /H * + H-FREE LOOP
     FS-TAB @ ?DUP IF 0 FS-TAB ! FREE THROW THEN ;
-// LOG-WRITE ( type -- ) LOG-BUF, the next block of the log. An error:
-// UNMOUNT, so the table is again what the card has
-: LOG-WRITE ( type -- )
+@block title="FILE: the log written" type=part
+// NO-BREAK ( .. xt -- .. ) xt run; a Ctrl-C waits until it is done:
+// for what must not stop between the table, LOG-BUF and the card
+: NO-BREAK ( .. xt -- .. )  BREAK-OFF CATCH BREAK-ON THROW ;
+// (LOG-WRITE) ( type -- ) LOG-WRITE's work
+: (LOG-WRITE) ( type -- )
     LOG-BUF 12 + !  LOG-MAGIC LOG-BUF !  LOG-ID @ LOG-BUF 4 + !
     LOG-SEQ @ 1+  DUP LOG-BUF 8 + !  LOG-CK @ LOG-BUF 16 + !
     LOG# @ LOG-BUF 20 + !  NOW LOG-BUF 24 + !  HI-AT @ LOG-BUF 32 + !
-    LOG-CRC LOG-BUF 28 + !                               ( q )
+    FS-LOST @ LOG-BUF 36 + !  LOG-CRC LOG-BUF 28 + !     ( q )
     DUP LOG-N @ < 0=  OVER 1023 AND 0= AND IF   // round again: the
         DUP LOG-LBA 8192 SD-ERASE DROP THEN     // next 4 MB erased
     LOG-BUF OVER LOG-LBA 8 SD-WRITES IF UNMOUNT -34 THROW THEN
     LOG-SEQ !  0 LOG# !  LOG-BUF 4096 0 FILL ;
-// LOG-REC ( row state -- ) the row's record into LOG-BUF
+// LOG-WRITE ( type -- ) LOG-BUF, the next block of the log. An error:
+// UNMOUNT, so the table is again what the card has
+: LOG-WRITE ( type -- )  ['] (LOG-WRITE) NO-BREAK ;
+// LOG-REC ( row state -- ) the row's record into LOG-BUF (a full one
+// is written first)
 : LOG-REC ( row state -- )
+    LOG# @ 31 < 0= IF 1 LOG-WRITE THEN
     LOG# @ /REC * 64 + LOG-BUF + >R
     OVER E R@ /REC MOVE  R@ E-STATE C!  R> E-ROW !  1 LOG# +! ;
-@block title="FILE: changes, checkpoints" type=part
-// CHECKPOINT ( -- ) all records again, so MOUNT begins here. Until its
-// last block is written the one before counts
-: CHECKPOINT ( -- )
+// (CKPT) ( -- ) CHECKPOINT's work
+: (CKPT) ( -- )
     LOG-SEQ @ 1+  FS-ROWS @ 0 DO
         I LIVE? IF
             LOG# @ 31 = IF 2 LOG-WRITE THEN  I 1 LOG-REC THEN
-    LOOP  LOG-CK !  3 LOG-WRITE ;
+    LOOP  LOG-CK !  3 LOG-WRITE  0 FS-BAD ! ;
+// CHECKPOINT ( -- ) all records again, so MOUNT begins here. Until its
+// last block is written the one before counts
+: CHECKPOINT ( -- )  ['] (CKPT) NO-BREAK ;
 // COMMIT ( -- ) the records in LOG-BUF onto the card: from now on it
-// is so; a checkpoint when the log since the last has grown long
+// is so; a checkpoint when the log since the last has grown long, or
+// MOUNT found damaged blocks in it
 : COMMIT ( -- )
     LOG# @ IF 1 LOG-WRITE THEN
-    LOG-SEQ @ LOG-CK @ -  FS-ROWS @ 16 / 64 + > IF CHECKPOINT THEN ;
+    LOG-SEQ @ LOG-CK @ -  FS-ROWS @ 16 / 64 + >  FS-BAD @ OR
+    IF CHECKPOINT THEN ;
+// (SAVE-ROW) ( row -- ) SAVE-ROW's work
+: (SAVE-ROW) ( row -- )
+    1 OVER E E-STATE C!  1 LOG-REC COMMIT ;
+// SAVE-ROW ( row -- ) the row is a file or a directory, as it is now
+: SAVE-ROW ( row -- )  ['] (SAVE-ROW) NO-BREAK ;
+@block title="FILE: the log found" type=part
+// LOG-IN ( lba -- f ) a block of the log into LOG-BUF, tried 3 times.
+// False: the card cannot read it, but it can read block 0; not that
+// either: it is the card (-33)
+: LOG-IN ( lba -- f )
+    3 0 DO
+        LOG-BUF OVER 8 SD-READS 0= IF DROP TRUE UNLOOP EXIT THEN
+    LOOP DROP  LOG-BUF 0 8 SD-READS IF -33 THROW THEN  FALSE ;
 // LOG-GET ( q -- f ) block q into LOG-BUF; f: it is there, undamaged
 : LOG-GET ( q -- f )
-    LOG-BUF OVER LOG-LBA 8 SD-READS IF -33 THROW THEN
+    DUP LOG-LBA LOG-IN 0= IF DROP FALSE EXIT THEN
     LOG-BUF @ LOG-MAGIC =  LOG-BUF 4 + @ LOG-ID @ = AND
     LOG-BUF 8 + @ ROT = AND
     IF LOG-BUF 28 + @ LOG-CRC = ELSE FALSE THEN ;
 // LOG-AT ( i -- q ) the number of the block at place i (-1: none)
 : LOG-AT ( i -- q )
-    DUP LOG-BUF SWAP LOG-LBA 8 SD-READS IF -33 THROW THEN
+    DUP LOG-LBA LOG-IN 0= IF DROP -1 EXIT THEN
     LOG-BUF 8 + @  DUP 0< IF 2DROP -1 EXIT THEN
     DUP LOG-N @ MOD ROT = IF DUP LOG-GET IF EXIT THEN THEN DROP -1 ;
 // (IN-LOG) ( q -- f ) block q is there, or one of the two behind it (a
@@ -359,8 +395,6 @@ $900D106B CONSTANT LOG-MAGIC
         3 PICK OVER + (IN-LOG) IF ROT DROP SWAP ELSE NIP THEN
     REPEAT DROP + ;
 @block title="FILE: the log read" type=part
-// FS-BAD ( -- a ) MOUNT: the damaged blocks it left out
-VARIABLE FS-BAD
 // REPLAY-REC ( r -- ) a record of the log into the table
 : REPLAY-REC ( r -- )
     DUP E-ROW @  DUP 1+ DUP ROOM-FOR FS-ROWS @ MAX FS-ROWS !
@@ -412,11 +446,62 @@ VARIABLE D-HI
             DUP E-FIRST @ SWAP E-COUNT @ + MAX ELSE DROP THEN
         ELSE DROP THEN
     LOOP ;
-@block title="FILE: mount" type=part
+@block title="FILE: the log repaired" type=part
 // ROOT-ROW ( -- ) row 0: the root directory
 : ROOT-ROW ( -- )
     0 E DUP /REC 0 FILL  1 OVER E-STATE C!  3 OVER E-KIND C!
     S" /" ROT E-NAME! ;
+// TAB-NEW ( -- ) the table empty: only the root
+: TAB-NEW ( -- )
+    0 E FS-MAX @ /REC * 0 FILL  1 FS-ROWS !  1 FS-FREE !
+    0 FS-SER !  0 FS-BAD !  0 HI-AT !  ROOT-ROW ;
+// CK-OK? ( c -- f ) the checkpoint that begins with block c is there,
+// undamaged, up to its last block
+: CK-OK? ( c -- f )
+    LOG-SEQ @ 1+ SWAP ?DO
+        I LOG-GET IF LOG-BUF 12 + @ ELSE 0 THEN
+        DUP 3 = IF DROP TRUE UNLOOP EXIT THEN
+        2 <> IF FALSE UNLOOP EXIT THEN
+    LOOP FALSE ;
+// CK-END ( c -- q ) a damaged checkpoint's last block: its type says
+// so, or changes follow: then the (first) damaged one
+: CK-END ( c -- q )
+    -1 SWAP  LOG-SEQ @ 1+ SWAP ?DO                         ( d )
+        I LOG-GET IF
+            LOG-BUF 12 + @ DUP 3 = IF 2DROP I UNLOOP EXIT THEN
+            2 <> IF UNLOOP EXIT THEN
+        ELSE DUP 0< IF DROP I THEN THEN
+    LOOP ;
+// CK-BACK ( c -- c' ) where the checkpoint before that at c begins:
+// the block before c says it (-1: none)
+: CK-BACK ( c -- c' )
+    -1 SWAP 3 0 DO                                       ( c' q )
+        1- DUP 0< IF LEAVE THEN
+        DUP LOG-GET IF NIP LOG-BUF 16 + @ SWAP LEAVE THEN
+    LOOP DROP ;
+// CK-GOOD ( c -- c' ) the last undamaged checkpoint, from c back (-1:
+// none)
+: CK-GOOD ( c -- c' )
+    BEGIN DUP 0< 0= WHILE DUP CK-OK? 0= WHILE CK-BACK REPEAT THEN ;
+// #BAD ( q1 q2 -- n ) how many of the blocks q1 .. q2 are damaged
+: #BAD ( q1 q2 -- n )
+    0 -ROT 1+ SWAP ?DO I LOG-GET 0= IF 1+ THEN LOOP ;
+// REPAIR ( -- ) a block was damaged. In the last checkpoint: the table
+// from the one before and all changes since, nothing is missing.
+// Elsewhere it may have been a change: FS-LOST
+: REPAIR ( -- )
+    FS-BAD @  LOG-CK @ CK-GOOD                            ( n c )
+    DUP 0< OVER LOG-CK @ = OR IF DROP ELSE
+        NIP TAB-NEW  LOG-SEQ @ REPLAY
+        FS-BAD @  LOG-CK @ DUP CK-END #BAD -
+    THEN FS-LOST @ MAX FS-LOST ! ;
+@block title="FILE: mount" type=part
+// LOG-LOAD ( -- ) the table from the log
+: LOG-LOAD ( -- )
+    TAB-NEW  LOG-HEAD DUP LOG-SEQ !
+    DUP 0< IF -284 THROW THEN  LOG-GET 0= IF -284 THROW THEN
+    LOG-BUF 36 + @ FS-LOST !  LOG-BUF 16 + @ DUP LOG-CK !
+    LOG-SEQ @ REPLAY  FS-BAD @ IF REPAIR THEN  PRUNE ;
 // (IMPORT) ( row old up -- ) one entry of an old directory block into
 // a row of the table, in directory up; old: its address
 : (IMPORT) ( row old up -- )
@@ -444,19 +529,16 @@ VARIABLE D-HI
         LOOP
         SWAP BLOCK 36 + @ SWAP
     REPEAT 2DROP ;
+@block title="FILE: mount 2" type=part
 // (MOUNT) ( -- ) the table from the log; the first time a new log
 : (MOUNT) ( -- )
     S" RANGE DATA" EVALUATE OVER + D-HI ! D-LO !
     S" RANGE DIR" EVALUATE 1024 - LOG-N !  1024 + LOG-LO !
-    256 FS-MAX !  FS-MAX @ /REC * DUP ALLOCATE THROW DUP FS-TAB !
-    SWAP 0 FILL
-    1 FS-ROWS !  1 FS-FREE !  0 FS-SER !  0 LOG# !  0 FS-BAD !
-    0 HI-AT !  0 SM-AT !  0 SM-END !  ROOT-ROW  LOG-BUF 4096 0 FILL
+    256 FS-MAX !  FS-MAX @ /REC * ALLOCATE THROW FS-TAB !
+    0 LOG# !  0 FS-LOST !  0 SM-AT !  0 SM-END !
+    TAB-NEW  LOG-BUF 4096 0 FILL
     VOL 48 + @ ?DUP IF
-        LOG-ID !  LOG-HEAD DUP LOG-SEQ !
-        DUP 0< IF -284 THROW THEN
-        DUP LOG-GET 0= IF -284 THROW THEN
-        LOG-BUF 16 + @ DUP LOG-CK !  SWAP REPLAY  PRUNE
+        LOG-ID !  LOG-LOAD
         TOP-FILE HI-AT @ MAX HI-AT !  LOG-BUF 4096 0 FILL
     ELSE                                  // no log yet
         NOW MILLIS @ XOR 1 OR LOG-ID !  -1 LOG-SEQ !
@@ -465,7 +547,6 @@ VARIABLE D-HI
     THEN  SM-REST  D-LO @ FIT-AT !
     CWD @ DUP FS-ROWS @ < IF LIVE? ELSE DROP FALSE THEN
     0= IF 0 CWD ! THEN ;
-@block title="FILE: mount 2" type=part
 // MOUNT ( -- ) the table from the card, if it is not there yet: every
 // word for files begins with it
 : MOUNT ( -- )
@@ -679,12 +760,11 @@ VARIABLE X-WR
 @block title="FILE: writing" type=part
 // C-H ( -- a ) COW: the open file
 VARIABLE C-H
-// COW ( h -- ) before the first change of a file that is there: its
-// bytes into a new row of blocks; the old ones are the file until the
-// new ones are complete (CLOSE-FILE)
-: COW ( h -- )
-    DUP H-NEW @ OVER H-IN @ OR IF DROP EXIT THEN  C-H !
-    NEW-ROW  C-H @ H-ROW @ E OVER E /REC MOVE
+// C-ROW ( -- a ) COW: the new row, until it is the open file's
+VARIABLE C-ROW
+// (COW) ( -- ) COW's work, for C-H
+: (COW) ( -- )
+    NEW-ROW DUP C-ROW !  C-H @ H-ROW @ E OVER E /REC MOVE
     2 OVER E E-STATE C!  NEW-SER OVER E E-SER !
     0 OVER E E-MORE !  0 OVER E E-COUNT !            ( row )
     C-H @ H-LEN @ NBLK
@@ -695,7 +775,18 @@ VARIABLE C-H
         2 PICK 2 PICK 2 PICK C-H @ H-ROW @ FALSE XFER  ( r a fb n )
         3 PICK TRUE XFER
     8 +LOOP
-    C-H @ H-ROW @ C-H @ H-OLD !  C-H @ H-ROW !  TRUE C-H @ H-NEW ! ;
+    BREAK-OFF  0 C-ROW !  C-H @ H-ROW @ C-H @ H-OLD !
+    C-H @ H-ROW !  TRUE C-H @ H-NEW !  BREAK-ON ;
+// COW ( h -- ) before the first change of a file that is there: its
+// bytes into a new row of blocks; the old ones are the file until the
+// new ones are complete (CLOSE-FILE). An error: the new ones are free
+: COW ( h -- )
+    DUP H-NEW @ OVER H-IN @ OR IF DROP EXIT THEN  C-H !
+    0 C-ROW !  ['] (COW) CATCH ?DUP 0= IF EXIT THEN
+    C-ROW @ ?DUP IF
+        DUP E DUP E-FIRST @ DUP ROT E-COUNT @ + SWAP GIVE-BACK
+        FREE-ROW THEN  THROW ;
+@block title="FILE: writing 2" type=part
 // (WRITE) ( a u h -- ) WRITE-FILE's work
 : (WRITE) ( a u h -- )
     ?H >R  R@ H-MODE @ 2 AND 0= IF -283 THROW THEN
@@ -718,8 +809,8 @@ VARIABLE C-H
     DUP E E-MORE @ DUP LOG# @ + 30 < AND IF
         FS-ROWS @ 1 ?DO I OVER PIECE? IF I 0 LOG-REC THEN LOOP THEN
     DUP 0 LOG-REC  DUP FREE-PIECES FREE-ROW ;
-// H-COMMIT ( h -- ) what was written is the file from now on
-: H-COMMIT ( h -- )
+// (H-COMMIT) ( h -- ) H-COMMIT's work
+: (H-COMMIT) ( h -- )
     DUP H-NEW @ 0= IF DROP EXIT THEN  >R
     R@ H-FLUSH  R@ H-ROW @                           ( row )
     DUP R@ H-LEN @ NBLK TRIM
@@ -732,6 +823,8 @@ VARIABLE C-H
     1 OVER E E-STATE C!  1 LOG-REC
     R@ H-OLD @ DUP 0< IF DROP ELSE DEL-ROW THEN  -1 R@ H-OLD !
     COMMIT  FALSE R> H-NEW ! ;
+// H-COMMIT ( h -- ) what was written is the file from now on
+: H-COMMIT ( h -- )  ['] (H-COMMIT) NO-BREAK ;
 @block title="FILE: directories, paths" type=part
 // NEXT-IN ( row d -- row' ) the next entry of directory d behind row
 // (0: from the first on; row' 0: no more)
@@ -816,29 +909,34 @@ VARIABLE P-DIR
 // directory d: blocks u .. u + n - 1, len bytes, that kind and format
 : (ADD) ( u n len kind format d a n' -- )
     ENTER >R  R@ E E-FORMAT C!  R@ E E-KIND C!  R@ E E-LEN !
-    R@ E E-COUNT !  R@ E E-FIRST !  1 R@ E E-STATE C!
-    R> 1 LOG-REC COMMIT ;
+    R@ E E-COUNT !  R@ E E-FIRST !  R> SAVE-ROW ;
 // (MKDIR) ( a n -- ) MKDIR, the path at a n
 : (MKDIR) ( a n -- )  ?FREE 2>R >R  0 0 0 3 0 R> 2R> (ADD) ;
 // EMPTY? ( d -- f ) the directory has no entries, none being written
 : EMPTY? ( d -- f )
     DUP >R 0 SWAP NEXT-IN 0=  0 -1 R> NEW-IN 0= AND ;
+// (GONE) ( row -- ) GONE's work
+: (GONE) ( row -- )  DEL-ROW COMMIT ;
+// GONE ( row -- ) the entry away
+: GONE ( row -- )  ['] (GONE) NO-BREAK ;
 // (RM) ( row -- ) an entry away: a file, or an empty directory (-270)
 : (RM) ( row -- )
     ?CLOSED DUP DIR? IF
         DUP EMPTY? 0= IF -270 THROW THEN
         DUP CWD @ = IF DUP DIR-UP CWD ! THEN
-    THEN DEL-ROW COMMIT ;
+    THEN GONE ;
 // ?NOT-DIR ( row -- row ) not a directory (else -269)
 : ?NOT-DIR ( row -- row )  DUP DIR? IF -269 THROW THEN ;
+// (RENAME) ( d a n row -- ) the entry gets the name a n in directory d
+: (RENAME) ( d a n row -- )
+    >R  R@ E 64 + 64 0 FILL  R@ E E-NAME!  R@ E E-UP !  R> SAVE-ROW ;
 // (MV) ( a1 n1 a2 n2 -- ) the entry of path 1 gets path 2; a directory
 // cannot go into itself (-266)
 : (MV) ( a1 n1 a2 n2 -- )
     2SWAP FIND ?CLOSED >R  ?FREE                    ( d a n )
     2 PICK BEGIN DUP R@ = IF -266 THROW THEN DUP WHILE DIR-UP
     REPEAT DROP
-    R@ E 64 + 64 0 FILL  R@ E E-NAME!  R@ E E-UP !
-    R> 1 LOG-REC COMMIT ;
+    R> ['] (RENAME) NO-BREAK ;
 @block title="FILE: open, create" type=part
 // NEW-H ( mode -- h ) an open file more, not of any row yet (all in
 // use: -281)
@@ -1064,6 +1162,10 @@ VARIABLE U-Q
     LOOP TRUE ;
 // U-ROW ( -- a ) UNDELETE: the file's new row
 VARIABLE U-ROW
+// (U-SAVE) ( -- ) the row U-ROW and its pieces into the log
+: (U-SAVE) ( -- )
+    U-ROW @ 1 LOG-REC  FS-ROWS @ 1 ?DO
+        I U-ROW @ PIECE? IF I 1 LOG-REC THEN LOOP  COMMIT ;
 // (UNDEL) ( d a n -- ) UNDELETE's work (not there, or its blocks were
 // used again: -266)
 : (UNDEL) ( d a n -- )
@@ -1080,7 +1182,7 @@ VARIABLE U-ROW
                 U-ROW @ OVER E E-UP !  1 SWAP E E-STATE C!  1+ THEN
         LOOP
         U-REC E-MORE @ = 0= IF UNMOUNT -266 THROW THEN
-    THEN CHECKPOINT ;
+    THEN ['] (U-SAVE) NO-BREAK ;
 // SPARSE? ( row -- f ) a small file in 4 MB that are less than half in
 // use; the last 4 MB: never
 : SPARSE? ( row -- f )
@@ -1099,7 +1201,7 @@ VARIABLE U-ROW
         2 PICK 2 PICK 2 PICK FALSE X-WR ! SD-IO!
         NIP 2DUP 4 PICK I + SWAP TRUE X-WR ! SD-IO!  2DROP
     64 +LOOP
-    NIP OVER E E-FIRST !  1 LOG-REC COMMIT DROP ;
+    NIP OVER E E-FIRST !  SAVE-ROW DROP ;
 // (TIDY) ( buf -- ) the small files of hardly used 4 MB moved, by
 // SEG-T
 : (TIDY) ( buf -- )
@@ -1150,12 +1252,14 @@ VARIABLE TR-N
     CWD @ BEGIN DUP WHILE
         2DUP = IF DIR-UP CWD ! DROP EXIT THEN  DIR-UP
     REPEAT 2DROP ;
+// (TR-ALL) ( row -- ) the directory away with all that is in it
+: (TR-ALL) ( row -- )  DUP ['] TR-DEL TREE  TR-DEL COMMIT ;
 // (RMTREE) ( row -- ) RMTREE's work. Nothing is deleted when one of
 // the files is open; a Ctrl-C waits until all is done
 : (RMTREE) ( row -- )
     DUP DIR? 0= IF (RM) EXIT THEN
     DUP ['] ?TR-FREE TREE  DUP ?TR-FREE  DUP CWD-OUT
-    BREAK-OFF  DUP ['] TR-DEL TREE  TR-DEL COMMIT  BREAK-ON ;
+    ['] (TR-ALL) NO-BREAK ;
 FORTH-WORDLIST SET-CURRENT
 // RMTREE ( "path" -- ) a directory away with all that is in it, at
 // once and without asking; not a directory: -266. UNDELETE does not
@@ -1448,7 +1552,7 @@ FORTH-WORDLIST SET-CURRENT
 // picture's width, height (SHOW); a sound's rate, channels (2 stereo)
 : SET-SIZE ( w h "path" -- )
     PARSE-NAME FIND ?CLOSED >R  R@ E E-H !  R@ E E-W !
-    R> 1 LOG-REC COMMIT ;
+    R> SAVE-ROW ;
 // FREE-RANGE ( n kind -- u ) n blocks in a row that no file has, in
 // SOURCE for kinds below 16, else in DATA (none: -271); ADD-FILE makes
 // them a file
@@ -2147,9 +2251,10 @@ FORTH-WORDLIST SET-CURRENT
 // CLEAN ( -- ) DATA tidied up: small files out of 4 MB that are hardly
 // used, then the free 4 MB erased for good, as far as files ever were
 // (no UNDELETE of what was deleted before). Not while a file is open
-// (-280)
+// (-280), nor when changes in the log were lost (-284: see DF; files
+// may be missing in the table, their bytes would be erased)
 : CLEAN ( -- )
-    MOUNT ANY-OPEN? IF -280 THROW THEN
+    MOUNT ANY-OPEN? IF -280 THROW THEN  FS-LOST @ IF -284 THROW THEN
     0 SM-AT !  0 SM-END !  SM-REST  TIDY
     4 LOG-WRITE  SEG-COUNT  SEGS ERASE-FREE  SEG-T @ FREE THROW
     TOP-FILE HI-AT !  0 SM-AT !  0 SM-END !  SM-REST  CHECKPOINT ;
@@ -2166,6 +2271,9 @@ FORTH-WORDLIST SET-CURRENT
     FREE-BLKS 256 / U. ." MB in all"
     CR ." log " LOG-SEQ @ U. ." , checkpoint " LOG-CK @ U.
     FS-BAD @ IF FS-BAD @ U. ." blocks damaged" THEN  CR
+    FS-LOST @ IF ." changes were lost: files may be missing, no CLEAN"
+        CR ." (ALSO FILE 0 FS-LOST ! PREVIOUS lets it erase them)" CR
+    THEN
     R> BASE ! ;
 // .FORMATS ( -- ) the kinds and the formats: the kind, its name, the
 // format, its name (the extension EXT>KIND takes)

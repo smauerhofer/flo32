@@ -700,6 +700,19 @@ ready for fast writes; after it there is no `UNDELETE` of what was deleted befor
 never needed for room: when DATA has been given out up to its end, empty 4 MB pieces are
 used again, then gaps.
 
+**When the log is damaged.** A block of the log that is damaged or cannot be read does not
+keep the other files away. In a checkpoint it does no harm: the one before it and the changes
+since are read instead. If it was a change, a file may be missing or be there as it was
+before: `DF` then says `changes were lost`, and `CLEAN` refuses (-284), because it would erase
+the missing files' bytes for good. `ALSO FILE 0 FS-LOST ! PREVIOUS` allows it again. A Ctrl-C
+waits while a change is being written.
+
+`make test-files` tests all this on the PC (`tools/filetest.py`): a small FORTH in Python
+runs the text of `source/file.fb` on a card that is only in the PC's memory, damages its
+blocks, refuses writes, and switches the power off before each sector a change writes.
+Afterwards the files must be as before the change or as after it. Run it after every
+change in `file.fb`; it takes about half a minute and never touches the board.
+
 **Programs in source blocks** stay where they are, with their numbers for `LOAD`,
 `BLOCK` and `LIST`; the directory only points at them: `u ADD-SOURCE` makes an entry for
 the program from source block u: its title the name (spaces and `/` as `-`), its type the

@@ -525,7 +525,13 @@ written, which is found by halving. A block:
 | 24 .. 27 | when: the seconds since 2020-01-01 |
 | 28 .. 31 | the CRC-32 of the 4,096 bytes with 0 here: a block half written does not count |
 | 32 .. 35 | DATA is given out up to here |
+| 36 .. 39 | `FS-LOST`: damaged blocks of the log that may have held changes (0: none; not 0: `CLEAN` refuses) |
 | 64 .. | up to 31 records of 128 bytes |
+
+A block that is damaged, or that the card cannot read in three tries, is left out. Is it in
+the last checkpoint, the table is made from the checkpoint before it (the block in front of
+a checkpoint has that one's number at +16) and all changes since. The next change then
+writes a new checkpoint.
 
 A record is a file, a directory or a further piece of a file; it is the same in the
 table in memory (row 0 the root). The last one for a row counts:
