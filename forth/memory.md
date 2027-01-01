@@ -79,7 +79,8 @@ it, change `SYSTEM` in `memmap.inc`.
 | `6BE0 - 6BFF` | 32 B | `S1VARS`: the second serial port's state: +0 its registers (`$FFFF_0100`), +4 the queue's address, +8 head (the handler), +12 tail (`UART1-KEY`), +16 `UART1-LOST` |
 | `6C00 - 6FFF` | 1 KB | `S1Q`: the second serial port's **receive queue**, a ring of 1024 bytes: its handler (vector 24) puts in, `UART1-KEY` takes out |
 | `7000 - 73FF` | 1 KB | the **interrupts' return stack** (iRSP, 256 cells; `I_RSTACK`, empty at `I_R0` = `73FC`) |
-| `7400 - 77FF` | 1 KB | free |
+| `7400 - 75FF` | 512 B | `C16_TAB`: the table of the SD card's CRC16, halfwords with their bytes exchanged (`crc_init` at `COLD`) |
+| `7600 - 77FF` | 512 B | free |
 | `7800 - 7DFF` | 1.5 KB | the **interrupts' parameter stack** (iPSP, 384 cells; `I_PSTACK`, empty at `I_S0` = `7DFC`) |
 | `7E00 - 7FFF` | 512 B | free |
 | `8000 - BBFF` | 15 KB | OPERATOR's **return stack**: 3840 cells (empty at `OP_R0` = `BBFC`) |
@@ -178,7 +179,7 @@ in one set. The globals stay where they were (apps use their addresses).
 | `014C` `0150` | | `UNCL_FWD` `UNCL_BACK` | `UNCLOSED`: the IF WHILE, and the BEGIN DO FOR, of the definition that are open |
 | `0154` | | `LERR_EIN` | `>IN` in the text of the last `EVALUATE` that an error ended (`LOAD` takes it for `LERR_IN`) |
 | `0158` | | `SBUF_AT` | where in `SBUF` the next string of `S"` goes |
-| `0160 - 0177` | | `SD_RD` | the SD card's blocks being read, for another try: the command, the first block, where to, how many, the tries left; `0174` `SD-ERRORS` |
+| `0160 - 0177` | | `SD_RD` | the SD card's blocks being read or written, for another try: the command, the first block, where to or from, how many, the tries left; `0174` `SD-ERRORS` |
 | `015C` `0178 - 017F` | | | free |
 | `0180 - 01FF` | | `FORTH-WORDLIST` | the word list FORTH: 32 cells, the newest word of each thread (`dictionary.md`) |
 | `0200 - 027F` | | `COMPUTER-WORDLIST` | the word list COMPUTER |

@@ -46,6 +46,7 @@ BUFS        = SYSTEM + $2200    ; the block buffers: NBUF of 4 KB
 NBUF        = 4
 BTAB        = SYSTEM + $6200    ; for each buffer: its block (-1: none), changed (8 bytes)
 CRC_TAB     = SYSTEM + $6220    ; the CRC-32's table (256 words), made by COLD
+C16_TAB     = SYSTEM + $7400    ; the SD card's CRC16's table (256 halfwords), made by COLD
 PINS        = SYSTEM + $6620    ; for each buffer: the LOADs reading its text (a word)
 SNDVARS     = SYSTEM + $6630    ; the sound's ring for its banks (SND_..., irq_sound), 32 bytes
 SBUF        = SYSTEM + $6650    ; S" while interpreting: the strings, one behind the other
@@ -303,14 +304,14 @@ UNCL_FWD    = GLOBALS + $14C    ; UNCLOSED: how many IF, WHILE of the definition
 UNCL_BACK   = GLOBALS + $150    ; ... BEGIN, DO, ?DO, FOR for theirs: ; wants both 0
 SBUF_AT     = GLOBALS + $158    ; S": where in SBUF the next string goes
 LERR_EIN    = GLOBALS + $154    ; >IN in the text of the last EVALUATE that an error ended
-; the SD card's blocks being read (sd_reads in forth.s), for another try
+; the SD card's blocks being read or written (sd_tries in forth.s), for another try
 SD_RD       = GLOBALS + $160    ; its base (LDA a register, then LDR3 / STR3 RD_...)
-RD_CMD      = 0                 ; CMD17 (one block) or CMD18
+RD_CMD      = 0                 ; CMD17, CMD18 (many blocks), CMD24, CMD25 (many)
 RD_LBA      = 4                 ; the first block
-RD_TO       = 8                 ; where to
+RD_TO       = 8                 ; where to, or where from
 RD_N        = 12                ; how many
 RD_TRIES    = 16                ; tries left
-RD_ERRS     = 20                ; SD-ERRORS: blocks that came with a wrong CRC
+RD_ERRS     = 20                ; SD-ERRORS: how often a CRC was wrong
 ; the kernel's word lists: NTHREADS cells each, the newest word of every thread (0: none);
 ; a name's thread is (length + first + last character) mod 32 (name_thread in forth.s,
 ; tools/heads.py). COLD copies them from wl_init (forth.s), in this order

@@ -364,9 +364,11 @@ registers (16 bytes each, as the card sends them, the highest bits first), `SD-I
 Every block that is read is checked: the card sends a CRC16 behind its 512 bytes, which the
 SPI hardware works out too (`../sdcard/sdcard.v`). When it is wrong, all that was asked
 for is read again, three times at most; then the ior is 1 (`BLOCK` and the files: -33).
-`SD-ERRORS` ( -- addr ) counts the wrong ones since `COLD`: `SD-ERRORS @ .` should show
-0. (This is the way from the card to us. The CRCs of what we write are not
-checked: the card only does so when told to, CMD59.)
+The other way too: `SD-INIT` tells the card to check what it gets (CMD59), every command
+goes out with its CRC7 and every block with its CRC16, worked out while it is sent,
+which takes no time. A block that the card refuses is written again, all of the
+command's, three times at most; then the ior is 1 (the buffers and the files: -34).
+`SD-ERRORS` ( -- addr ) counts both since `COLD`: `SD-ERRORS @ .` should show 0.
 
 `SD-READ` and `SD-WRITE` ( addr lba -- ior ) move one 512-byte block of the card;
 ior is 0 when it went well. `SD-READS` and `SD-WRITES` ( addr lba n -- ior ) move n of

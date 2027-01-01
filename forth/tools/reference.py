@@ -319,7 +319,7 @@ KERNEL = {
 "SD-BLOCKS":("-- u","The card's capacity in 512-byte blocks (0: no card)."),
 "BLOCKS":("-- u","The number of FORTH blocks (4 KB) on the card."),
 "SD-CSD":("-- addr","The card's CSD register (16 bytes)."),
-"SD-ERRORS":("-- addr","How often a block of the card came with a wrong CRC since `COLD`; each was read again."),
+"SD-ERRORS":("-- addr","How often a CRC was wrong between the SD card and the board since `COLD`, reading or writing; each time it was done again."),
 "SD-CID":("-- addr","The card's CID register (16 bytes)."),
 "SD-INFO":("--","Print the card's type, capacity, maker, product, serial and date."),
 "FONT":("n f --","Load font n from the card (the range FONTS) into font f (0 .. 7) of the font RAM."),

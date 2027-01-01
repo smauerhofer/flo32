@@ -23,6 +23,7 @@
 //                                     bytes: version 2 (SDHC: C_SIZE) or version 1
 //                                     (SDSC: C_SIZE, C_SIZE_MULT 7, READ_BL_LEN 9),
 //                                     for a capacity of SIZE (rounded up)
+//   CMD59  check the CRCs            R1 (the model does not check them)
 //   CMD10  the CID                    the same with the CID: maker $03, OEM "SD",
 //                                     product "FLO32C", revision 1.0, serial
 //                                     $12345678, made 2026-11
@@ -167,7 +168,7 @@ module sd_model #(
                 6'd55: put(idle ? 8'h01 : 8'h00);
                 6'd58: begin put(idle ? 8'h01 : 8'h00);
                              put({1'b1, sdhc, 6'd0}); put(8'hFF); put(8'h80); put(8'h00); end
-                6'd16: put(idle ? 8'h01 : 8'h00);
+                6'd16, 6'd59: put(idle ? 8'h01 : 8'h00);
                 6'd17: if (idle) put(8'h05);
                        else if (!sdhc && arg[8:0] != 0) put(8'h40);
                        else begin

@@ -971,7 +971,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `SD-CID` | `( -- addr )` |  | The card's CID register (16 bytes). |
 | `SD-CSD` | `( -- addr )` |  | The card's CSD register (16 bytes). |
 | `SD-ERASE` | `( lba n -- ior )` |  | Tell the card that its n blocks from lba on hold nothing any more (CMD32, 33, 38). |
-| `SD-ERRORS` | `( -- addr )` |  | How often a block of the card came with a wrong CRC since `COLD`; each was read again. |
+| `SD-ERRORS` | `( -- addr )` |  | How often a CRC was wrong between the SD card and the board since `COLD`, reading or writing; each time it was done again. |
 | `SD-INFO` | `( -- )` |  | Print the card's type, capacity, maker, product, serial and date. |
 | `SD-INIT` | `( -- ior )` |  | Start the card (again, e.g. after changing it). |
 | `SD-IO` | `( -- a )` | F | the microSD card: +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE |
