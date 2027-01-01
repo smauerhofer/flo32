@@ -2092,16 +2092,16 @@ All of 2 and 3 letters, and cadddr cddddr.
 : RGB! ( n r g b -- )  255 AND 8 LSHIFT  SWAP 255 AND OR 8 LSHIFT
     SWAP 255 AND OR  SWAP 255 AND PAL! ;
 : PAL-RESET ( -- )  0 256 PAL-START ;
-: LAYER-XY? ( n col row -- )  0 MAX 59 MIN SWAP 0 MAX 79 MIN SWAP
-    LAYER-XY ;
+: LAYER-IN! ( n col row -- )  0 MAX 59 MIN SWAP 0 MAX 79 MIN SWAP
+    LAYER-XY! ;
 ' P! 3 HW! plot            ' P@ 2 HW@ pixel
 ' P-LINE 5 HW! line        ' P-RECT 5 HW! rect
 ' G-RECT 5 HW! fill-rect   ' CLG 0 HW! clear-graphics
 ' GRAPHIC 0 HW! graphics   ' TEXT 0 HW! text
 ' CLS 0 HW! cls            ' PAGE 0 HW! page
 ' AT-XY 2 HW! at-xy        ' TEXT-COLOR 2 HW! text-color
-' LAYER 1 HW! layer        ' LAYER-ALL 1 HW! layer-all
-' LAYER-XY? 3 HW! layer-xy ' RGB! 4 HW! palette!
+' LAYER! 1 HW! layer        ' LAYER-ALL 1 HW! layer-all
+' LAYER-IN! 3 HW! layer-xy ' RGB! 4 HW! palette!
 ' PAL-RESET 0 HW! palette-reset
 : GRAB? ( x y p -- )  >R 0 MAX 464 MIN SWAP 0 MAX 624 MIN SWAP
     R> GRAB ;
@@ -2137,11 +2137,11 @@ HW       ( xt n res "name" -- ) a primitive of n fixnums from a FORTH
 plot pixel line rect fill-rect clear-graphics  P! P@ P-LINE P-RECT
          G-RECT CLG: all cut to the screen, 640 x 480; a colour 0 .. 255
 graphics text layer layer-all layer-xy  what the blocks show: 0 the text
-         .. 3 (LAYER); text written makes its block text again
+         .. 3 (LAYER!); text written makes its block text again
 cls page at-xy text-color  the text: (at-xy col row), (text-color ink
          paper) for what is written from now on
 palette! palette-reset  (palette! n r g b), 0 .. 255 each
-GRAB? LAYER-XY?  as GRAB, LAYER-XY, the place kept on the screen
+GRAB? LAYER-IN!  as GRAB, LAYER-XY!, the place kept on the screen
 LOOK2    ( args b1 b2 -- u ) two bits of a sprite's LOOK, each set by
          a true, cleared by a #f: (sprite-flip! h v n), (sprite-double!
          wide high n)

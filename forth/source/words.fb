@@ -365,7 +365,7 @@ get-output-string (get-output-string port)
   a port to write to; its string so far
 graphics (graphics)
   what the blocks show: 0 text .. 3; text written makes its block text
-  again FORTH: GRAPHIC TEXT LAYER-ALL LAYER-XY LAYER
+  again FORTH: GRAPHIC TEXT LAYER-ALL LAYER-XY! LAYER!
 guard (guard (e clause ...) body ...)
   the body; an error in it: e is its value, and the clauses go on as
   cond's: catching errors
@@ -445,13 +445,13 @@ last (last l)
   a copy; the last element
 layer (layer n)
   what the blocks show: 0 text .. 3; text written makes its block text
-  again FORTH: GRAPHIC TEXT LAYER-ALL LAYER-XY LAYER
+  again FORTH: GRAPHIC TEXT LAYER-ALL LAYER-XY! LAYER!
 layer-all (layer-all n)
   what the blocks show: 0 text .. 3; text written makes its block text
-  again FORTH: GRAPHIC TEXT LAYER-ALL LAYER-XY LAYER
+  again FORTH: GRAPHIC TEXT LAYER-ALL LAYER-XY! LAYER!
 layer-xy (layer-xy n col row)
   what the blocks show: 0 text .. 3; text written makes its block text
-  again FORTH: GRAPHIC TEXT LAYER-ALL LAYER-XY LAYER
+  again FORTH: GRAPHIC TEXT LAYER-ALL LAYER-XY! LAYER!
 @block title="WORDS: SCHEME" type=doc lang=scheme
 ; what each name does: Ctrl-W in LEDIT
 lcm (lcm i ...)
@@ -837,7 +837,7 @@ tasks (tasks)
   the list of those that run (not the REPL)
 text (text)
   what the blocks show: 0 text .. 3; text written makes its block text
-  again FORTH: GRAPHIC TEXT LAYER-ALL LAYER-XY LAYER
+  again FORTH: GRAPHIC TEXT LAYER-ALL LAYER-XY! LAYER!
 text-color (text-color ink paper)
   the text FORTH: CLS PAGE AT-XY COLOURS
 time (time)
@@ -2609,7 +2609,7 @@ G-RECT ( x y w h colour -- )  COMPUTER
 G-ROW ( row -- )  COMPUTER
   Make a row of 8x8 blocks show graphics.
 G-XY ( col row -- )  COMPUTER
-  Make one 8x8 block show graphics: 1 LAYER-XY.
+  Make one 8x8 block show graphics: 1 LAYER-XY!.
 GAIN ( l r -- )  COMPUTER
   the volume, left and right, 0 .. 65535 each: 32768 is 1.0 (as at
   COLD), 16384 half as loud, 0 silent, 65535 almost twice (loud sounds
@@ -2993,7 +2993,7 @@ LAST-PIECE ( row -- row' )  FILE
   the file's last piece (one piece: itself)
 @block title="WORDS: FORTH" type=doc lang=forth
 \\S what each word does: Ctrl-W in LEDIT
-LAYER ( n -- )  COMPUTER
+LAYER! ( n -- )  COMPUTER
   What EMIT and T! write from now on has the LAYER n (bits 13 .. 12 of
   COLOURS): 0 the text alone (at the start), 1 the graphics alone (the
   text is there, unseen), 2 the graphics over the text, 3 the ink over
@@ -3001,11 +3001,15 @@ LAYER ( n -- )  COMPUTER
   what is behind it by its colour's alpha (ALPHA!; colour 0 is
   transparent).
 LAYER-ALL ( n -- )  COMPUTER
-  Give every block the LAYER n (0 .. 3, see LAYER); the characters
+  Give every block the LAYER n (0 .. 3, see LAYER!); the characters
   stay.
-LAYER-XY ( n col row -- )  COMPUTER
-  Give one 8x8 block the LAYER n (0 .. 3, see LAYER); its character
+LAYER-XY! ( n col row -- )  COMPUTER
+  Give one 8x8 block the LAYER n (0 .. 3, see LAYER!); its character
   stays.
+LAYER-XY@ ( col row -- n )  COMPUTER
+  The LAYER of one 8x8 block (0 outside the screen).
+LAYER@ ( -- n )  COMPUTER
+  The LAYER of what EMIT and T! write (see LAYER!).
 LD3: ( op size sign "name" -- )  ASSEMBLER
   LDR3, STR3 ($C4, $C5) named name: ( data base off -- ), off a
   register or a constant -128 .. 127
@@ -3044,12 +3048,12 @@ LE32 ( a -- x )  FILE
   four bytes, the low one first, at any address
 LEAVE ( -- )  FORTH, immediate, compile only
   Leave the innermost DO loop at once.
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 LEAVE, ( -- )  ASSEMBLER
   LEAVE ($30): RSP = FP, pop FP (drops ENTER's frame)
 LINE ( n -- addr )  FORTH
   Address of line n (0..55) of block SCR.
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 LINE, ( -- )  ASSEMBLER
   a SKIP ($3C) and 0s up to the start of the next line (nothing at a
   line's start): fetch goes on at the next line, 1 tick however long
@@ -3100,10 +3104,10 @@ LOAD-FILE ( "path" -- a u )  FORTH
   a whole file into memory (ALLOCATE; FREE the address after it)
 LOG# ( -- a )  FILE
   the records in LOG-BUF
-LOG-AT ( i -- q )  FILE
-  the number of the block at place i (-1: none)
 @block title="WORDS: FORTH" type=doc lang=forth
 \\S what each word does: Ctrl-W in LEDIT
+LOG-AT ( i -- q )  FILE
+  the number of the block at place i (-1: none)
 LOG-BUF ( -- a )  FILE
   a block of the log: +0 its magic number, +4 LOG-ID, +8 its number,
   +12 its type (1 changes, 2 a checkpoint goes on, 3 its last block, 4
@@ -3156,10 +3160,10 @@ LOUDNESS ( -- a )  COMPUTER
   the height of TONE's square wave: 0 .. 32767 (8000 at COLD)
 LPOP, ( -- )  ASSEMBLER
   LPOP ($35): DUP, then pop the Lisp stack into T
-LPUSH, ( -- )  ASSEMBLER
-  LPUSH ($34): push T onto the Lisp stack, then DROP
 @block title="WORDS: FORTH" type=doc lang=forth
 \\S what each word does: Ctrl-W in LEDIT
+LPUSH, ( -- )  ASSEMBLER
+  LPUSH ($34): push T onto the Lisp stack, then DROP
 LROTATE ( x u -- x' )  FORTH
   Rotate left by u bits (u mod 32).
 LS ( -- cond )  ASSEMBLER
@@ -3212,10 +3216,10 @@ MAX2, ( dst src -- )  ASSEMBLER
   MAX2 ($A1): dst = the larger, signed of dst, src
 MAX3, ( dst src1 src2 -- )  ASSEMBLER
   MAX3 ($E1): dst = the larger, signed of src1, src2
-MAXU2, ( dst src -- )  ASSEMBLER
-  MAXU2 ($A3): dst = the larger, unsigned of dst, src
 @block title="WORDS: FORTH" type=doc lang=forth
 \\S what each word does: Ctrl-W in LEDIT
+MAXU2, ( dst src -- )  ASSEMBLER
+  MAXU2 ($A3): dst = the larger, unsigned of dst, src
 MAXU3, ( dst src1 src2 -- )  ASSEMBLER
   MAXU3 ($E3): dst = the larger, unsigned of src1, src2
 MEAN ( c -- u )  FILE
@@ -3269,10 +3273,10 @@ MOUSE-FLAGS ( -- a )  COMPUTER
   MOUSE-ON, MOUSE-SHOW, MOUSE-HIDE and MOUSE-OFF set it
 MOUSE-HIDE ( -- )  COMPUTER
   hide the pointer; the mouse is still followed
-MOUSE-HOT ( -- a )  COMPUTER
-  two cells: the pixel of the pointer's pattern that is at MOUSE-X
 @block title="WORDS: FORTH" type=doc lang=forth
 \\S what each word does: Ctrl-W in LEDIT
+MOUSE-HOT ( -- a )  COMPUTER
+  two cells: the pixel of the pointer's pattern that is at MOUSE-X
 MOUSE-OFF ( -- )  COMPUTER
   the mouse no longer followed, the pointer (sprite 0) hidden
 MOUSE-ON ( -- )  COMPUTER
@@ -3325,10 +3329,10 @@ NAME< ( a1 n1 a2 n2 -- f )  FILE
   letters as large ones; equal: 0
 NAME= ( a1 n1 a2 n2 -- f )  FILE
   the two names are the same (case-insensitive)
-NAMED? ( row -- f )  FILE
-  the text is in its name
 @block title="WORDS: FORTH" type=doc lang=forth
 \\S what each word does: Ctrl-W in LEDIT
+NAMED? ( row -- f )  FILE
+  the text is in its name
 NBLK ( len -- n )  FILE
   the blocks for so many bytes
 NE ( -- cond )  ASSEMBLER
@@ -4328,7 +4332,7 @@ T-WINDOW ( top rows -- )  COMPUTER
 T-XS ( -- a )  FILE
   for each column shown: where its pixel is in the row
 T-XY ( col row -- )  COMPUTER
-  Make one 8x8 block show text: 0 LAYER-XY.
+  Make one 8x8 block show text: 0 LAYER-XY!.
 T1-START ( us -- )  COMPUTER
   timer 1: a period of us microseconds (1 .. 50,000,000), from now on
   and again and again; T1? tells when one has passed

@@ -1,6 +1,6 @@
 # flo32 FORTH word reference
 
-Every word, 1569 in all, by vocabulary: FORTH (423), ASSEMBLER (317), COMPUTER (279), EDITOR (102), FILE (392), ROOT (11), SYSTEM (45).
+Every word, 1571 in all, by vocabulary: FORTH (423), ASSEMBLER (317), COMPUTER (281), EDITOR (102), FILE (392), ROOT (11), SYSTEM (45).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `wordlists.fs`, `asm.fs`, `editor.fs` and `source/file.fb`
@@ -773,7 +773,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## COMPUTER
 
-279 words.
+281 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -871,7 +871,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `G-COL` | `( col -- )` |  | Make a column of blocks show graphics. |
 | `G-RECT` | `( x y w h colour -- )` | F | a filled rectangle: x y its top left corner, w h its size; the blitter fills it (BFILL, waited for), else FILL a row at a time |
 | `G-ROW` | `( row -- )` |  | Make a row of 8x8 blocks show graphics. |
-| `G-XY` | `( col row -- )` |  | Make one 8x8 block show graphics: 1 LAYER-XY. |
+| `G-XY` | `( col row -- )` |  | Make one 8x8 block show graphics: 1 LAYER-XY!. |
 | `GAIN` | `( l r -- )` | F | the volume, left and right, 0 .. 65535 each: 32768 is 1.0 (as at COLD), 16384 half as loud, 0 silent, 65535 almost twice (loud sounds held at the limits). For all of the sound: the queue, the banks and the tone, on the speaker and the HDMI cable (the hardware's two multipliers) |
 | `GAIN@` | `( -- l r )` | F | the volume, left and right (GAIN) |
 | `GRAB` | `( x y p -- )` | F | the 16 x 16 pixels of the graphics (PIXEL-RAM) at x y (0 .. 624, 0 .. 464) into pattern p: draw a sprite with P! P-LINE G-RECT .., then GRAB it |
@@ -896,9 +896,11 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `KBD-IO` | `( -- a )` | F | the keyboard and the mouse: +0 STATUS, +4 KEYS0, +8 KEYS1, +12 MOUSE, +16 BUTTONS, +20 LEDS, +24 CTRL |
 | `KEY-DELAY` | `( -- a )` | F | Variable: the ms a key is held before it repeats (500 at COLD; 0: no repeat). The kernel's keyboard handler and timer 0 keep it in DRIVERS + $78. |
 | `KEY-RATE` | `( -- a )` | F | Variable: the ms between the repeats of a held key (33 at COLD: 30 a second) |
-| `LAYER` | `( n -- )` |  | What EMIT and T! write from now on has the LAYER n (bits 13 .. 12 of COLOURS): 0 the text alone (at the start), 1 the graphics alone (the text is there, unseen), 2 the graphics over the text, 3 the ink over the graphics, the paper behind them. In 2 and 3 a pixel is mixed with what is behind it by its colour's alpha (ALPHA!; colour 0 is transparent). |
-| `LAYER-ALL` | `( n -- )` |  | Give every block the LAYER n (0 .. 3, see LAYER); the characters stay. |
-| `LAYER-XY` | `( n col row -- )` |  | Give one 8x8 block the LAYER n (0 .. 3, see LAYER); its character stays. |
+| `LAYER!` | `( n -- )` |  | What EMIT and T! write from now on has the LAYER n (bits 13 .. 12 of COLOURS): 0 the text alone (at the start), 1 the graphics alone (the text is there, unseen), 2 the graphics over the text, 3 the ink over the graphics, the paper behind them. In 2 and 3 a pixel is mixed with what is behind it by its colour's alpha (ALPHA!; colour 0 is transparent). |
+| `LAYER-ALL` | `( n -- )` |  | Give every block the LAYER n (0 .. 3, see LAYER!); the characters stay. |
+| `LAYER-XY!` | `( n col row -- )` |  | Give one 8x8 block the LAYER n (0 .. 3, see LAYER!); its character stays. |
+| `LAYER-XY@` | `( col row -- n )` |  | The LAYER of one 8x8 block (0 outside the screen). |
+| `LAYER@` | `( -- n )` |  | The LAYER of what EMIT and T! write (see LAYER!). |
 | `LOUDNESS` | `( -- a )` | F | the height of TONE's square wave: 0 .. 32767 (8000 at COLD) |
 | `MILLIS` | `( -- a )` |  | Variable: the milliseconds since COLD, counted by timer 0's interrupt (vector 19). |
 | `MONO` | `( -- )` | F | the queue and the sample memory take mono samples, each for left and right: as at COLD |
@@ -1022,7 +1024,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `T-COL` | `( col -- )` |  | Make a column of blocks (all 60 rows) show text. |
 | `T-ROW` | `( row -- )` |  | Make a row of 8x8 blocks show text. |
 | `T-WINDOW` | `( top rows -- )` |  | A stripe of text: those rows show text and become the text window (TEXT-WINDOW, so they are cleared), every other row shows graphics. |
-| `T-XY` | `( col row -- )` |  | Make one 8x8 block show text: 0 LAYER-XY. |
+| `T-XY` | `( col row -- )` |  | Make one 8x8 block show text: 0 LAYER-XY!. |
 | `T1-START` | `( us -- )` | F | timer 1: a period of us microseconds (1 .. 50,000,000), from now on and again and again; T1? tells when one has passed |
 | `T1-STOP` | `( -- )` | F | timer 1 stopped |
 | `T1-WAIT` | `( -- )` | F | wait until a period of timer 1 has passed (a steady loop: T1-START once, then T1-WAIT each round); the other tasks run meanwhile |

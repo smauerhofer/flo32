@@ -263,7 +263,7 @@ a wrong number of them, or one that is not a number, is an error. x 0 .. 639, y
 
 | primitive | what | FORTH |
 |---|---|---|
-| `(graphics)` `(text)` `(layer-all n)` `(layer-xy n col row)` `(layer n)` | what the blocks show: 0 text .. 3; text written makes its block text again | `GRAPHIC TEXT LAYER-ALL LAYER-XY LAYER` |
+| `(graphics)` `(text)` `(layer-all n)` `(layer-xy n col row)` `(layer n)` | what the blocks show: 0 text .. 3; text written makes its block text again | `GRAPHIC TEXT LAYER-ALL LAYER-XY! LAYER!` |
 | `(clear-graphics)` | every pixel the paper colour | `CLG` |
 | `(plot x y c)` `(pixel x y)` | set a pixel; its colour | `P! P@` |
 | `(line x0 y0 x1 y1 c)` `(rect x y w h c)` `(fill-rect x y w h c)` | a line, an outline, a filled rectangle; all cut to the screen | `P-LINE P-RECT G-RECT` |
@@ -1163,7 +1163,7 @@ refuses an older one (`Scheme needs CODE: newer kernel`).
 | 5060 load | `FMT-SCHEME ?CR SCHEME-BLOCK BLOCK-REFILL SAVE-SRC RESTORE-SRC LOAD-LOOP .WHERE SCM-BLOCKS P-LOAD P-DEFINED?` |
 | 5062 special forms 2 | `ITEMS NEW-ENV F-NAMED-LET F-LET2 F-LET* F-LETREC F-CASE F-WHEN F-UNLESS` |
 | 5064 do, cadr ... | `STEP-OF F-DO`; `CXR P-CAAR ... P-CDDDDR` |
-| 5066 graphics, sprites | `INTS HW HW! HW? HW@`; `TEXT-COLOR RGB! LAYER-XY? GRAB? LOOK2 P-PATTERN!` and the table |
+| 5066 graphics, sprites | `INTS HW HW! HW? HW@`; `TEXT-COLOR RGB! LAYER-IN! GRAB? LOOK2 P-PATTERN!` and the table |
 | 5068 sound, mouse, keys, time | `MASK>LIST P-HITS LIST3 P-TIME P-DATE RND SEED` and the table |
 | 5070 input | `KEYED KEY-SYM HELD? KEY-CODE P-READ-CHAR P-READ-KEY P-KEY-DOWN? P-READ-LINE P-READ` |
 | 5072 FORTH words | `>ARG >ARGS >WORD >FIX P-FORTH`; `FBUF`; `D-IN D-OUT` |

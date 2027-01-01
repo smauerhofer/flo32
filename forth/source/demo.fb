@@ -83,7 +83,7 @@ RND      ( n -- u ) a random number 0 .. n-1 (a linear congruential
 : LABEL ( a n -- )   // the bottom row: text, white on dark grey
     59 T-ROW  $B0 $20 INK  0 59 80 1 BLANKS  59 CTR ;
 : FRESH ( -- )   // a new picture: all graphics, black, no text
-    FALSE D-SKIP !  0 LAYER  0 60 TEXT-WINDOW  CLS CLG  GRAPHIC ;
+    FALSE D-SKIP !  0 LAYER!  0 60 TEXT-WINDOW  CLS CLG  GRAPHIC ;
 : COL+ ( -- c )  LC @ 1+ DUP LC !  240 MOD 16 + ;
 @shadow
 The rectangles are FORTH's own words: P-RECT ( x y w h c -- ) the
@@ -368,16 +368,16 @@ S-SPRITES  stars (P!) and a text box (T-AREA) under them, the mouse
 @block title="flo32 demo: layers" type=part
 // two layers: each text cell says how it mixes with the graphics
 : UNDER ( -- )   // rows 0 .. 58: text under the graphics (LAYER 2)
-    2 LAYER  59 0 DO
+    2 LAYER!  59 0 DO
         I 15 MOD $91 + 0 INK  0 I AT
         8 0 DO S" LAYER TWO " TXT LOOP
-    LOOP  0 LAYER ;
+    LOOP  0 LAYER! ;
 : IN-FRONT ( -- )   // letters over the graphics (LAYER 3)
-    3 LAYER
+    3 LAYER!
     $B0 0 INK  S"  LAYER 3: this is in front of the graphics " 18 CTR
     $A4 0 INK  BLINK
     S"  this blinks: the graphics show through " 22 CTR
-    -BLINK  0 LAYER ;
+    -BLINK  0 LAYER! ;
 : BOX-AT ( c -- )  >R  BX @ BY @ 96 72 R> G-RECT ;
 $7B CONSTANT GLASS      // the box's colour: its alpha changes
 : SHADOWS ( -- )   // the 15 blacks $01 .. $0F, darker and darker
@@ -396,7 +396,7 @@ A text cell has a LAYER, bits 13 .. 12 of its word: 0 the text alone,
 1 the graphics alone, 2 the graphics over the text, 3 the ink over the
 graphics, the paper behind them. In 2 and 3 a pixel is mixed with what
 is behind it by its colour's alpha: 0 transparent, 255 solid.
-LAYER ( n -- ) chooses it for what is written from then on.
+LAYER! ( n -- ) chooses it for what is written from then on.
 
 UNDER    every row but the last full of text, LAYER 2; the pixels are
          all 0 (FRESH), so all of it shows
@@ -413,14 +413,14 @@ S-LAYERS the box is a glass: ALPHA! changes its colour's alpha each
 @block title="flo32 demo: blocks, DEMO" type=part
 // every 8 x 8 block text or graphics, both kept; DEMO
 : TEXT-FILL ( -- )   // every text cell, while the blocks show pixels
-    1 LAYER  60 0 DO                        // each row's first 6 cells
+    1 LAYER!  60 0 DO                        // each row's first 6 cells
         0 I AT  I 15 MOD $71 + 0 INK
         6 0 DO S" flo32 " DROP I + C@ CH LOOP
     LOOP
     6 BEGIN DUP 80 < WHILE                  // then doubled by the
         TEXT-RAM  OVER CELLS TEXT-RAM +     // blitter: 6 12 24 48 80
         2 PICK 80 OVER - MIN CELLS  60 320 320 1 (BLIT)  2*
-    REPEAT DROP BLIT-WAIT  0 LAYER ;
+    REPEAT DROP BLIT-WAIT  0 LAYER! ;
 : CHECKER ( phase -- )   // squares of 4 x 4 blocks, text or graphics
     59 0 DO 80 0 DO
         I 4 / J 4 / + OVER + 1 AND IF I J T-XY ELSE I J G-XY THEN
@@ -462,7 +462,7 @@ TEXT-FILL  writes every text cell ("flo32 flo32 ...", a colour a row)
            while every block shows pixels: the text is there, unseen.
            Each row's first 6 cells with CH, then the blitter copies
            columns 0 .. n-1 to n .. (n 6, 12, 24, 48; (BLIT): the
-           copies do not overlap). 1 LAYER: the characters written
+           copies do not overlap). 1 LAYER!: the characters written
            leave their blocks graphics
 CHECKER    ( phase -- ) squares of 4 x 4 blocks: text and graphics
 S-BLOCKS   a picture of tiles, then the hidden text: T-COL turns it on

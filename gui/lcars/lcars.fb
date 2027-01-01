@@ -306,9 +306,8 @@ VARIABLE U-X  VARIABLE U-Y  VARIABLE U-W  VARIABLE U-H
     >R  U-LAYERS U-P !
     U-X @ 8 /  U-Y @ 8 /  U-W @ 8 /  U-H @ 8 /  R> BLOCKS-DO ;
 : U-KEEP ( col row -- )   // the block's LAYER kept; then graphics
-    2DUP 80 * + CELLS TEXT-RAM + @  12 RSHIFT 3 AND
-    U-P @ C!  1 U-P +!  G-XY ;
-: U-BACK ( col row -- )  U-P @ C@  1 U-P +!  -ROT LAYER-XY ;
+    2DUP LAYER-XY@ U-P @ C!  1 U-P +!  G-XY ;
+: U-BACK ( col row -- )  U-P @ C@  1 U-P +!  -ROT LAYER-XY! ;
 : UNDER-SAVE ( x y w h -- )   // multiples of 8; then graphics
     U-H ! U-W ! U-Y ! U-X !
     0 U-LINE UNDER U-W @ U-H @ 640 U-W @ BLIT

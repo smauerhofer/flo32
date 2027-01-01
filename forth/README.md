@@ -235,7 +235,7 @@ killed. A hardware reset always starts from scratch: the loader reads the kernel
 | tasks | `PAUSE STOP WAKE SLEEP UP@` (kernel); `TASK TERMINAL BUILD ACTIVATE HALT KILL TASK-NAME GET RELEASE HIS USER .TASKS .NAME OPERATOR STATUS LINK S0 R0 'LSP L0 'LSTACK` and the facilities `SCREEN SERIAL KEYS` (`tasks.md`) |
 | terminal | `EMIT KEY KEY? EKEY TYPE CR SPACE SPACES PAGE AT-XY ACCEPT` (and `(EMIT) (KEY)`, the vectors' defaults) |
 | keys (`EKEY`) | `K-UP K-DOWN K-RIGHT K-LEFT K-HOME K-END K-INSERT K-DELETE K-PRIOR K-NEXT K-F1` (Fn is `K-F1 n + 1-`) |
-| text and graphics (COMPUTER) | `TEXT-WINDOW TEXT-WINDOW@ CLS CLG T-ROW G-ROW T-COL G-COL T-XY G-XY TEXT GRAPHIC T-WINDOW T! COLOURS LAYER LAYER-XY LAYER-ALL BLINK -BLINK BLINK-RATE PAL! ALPHA! PAL-START START-COLOUR P! P@ P-HLINE P-VLINE P-LINE P-RECT G-RECT SCREEN-SAVE SCREEN-RESTORE` |
+| text and graphics (COMPUTER) | `TEXT-WINDOW TEXT-WINDOW@ CLS CLG T-ROW G-ROW T-COL G-COL T-XY G-XY TEXT GRAPHIC T-WINDOW T! COLOURS LAYER! LAYER@ LAYER-XY! LAYER-XY@ LAYER-ALL BLINK -BLINK BLINK-RATE PAL! ALPHA! PAL-START START-COLOUR P! P@ P-HLINE P-VLINE P-LINE P-RECT G-RECT SCREEN-SAVE SCREEN-RESTORE` |
 | the blitter (COMPUTER) | `BLIT? BLIT-WAIT BFILL BLIT BLIT-KEY SPARE-RAM BLIT-ROW BLIT-IO` (and `(BLIT) (BLIT-ROW) (BLIT-UP)`) |
 | sprites (COMPUTER) | `SPRITE SPRITE-XY SPRITE-XY@ SPRITE-PATTERN SPRITE-ON SPRITE-OFF SPRITE-SET SPRITE-CLEAR SPRITE-LOOK! SPRITE-LOOK@ SPRITES-OFF SPRITES-HOLD SPRITES-SHOW S-ON S-HFLIP S-VFLIP S-X2 S-Y2 PATTERN PATTERN! PATTERN-FILL PATTERN-PIXEL! GRAB COLLISIONS SPRITES-OVER? FRAME-WAIT SPRITE-RAM SPRITE-IO PATTERN-RAM` |
 | the mouse (COMPUTER) | `MOUSE-ON MOUSE-OFF MOUSE-SHOW MOUSE-HIDE MOUSE@ MOUSE-X MOUSE-Y MOUSE-XY! MOUSE-CELL MOUSE-BUTTONS MOUSE-BUTTON? MOUSE-CLICK? MOUSE-WHEEL MOUSE-WHEEL? WHEEL-KEY WHEEL-SKIP WHEEL-DIV WHEEL-REST K-WHEEL-UP K-WHEEL-DOWN MOUSE-POINTER MOUSE-ARROW MOUSE-HOT` |
@@ -266,12 +266,12 @@ behind it by its colour's alpha (colour 0 is transparent; `ALPHA!`). The sprites
 in front of everything. Text and pixels are both kept, so switching a block back shows
 what was there.
 
-A character written brings its LAYER along: that of `COLOURS`, 0 unless `LAYER` chose
+A character written brings its LAYER along: that of `COLOURS`, 0 unless `LAYER!` chose
 another. So text written into a graphics block shows, and `CLS`, `PAGE` and a scrolling
 text window make their rows text: **`CLS` first, then `GRAPHIC`**. A layer of text over a
 picture:
 
-    CLS GRAPHIC  3 LAYER  S" GAME OVER" ... 0 LAYER
+    CLS GRAPHIC  3 LAYER!  S" GAME OVER" ... 0 LAYER!
 
 Rows 0 .. 59 and columns 0 .. 79 are the screen's (the LAYERs scroll with the text, the
 pixels do not; `T!` writes the row the screen shows, as `AT-XY` does); pixels are x 0 .. 639,
@@ -285,8 +285,9 @@ y 0 .. 479, one byte each, a colour of the palette. What lies outside is left ou
 | `T-COL` `G-COL` | ( col -- ) | a column of blocks text / graphics |
 | `T-XY` `G-XY` | ( col row -- ) | one block text / graphics (as `AT-XY`) |
 | `TEXT` `GRAPHIC` | ( -- ) | every block text / graphics (4,800 cells) |
-| `LAYER` | ( n -- ) | what `EMIT` and `T!` write from now on has the LAYER n (0 .. 3) |
-| `LAYER-XY` | ( n col row -- ) | one block gets the LAYER n, its character stays (`T-XY` is 0, `G-XY` 1) |
+| `LAYER!` `LAYER@` | ( n -- ) ( -- n ) | what `EMIT` and `T!` write from now on has the LAYER n (0 .. 3); which it is |
+| `LAYER-XY!` | ( n col row -- ) | one block gets the LAYER n, its character stays (`T-XY` is 0, `G-XY` 1) |
+| `LAYER-XY@` | ( col row -- n ) | a block's LAYER (0 outside the screen) |
 | `LAYER-ALL` | ( n -- ) | every block gets the LAYER n (`TEXT` is 0, `GRAPHIC` 1) |
 | `T-WINDOW` | ( top rows -- ) | a stripe: those rows text and the text window (`TEXT-WINDOW`), every other row graphics |
 | `T!` | ( c row col ink paper -- ) | a character in its colours (the font, the LAYER and BLINK of `COLOURS`) |

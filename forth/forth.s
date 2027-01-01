@@ -45,7 +45,7 @@
 ;     SD-CID) and FONT (a font from the card into the font RAM).
 ;   - QUIT asks for each line with "> " and ends it with " ok".
 ;   - text and graphics: two layers, the text cell's LAYER bits say per cell which shows
-;     (T-ROW, G-COL, T-WINDOW, LAYER, LAYER-XY, LAYER-ALL, ...), T! a
+;     (T-ROW, G-COL, T-WINDOW, LAYER!, LAYER-XY!, LAYER-ALL, ...), T! a
 ;     character, P! P@ P-LINE P-HLINE P-VLINE the pixels, CLS, CLG.
 ;   - the mouse: the frame interrupt adds its movement to MOUSE-X / MOUSE-Y (kept on
 ;     the screen), its buttons and wheel, and puts sprite 0 (the pointer) there; the
@@ -4995,7 +4995,7 @@ need2:  MOV2    r0, T
 ; ---------------------------------------------------------------- text and graphics
 ; Each text cell says itself whether its 8 x 8 block shows text or pixels (its LAYER);
 ; the text and the pixels are both kept, whatever is shown. A character written anew
-; brings its own LAYER (COLOURS': 0, text, unless LAYER chose another): it shows, and
+; brings its own LAYER (COLOURS': 0, text, unless LAYER! chose another): it shows, and
 ; CLS, PAGE and scrolling make their rows text; so CLS first, then GRAPHIC. Rows and columns are the screen's
 ; (0 .. 59, 0 .. 79), pixels x 0 .. 639, y 0 .. 479; what lies outside is left out.
 ; CLS ( -- ): all 60 rows of text blank (a space in the colours), the text window
@@ -5162,10 +5162,10 @@ need2:  MOV2    r0, T
         XOR2    r1, r2                  ; the bit set, then cleared
         STR3    r1, r30, G_COLOURS
         RET
-; LAYER ( n -- ): what EMIT and T! write from now on has the LAYER n (bits 13..12 of
+; LAYER! ( n -- ): what EMIT and T! write from now on has the LAYER n (bits 13..12 of
 ; COLOURS): 0 text alone (at the start), 1 graphics alone (the text is there, unseen),
 ; 2 the graphics over the text (by their alpha), 3 the ink over the graphics
-        HEAD    w_layer, w_grow, "LAYER", 5, 0, 0
+        HEAD    w_layer, w_twindow, "LAYER!", 6, 0, 0
         MOVI2   r1, 3
         AND2    T, r1
         MOVI2   r1, 12
@@ -5178,9 +5178,38 @@ need2:  MOV2    r0, T
         STR3    r1, r30, G_COLOURS
         DROP
         RET
-; LAYER-XY ( n col row -- ): one 8 x 8 block (col row as AT-XY) gets the LAYER n, its
+; LAYER@ ( -- n ): the LAYER of COLOURS (LAYER!)
+        HEAD    w_layerat, w_blink, "LAYER@", 6, 0, 0
+        DUP
+        LDR3    T, r30, G_COLOURS
+        LSRI    12
+        MOVI2   r1, 3
+        AND2    T, r1
+        RET
+; LAYER-XY@ ( col row -- n ): the LAYER of one 8 x 8 block (0 outside the screen)
+        HEAD    w_layerxyat, 0, "LAYER-XY@", 9, 0, 0
+        MOVR    r1, T
+        DROP
+        MOVR    r2, T
+        MOVI2   T, 0
+        CMPI2   r1, 60                  ; unsigned: also below 0
+        B       HS, @ret
+        CMPI2   r2, 80
+        B       HS, @ret
+        MOV2    r5, r2
+        CALL    text_row
+        CALL    row_addr
+        MOVI2   r2, 2
+        LSL2    r5, r2
+        ADD2    r0, r5
+        LDR     T, r0
+        LSRI    12
+        MOVI2   r1, 3
+        AND2    T, r1
+@ret:   RET
+; LAYER-XY! ( n col row -- ): one 8 x 8 block (col row as AT-XY) gets the LAYER n, its
 ; character stays
-        HEAD    w_layerxy, w_clg, "LAYER-XY", 8, 0, 0
+        HEAD    w_layerxy, w_twin, "LAYER-XY!", 9, 0, 0
         MOVR    r1, T
         DROP
         MOVR    r2, T
@@ -5207,7 +5236,7 @@ need2:  MOV2    r0, T
         STR3    r1, r2, V_BLINK
         RET
 ; P! ( x y colour -- ): a pixel
-        HEAD    w_pixstore, w_twindow, "P!", 2, 0, 0
+        HEAD    w_pixstore, w_layer, "P!", 2, 0, 0
         MOVR    r7, T
         DROP
         MOVR    r1, T
@@ -5216,7 +5245,7 @@ need2:  MOV2    r0, T
         DROP
         B       A, plot
 ; P@ ( x y -- colour ): a pixel's colour (0 outside the screen)
-        HEAD    w_pixfetch, w_blink, "P@", 2, 0, 0
+        HEAD    w_pixfetch, w_layerat, "P@", 2, 0, 0
         MOVR    r1, T
         DROP
         MOVR    r0, T
@@ -5341,7 +5370,7 @@ need2:  MOV2    r0, T
 ; 80 cells with their LAYERs, as they are in the memory: 19,200 bytes), the text
 ; window with its scroll, the cursor, the colours (24). SCREEN-RESTORE ( a -- ) puts
 ; it all back: a program can take the screen and leave it as it found it (EDIT).
-        HEAD    w_scrsave, w_layer, "SCREEN-SAVE", 11, 0, 0
+        HEAD    w_scrsave, w_grow, "SCREEN-SAVE", 11, 0, 0
         MOVR    r0, T
         DROP
         MOVI2   r4, TEXT >> 16
@@ -8436,8 +8465,8 @@ wl_init:
         .word   w_pdoes, w_pabortq, w_buffer, w_blocks, w_install, w_newvolume, w_receive, w_literal
 ; @last COMPUTER
         .word   w_sderase, w_layerall, 0, w_scrsave, w_gxy, w_tcol, w_scrrestore, w_clockj
-        .word   0, w_sdinfo, 0, 0, w_text, w_layerxy, w_sdinit, w_sderrors
-        .word   w_trow, w_blinkrate, w_pixfetch, w_pixstore, w_crc32on, 0, w_twin, w_tstore
+        .word   0, w_sdinfo, 0, 0, w_text, w_clg, w_sdinit, w_sderrors
+        .word   w_trow, w_blinkrate, w_pixfetch, w_pixstore, w_crc32on, w_layerxyat, w_layerxy, w_tstore
         .word   w_gcol, w_cls, w_crc32, w_pline, w_pvline, w_sdcid, w_font, w_frames
 ; @last SYSTEM
         .word   w_fheap, w_unclosed, 0, 0, 0, w_lheap, 0, 0
