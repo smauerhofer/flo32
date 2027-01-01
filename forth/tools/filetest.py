@@ -687,9 +687,11 @@ def text_of_file_fb():
         out.append(re.sub(r"^\[DEFINED\] FILE .*$", "", t, flags=re.M))
         if title == "FILE: RMTREE":
             break
+    out += [t for title, t in blocks if title == "FILE: longer, shorter, appended"]
     rest = "\n".join(t for _, t in blocks)
     for name in ("FREE-BLKS", "CLEAN", "DF"):
-        out.append(re.search(r"^: %s \(.*?;$" % re.escape(name), rest, re.M | re.S).group(0))
+        at = -1 if name == "FREE-BLKS" else len(out)        # RESIZE-FILE needs it
+        out.insert(at, re.search(r"^: %s \(.*?;$" % re.escape(name), rest, re.M | re.S).group(0))
     return "\n".join(out)
 
 
@@ -734,6 +736,37 @@ class Fs:
                 R> CLOSE-FILE OVER IF DROP ELSE NIP THEN ;""")
         r = self.do('%d %d %d S" %s" CHG' % (a, n, at, name))
         return r or f.ds[-1]
+
+    def words(self):
+        """APP appends, RSZ changes the length, RUNS counts a file's pieces."""
+        if "APP" not in self.f.w:
+            self.f.evaluate(""": APP ( a n p pn -- ior )
+                APPEND-FILE ?DUP IF NIP NIP NIP EXIT THEN >R
+                R@ WRITE-FILE ?DUP IF R> ABANDON EXIT THEN  R> CLOSE-FILE ;
+              : RSZ ( n p pn -- ior )
+                R/W OPEN-FILE ?DUP IF NIP NIP EXIT THEN >R
+                0 R@ RESIZE-FILE  R> CLOSE-FILE OVER IF DROP ELSE NIP THEN ;
+              : RUNS ( a n -- n ) FIND E E-MORE @ 1+ ;""")
+
+    def append(self, name, data):
+        self.words()
+        f = self.f
+        a, e = f.allocate(max(1, len(data)))
+        assert not e
+        f.m[a:a + len(data)] = data
+        r = self.do('%d %d S" %s" APP' % (a, len(data), name))
+        r = r or f.ds[-1]
+        f.free(a)
+        return r
+
+    def resize(self, name, n):
+        self.words()
+        return self.do('%d S" %s" RSZ' % (n, name)) or self.f.ds[-1]
+
+    def runs(self, name):
+        self.words()
+        assert self.do('S" %s" RUNS' % name) == 0
+        return self.f.ds[-1]
 
     def tree(self):
         """{path: None for a directory, else the bytes}; an ior when it cannot be read."""
@@ -820,6 +853,15 @@ def standard():
         b = data(500, 50 + i)
         check("save", fs.save("n%d.txt" % i, b), 0)
         want["/n%d.txt" % i] = b
+    for n, size in (("log.txt", 300001), ("log2.txt", 290000)):     # only their end is copied
+        b = data(size, len(n))
+        check("save", fs.save(n, b), 0)
+        want["/" + n] = b
+    for i in range(2):                  # the first in two pieces
+        b = data(5000, 90 + i)
+        check("append", fs.append("log.txt", b), 0)
+        want["/log.txt"] += b
+    check("  in pieces", fs.runs("log.txt"), 2)
     check("the standard card", fs.tree(), want)
     return fs, want
 
@@ -860,7 +902,7 @@ def test_log(fs0, want):
         fs = Fs(c)
         check("%s: the whole checkpoint" % how, fs.tree(), want)
         # a change: that one is missing, the others are there, CLEAN refuses
-        for i, q in enumerate(range(seq - 2, seq)):
+        for i, q in enumerate(range(seq - 6, seq - 4)):
             c = fs0.card.copy()
             hurt(c, q)
             fs = Fs(c)
@@ -886,7 +928,10 @@ def test_log(fs0, want):
             t = Fs(c).tree()
             check("%s: block %d: mounted" % (how, q), isinstance(t, dict), True)
             if isinstance(t, dict):
-                check("  nothing else", {k: v for k, v in t.items() if want.get(k, 0) != v}, {})
+                # a change that is lost: the file as it was before it
+                old = [want["/log.txt"][:n] for n in (300001, 305001)]
+                check("  nothing else", {k: v for k, v in t.items() if want.get(k, 0) != v
+                                         and not (k == "/log.txt" and v in old)}, {})
     c = fs0.card.copy()
     fs = Fs(c)
     c.gone = True
@@ -913,14 +958,22 @@ def change_list(fs):
         ("deleted", lambda s: s.do('S" d2/f2.txt" (DEL)'),
          lambda t: {a: b for a, b in t.items() if a != "/d2/f2.txt"}),
         ("a checkpoint", lambda s: s.do("CHECKPOINT"), lambda t: t),
+        ("appended", lambda s: s.append("log.txt", big),
+         lambda t: {**t, "/log.txt": t["/log.txt"] + big}),
+        ("the first time", lambda s: s.append("log2.txt", new),
+         lambda t: {**t, "/log2.txt": t["/log2.txt"] + new}),
+        ("made shorter", lambda s: s.resize("log.txt", 280000),
+         lambda t: {**t, "/log.txt": t["/log.txt"][:280000]}),
+        ("made longer", lambda s: s.resize("log2.txt", 350000),
+         lambda t: {**t, "/log2.txt": t["/log2.txt"].ljust(350000, b"\0")}),
         ("RMTREE", lambda s: s.do('S" d3" FIND (RMTREE)'),
          lambda t: {a: b for a, b in t.items() if not (a + "/").startswith("/d3/")}),
     ]
 
 
-def test_power(fs0, want):
+def test_power(fs0, want, which):
     """The power off before every single sector a change writes."""
-    for name, act, after in change_list(fs0):
+    for name, act, after in change_list(fs0)[which:which + 1]:
         c = fs0.card.copy()
         fs = Fs(c)
         fs.do("MOUNT")
@@ -1057,6 +1110,129 @@ def test_undelete(fs0, want):
     check("  back", Fs(c).tree(), w)
 
 
+def test_random(fs0, want, seed):
+    """Writes, appends and new lengths at random, through open files too, against a model."""
+    import random
+    rnd = random.Random(seed)
+    c = fs0.card.copy()
+    fs = Fs(c)
+    fs.words()
+    fs.f.evaluate("""VARIABLE RH  : ROPEN R/W OPEN-FILE THROW RH ! ;
+      : RPUT ( a n pos -- ) 0 RH @ REPOSITION-FILE THROW RH @ WRITE-FILE THROW ;
+      : RGET ( a n pos -- ) 0 RH @ REPOSITION-FILE THROW RH @ READ-FILE THROW DROP ;""")
+    f = fs.f
+    want = dict(want)
+    size = (0, 1, 100, 4095, 4096, 4097, 20000, 32768, 65536, 120000, 400000)
+    most = 1
+    a, e = f.allocate(1 << 20)
+    for step in range(60):
+        name = rnd.choice(("log.txt", "log2.txt", "n1.txt"))
+        b = bytearray(want["/" + name])
+        place = rnd.random() < 0.1
+        check("open", fs.do('S" %s" %s' % (name, "ROPEN" if not place else
+                                           "R/W IN-PLACE OPEN-FILE THROW RH !")), 0)
+        for _ in range(rnd.randrange(1, 7)):
+            what = rnd.random()
+            near = max(0, len(b) - rnd.choice((0, 0, 0, 1, 5000, 40000, 300000, 1 << 21)))
+            if what < 0.5:
+                d = data(min(rnd.choice(size), max(0, 900000 - near)), rnd.randrange(256))
+                f.m[a:a + len(d)] = d
+                check("write", fs.do("%d %d %d RPUT" % (a, len(d), near)), 0)
+                b[near:near + len(d)] = d
+            elif what < 0.65:
+                n = rnd.choice((near, min(900000, len(b) + rnd.choice(size))))
+                check("resize", fs.do("%d 0 RH @ RESIZE-FILE THROW" % n), 0)
+                b = b[:n] + bytes(max(0, n - len(b)))
+            elif what < 0.75:
+                check("flush", fs.do("RH @ FLUSH-FILE THROW"), 0)
+                want["/" + name] = bytes(b)
+            elif what < 0.8:
+                check("checkpoint", fs.do("CHECKPOINT"), 0)
+            elif what < 0.85:           # something behind it: the next growth is a new piece
+                d = data(3000, step)
+                check("save", fs.save("other.txt", d), 0)
+                want["/other.txt"] = d
+            else:
+                at = rnd.randrange(len(b) + 1)
+                n = min(len(b) - at, rnd.choice(size))
+                check("read", fs.do("%d %d %d RGET" % (a, n, at)), 0)
+                check("  what was read", f.get(a, n) == b[at:at + n], True)
+            check("  the length", fs.do("RH @ FILE-SIZE THROW DROP"), 0)
+            check("  is", f.ds[-1], len(b))
+        if not place and rnd.random() < 0.15:
+            check("forgotten", fs.do("RH @ ABANDON"), 0)
+        else:
+            check("close", fs.do("RH @ CLOSE-FILE THROW"), 0)
+            want["/" + name] = bytes(b)
+        most = max(most, fs.runs(name))
+        if step % 4 == 3:
+            check("random %d, step %d: memory" % (seed, step), fs.tree(), want)
+            check("random %d, step %d: card" % (seed, step), Fs(c).tree(), want)
+            # no block has two owners, none of them is beyond HI-AT
+            own = []
+            for row in range(1, fs.v("FS-ROWS")):
+                e = fs.v("FS-TAB") + row * 128
+                if f.m[e + 27]:
+                    check("  none left open", f.m[e + 27], 1)
+                    own += [(f.at(e + 8), f.at(e + 12))] if f.at(e + 12) else []
+            own.sort()
+            check("  no block twice", all(x + n <= y for (x, n), (y, _) in zip(own, own[1:])), True)
+            check("  below HI-AT", sum(own[-1]) <= fs.v("HI-AT"), True)
+    print("  random %d: 60 rounds, up to %d pieces" % (seed, most))
+
+
+def test_append(fs0, want):
+    """A file that grows by little: what is written each time, its pieces; UNDELETE."""
+    c = fs0.card.copy()
+    fs = Fs(c)
+    fs.do("MOUNT")
+    b = want["/log2.txt"]
+    top = 0
+    for i in range(150):
+        d = data(9000, i)
+        n = c.writes
+        check("append", fs.append("log2.txt", d), 0)
+        b += d
+        top = max(top, c.writes - n)
+    w = dict(want, **{"/log2.txt": b})
+    runs = fs.runs("log2.txt")
+    check("150 appends", Fs(c).tree(), w)
+    check("  not many pieces", runs < 10, True)
+    check("  little was written each time", top * 512 < 340000, True)
+    print("  150 appends of 9000 bytes: %d pieces, at most %d KB written" % (runs, top // 2))
+    check("  deleted", fs.do('S" log2.txt" (DEL)'), 0)
+    check("  UNDELETE", fs.do('S" log2.txt" (UNDELETE)'), 0)
+    check("  back", Fs(c).tree(), w)
+    # a piece written over since: it must not come back
+    e = [fs.v("FS-TAB") + r * 128 for r in range(1, fs.v("FS-ROWS"))]
+    p = max((fs.f.at(x + 36), fs.f.at(x + 8)) for x in e if fs.f.m[x + 24] == 255)[1]
+    check("  deleted", fs.do('S" log2.txt" (DEL)'), 0)
+    check("  a file over its last piece", fs.do('%d 1 5 21 0 0 S" over" (ADD)' % p), 0)
+    check("  no UNDELETE", fs.do('S" log2.txt" (UNDELETE)'), -266)
+    check("a new one", fs.append("fresh.txt", b"abc"), 0)
+    check("  written on", fs.append("fresh.txt", b"def"), 0)
+    t = Fs(c).tree()
+    check("  there", t["/fresh.txt"], b"abcdef")
+    hi = fs.v("D-HI")
+    fs.do("HI-AT @ D-HI !")
+    n = (fs.do("FREE-BLKS") or fs.f.ds[-1]) * 4096 + 400000
+    check("no room", fs.resize("log.txt", n), -271)
+    fs.do("%d D-HI !" % hi)
+    check("  as before", Fs(c).tree()["/log.txt"], want["/log.txt"])
+    check("read only", fs.do('S" log.txt" R/O OPEN-FILE THROW 5 0 ROT RESIZE-FILE THROW'), -283)
+    # while it is written something is put behind it again and again: with more than 15
+    # pieces the next write copies all of it into one row (one block of the log holds 31)
+    for k, runs in ((3, 2), (17, 1)):
+        c = fs0.card.copy()
+        fs = Fs(c)
+        check("many pieces", fs.do("""S" log2.txt" APPEND-FILE THROW
+            S" ABCDE" 2 PICK WRITE-FILE THROW
+            : MANY %d 0 DO 8 HI-AT +!  DUP H-ROW @ GROW LOOP ; MANY
+            S" FGH" 2 PICK WRITE-FILE THROW  CLOSE-FILE THROW""" % k), 0)
+        check("  how many", fs.runs("log2.txt"), runs)
+        check("  whole", Fs(c).tree(), dict(want, **{"/log2.txt": want["/log2.txt"] + b"ABCDEFGH"}))
+
+
 def part(job):
     """One part of the tests, in a process of its own: what it printed, checks, failures."""
     import contextlib
@@ -1078,12 +1254,17 @@ def main():
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--breaks", type=int, default=100,
                     help="Ctrl-C at so many steps of each change (default 100)")
+    ap.add_argument("--random", type=int, default=6,
+                    help="so many runs of writes and new lengths at random (default 6)")
     ap.add_argument("--source", default=SRC, help="another file.fb")
     ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) // 2))
     a = ap.parse_args()
     os.environ["FILETEST_SRC"] = a.source
-    jobs = [("test_log", ()), ("test_refused", ()), ("test_undelete", ()), ("test_power", ())]
-    jobs += [("test_break", (a.breaks, i)) for i in range(8)]
+    jobs = [("test_log", ()), ("test_refused", ()), ("test_undelete", ()),
+            ("test_append", ())]
+    jobs += [("test_power", (i,)) for i in range(12)]
+    jobs += [("test_random", (i,)) for i in range(a.random)]
+    jobs += [("test_break", (a.breaks, i)) for i in range(12)]
     print("the file system on a card in the PC's memory")
     checks = fails = 0
     with multiprocessing.Pool(a.jobs, maxtasksperchild=1) as pool:

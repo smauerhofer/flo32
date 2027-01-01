@@ -557,7 +557,8 @@ table in memory (row 0 the root). The last one for a row counts:
 | 64 .. 127 | the name: its length, then up to 63 characters |
 
 A change is one block, so it is there or it is not; a file that takes another's place is
-one block too (the new one and the old one deleted). The files' blocks hold only the
+one block too (the new one and the old one deleted), and so is a file written on at its
+end (the file, its last piece cut, the new pieces). The files' blocks hold only the
 file's bytes (no header), so they stream straight to the hardware.
 
 A **directory block** of the older kind (only read, once, when the log is made) has a source block's header with the

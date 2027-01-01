@@ -255,7 +255,7 @@ killed. A hardware reset always starts from scratch: the loader reads the kernel
 | conditional text | `[IF] [ELSE] [THEN] [DEFINED] [UNDEFINED]` (and their helpers `(SKIP) SAME-NAME? C-UPPER`) |
 | source blocks | `TITLE CHAIN SHADOW DOC INDEX EDIT BLOCK-TYPE BLOCK-TYPE@ BLOCK-FORMAT BLOCK-FORMAT@ MODIFIED@ TYPE-INDEX APPS SOURCE-BLOCK? SOURCE-OF` (the block a word was LOADed from: `dictionary.md`), `LOAD-ERROR` (where the last LOAD failed), `.ERROR` (THROW's texts) |
 | the volume | `NEW-VOLUME VOLUME RANGE SET-RANGE STARTUP RECEIVE RECEIVED INSTALL` |
-| files | `OPEN-FILE CREATE-FILE NEW-FILE CLOSE-FILE FLUSH-FILE READ-FILE WRITE-FILE READ-LINE WRITE-LINE FILE-SIZE FILE-POSITION REPOSITION-FILE DELETE-FILE RENAME-FILE R/O W/O R/W BIN IN-PLACE SAVE-FILE LOAD-FILE INCLUDED INCLUDE CAT` (the vocabulary FILE, from the card: `source/file.fb`; its helpers: `ALSO FILE`) |
+| files | `OPEN-FILE CREATE-FILE NEW-FILE CLOSE-FILE FLUSH-FILE READ-FILE WRITE-FILE READ-LINE WRITE-LINE FILE-SIZE FILE-POSITION REPOSITION-FILE RESIZE-FILE APPEND-FILE DELETE-FILE RENAME-FILE R/O W/O R/W BIN IN-PLACE SAVE-FILE LOAD-FILE INCLUDED INCLUDE CAT` (the vocabulary FILE, from the card: `source/file.fb`; its helpers: `ALSO FILE`) |
 | directories | `DIR LS PWD CD CD.. MKDIR RMDIR RMTREE RM MV CP FIND-FILES FIND-TEXT UNDELETE CLEAN DF ADD-FILE ADD-SOURCE OPEN SET-SIZE DELETE RUN FREE-RANGE RECEIVE-FILE GET-FILE FILE-CRC SHOW PLAY UNZIP ZIP-LS .FORMATS` (from there too) |
 
 **Text and graphics.** They are two layers. Each 8 x 8 block of the screen has a
@@ -647,6 +647,10 @@ card, and for files whose size is known when they are made:
   file; a file that is changed gets new blocks, and the old ones are the file until the
   new ones are complete (`CLOSE-FILE`). So power lost at any moment leaves the file as it
   was, or as it is new, never something between. (`IN-PLACE` is the exception.)
+- **A file may grow at its end.** One that is written in its last MB keeps what is before
+  it: only the end, 1 MB at most, usually much less, is copied and is then a further piece of the
+  file. Pieces under 256 KB are joined the next time, so a log has about one for each
+  256 KB. `CP` makes a copy in one piece, for `OPEN` (-282 otherwise).
 - **DIR** holds a log. Each change (a file closed, deleted, renamed, a directory made) is
   one block of 4 KB, written behind the last one, round and round through 30 GB: no place
   of the card is written again and again. The table of all files is in memory: the first
@@ -676,7 +680,9 @@ file go straight to the card. Files are up to 2 GB.
 | `CREATE-FILE` ( a n fam -- fileid ior ) | a new file of an unknown size: it grows by 4 MB at a time, what is too much is free again when it is closed. When another file was put behind it meanwhile it gets a further piece (`OPEN` then says so: -282; `READ-FILE` reads it all the same) |
 | `OPEN-FILE` ( a n fam -- fileid ior ) | `R/O` `W/O` `R/W`; a file being written cannot be opened again (-280) |
 | `IN-PLACE` ( fam -- fam' ) | `R/W IN-PLACE OPEN-FILE`: writes go over the old bytes at once, without a copy: for a large file of which little changes |
-| `FLUSH-FILE` ( fileid -- ior ) | what was written counts from now on; the next write makes a new copy |
+| `APPEND-FILE` ( a n -- fileid ior ) | a file to write on at its end, a new one if it is not there; some 25 ms for a few bytes more on a file of 8 MB (a change at its start, which copies it: 9 s); for logs and measurements: `S" log.txt" APPEND-FILE THROW  S" a line" 2 PICK WRITE-LINE THROW  CLOSE-FILE THROW` |
+| `RESIZE-FILE` ( ud fileid -- ior ) | the open file gets that length: cut, or bytes 0 behind its end (no room: -271). It counts from `CLOSE-FILE` on, as what is written |
+| `FLUSH-FILE` ( fileid -- ior ) | what was written counts from now on; the next write copies again (at the end of the file: only the end) |
 
 A new file with the name of one that is there takes its place when it is closed. A name
 is only once in a directory, files and directories alike, and a file still being written
@@ -719,8 +725,9 @@ waits while a change is being written.
 `make test-files` tests all this on the PC (`tools/filetest.py`): a small FORTH in Python
 runs the text of `source/file.fb` on a card that is only in the PC's memory, damages its
 blocks, refuses writes, and switches the power off before each sector a change writes.
-Afterwards the files must be as before the change or as after it. Run it after every
-change in `file.fb`; it takes about half a minute and never touches the board.
+Afterwards the files must be as before the change or as after it. It also writes, appends and
+cuts at random and compares each file with what it should be. Run it after every
+change in `file.fb`; it takes about 45 seconds and never touches the board.
 
 **Programs in source blocks** stay where they are, with their numbers for `LOAD`,
 `BLOCK` and `LIST`; the directory only points at them: `u ADD-SOURCE` makes an entry for

@@ -4683,8 +4683,10 @@ CONSTANT 'FFIND   CONSTANT 'ABANDON
     TUCK 3 FLD! ;
 : IN-FILE ( name -- p )
     >L L@ FNAME R/O OPEN-FILE  L> -ROT 0 0 FILE-PORT ;
-: OUT-FILE ( name -- p )
-    >L L@ FNAME W/O CREATE-FILE  L> -ROT 4 1024 FILE-PORT ;
+: OUT-FILE ( name l -- p )   // l (#t): written on at its end
+    DUP PAIR? IF CAR #F <> ELSE DROP FALSE THEN  SWAP >L
+    L@ FNAME ROT IF APPEND-FILE ELSE W/O CREATE-FILE THEN
+    L> -ROT 4 1024 FILE-PORT ;
 : CLOSED ( -- fileid )   // L: a file's port: marked
     L@ 3 FLD@  4 L@ 3 FLD! ;
 : DROP-PORT ( p -- )   // closed; what was written forgotten
@@ -4706,9 +4708,11 @@ CONSTANT 'FFIND   CONSTANT 'ABANDON
 : P-CALL-IN ( args -- v )   // (call-with-input-file name f): (f port)
     DUP ARG2 >L  CAR IN-FILE >L  ['] K-BODY WITH-PORT ;
 : P-CALL-FOUT ( args -- v )
-    DUP ARG2 >L  CAR OUT-FILE >L  ['] K-BODY WITH-PORT ;
+    DUP ARG2 >L  DUP CAR SWAP CDR CDR OUT-FILE >L
+    ['] K-BODY WITH-PORT ;
 : P-WITH-FOUT ( args -- v )
-    DUP ARG2 >L  CAR OUT-FILE >L  ['] THUNK-OUT WITH-PORT ;
+    DUP ARG2 >L  DUP CAR SWAP CDR CDR OUT-FILE >L
+    ['] THUNK-OUT WITH-PORT ;
 @shadow
 FILE-PORT an ior not 0: an error, with the path; else a port with an
          empty string of that size and the fileid
@@ -4722,7 +4726,7 @@ WITH-PORT the port is closed however xt ends: by its value or a call/cc
 THUNK-OUT (with-output-to-file name thunk): as with-output-to-string
 @block title="Scheme: files 2" type=part
 : P-IN-FILE ( args -- p )  CAR IN-FILE ;
-: P-OUT-FILE ( args -- p )  CAR OUT-FILE ;
+: P-OUT-FILE ( args -- p )  DUP CAR SWAP CDR OUT-FILE ;
 : P-FLUSH ( args -- u )   // (flush-output-port [port])
     DUP PAIR? IF PORT-ARG ELSE P-CUR-OUT THEN
     DUP IS-FILE? OVER 0 FLD@ 4 = AND IF
@@ -4750,10 +4754,10 @@ THUNK-OUT (with-output-to-file name thunk): as with-output-to-string
     ELSE NUM UNTAG SCM-BLOCKS THEN UNSPEC ;
 ' P-LOAD 1 1 DEFPRIM load
 ' P-IN-FILE 1 1 DEFPRIM open-input-file
-' P-OUT-FILE 1 1 DEFPRIM open-output-file
+' P-OUT-FILE 1 2 DEFPRIM open-output-file
 ' P-CALL-IN 2 2 DEFPRIM call-with-input-file
-' P-CALL-FOUT 2 2 DEFPRIM call-with-output-file
-' P-WITH-FOUT 2 2 DEFPRIM with-output-to-file
+' P-CALL-FOUT 2 3 DEFPRIM call-with-output-file
+' P-WITH-FOUT 2 3 DEFPRIM with-output-to-file
 ' P-EXISTS? 1 1 DEFPRIM file-exists?
 ' P-DEL-FILE 1 1 DEFPRIM delete-file
 ' P-FLUSH 0 1 DEFPRIM flush-output-port
@@ -4762,7 +4766,7 @@ THUNK-OUT (with-output-to-file name thunk): as with-output-to-string
 ' P-CLOSE 1 1 DEFPRIM close-output-port
 @shadow
 P-FLUSH  what was written so far is the file from now on; the port
-         stays open. The next write makes a copy of the file first
+         stays open. The next write copies its end
 P-EXISTS? FILE's FIND: a file still being written is not there yet
 FILE-LOAD (load "prog.scm"): READ-PORT keeps the reader's input for each
          datum only, so a file may load others. The definitions are not

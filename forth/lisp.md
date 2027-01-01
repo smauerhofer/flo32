@@ -455,10 +455,10 @@ The files of the card (`README.md`, Files), with the names and the paths they ha
 
 | primitive | |
 |---|---|
-| `(call-with-output-file name f)` | `(f port)`: what it writes to the port becomes the file; the value is f's |
+| `(call-with-output-file name f [append?])` | `(f port)`: what it writes to the port becomes the file; the value is f's |
 | `(call-with-input-file name f)` | `(f port)`: the port reads the file; the value is f's |
-| `(with-output-to-file name thunk)` | all that the thunk writes becomes the file |
-| `(open-output-file name)` `(open-input-file name)` | the port alone: `close-port` it |
+| `(with-output-to-file name thunk [append?])` | all that the thunk writes becomes the file |
+| `(open-output-file name [append?])` `(open-input-file name)` | the port alone: `close-port` it |
 | `(close-port port)` | also `close-input-port close-output-port`: what was written is the file from now on |
 | `(flush-output-port [port])` | the same, but the port stays open |
 | `(file-exists? name)` | a file or a directory (one still being written is not there yet) |
@@ -468,6 +468,10 @@ The files of the card (`README.md`, Files), with the names and the paths they ha
 All that takes a string's port takes a file's: `read read-line read-char peek-char
 read-string` and `display write newline write-char write-string`. `(read-string 1000000 p)`
 is the whole rest of a file. Lines may end with LF or CR LF, and be of any length.
+
+With `#t` for `append?` the file is written on at its end (a new one, if it is not there):
+`(call-with-output-file "log.txt" (lambda (p) (write x p) (newline p)) #t)`. Only its end is
+copied, so it takes no longer for a long file.
 
 **An older file with that name stays until the port is closed.** An error or Ctrl-C in
 `call-with-output-file` or `with-output-to-file` leaves it as it was; a `call/cc` out of

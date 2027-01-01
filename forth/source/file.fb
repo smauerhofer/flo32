@@ -67,6 +67,10 @@ time, in the same row while nothing else comes behind it, and is cut
 to its length when it is closed; only when something was in the way
 does it get another piece (a record of kind 255).
 
+A file that is there and written again is copied first (COW): all of
+it, or, when it is written in its last MB, only its end, which then is
+a further piece (TAIL-IN). What is before it stays where it is.
+
 DIR holds a log: blocks of 31 records, one written after the other. A
 change (a file closed, a directory made, a name changed, a file
 deleted) is one more block; power lost in the middle of it leaves the
@@ -236,7 +240,7 @@ VARIABLE CWD
 // #H ( -- n ) how many files can be open at once
 8 CONSTANT #H
 // /H ( -- n ) the bytes for each: its address is the fileid
-40 CONSTANT /H
+44 CONSTANT /H
 // H-TAB ( -- a ) the open files
 CREATE H-TAB  #H /H * ALLOT  H-TAB #H /H * 0 FILL
 // H-MODE ( h -- a ) 0 free, 1 read, 2 write, 3 both
@@ -260,6 +264,9 @@ CREATE H-TAB  #H /H * ALLOT  H-TAB #H /H * 0 FILL
 : H-NEW ( h -- a )  32 + ;
 // H-IN ( h -- a ) IN-PLACE: written over where it is
 : H-IN ( h -- a )  36 + ;
+// H-BASE ( h -- a ) not 0: only the file's blocks from this one on are
+// new, in H-ROW; those before it are H-OLD's and stay where they are
+: H-BASE ( h -- a )  40 + ;
 // H-FREE ( h -- ) no longer open, its buffer free
 : H-FREE ( h -- )
     DUP H-MODE @ IF DUP H-BUF @ FREE DROP THEN  /H 0 FILL ;
@@ -676,8 +683,14 @@ VARIABLE NO-GAP  FALSE NO-GAP !
 // CAPACITY ( n row -- ) the file has room for n blocks
 : CAPACITY ( n row -- )
     BEGIN 2DUP ROOM > WHILE DUP GROW REPEAT 2DROP ;
-// TRIM ( row n -- ) the file needs only n blocks
+@block title="FILE: growing files 2" type=part
+// TRIM ( row n -- ) the file (still being written) needs only n blocks
 : TRIM ( row n -- )
+    BEGIN OVER E E-MORE @ WHILE
+        OVER LAST-PIECE DUP E E-OFF @ 2 PICK < 0= WHILE  ( row n p )
+        DUP E DUP E-FIRST @ TUCK SWAP E-COUNT @ + SWAP GIVE-BACK
+        FREE-ROW  -1 2 PICK E E-MORE +!
+    REPEAT DROP THEN
     SWAP LAST-PIECE E >R  R@ E-OFF @ - 0 MAX        ( count )
     R@ E-COUNT @ MIN
     R@ E-FIRST @ DUP R@ E-COUNT @ +  SWAP 2 PICK + GIVE-BACK
@@ -716,6 +729,23 @@ VARIABLE X-WR
         3 PICK SWAP R@ SD-IO!
         R@ -  SWAP R@ +  SWAP  ROT R> 12 LSHIFT +  -ROT
     REPEAT 2DROP DROP ;
+// X-H ( -- a ) H-XFER: the open file
+VARIABLE X-H
+// H-PART ( fb n h -- fb' n' row ) of its n blocks from fb on those in
+// one row: blocks fb' .. of that row
+: H-PART ( fb n h -- fb' n' row )
+    >R  R@ H-BASE @                                     ( fb n b )
+    2 PICK OVER < IF 2 PICK - MIN  R> H-OLD @ EXIT THEN
+    ROT SWAP - SWAP  R> H-ROW @ ;
+// H-XFER ( a fb n h wr -- ) XFER for an open file
+: H-XFER ( a fb n h wr -- )
+    X-WR ! X-H !
+    BEGIN DUP 0> WHILE
+        2DUP X-H @ H-PART  OVER >R             ( a fb n fb' k row )
+        2>R >R 2 PICK R> 2R> X-WR @ XFER                 ( a fb n )
+        R@ -  SWAP R@ +  SWAP  ROT R> 12 LSHIFT +  -ROT
+    REPEAT 2DROP DROP ;
+@block title="FILE: the open file's buffer" type=part
 // ?H ( h -- h ) an open file (else -281)
 : ?H ( h -- h )
     DUP H-TAB - DUP 0 #H /H * WITHIN SWAP /H MOD 0= AND
@@ -724,15 +754,15 @@ VARIABLE X-WR
 : H-FLUSH ( h -- )
     DUP H-DIRTY @ 0= IF DROP EXIT THEN  >R
     R@ H-WIN @ 8 *  R@ H-LEN @ NBLK OVER - 8 MIN    ( fb n )
-    2DUP + R@ H-ROW @ CAPACITY
-    R@ H-BUF @ -ROT R@ H-ROW @ TRUE XFER  FALSE R> H-DIRTY ! ;
+    2DUP + R@ H-BASE @ - R@ H-ROW @ CAPACITY
+    R@ H-BUF @ -ROT R@ TRUE H-XFER  FALSE R> H-DIRTY ! ;
 // H-LOAD ( w h -- ) the file's 32 KB number w in its buffer
 : H-LOAD ( w h -- )
     2DUP H-WIN @ = IF 2DROP EXIT THEN
     DUP H-FLUSH  >R  -1 R@ H-WIN !
     DUP 8 *  R@ H-LEN @ NBLK OVER - 0 MAX 8 MIN     ( w fb n )
     DUP 8 < IF R@ H-BUF @ 32768 0 FILL THEN
-    R@ H-BUF @ -ROT R@ H-ROW @ FALSE XFER  R> H-WIN ! ;
+    R@ H-BUF @ -ROT R@ FALSE H-XFER  R> H-WIN ! ;
 // WHOLE ( a u h -- a u n ) n blocks can go straight from the card to a
 // or back, not through the buffer: 32 KB or more, from a whole block
 : WHOLE ( a u h -- a u n )
@@ -750,7 +780,7 @@ VARIABLE X-WR
     BEGIN DUP WHILE
         R@ WHOLE ?DUP IF
             R@ H-FLUSH  2 PICK R@ H-POS @ 12 RSHIFT 2 PICK
-            R@ H-ROW @ FALSE XFER  12 LSHIFT
+            R@ FALSE H-XFER  12 LSHIFT
         ELSE
             DUP R@ IN-BUF SWAP R@ H-BUF @ +         ( .. a u k src )
             3 PICK 2 PICK MOVE
@@ -758,30 +788,78 @@ VARIABLE X-WR
         DUP R@ H-POS +!  /STRING
     REPEAT 2DROP R> DROP ;
 @block title="FILE: writing" type=part
+// A file that is there and is written near its end (the last MB): what
+// is before it stays where it is, only the end is copied, and is a
+// piece of the file when it is closed. Pieces of less than 256 KB are
+// joined: so a file that grows little by little has not many.
+// PIECE-AT ( b row -- off ) the piece with the file's block b: the
+// first block it has of the file
+: PIECE-AT ( b row -- off )
+    DUP E E-MORE @ 0= IF 2DROP 0 EXIT THEN
+    0 FS-ROWS @ 1 ?DO                                  ( b row off )
+        I 2 PICK PIECE? IF
+            I E E-OFF @ DUP 4 PICK > IF DROP ELSE MAX THEN THEN
+    LOOP NIP NIP ;
+// #BEHIND ( b row -- n ) how many pieces go beyond the file's block b
+: #BEHIND ( b row -- n )
+    DUP E E-MORE @ 0= IF 2DROP 0 EXIT THEN
+    0 FS-ROWS @ 1 ?DO                                    ( b row n )
+        I 2 PICK PIECE? IF
+            I E DUP E-OFF @ SWAP E-COUNT @ +  3 PICK > - THEN
+    LOOP NIP NIP ;
+// TAIL-AT ( h -- b ) the file is to be written at H-POS: copied from
+// its block b on (8 blocks are a buffer). 0: all of it, when it is not
+// near the end, or the file is small; or so many pieces end there that
+// they do not fit into one block of the log
+: TAIL-AT ( h -- b )
+    DUP H-POS @ 12 RSHIFT -8 AND SWAP                        ( b h )
+    2DUP H-LEN @ NBLK SWAP - 256 > IF 2DROP 0 EXIT THEN
+    H-ROW @  2DUP PIECE-AT                             ( b row off )
+    2 PICK OVER - 64 < IF ROT DROP -8 AND SWAP ELSE DROP THEN
+    2DUP #BEHIND 8 > IF 2DROP 0 ELSE DROP THEN ;
+@block title="FILE: writing, the copy" type=part
 // C-H ( -- a ) COW: the open file
 VARIABLE C-H
 // C-ROW ( -- a ) COW: the new row, until it is the open file's
 VARIABLE C-ROW
+// C-BASE ( -- a ) COW: the file's block it copies from
+VARIABLE C-BASE
+// C-MOVE ( -- ) COW: the blocks from C-BASE on into the new row
+: C-MOVE ( -- )
+    -1 C-H @ H-WIN !
+    C-H @ H-LEN @ NBLK C-BASE @ ?DO
+        C-H @ H-LEN @ NBLK I - 8 MIN                           ( n )
+        C-H @ H-BUF @ I 2 PICK C-H @ FALSE H-XFER
+        C-H @ H-BUF @ I C-BASE @ - ROT C-ROW @ TRUE XFER
+    8 +LOOP ;
 // (COW) ( -- ) COW's work, for C-H
 : (COW) ( -- )
+    C-H @ H-FLUSH
     NEW-ROW DUP C-ROW !  C-H @ H-ROW @ E OVER E /REC MOVE
     2 OVER E E-STATE C!  NEW-SER OVER E E-SER !
     0 OVER E E-MORE !  0 OVER E E-COUNT !            ( row )
-    C-H @ H-LEN @ NBLK
-    DUP ALLOC 2 PICK E E-FIRST !  OVER E E-COUNT !
-    -1 C-H @ H-WIN !
-    C-H @ H-LEN @ NBLK 0 ?DO
-        C-H @ H-BUF @ I  C-H @ H-LEN @ NBLK I - 8 MIN
-        2 PICK 2 PICK 2 PICK C-H @ H-ROW @ FALSE XFER  ( r a fb n )
-        3 PICK TRUE XFER
-    8 +LOOP
-    BREAK-OFF  0 C-ROW !  C-H @ H-ROW @ C-H @ H-OLD !
-    C-H @ H-ROW !  TRUE C-H @ H-NEW !  BREAK-ON ;
+    C-H @ H-LEN @ NBLK C-BASE @ -  C-BASE @ IF 64 + THEN
+    DUP ALLOC 2 PICK E E-FIRST !  OVER E E-COUNT !  C-MOVE
+    BREAK-OFF  0 C-ROW !
+    C-H @ H-ROW @  C-H @ H-BASE @
+    IF DUP FREE-PIECES FREE-ROW ELSE C-H @ H-OLD ! THEN
+    C-H @ H-ROW !  C-BASE @ C-H @ H-BASE !
+    TRUE C-H @ H-NEW !  BREAK-ON ;
+// COW? ( h -- b f ) before a write at H-POS: f: COW has to copy the
+// file from its block b on. Only its end is new so far: all of it,
+// when it is written before that, or has got many pieces
+: COW? ( h -- b f )
+    DUP H-IN @ IF DROP 0 FALSE EXIT THEN
+    DUP H-NEW @ 0= IF TAIL-AT TRUE EXIT THEN
+    DUP H-BASE @ DUP 0= IF NIP FALSE EXIT THEN               ( h b )
+    OVER H-POS @ 12 RSHIFT >
+    SWAP H-ROW @ E E-MORE @ 15 > OR  0 SWAP ;
 // COW ( h -- ) before the first change of a file that is there: its
-// bytes into a new row of blocks; the old ones are the file until the
-// new ones are complete (CLOSE-FILE). An error: the new ones are free
+// bytes, or its end, into a new row of blocks; the old ones are the
+// file until the new ones are complete (CLOSE-FILE). An error: the new
+// ones are free
 : COW ( h -- )
-    DUP H-NEW @ OVER H-IN @ OR IF DROP EXIT THEN  C-H !
+    DUP COW? 0= IF 2DROP EXIT THEN  C-BASE ! C-H !
     0 C-ROW !  ['] (COW) CATCH ?DUP 0= IF EXIT THEN
     C-ROW @ ?DUP IF
         DUP E DUP E-FIRST @ DUP ROT E-COUNT @ + SWAP GIVE-BACK
@@ -794,8 +872,9 @@ VARIABLE C-ROW
     BEGIN DUP WHILE
         R@ WHOLE ?DUP IF
             R@ H-FLUSH  -1 R@ H-WIN !
-            R@ H-POS @ 12 RSHIFT  2DUP + R@ H-ROW @ CAPACITY
-            3 PICK SWAP 2 PICK  R@ H-ROW @ TRUE XFER  12 LSHIFT
+            R@ H-POS @ 12 RSHIFT
+            2DUP + R@ H-BASE @ - R@ H-ROW @ CAPACITY
+            3 PICK SWAP 2 PICK  R@ TRUE H-XFER  12 LSHIFT
         ELSE
             DUP R@ IN-BUF SWAP R@ H-BUF @ +          ( a u k to )
             3 PICK SWAP 2 PICK MOVE  TRUE R@ H-DIRTY !
@@ -809,13 +888,49 @@ VARIABLE C-ROW
     DUP E E-MORE @ DUP LOG# @ + 30 < AND IF
         FS-ROWS @ 1 ?DO I OVER PIECE? IF I 0 LOG-REC THEN LOOP THEN
     DUP 0 LOG-REC  DUP FREE-PIECES FREE-ROW ;
+@block title="FILE: writing, the end" type=part
+// T-OLD ( -- a ) TAIL-IN: the file's row
+VARIABLE T-OLD
+// T-NEW ( -- a ) TAIL-IN: the row with its new end
+VARIABLE T-NEW
+// T-BASE ( -- a ) TAIL-IN: the file's block that begins with
+VARIABLE T-BASE
+// T-CUT ( row -- ) a piece of the old file: what is before the new end
+// stays of it, all in LOG-BUF
+: T-CUT ( row -- )
+    DUP E DUP E-OFF @ SWAP E-COUNT @ + T-BASE @ > 0= IF DROP EXIT THEN
+    T-BASE @ OVER E E-OFF @ -                                ( row n )
+    DUP 0> IF OVER E E-COUNT !  1 LOG-REC EXIT THEN
+    DROP DUP 0 LOG-REC FREE-ROW  -1 T-OLD @ E E-MORE +! ;
+// T-PIECE ( row -- ) a row of the new end: a piece of the file now
+: T-PIECE ( row -- )
+    DUP E E-COUNT @ 0= IF FREE-ROW EXIT THEN
+    DUP E  T-OLD @ OVER E-UP !  T-OLD @ E E-SER @ OVER E-SER !
+    T-BASE @ OVER E-OFF +!  0 OVER E-MORE !
+    255 OVER E-KIND C!  1 OVER E-STATE C!  64 + 64 0 FILL
+    1 LOG-REC  1 T-OLD @ E E-MORE +! ;
+// TAIL-IN ( h -- ) the new end is the file's from now on. All of it
+// is one block of the log: TAIL-AT and COW? see to that
+: TAIL-IN ( h -- )
+    LOG# @ IF 1 LOG-WRITE THEN  >R
+    R@ H-BASE @ T-BASE !  R@ H-ROW @ T-NEW !  R@ H-OLD @ T-OLD !
+    FS-ROWS @ 1 ?DO I T-OLD @ PIECE? IF I T-CUT THEN LOOP
+    T-OLD @ E E-COUNT DUP @ T-BASE @ MIN SWAP !
+    T-NEW @ E T-OLD @ E                                     ( e e' )
+    OVER E-KIND C@ OVER E-KIND C!
+    OVER E-FORMAT C@ OVER E-FORMAT C!
+    OVER E-W @ OVER E-W !  SWAP E-H @ SWAP E-H !
+    FS-ROWS @ 1 ?DO I T-NEW @ PIECE? IF I T-PIECE THEN LOOP
+    T-NEW @ T-PIECE
+    T-OLD @ R@ H-ROW !  -1 R@ H-OLD !  0 R> H-BASE ! ;
 // (H-COMMIT) ( h -- ) H-COMMIT's work
 : (H-COMMIT) ( h -- )
     DUP H-NEW @ 0= IF DROP EXIT THEN  >R
-    R@ H-FLUSH  R@ H-ROW @                           ( row )
-    DUP R@ H-LEN @ NBLK TRIM
+    R@ H-FLUSH
+    R@ H-ROW @ R@ H-LEN @ NBLK R@ H-BASE @ - TRIM
+    R@ H-BASE @ DUP IF R@ TAIL-IN THEN  R@ H-ROW @       ( end row )
     R@ H-LEN @ OVER E E-LEN !  NOW OVER E E-TIME !
-    DUP E E-MORE @ IF FS-ROWS @ 1 ?DO
+    DUP E E-MORE @ ROT 0= AND IF FS-ROWS @ 1 ?DO
         I OVER PIECE? IF
             1 I E E-STATE C!  LOG# @ 28 > IF 1 LOG-WRITE THEN
             I 1 LOG-REC THEN
@@ -1119,6 +1234,8 @@ FILE DEFINITIONS
     FREE THROW  CLOSE-FILE  R> CLOSE-FILE THROW THROW ;
 // U-REC ( -- a ) UNDELETE: the record found
 CREATE U-REC  /REC ALLOT
+// U-ONE ( -- a ) UNDELETE: it, or one of its pieces
+CREATE U-ONE  /REC ALLOT
 // U-Q ( -- a ) UNDELETE: the log's block it is in
 VARIABLE U-Q
 // LOG-R ( i -- r ) record i of LOG-BUF
@@ -1141,25 +1258,40 @@ VARIABLE U-Q
             LOOP
         THEN
     REPEAT 2DROP 2DROP DROP FALSE ;
-// OVERLAP? ( r -- f ) a record of the log has blocks of U-REC's, and
+// OVERLAP? ( r -- f ) a record of the log has blocks of U-ONE's, and
 // is not itself
 : OVERLAP? ( r -- f )
-    DUP E-SER @ U-REC E-SER @ =  OVER E-COUNT @ 0= OR
+    DUP E-SER @ U-ONE E-SER @ =  OVER E-COUNT @ 0= OR
     IF DROP FALSE EXIT THEN
     DUP E-FIRST @ DUP ROT E-COUNT @ +                  ( lo hi )
-    U-REC E-FIRST @ >  SWAP
-    U-REC E-FIRST @ U-REC E-COUNT @ + < AND ;
+    U-ONE E-FIRST @ >  SWAP
+    U-ONE E-FIRST @ U-ONE E-COUNT @ + < AND ;
 @block title="FILE: UNDELETE, CLEAN 2" type=part
-// U-WHOLE? ( -- f ) no file has been written over its blocks since
+// U-WHOLE? ( -- f ) no file has been written over U-ONE's blocks since
 : U-WHOLE? ( -- f )
-    U-REC E-COUNT @ 0= IF TRUE EXIT THEN
-    U-REC E-FIRST @ U-REC E-COUNT @ CLASH IF FALSE EXIT THEN
+    U-ONE E-COUNT @ 0= IF TRUE EXIT THEN
+    U-ONE E-FIRST @ U-ONE E-COUNT @ CLASH IF FALSE EXIT THEN
     LOG-SEQ @ 1+ U-Q @ ?DO
         I LOG-GET IF LOG-BUF 20 + @ 0 ?DO
             I LOG-R DUP E-STATE C@ IF OVERLAP? ELSE DROP FALSE THEN
             IF FALSE UNLOOP UNLOOP EXIT THEN
         LOOP THEN
     LOOP TRUE ;
+// U-PIECE? ( r -- f ) a record of the log is a piece of U-REC
+: U-PIECE? ( r -- f )
+    DUP E-KIND C@ 255 =  SWAP E-SER @ U-REC E-SER @ = AND ;
+// U-ALL? ( -- f ) U-WHOLE? for U-REC and for all its pieces
+: U-ALL? ( -- f )
+    U-REC U-ONE /REC MOVE  U-WHOLE? 0= IF FALSE EXIT THEN
+    U-REC E-MORE @ 0= IF TRUE EXIT THEN
+    31 0 DO
+        U-Q @ LOG-GET 0= IF FALSE UNLOOP EXIT THEN
+        I LOG-BUF 20 + @ <  I LOG-R U-PIECE? AND IF
+            I LOG-R U-ONE /REC MOVE
+            U-WHOLE? 0= IF FALSE UNLOOP EXIT THEN
+        THEN
+    LOOP TRUE ;
+@block title="FILE: UNDELETE, CLEAN 3" type=part
 // U-ROW ( -- a ) UNDELETE: the file's new row
 VARIABLE U-ROW
 // (U-SAVE) ( -- ) the row U-ROW and its pieces into the log
@@ -1170,14 +1302,13 @@ VARIABLE U-ROW
 // used again: -266)
 : (UNDEL) ( d a n -- )
     U-FIND 0= IF -266 THROW THEN
-    U-WHOLE? 0= IF -266 THROW THEN
+    U-ALL? 0= IF -266 THROW THEN
     NEW-ROW U-ROW !  U-REC U-ROW @ E /REC MOVE
     1 U-ROW @ E E-STATE C!
     U-REC E-MORE @ IF                    // its pieces: the same block
         U-Q @ LOG-GET DROP  0
         LOG-BUF 20 + @ 0 ?DO
-            I LOG-R DUP E-KIND C@ 255 =
-            SWAP E-SER @ U-REC E-SER @ = AND IF
+            I LOG-R U-PIECE? IF
                 NEW-ROW  I LOG-R OVER E /REC MOVE
                 U-ROW @ OVER E E-UP !  1 SWAP E E-STATE C!  1+ THEN
         LOOP
@@ -1206,7 +1337,7 @@ VARIABLE U-ROW
 // SEG-T
 : (TIDY) ( buf -- )
     FS-ROWS @ 1 ?DO I SPARSE? IF DUP I MOVE-FILE THEN LOOP DROP ;
-@block title="FILE: UNDELETE, CLEAN 3" type=part
+@block title="FILE: UNDELETE, CLEAN 4" type=part
 // TIDY ( -- ) (TIDY) with its table and buffer; it ends without an
 // error when there is no empty 4 MB to move files to
 : TIDY ( -- )
@@ -1294,6 +1425,56 @@ VARIABLE CP-I
 VARIABLE CP-N
 // CP-NEXT ( -- ) CP: the next file is begun
 : CP-NEXT ( -- )  1 CP-I +!  CP-I @ CP-N @ CP-SHOW @ EXECUTE ;
+@block title="FILE: longer, shorter, appended" type=part
+// SHORTER ( n h -- ) the open file has only its first n bytes
+: SHORTER ( n h -- )
+    >R  R@ H-IN @ IF R@ H-COMMIT THEN             // as it is so far
+    R@ H-FLUSH  -1 R@ H-WIN !
+    R@ H-IN @ R@ H-POS @ R@ H-LEN @                    ( n in p len )
+    FALSE R@ H-IN !  3 PICK DUP R@ H-LEN !  R@ H-POS !
+    R@ ['] COW CATCH ?DUP IF                     ( n in p len x ior )
+        NIP R> SWAP >R >R                            // R: ior h
+        R@ H-LEN ! R@ H-POS ! R> H-IN ! DROP  R> THROW THEN
+    DROP 2 PICK MIN R@ H-POS !  NIP                            ( in )
+    DUP IF R@ H-COMMIT THEN  R> H-IN ! ;
+// (ZEROS) ( buf n h -- ) n bytes 0 at the file's end; 32 KB of them at
+// buf
+: (ZEROS) ( buf n h -- )
+    >R BEGIN DUP WHILE
+        2DUP 32768 MIN R@ (WRITE)  DUP 32768 MIN -
+    REPEAT 2DROP R> DROP ;
+// LONGER ( n h -- ) the open file has n bytes: 0 behind its end (no
+// room: -271; then it is as long as before)
+: LONGER ( n h -- )
+    >R  DUP NBLK R@ H-LEN @ NBLK - FREE-BLKS > IF -271 THROW THEN
+    R@ H-POS @ SWAP  R@ H-LEN @ DUP R@ H-POS !  TUCK - ( p len k )
+    32768 ALLOCATE THROW DUP 32768 0 FILL                ( .. buf )
+    DUP ROT R@ ['] (ZEROS) CATCH                ( p len buf .. ior )
+    DUP IF >R 2DROP DROP R> THEN  SWAP FREE DROP       ( p len ior )
+    ROT R@ H-POS !  DUP IF SWAP R@ H-LEN ! ELSE NIP THEN
+    R> DROP THROW ;
+// (RESIZE) ( ud h -- ) RESIZE-FILE's work
+: (RESIZE) ( ud h -- )
+    ?H >R  OVER 0< OR IF -271 THROW THEN
+    R@ H-MODE @ 2 AND 0= IF -283 THROW THEN
+    DUP R@ H-LEN @ 2DUP = IF 2DROP DROP R> DROP EXIT THEN
+    < IF R> SHORTER ELSE R> LONGER THEN ;
+// (APPEND) ( a n -- h ) APPEND-FILE's work
+: (APPEND) ( a n -- h )
+    2DUP PATH ROT FIND-NAME IF
+        R/W (OPEN-FILE) DUP H-LEN @ OVER H-POS ! EXIT THEN
+    -1 -ROT R/W (CREATE) ;
+FORTH-WORDLIST SET-CURRENT
+// RESIZE-FILE ( ud fileid -- ior ) the open file has ud bytes: cut, or
+// 0 behind its end. Like WRITE-FILE it counts from CLOSE-FILE on
+: RESIZE-FILE ( ud fileid -- ior )
+    ['] (RESIZE) CATCH DUP IF >R 2DROP DROP R> THEN ;
+// APPEND-FILE ( a n -- fileid ior ) a file open to write on at its
+// end; a new one, if it is not there. Only its end is copied, however
+// long it is
+: APPEND-FILE ( a n -- fileid ior )
+    ['] (APPEND) CATCH DUP IF >R 2DROP 0 R> THEN ;
+FILE DEFINITIONS
 @block title="FILE: directories copied" type=part
 // CN$ ( -- a ) CP: the name of the entry being copied (counted)
 CREATE CN$  64 ALLOT
