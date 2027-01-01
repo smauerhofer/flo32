@@ -303,6 +303,14 @@ UNCL_FWD    = GLOBALS + $14C    ; UNCLOSED: how many IF, WHILE of the definition
 UNCL_BACK   = GLOBALS + $150    ; ... BEGIN, DO, ?DO, FOR for theirs: ; wants both 0
 SBUF_AT     = GLOBALS + $158    ; S": where in SBUF the next string goes
 LERR_EIN    = GLOBALS + $154    ; >IN in the text of the last EVALUATE that an error ended
+; the SD card's blocks being read (sd_reads in forth.s), for another try
+SD_RD       = GLOBALS + $160    ; its base (LDA a register, then LDR3 / STR3 RD_...)
+RD_CMD      = 0                 ; CMD17 (one block) or CMD18
+RD_LBA      = 4                 ; the first block
+RD_TO       = 8                 ; where to
+RD_N        = 12                ; how many
+RD_TRIES    = 16                ; tries left
+RD_ERRS     = 20                ; SD-ERRORS: blocks that came with a wrong CRC
 ; the kernel's word lists: NTHREADS cells each, the newest word of every thread (0: none);
 ; a name's thread is (length + first + last character) mod 32 (name_thread in forth.s,
 ; tools/heads.py). COLD copies them from wl_init (forth.s), in this order

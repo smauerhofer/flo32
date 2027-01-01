@@ -3911,6 +3911,9 @@ SD-CSD ( -- addr )  COMPUTER
 SD-ERASE ( lba n -- ior )  COMPUTER
   Tell the card that its n blocks from lba on hold nothing any more
   (CMD32, 33, 38).
+SD-ERRORS ( -- addr )  COMPUTER
+  How often a block of the card came with a wrong CRC since `COLD`;
+  each was read again.
 SD-INFO ( -- )  COMPUTER
   Print the card's type, capacity, maker, product, serial and date.
 SD-INIT ( -- ior )  COMPUTER
@@ -3959,10 +3962,10 @@ SET-CURRENT ( wid -- )  FORTH
 SET-ORDER ( widn .. wid1 n -- )  ROOT
   the search order wid1 .. widn (n -1: the minimum, FORTH COMPUTER;
   more than 8: search-order overflow, -49)
-SET-RANGE ( u n "name" -- )  FORTH
-  Add or change a range of the volume.
 @block title="WORDS: FORTH" type=doc lang=forth
 \\S what each word does: Ctrl-W in LEDIT
+SET-RANGE ( u n "name" -- )  FORTH
+  Add or change a range of the volume.
 SET-SIZE ( w h "path" -- )  FORTH
   a file's two cells for its kind: a picture's width, height (SHOW); a
   sound's rate, channels (2 stereo)
@@ -4014,11 +4017,11 @@ SHOW ( "path" -- )  FORTH
   larger one is made smaller to fit
 SHOW-BMP ( h -- )  FILE
   the picture of an open BMP file
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 SHOW-BOXES ( -- )  FILE
   a palette for the colours in T-HIST, then the picture in T-PIX drawn
   (PNG pictures too)
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 SHOW-FIRST ( -- a )  FILE
   an xt that SHOW runs before it draws, the picture in the middle of
   the screen; 0: at the top left
@@ -4071,10 +4074,10 @@ SND-START ( a u -- )  COMPUTER
   (STEREO, BLEN 512, SOUND-ON, their interrupt)
 SND-STOP ( -- )  COMPUTER
   the banks stopped (PLAY, their interrupt off), MONO again if it was
-SND-UNDER ( -- n )  COMPUTER
-  the samples played as silence since SND-START: the ring was empty
 @block title="WORDS: FORTH" type=doc lang=forth
 \\S what each word does: Ctrl-W in LEDIT
+SND-UNDER ( -- n )  COMPUTER
+  the samples played as silence since SND-START: the ring was empty
 SND-VARS ( -- a )  COMPUTER
   the ring's state (SNDVARS): +0 its address, +4 its size - 1, +8 its
   head (SND-PUT), +12 its tail (the handler), +16 the samples of
@@ -4128,10 +4131,10 @@ SPARSE? ( row -- f )  FILE
   never
 SPEAKER ( -- n )  COMPUTER
   for SOUND-TO: the board's speaker
-SPRITE ( x y p n -- )  COMPUTER
-  sprite n shows pattern p at x y: on, not flipped, not enlarged
 @block title="WORDS: FORTH" type=doc lang=forth
 \\S what each word does: Ctrl-W in LEDIT
+SPRITE ( x y p n -- )  COMPUTER
+  sprite n shows pattern p at x y: on, not flipped, not enlarged
 SPRITE-CLEAR ( x n -- )  COMPUTER
   the bits x of sprite n's LOOK cleared
 SPRITE-IO ( -- a )  COMPUTER
@@ -4184,10 +4187,10 @@ STARTUP ( u -- )  FORTH
   COLD loads block u at start (0: none).
 STATE ( -- a )  FORTH
   User variable: 0 interpreting, -1 compiling.
-STATUS ( -- a )  FORTH
-  User variable: 1 the task is awake, 0 asleep (WAKE, SLEEP, STOP)
 @block title="WORDS: FORTH" type=doc lang=forth
 \\S what each word does: Ctrl-W in LEDIT
+STATUS ( -- a )  FORTH
+  User variable: 1 the task is awake, 0 asleep (WAKE, SLEEP, STOP)
 STEP ( a n d -- d' )  FILE
   from directory d to the one named a n in it: .. the one above, . or
   nothing d itself (no such directory: -266)
@@ -4240,10 +4243,10 @@ T! ( c row col ink paper -- )  COMPUTER
   Put character c at row, col in the colours ink (foreground) and paper
   (background), in the current font. The row is the screen row, as with
   AT-XY.
-T-ADD ( -- a )  FILE
-  CUT5: what is added
 @block title="WORDS: FORTH" type=doc lang=forth
 \\S what each word does: Ctrl-W in LEDIT
+T-ADD ( -- a )  FILE
+  CUT5: what is added
 T-COL ( col -- )  COMPUTER
   Make a column of blocks (all 60 rows) show text.
 T-DRAW ( pix lut a w h -- )  FILE
@@ -4296,11 +4299,11 @@ TERMINAL ( "name" -- )  FORTH
   buffer, HOLD and PAD of 256 bytes each
 TEXT ( -- )  COMPUTER
   Make the whole screen show text (every block): 0 LAYER-ALL.
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 TEXT-RAM ( -- a )  COMPUTER
   the text: 60 rows of 80 cells, row r column c at TEXT-RAM + (80 r +
   c) * 4 (write-through: what is stored there shows)
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 TEXT-WINDOW ( top rows -- )  COMPUTER
   Make rows top .. top+rows-1 the text window, the rows that scroll (in
   hardware); then PAGE. Rows outside it keep their text and do not
@@ -4352,10 +4355,10 @@ TR-COUNT ( row -- )  FILE
   TREE-FILES: one more, when it is a file
 TR-DEL ( row -- )  FILE
   the entry away, up to 30 of them in a block of the log
-TR-N ( -- a )  FILE
-  TREE-FILES: how many so far
 @block title="WORDS: FORTH" type=doc lang=forth
 \\S what each word does: Ctrl-W in LEDIT
+TR-N ( -- a )  FILE
+  TREE-FILES: how many so far
 TREE ( d xt -- )  FILE
   xt ( row -- ) for all that is in directory d and in the directories
   in it, a directory after what is in it
@@ -4409,10 +4412,10 @@ U! ( x task off -- )  FORTH
 U-FIND ( d a n -- f )  FILE
   the last deleted file named a n in directory d into U-REC: back
   through the log, as far as the last CLEAN, 4096 blocks at most
-U-Q ( -- a )  FILE
-  UNDELETE: the log's block it is in
 @block title="WORDS: FORTH" type=doc lang=forth
 \\S what each word does: Ctrl-W in LEDIT
+U-Q ( -- a )  FILE
+  UNDELETE: the log's block it is in
 U-REC ( -- a )  FILE
   UNDELETE: the record found
 U-ROW ( -- a )  FILE
@@ -4464,11 +4467,11 @@ UART1-LOST ( -- a )  COMPUTER
 UART1-OPEN ( u -- )  COMPUTER
   at u baud: the receive queue empty, OVR and FERR cleared, UART1-LOST
   0, receiving (RXIE, interrupt line 8)
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 UART1-STATUS ( -- x )  COMPUTER
   its STATUS: bit 0 RXA, 1 TXF, 2 TXE, 3 OVR, 4 FERR, bits 15..8 the
   bytes in the receiver's hardware queue, 23..16 in the transmitter's
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 UART1-TERM ( -- )  COMPUTER
   a terminal on the second serial port (UART1-OPEN it first): what
   comes is shown (EMIT), the keys typed are sent; Ctrl-X ends it
@@ -4520,12 +4523,12 @@ UP4M ( u -- u' )  FILE
 UP@ ( -- task )  FORTH
   The running task: its UP, the address of its user area + $80
   (tasks.md).
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 UPC ( c -- c' )  FILE
   a small letter a .. z as a capital
 UPDATE ( -- )  FORTH
   Mark the last BLOCK / BUFFER as changed.
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 USER ( "name" -- )  FORTH
   a new user variable: the next free cell of every task's user area (up
   to 83 of them; ABORT" when it is full)
@@ -4577,12 +4580,12 @@ W-NEXT ( h -- f )  FILE
   the next sample into W-L; 0: the end
 W-POS ( -- a )  FILE
   between the two samples, 0 .. 65535
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 W-RATE ( -- a )  FILE
   WAV-HEAD: the samples a second
 W-SAMPLE ( a -- n )  FILE
   a sample, as 16 bits
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 W-STEP ( -- a )  FILE
   how far on for each sample played
 W/O ( -- fam )  FORTH
@@ -4632,13 +4635,13 @@ WHOLE ( a u h -- a u n )  FILE
 WITHIN ( x lo hi -- f )  FORTH
   True if lo <= x < hi (computed as x-lo U< hi-lo, so it also works for
   unsigned ranges and ranges that wrap).
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 WORD ( c "ccc<c>" -- c-addr )  FORTH
   Parse up to c, skipping leading c's; a counted string in the WORD
   buffer.
 WORDLIST ( -- wid )  FORTH
   a new word list, empty
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 WORDS ( -- )  ROOT
   List the words of the first word list of the search order.
 WRITE-FILE ( a u fileid -- ior )  FORTH
@@ -4688,13 +4691,13 @@ ZIP-SHOW ( -- a )  FILE
   the end of the [IF]: nothing to do
 [UNDEFINED] ( "name" -- f )  FORTH
   name is not found in the search order
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 \S ( -- )  FORTH
   Skip the rest of the block being LOADed (at the prompt: of the line);
   LOAD goes on with the block it CHAINs to.
 \\S ( -- )  FORTH
   Skip the rest of the block being LOADed and end its chain: LOAD
   follows no CHAIN (BLK 0); an outer LOAD or THRU goes on.
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 ] ( -- )  FORTH
   Switch to compiling.

@@ -1,6 +1,6 @@
 # flo32 FORTH word reference
 
-Every word, 1541 in all, by vocabulary: FORTH (421), ASSEMBLER (317), COMPUTER (278), EDITOR (102), FILE (367), ROOT (11), SYSTEM (45).
+Every word, 1542 in all, by vocabulary: FORTH (421), ASSEMBLER (317), COMPUTER (279), EDITOR (102), FILE (367), ROOT (11), SYSTEM (45).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `wordlists.fs`, `asm.fs`, `editor.fs` and `source/file.fb`
@@ -771,7 +771,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## COMPUTER
 
-278 words.
+279 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -971,6 +971,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `SD-CID` | `( -- addr )` |  | The card's CID register (16 bytes). |
 | `SD-CSD` | `( -- addr )` |  | The card's CSD register (16 bytes). |
 | `SD-ERASE` | `( lba n -- ior )` |  | Tell the card that its n blocks from lba on hold nothing any more (CMD32, 33, 38). |
+| `SD-ERRORS` | `( -- addr )` |  | How often a block of the card came with a wrong CRC since `COLD`; each was read again. |
 | `SD-INFO` | `( -- )` |  | Print the card's type, capacity, maker, product, serial and date. |
 | `SD-INIT` | `( -- ior )` |  | Start the card (again, e.g. after changing it). |
 | `SD-IO` | `( -- a )` | F | the microSD card: +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE |

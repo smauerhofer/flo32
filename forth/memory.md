@@ -178,7 +178,8 @@ in one set. The globals stay where they were (apps use their addresses).
 | `014C` `0150` | | `UNCL_FWD` `UNCL_BACK` | `UNCLOSED`: the IF WHILE, and the BEGIN DO FOR, of the definition that are open |
 | `0154` | | `LERR_EIN` | `>IN` in the text of the last `EVALUATE` that an error ended (`LOAD` takes it for `LERR_IN`) |
 | `0158` | | `SBUF_AT` | where in `SBUF` the next string of `S"` goes |
-| `015C - 017F` | | | free |
+| `0160 - 0177` | | `SD_RD` | the SD card's blocks being read, for another try: the command, the first block, where to, how many, the tries left; `0174` `SD-ERRORS` |
+| `015C` `0178 - 017F` | | | free |
 | `0180 - 01FF` | | `FORTH-WORDLIST` | the word list FORTH: 32 cells, the newest word of each thread (`dictionary.md`) |
 | `0200 - 027F` | | `COMPUTER-WORDLIST` | the word list COMPUTER |
 | `0280 - 02FF` | | `SYSTEM-WORDLIST` | the word list SYSTEM |

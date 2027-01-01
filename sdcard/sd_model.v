@@ -10,7 +10,7 @@
 //                                     $80FF8000 for SDSC (CCS = 0)
 //   CMD16  block length               R1
 //   CMD17  read a block               R1 = $00, a few $FF, the token $FE, 512 bytes,
-//                                     two CRC bytes (not real ones); the argument is
+//                                     its CRC16 (two bytes); the argument is
 //                                     the block (SDHC) or its first byte (SDSC: a
 //                                     multiple of 512, else R1 = $40, address error)
 //   CMD24  write a block              R1 = $00 (the address as CMD17); then it waits
@@ -74,6 +74,18 @@ module sd_model #(
     // again, as a real card does, and no command is taken until it is out. data_end:
     // the queue's index after its CRC, -1 none.
     integer data_end = -1;
+
+    // the CRC16 of a block, a byte more
+    function [15:0] crc16(input [15:0] c, input [7:0] b);
+        integer j;
+        begin
+            crc16 = c ^ {b, 8'h00};
+            for (j = 0; j < 8; j = j + 1)
+                crc16 = crc16[15] ? {crc16[14:0], 1'b0} ^ 16'h1021 : {crc16[14:0], 1'b0};
+        end
+    endfunction
+    reg [15:0] sum;
+    reg [7:0]  db;
 
     // ---------------------------------------------------------------- the answers
     reg [7:0] q [0:1023];
@@ -163,9 +175,13 @@ module sd_model #(
                            put(8'hFF); put(8'hFF); put(8'hFF);
                            put(8'hFE);
                            base = sdhc ? arg * 512 : arg;
-                           for (k = 0; k < 512; k = k + 1)
-                               put((base + k < SIZE) ? mem[base + k] : 8'h00);
-                           put(8'h12); put(8'h34);
+                           sum = 0;
+                           for (k = 0; k < 512; k = k + 1) begin
+                               db = (base + k < SIZE) ? mem[base + k] : 8'h00;
+                               put(db);
+                               sum = crc16(sum, db);
+                           end
+                           put(sum[15:8]); put(sum[7:0]);
                            data_end = qtail;
                            blocks_read = blocks_read + 1;
                        end

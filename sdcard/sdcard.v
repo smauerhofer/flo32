@@ -31,6 +31,8 @@
 //     +8  CTRL    bit  0     CS: 1 selects the card (sd_cs_n = 0)
 //                 bits 15..8 DIV: SCLK = clk / (2 * (DIV + 1))
 //                 bit  16    BUSY (read only): a transfer is running
+//                 bit  17    CRCERR (read only, the card only, 0 for the flash): the CRC16
+//                            of what came in since the last write to CTRL is not 0
 //                 after reset: CS = 0, DIV = DIV_INIT
 //     +12 DATA32LE as DATA32, the other way round (little-endian, as the processor
 //                 keeps words in memory):
@@ -45,6 +47,14 @@
 //   Reading a block of 512 bytes is 128 times "write DATA32 0xFFFFFFFF, read DATA32";
 //   with DATA32LE each word read can be stored as it is: the bytes land in memory in
 //   the order they came.
+//
+// ---------------------------------------------------------------- the CRC of a block
+//   (2027-01-01) The card sends a CRC16 (x^16 + x^12 + x^5 + 1, high bit first, from 0)
+//   behind the 512 bytes of a block. Device 0 takes every bit that comes in into such a
+//   CRC; a write to CTRL makes it 0. Over a block and its CRC it is 0 again. So: the
+//   token $FE read, CTRL written (the same value), the 512 bytes and the two of the CRC
+//   read, then CTRL's bit 17: 0, the block is right. About a dozen LUTs; the CRC itself cannot
+//   be read, which would need a wider read multiplexer.
 //
 // ---------------------------------------------------------------- the clock
 //   The card must be started at 100 to 400 kHz; afterwards up to 25 MHz. At 42 MHz
@@ -187,6 +197,9 @@ module spi2 #(
     reg        miso_q0, miso_q1;       // MISO, taken every tick
     reg        take;                   // a falling edge was in the last tick: rx takes MISO
 
+    // device 0: the CRC16 of the bits that came in since the last write to CTRL
+    reg [15:0] crc;
+
     always @(posedge clk) begin
         miso_q0 <= miso0;
         miso_q1 <= miso1;
@@ -203,11 +216,11 @@ module spi2 #(
     wire ctrl0   = commit0 & io_we & (io_addr == R_CTRL);
     wire ctrl1   = commit1 & io_we & (io_addr == R_CTRL);
 
-    function [31:0] read(input [1:0] a, input [31:0] rx, input b, input [7:0] d, input c);
+    function [31:0] read(input [1:0] a, input [31:0] rx, input e, input b, input [7:0] d, input c);
         case (a)
             R_DATA:   read = {24'd0, rx[7:0]};
             R_DATA32: read = rx;
-            R_CTRL:   read = {15'd0, b, d, 7'd0, c};
+            R_CTRL:   read = {14'd0, e, b, d, 7'd0, c};
             default:  read = {rx[7:0], rx[15:8], rx[23:16], rx[31:24]};
         endcase
     endfunction
@@ -219,8 +232,8 @@ module spi2 #(
         end else begin
             ready0 <= sel0 & ~ready0 & ~waits;
             ready1 <= sel1 & ~ready1 & ~waits;
-            rdata0 <= read(io_addr, rx0, busy & ~owner, div0, cs0);
-            rdata1 <= read(io_addr, rx1, busy &  owner, div1, cs1);
+            rdata0 <= read(io_addr, rx0, crc != 0, busy & ~owner, div0, cs0);
+            rdata1 <= read(io_addr, rx1, 1'b0, busy &  owner, div1, cs1);
         end
     end
 
@@ -233,6 +246,13 @@ module spi2 #(
             if (ctrl1) begin cs1 <= io_wdata[0]; cs_n1 <= ~io_wdata[0]; div1 <= io_wdata[15:8]; end
         end
     end
+
+    wire fb = crc[15] ^ miso_q0;
+    always @(posedge clk)
+        if (reset | ctrl0)
+            crc <= 0;
+        else if (take & ~owner)            // as rx0
+            crc <= {crc[14:12], crc[11] ^ fb, crc[10:5], crc[4] ^ fb, crc[3:0], fb};
 
     // the length of a half for the transfer that starts (DIV does not change while it
     // runs: a write of CTRL waits)

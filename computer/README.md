@@ -114,7 +114,7 @@ the answer).
 | `FFFF_0800` | Ethernet: +0 CTRL, +4 STATUS, +8 RXNEXT, +12 TXGO, +16 MACHI, +20 MACLO, +24 MDIO, +28 RXDROP, +32 RXBAD (`../net/eth.v`) |
 | `FFFF_0900` | the real-time clock's I2C bus: +0 CMD, +4 STATUS (bit 0 SECF, 1 SQW, 2 BUSY, 3 NAK, 15..8 RX), +8 DIV, +12 SECS, +16 CTRL (bit 0 SECIE) (`../rtc/i2c.v`; see below) |
 | `FFFF_0A00` | the four interrupt inputs on LED0 .. LED3's pins: +0 PINS, +4 FLAGS, +8 CTRL (`../extint/extint.v`; see below) |
-| `FFFF_0B00` | microSD: +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE (`../sdcard/sdcard.v`) |
+| `FFFF_0B00` | microSD: +0 DATA, +4 DATA32, +8 CTRL, +12 DATA32LE; CTRL's bit 17: the block's CRC16 is wrong (`../sdcard/sdcard.v`) |
 | `FFFF_0C00` | performance counters: +0 CTRL (bit 0 RUN, write bit 1 = clear), +4 TICKS, +8 STEPS, +12 MEMWAIT, +16 LUWAIT, +20 EMPTY, +24 JUMPS, +28 LOADS, +32 STORES, +36 FORWARDS, +40 SBWAIT (`../cpu/perf.v`, in `iodec.v`) |
 | `FFFF_0D00` | the blitter: +0 SRC, +4 DST, +8 SIZE (bits 9..0 WIDTH, 25..16 HEIGHT), +12 STRIDE (bits 15..0 SSTRIDE, 31..16 DSTRIDE), +16 COLOUR, +20 CMD (write: start; bits 1..0 0 FILL, 1 COPY, 2 COPY-KEY; bit 2 IE), +24 ACK (write: clear DONE); a read of any: STATUS (bit 0 BUSY, 1 DONE, 2 IE, 3 always 1) (`../display/blitter.v`; see below) |
 | `FFFF_1000 - FFFF_17FF` | Ethernet's receive window: the oldest frame kept, its status word at `1000`, the frame from `1004` (read only) |

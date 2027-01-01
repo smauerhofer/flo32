@@ -2156,7 +2156,8 @@ sd_select:
 @r:     RET
 
 ; sd_rdata: the next 512 bytes the card sends to r10 on (it moves on). r0 = 0, or 1:
-; none came. Uses r1, r7, r8.
+; none came, or 2: its CRC16 is wrong (the hardware takes it along, ../sdcard/sdcard.v;
+; a bitstream from before 2027 says it is right). Uses r1, r7, r8.
 sd_rdata:
         LDA     r7, 200000              ; the data token $FE, within about 100 ms
         MOVI2   r8, 127
@@ -2169,18 +2170,26 @@ sd_rdata:
         B       NE, @tok
         MOVI2   r0, 1
         RET
-@data:  MOVI2   r7, 127                 ; 128 words, as they come (DATA32LE)
+@data:  MOVI2   r1, 1                   ; CTRL as it is (CS, 21 MHz): the CRC from 0
+        STR3    r1, r12, 8
+        MOVI2   r7, 127                 ; 128 words, as they come (DATA32LE)
 @w:     STR3    r11, r12, 12
         LDR3    r1, r12, 12
         STR     r1, r10
         INCWR   r10
         NEXT    r7, @w
-        MOVI2   r1, -1                  ; the CRC (not checked)
+        MOVI2   r1, -1                  ; the CRC: after it the hardware's is 0
         CALL    sd_xfer
         MOVI2   r1, -1
         CALL    sd_xfer
         MOVI2   r0, 0
-        RET
+        LDR3    r1, r12, 8              ; CTRL: bit 17, CRCERR
+        MOVI2   r7, 17
+        LSR2    r1, r7
+        CMPI2   r1, 0
+        B       EQ, @r
+        MOVI2   r0, 2
+@r:     RET
 
 ; sd_wdata: 512 bytes from r10 on (it moves on) to the card, the token r8 before them,
 ; and until it has them. r0 = 0, or 1: refused. Uses r1, r2, r7. sd_busy only waits
@@ -2225,23 +2234,6 @@ sd_busy:
 @done:  MOVI2   r0, 0
         RET
 
-; sd_read: the card's block r9 (512 bytes) to r10 on (word aligned)
-sd_read:
-        CALL    sd_select
-        CMPI2   r0, 0
-        B       NE, @r
-        MOVI2   r1, 17                  ; CMD17: read a block
-        MOVI2   r3, 1
-        CALL    sd_cmd
-        CMPI2   r1, 0
-        B       NE, sd_fail
-        CALL    sd_rdata
-        CMPI2   r0, 0
-        B       NE, sd_fail
-        CALL    sd_close
-        MOVI2   r0, 0
-@r:     RET
-
 ; sd_write: 512 bytes from r10 on to the card's block r9
 sd_write:
         CALL    sd_select
@@ -2261,21 +2253,61 @@ sd_write:
 @r:     RET
 
 ; sd_reads: r18 blocks (1 or more) of the card from r9 on to r10 on, in one command
-; (CMD18): much faster than one by one. Uses r0 .. r12, r18.
+; (CMD18): much faster than one by one. sd_read: one block (CMD17). r10 word aligned.
+; When the CRC of a block is wrong (sd_rdata) all of it is read again, 3 times in all;
+; then r0 = 1, as for any error. SD-ERRORS counts them. Uses r0 .. r12, r18.
+sd_read:
+        MOVI2   r18, 1
+        MOVI2   r0, 17
+        B       A, sd_tries
 sd_reads:
+        MOVI2   r0, 18
+sd_tries:
+        LDA     r1, SD_RD
+        STR3    r0, r1, RD_CMD
+        STR3    r9, r1, RD_LBA
+        STR3    r10, r1, RD_TO
+        STR3    r18, r1, RD_N
+        MOVI2   r2, 3
+        STR3    r2, r1, RD_TRIES
+@try:   CALL    sd_blocks
+        CMPI2   r0, 2
+        B       NE, @r
+        LDA     r1, SD_RD               ; a wrong CRC
+        LDR3    r2, r1, RD_ERRS
+        INCR    r2
+        STR3    r2, r1, RD_ERRS
+        LDR3    r9, r1, RD_LBA
+        LDR3    r10, r1, RD_TO
+        LDR3    r18, r1, RD_N
+        LDR3    r2, r1, RD_TRIES
+        DECR    r2
+        STR3    r2, r1, RD_TRIES
+        CMPI2   r2, 0
+        B       NE, @try
+        MOVI2   r0, 1
+@r:     RET
+
+; sd_blocks: one try of it. r0 = 0, 1 (the card failed) or 2 (a wrong CRC)
+sd_blocks:
         CALL    sd_select
         CMPI2   r0, 0
         B       NE, @r
-        MOVI2   r1, 18
+        LDA     r1, SD_RD
+        LDR3    r1, r1, RD_CMD
         MOVI2   r3, 1
         CALL    sd_cmd
         CMPI2   r1, 0
         B       NE, sd_fail
 @b:     CALL    sd_rdata
         CMPI2   r0, 0
-        B       NE, sd_fail
+        B       NE, @no
         DECR    r18
         B       NE, @b
+        LDA     r1, SD_RD
+        LDR3    r1, r1, RD_CMD
+        CMPI2   r1, 17
+        B       EQ, @end
         MOVI2   r1, 12                  ; CMD12: enough. A byte of rubbish, the
         MOVI2   r2, 0                   ; answer, then busy
         MOVI2   r3, 1
@@ -2286,9 +2318,14 @@ sd_reads:
         CALL    sd_busy
         CMPI2   r0, 0
         B       NE, sd_fail
-        CALL    sd_close
+@end:   CALL    sd_close
         MOVI2   r0, 0
 @r:     RET
+@no:    CMPI2   r0, 2
+        B       NE, sd_fail
+        CALL    sd_fail                 ; it starts anew for the next try
+        MOVI2   r0, 2
+        RET
 
 ; sd_writes: r18 blocks (1 or more) from r10 on to the card's blocks from r9 on, in one
 ; command (CMD25; ACMD23 before it says how many: the card erases them together); then
@@ -7356,6 +7393,10 @@ src_check:
         DUP                             ; ( -- addr ): its CID, 16 bytes
         LIT     SD_CID
         RET
+        HEAD    w_sderrors, w_sdblocks, "SD-ERRORS", 9, 0, 5
+        DUP                             ; ( -- addr ): how often a block came with a wrong
+        LIT     SD_RD + RD_ERRS         ; CRC since COLD (each was read again)
+        RET
         HEAD    w_sdinfo, 0, "SD-INFO", 7, 0, 0
         CALL    w_sdblocks              ; ( -- ): what the card is
         CMPI2   T, 0
@@ -8194,7 +8235,7 @@ wl_init:
         .word   w_pdoes, w_pabortq, w_buffer, w_blocks, w_install, w_newvolume, w_receive, w_literal
 ; @last COMPUTER
         .word   w_sderase, w_layerall, 0, w_scrsave, w_gxy, w_tcol, w_scrrestore, w_clockj
-        .word   0, w_sdinfo, 0, 0, w_text, w_layerxy, w_sdinit, w_sdblocks
+        .word   0, w_sdinfo, 0, 0, w_text, w_layerxy, w_sdinit, w_sderrors
         .word   w_trow, w_blinkrate, w_pixfetch, w_pixstore, w_crc32on, 0, w_twin, w_tstore
         .word   w_gcol, w_cls, w_crc32, w_pline, w_pvline, w_sdcid, w_font, w_frames
 ; @last SYSTEM

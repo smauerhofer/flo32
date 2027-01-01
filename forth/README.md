@@ -249,7 +249,7 @@ killed. A hardware reset always starts from scratch: the loader reads the kernel
 | compiling | `[ ] COMPILE, LITERAL RECURSE ['] [CHAR] POSTPONE EXIT` |
 | control | `IF ELSE THEN BEGIN UNTIL AGAIN WHILE REPEAT DO ?DO LEAVE LOOP +LOOP UNLOOP I J FOR NEXT CASE OF ENDOF ENDCASE` |
 | strings | `S" ." ABORT"` |
-| the SD card (COMPUTER) | `SD-INIT SD-INFO SD-BLOCKS SD-CSD SD-CID SD-READ SD-WRITE SD-READS SD-WRITES SD-ERASE CRC32 CRC32+ FONT` |
+| the SD card (COMPUTER) | `SD-INIT SD-INFO SD-BLOCKS SD-CSD SD-CID SD-READ SD-WRITE SD-READS SD-WRITES SD-ERASE SD-ERRORS CRC32 CRC32+ FONT` |
 | the fast transfer | `SERIAL-GET`; `UART-READ SERIAL-FAST` (COMPUTER) |
 | blocks | `BLOCKS BLOCK BUFFER UPDATE SAVE-BUFFERS EMPTY-BUFFERS FLUSH BLK SCR NEW-SOURCE LINE LOAD THRU \S ?\S \\S ?\\S LIST` |
 | conditional text | `[IF] [ELSE] [THEN] [DEFINED] [UNDEFINED]` (and their helpers `(SKIP) SAME-NAME? C-UPPER`) |
@@ -360,6 +360,13 @@ the demo (block 1024) fills its text areas, and every `G-RECT`.
 `BLOCKS` ( -- u ) in FORTH's blocks, `SD-CSD` and `SD-CID` ( -- addr ) the card's two
 registers (16 bytes each, as the card sends them, the highest bits first), `SD-INIT`
 ( -- ior ) starts the card again (after it was changed).
+
+Every block that is read is checked: the card sends a CRC16 behind its 512 bytes, which the
+SPI hardware works out too (`../sdcard/sdcard.v`). When it is wrong, all that was asked
+for is read again, three times at most; then the ior is 1 (`BLOCK` and the files: -33).
+`SD-ERRORS` ( -- addr ) counts the wrong ones since `COLD`: `SD-ERRORS @ .` should show
+0. (This is the way from the card to us. The CRCs of what we write are not
+checked: the card only does so when told to, CMD59.)
 
 `SD-READ` and `SD-WRITE` ( addr lba -- ior ) move one 512-byte block of the card;
 ior is 0 when it went well. `SD-READS` and `SD-WRITES` ( addr lba n -- ior ) move n of
