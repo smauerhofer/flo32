@@ -1,6 +1,6 @@
 # flo32 FORTH word reference
 
-Every word, 1568 in all, by vocabulary: FORTH (423), ASSEMBLER (317), COMPUTER (279), EDITOR (102), FILE (391), ROOT (11), SYSTEM (45).
+Every word, 1569 in all, by vocabulary: FORTH (423), ASSEMBLER (317), COMPUTER (279), EDITOR (102), FILE (392), ROOT (11), SYSTEM (45).
 In each, the words are in alphabetical order (ASCII: symbols, then digits, then
 letters). Names are case-insensitive. Made by `tools/reference.py` from `forth.s`
 (the kernel's words), `wordlists.fs`, `asm.fs`, `editor.fs` and `source/file.fb`
@@ -1168,7 +1168,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 
 ## FILE
 
-391 words.
+392 words.
 
 | word | stack | flags | description |
 |---|---|---|---|
@@ -1191,7 +1191,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `(H-COMMIT)` | `( h -- )` | F | H-COMMIT's work |
 | `(IMPORT)` | `( row old up -- )` | F | one entry of an old directory block into a row of the table, in directory up; old: its address |
 | `(IN-LOG)` | `( q -- f )` | F | block q is there, or one of the two behind it (a single damaged block does not end the log) |
-| `(INC)` | `( buf -- )` | F | INCLUDED: the lines of the file whose fileid is at buf; an error in one closes it |
+| `(INC)` | `( buf -- )` | F | INCLUDED's work; an error in a line closes the file |
 | `(LINE)` | `( a u h -- u2 f )` | F | READ-LINE's work: as many bytes at once as the buffer has, up to the LF |
 | `(LOG-WRITE)` | `( type -- )` | F | LOG-WRITE's work |
 | `(LS)` | `( e -- )` | F | LS: an entry's name, / after a directory's, in columns of 16; a new line when it would go past column 79 |
@@ -1386,6 +1386,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `IN-DATA?` | `( e -- f )` | F | its blocks are in DATA |
 | `IN-IT?` | `( row -- f )` | F | a text with FF!'s text in it. One that cannot be read has not (a Ctrl-C ends the search) |
 | `IN-USE?` | `( row m -- f )` | F | an open file has it, one whose H-MODE has a bit of m |
+| `INC-LINES` | `( buf -- )` | F | the lines of the file whose fileid is at buf |
 | `J-BUF` | `( -- a )` | F | JPEG-HEAD: the first bytes of the camera's notes |
 | `J-EXIF` | `( n -- )` | F | J-TURN from a segment of n bytes, if it is Exif |
 | `J-KIND` | `( -- a )` | F | JPEG-HEAD: the mark of its size: $C0 $C1 baseline, $C2 progressive |

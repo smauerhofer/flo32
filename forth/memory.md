@@ -68,7 +68,7 @@ it, change `SYSTEM` in `memmap.inc`.
 | `1A00 - 1BFF` | 512 B | **OPERATOR's user area** (below; UP = `$0077_1A80`) |
 | `1C00 - 1FFF` | 1 KB | free |
 | `2000 - 20FF` | 256 B | `LEAVES`: the compiler's LEAVE stack (the `LEAVE`s of the loops being compiled) |
-| `2100 - 21FF` | 256 B | free (`S"`'s buffer until 2026-12-31) |
+| `2100 - 21FF` | 256 B | `PEEP_TAB`: a byte for bits 11 .. 4 of an xt: whether the compiler's peephole may know the word (`peep_init` at `COLD`) |
 | `2200 - 61FF` | 16 KB | `BUFS`: the four block buffers (`BLOCK`), 4 KB each |
 | `6200 - 621F` | 32 B | `BTAB`: for each buffer its block (-1: none) and its state (bit 0 changed, 2: a damaged source block) |
 | `6220 - 661F` | 1 KB | `CRC_TAB`: the CRC-32 table (`crc_init` at `COLD`) |

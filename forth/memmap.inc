@@ -42,6 +42,8 @@ DRIVERS     = SYSTEM + $0C00    ; the drivers' state (keyboard, screen), 1 KB
 OPERATOR    = SYSTEM + $1A00    ; OPERATOR's user area (below), 512 bytes (its TIB, WORD,
                                 ; HOLD and PAD are at SYSTEM + $1200 .. $19FF, below)
 LEAVES      = SYSTEM + $2000    ; the LEAVE stack of the compiler: 64 cells
+PEEP_TAB    = SYSTEM + $2100    ; which words the compiler's peephole may know (peep_init),
+                                ; 256 bytes, made by COLD
 BUFS        = SYSTEM + $2200    ; the block buffers: NBUF of 4 KB
 NBUF        = 4
 BTAB        = SYSTEM + $6200    ; for each buffer: its block (-1: none), changed (8 bytes)

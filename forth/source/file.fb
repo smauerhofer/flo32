@@ -761,7 +761,7 @@ VARIABLE X-H
     2DUP H-WIN @ = IF 2DROP EXIT THEN
     DUP H-FLUSH  >R  -1 R@ H-WIN !
     DUP 8 *  R@ H-LEN @ NBLK OVER - 0 MAX 8 MIN     ( w fb n )
-    DUP 8 < IF R@ H-BUF @ 32768 0 FILL THEN
+    DUP 12 LSHIFT R@ H-BUF @ OVER +  32768 ROT -  0 FILL
     R@ H-BUF @ -ROT R@ FALSE H-XFER  R> H-WIN ! ;
 // WHOLE ( a u h -- a u n ) n blocks can go straight from the card to a
 // or back, not through the buffer: 32 KB or more, from a whole block
@@ -1225,13 +1225,16 @@ FORTH-WORDLIST SET-CURRENT   // the words for the user into FORTH
     R@ H-LEN @ DUP 1 MAX ALLOCATE THROW SWAP      ( a u )
     2DUP R@ READ-FILE THROW DROP  R> CLOSE-FILE THROW ;
 FILE DEFINITIONS
-// (INC) ( buf -- ) INCLUDED: the lines of the file whose fileid is at
-// buf; an error in one closes it
+// INC-LINES ( buf -- ) the lines of the file whose fileid is at buf
+: INC-LINES ( buf -- )
+    >R BEGIN R@ 4 + 255 R@ @ (LINE) WHILE
+        R@ 4 + SWAP EVALUATE
+    REPEAT DROP  R> DROP ;
+// (INC) ( buf -- ) INCLUDED's work; an error in a line closes the file
 : (INC) ( buf -- )
-    >R BEGIN R@ 4 + 255 R@ @ READ-LINE THROW WHILE
-        R@ 4 + SWAP ['] EVALUATE CATCH ?DUP IF
-            R@ @ CLOSE-FILE DROP  R> FREE DROP  THROW THEN
-    REPEAT DROP  R@ @ CLOSE-FILE  R> FREE THROW THROW ;
+    DUP >R ['] INC-LINES CATCH ?DUP IF
+        R@ @ CLOSE-FILE DROP  R> FREE DROP  THROW THEN
+    R@ @ CLOSE-FILE  R> FREE THROW THROW ;
 FORTH-WORDLIST SET-CURRENT
 // INCLUDED ( a n -- ) FORTH text in a file: each line interpreted (up
 // to 255 characters)

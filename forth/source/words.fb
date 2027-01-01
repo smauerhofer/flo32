@@ -1065,8 +1065,7 @@ zero? (zero? n)
   block q is there, or one of the two behind it (a single damaged block
   does not end the log)
 (INC) ( buf -- )  FILE
-  INCLUDED: the lines of the file whose fileid is at buf; an error in
-  one closes it
+  INCLUDED's work; an error in a line closes the file
 (JUMP) ( a op n -- )  ASSEMBLER
   a call or a jump of n bytes (opcode op) to a
 (KEY) ( -- c )  FORTH
@@ -1080,11 +1079,11 @@ zero? (zero? n)
   x << 4 + a's offset in the line
 (LOG-WRITE) ( type -- )  FILE
   LOG-WRITE's work
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 (LS) ( e -- )  FILE
   LS: an entry's name, / after a directory's, in columns of 16; a new
   line when it would go past column 79
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 (MAP) ( fb e -- u n )  FILE
   the file's block fb is in the piece e: block u of the card, n in a
   row from there on
@@ -1136,10 +1135,10 @@ zero? (zero? n)
   Run-time part of S": the string compiled after the call.
 (S11) ( u -- n )  COMPUTER
   the low 11 bits of u, signed
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 (SAVE-ROW) ( row -- )  FILE
   SAVE-ROW's work
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 (SEARCH) ( a n wid -- a n 0 | xt h -1 )  FORTH
   Find the word a n in the word list wid only (not the search order,
   not ROOT); h its header cell (SEARCH-WORDLIST).
@@ -2840,6 +2839,8 @@ IN-USE? ( row m -- f )  FILE
   an open file has it, one whose H-MODE has a bit of m
 INC, ( -- )  ASSEMBLER
   INC ($28): T = T + 1
+INC-LINES ( buf -- )  FILE
+  the lines of the file whose fileid is at buf
 INCLUDE ( "path" -- )  FORTH
   INCLUDED, the path after it
 INCLUDED ( a n -- )  FORTH
@@ -2878,11 +2879,11 @@ IPSPH ( -- reg )  ASSEMBLER
   register iPSPH (stage 3)
 IPSPL ( -- reg )  ASSEMBLER
   register iPSPL (stage 3)
+@block title="WORDS: FORTH" type=doc lang=forth
+\\S what each word does: Ctrl-W in LEDIT
 IRQ-OFF ( line -- )  COMPUTER
   keep interrupt line 0 .. 15 from interrupting (its MASK bit 0); the
   device still asks (PENDING)
-@block title="WORDS: FORTH" type=doc lang=forth
-\\S what each word does: Ctrl-W in LEDIT
 IRQ-ON ( line -- )  COMPUTER
   let interrupt line 0 .. 15 interrupt (its MASK bit 1; the device must
   enable its interrupt too). The lines: 0 display line, 1 frame, 2
@@ -2935,10 +2936,10 @@ K-DOWN ( -- x )  FORTH
   the key Down
 K-END ( -- x )  FORTH
   the key End
-K-F1 ( -- x )  FORTH
-  the key F1; F2 .. F12 follow it: K-F1 n + 1- is Fn
 @block title="WORDS: FORTH" type=doc lang=forth
 \\S what each word does: Ctrl-W in LEDIT
+K-F1 ( -- x )  FORTH
+  the key F1; F2 .. F12 follow it: K-F1 n + 1- is Fn
 K-HOME ( -- x )  FORTH
   the key Home
 K-INSERT ( -- x )  FORTH

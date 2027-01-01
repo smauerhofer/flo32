@@ -1331,6 +1331,7 @@ cold:   CLRE
                                         ; RTC-LOAD sets SECIE)
         SETE
 
+        CALL    peep_init
         PUSHL   fsource                 ; the words written in FORTH (fs_text)
         CALL    w_catch
         CMPI2   T, 0
@@ -3107,10 +3108,58 @@ t_rdrop:
         RDROP                           ; R> DROP
 t_dup:  MOVR    T, S                    ; a DUP after a pop: S is T's copy already
 
+; peep_init: PEEP_TAB, a byte for each of the 256 places bits 11..4 of an xt say: bit 0,
+; one of p_ops is there; bit 1, the second word of one of p_pairs. Most words have neither,
+; so COMPILE, need not go through the two lists. Uses r0 .. r6.
+peep_init:
+        LDA     r0, PEEP_TAB
+        MOVI2   r1, 0
+        MOVI2   r2, 63                  ; 64 words
+@z:     STR     r1, r0
+        INCWR   r0
+        NEXT    r2, @z
+        LDA     r3, p_ops
+        MOVI2   r4, 1
+@o:     LDR     r6, r3
+        CMPI2   r6, 0
+        B       EQ, @pairs
+        CALL    p_maybe
+        OR2     r1, r4
+        STRB    r1, r2
+        ADDI2   r3, 12
+        B       A, @o
+@pairs: LDA     r3, p_pairs
+        MOVI2   r4, 2
+@p:     LDR     r6, r3
+        CMPI2   r6, 0
+        B       EQ, @ret
+        LDR3    r6, r3, 4
+        CALL    p_maybe
+        OR2     r1, r4
+        STRB    r1, r2
+        ADDI2   r3, 16
+        B       A, @p
+@ret:   RET
+
+; p_maybe: r1 = the byte of PEEP_TAB for the xt r6, r2 = its address. Uses nothing else.
+p_maybe:
+        MOVI2   r2, 20
+        LSL3    r1, r6, r2
+        MOVI2   r2, 24
+        LSR2    r1, r2
+        LDA     r2, PEEP_TAB
+        ADD2    r2, r1
+        LDRB    r1, r2
+        RET
+
 ; c_pair: r6 = the xt of the word to compile. Does it make a pair of p_pairs with the
 ; word right before it (P_LITEND = HERE, no branch to HERE)? Then one instruction for
 ; both and r5 = 1; else r5 = 0, r6 kept. Uses r0 .. r5, r7, r9, r11, r12.
 c_pair: MOVI2   r5, 0
+        CALL    p_maybe
+        MOVI2   r2, 2
+        AND2    r1, r2
+        B       EQ, @ret                ; never the second word of a pair
         LDA     r12, PEEP
         LDR3    r0, r31, U_DP
         LDR3    r2, r12, P_LITEND
@@ -3346,7 +3395,11 @@ p_tmpl: MOVI2   r2, 24
 ; c_peep: the peephole for COMPILE, (r6 = the xt). r5 = 0: not done (r6 kept, COMPILE,
 ; goes on); else done. Uses r0 .. r12. Inside: r7 the kind, r10 its arg, r5 = 1 a
 ; literal right before, r8 its value, r9 = 1 it fits 8 bits (c_copy takes r9, r11).
-c_peep: LDA     r1, p_ops
+c_peep: CALL    p_maybe
+        MOVI2   r2, 1
+        AND2    r1, r2
+        B       EQ, @no                 ; not in p_ops
+        LDA     r1, p_ops
 @find:  LDR     r2, r1
         CMPI2   r2, 0
         B       EQ, @no
@@ -4430,6 +4483,35 @@ cmove_down:
         DROP
         MOVR    r0, T
         DROP
+        CMPI2   r1, 16
+        B       LT, @l                  ; few: byte by byte
+        MOVI2   r6, 3
+@h:     AND3    r5, r0, r6              ; bytes up to a word
+        B       EQ, @w
+        STRB    r2, r0
+        INCR    r0
+        DECR    r1
+        B       A, @h
+@w:     MOVI2   r7, 24                  ; the byte four times (its low 8 bits)
+        LSL2    r2, r7
+        MOVI2   r7, 8
+        LSR3    r3, r2, r7
+        OR2     r2, r3
+        MOVI2   r7, 16
+        LSR3    r3, r2, r7
+        OR2     r2, r3
+        MOVI2   r7, 4
+        LSR3    r5, r1, r7              ; 16 bytes at a time
+        B       EQ, @t
+        DECR    r5
+@f:     STR     r2, r0
+        STR3    r2, r0, 4
+        STR3    r2, r0, 8
+        STR3    r2, r0, 12
+        ADDI2   r0, 16
+        NEXT    r5, @f
+@t:     MOVI2   r6, 15
+        AND2    r1, r6                  ; the bytes left over
 @l:     CMPI2   r1, 0
         B       LE, @r
         STRB    r2, r0
@@ -5669,8 +5751,7 @@ hexdot: LDR3    r0, r31, U_BASE
         LDR3    r2, r31, U_IN
 @skip:  CMP2    r2, r1
         B       HS, @end0
-        ADD3    r3, r0, r2
-        LDRB    r3, r3
+        LDRB3   r3, r0, r2
         CMPI2   r3, ' '
         B       HI, @word
         INCR    r2
@@ -5679,8 +5760,7 @@ hexdot: LDR3    r0, r31, U_BASE
 @scan:  INCR    r2
         CMP2    r2, r1
         B       HS, @end
-        ADD3    r3, r0, r2
-        LDRB    r3, r3
+        LDRB3   r3, r0, r2
         CMPI2   r3, ' '
         B       HI, @scan
         SUB3    r5, r2, r4
@@ -5705,8 +5785,7 @@ hexdot: LDR3    r0, r31, U_BASE
         MOV2    r4, r2
 @scan:  CMP2    r2, r1
         B       HS, @end
-        ADD3    r3, r0, r2
-        LDRB    r3, r3
+        LDRB3   r3, r0, r2
         CMP2    r3, r6
         B       EQ, @found
         INCR    r2
@@ -5802,12 +5881,12 @@ hexdot: LDR3    r0, r31, U_BASE
         LDR3    r2, r31, U_IN
 @s:     CMP2    r2, r1
         B       HS, @e
-        ADD3    r3, r0, r2
-        LDRB    r3, r3
+        LDRB3   r3, r0, r2
         INCR    r2
-        CMPI2   r3, 10
-        B       EQ, @e
         CMPI2   r3, 13
+        B       HI, @s
+        B       EQ, @e
+        CMPI2   r3, 10
         B       NE, @s
 @e:     STR3    r2, r31, U_IN
         RET

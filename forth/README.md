@@ -690,7 +690,7 @@ is only once in a directory, files and directories alike, and a file still being
 has its name already: a second new file, a directory or an entry moved there is refused
 (-280) until it is closed, and its directory is not empty for `RMDIR` and `RM`. `MKDIR`,
 `MV`, `ADD-FILE`, `ADD-SOURCE` and `UNDELETE` never replace an entry (-268).
-`INCLUDED` ( a n -- ) and `INCLUDE path` interpret a text file, `CAT path` shows it.
+`INCLUDED` ( a n -- ) and `INCLUDE path` interpret a text file (some 5 ms, and 0.5 ms for a line of 13 words), `CAT path` shows it.
 The Scheme reads and writes files, too, with its own ports: `lisp.md`, Files.
 
 **Directories.** `DIR` shows the current directory, its directories first, then the files, both
