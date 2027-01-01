@@ -17,10 +17,12 @@ public sealed class Restore
     private readonly Volume _volume;
     private readonly uint _oldLog, _newLog;
     private readonly byte[] _block0;
+    private readonly List<BlockRange> _missing;
 
     public Restore(CardSource from, Volume volume, WritableCard to)
     {
         _from = from;
+        _missing = (from as BackupSource)?.Missing ?? [];
         _to = to;
         _volume = volume;
         _oldLog = volume.LogId;
@@ -88,7 +90,10 @@ public sealed class Restore
         foreach (var r in _volume.UsedBlocks())
             for (long n = Math.Max(r.First, 1); n < r.End;)
             {
-                int count = (int)Math.Min(r.End - n, BackupSource.ChunkBlocks - n % BackupSource.ChunkBlocks);
+                // what the backup does not have stays as it is on the card
+                if (_missing.Find(m => m.First <= n && n < m.End) is { } gap) { n = gap.End; continue; }
+                long end = _missing.Where(m => m.First > n).Select(m => m.First).Append(r.End).Min();
+                int count = (int)Math.Min(Math.Min(end, r.End) - n, BackupSource.ChunkBlocks - n % BackupSource.ChunkBlocks);
                 pieces.Add((n, count));
                 n += count;
             }

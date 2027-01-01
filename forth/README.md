@@ -868,6 +868,13 @@ a file there already with the same contents is left out, and one with other cont
 so it runs at 807,692 baud. For all of a full card the adapter and `flo32card get` are faster. An app
 in source blocks comes as these blocks (4 KB each); `make fetch` makes a `.fb` of them.
 
+**A backup of the card in the board.** `make backup ZIP=C:/some/flo32.zip PORT=COM4` only reads the card and
+makes a ZIP file of `flo32card` (`toolchain/README.md`): the volume block, the kernel, the fonts, the system blocks,
+the programs up to block 32,768 (`UPTO=n`: another end), the list of all files, and what is in them but for
+the music (MP3), which `MUSIC=1` takes too (hours). It takes some 6 minutes, and is read twice and compared before it gets its name; a file that
+is there stays unless `FORCE=1` is given. `flo32card ls -c flo32.zip` shows the files in it. To put it
+back (`flo32card restore`) the card has to be in an adapter.
+
 The kernel's word for `make put` is `SERIAL-GET` ( u xt -- ior ): u bytes from the PC at 2,625,000 baud
 (16 ticks a bit, the least the serial port does) in pieces of 128 KB, each with its CRC-32; a piece that
 arrived wrong comes again, and `xt` ( a n -- ) takes each. `size GET-FILE path` (FILE)

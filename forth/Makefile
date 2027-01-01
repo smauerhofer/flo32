@@ -84,6 +84,11 @@
 #                   all of the card), into the directory TO of the PC, 73 KB a
 #                   second (tools/get.py). A file there with other contents stays (FORCE=1: it is
 #                   replaced). make get LIST=1 [FILE=music] only shows what is there
+#   make backup ZIP=C:/some/flo32.zip [MUSIC=1] [UPTO=32768] [FORCE=1] PORT=COM4
+#                   the card, which stays in the board, into a ZIP file as flo32card's:
+#                   the volume block, the kernel, the fonts, the programs up to block UPTO, the list of
+#                   the files, and what is in them but for the music (MUSIC=1: that too,
+#                   which takes hours); read twice and compared (tools/backup.py)
 #   make card PORT=COM4 [VOLUME=flo32] [BURN=0] [SLIDES=0]
 #                   a new board and a new SD card in one go, nothing to type on the
 #                   board (tools/card.py): the bitstream into the flash (BURN=0: not),
@@ -245,6 +250,10 @@ get:
 	@test -n "$(LIST)" || test -n "$(FILE)" -a -n "$(TO)" || { echo "make get FILE=name TO=directory PORT=COM4, or make get LIST=1"; exit 1; }
 	$(PYTHON) tools/get.py --port $(PORT) $(if $(LIST),--list,--to "$(TO)") $(if $(FORCE),--force) $(if $(FILE),"$(FILE)")
 
+backup:
+	@test -n "$(ZIP)" || { echo "make backup ZIP=C:/some/flo32.zip PORT=COM4"; exit 1; }
+	$(PYTHON) tools/backup.py --port $(PORT) $(if $(MUSIC),--music) $(if $(UPTO),--upto $(UPTO)) $(if $(FORCE),--force) "$(ZIP)"
+
 install: $(BUILD)/forth.img
 	$(PYTHON) $(COMP)/boot_serial.py --port $(PORT) --terminal-only --send $(BUILD)/forth.img
 
@@ -361,5 +370,5 @@ burn: $(BUILD)/forth.img
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all heads reference test test-quick test-edit test-files boot-serial send term install card dirs fetch update file put get system mp3 fft png jpeg jpegp words mp3gen blocks fonts burn clean
+.PHONY: all heads reference test test-quick test-edit test-files backup boot-serial send term install card dirs fetch update file put get system mp3 fft png jpeg jpegp words mp3gen blocks fonts burn clean
 .PRECIOUS: $(BUILD)/forth.o $(BUILD)/forth.bin

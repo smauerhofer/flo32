@@ -383,6 +383,12 @@ nothing says which of its blocks are used, so it takes some minutes. The backup 
 again and checked before it gets its name. A block of the card that cannot be read is 0
 in it and is listed in its `card.txt`.
 
+A backup can also be made over the serial port, with the card in the board:
+`make -C forth backup ZIP=C:/some/flo32.zip` (`forth/tools/backup.py`). It is the same kind of
+file, but leaves out what would take hours, above all the music. Its `card.txt` says which
+blocks (`missing:`); `get` refuses a file whose blocks are not there, and `restore` says
+so before it asks and leaves these blocks of the card as they are.
+
 **Restore** puts a backup onto the same card or another one, a spare card for example. Its drive must be
 given with `-c` (`flo32card drives` lists them). It shows the drive, what is on it now and what
 the backup has, checks the backup, and goes on only when the drive's number (or letter, as given) is typed.

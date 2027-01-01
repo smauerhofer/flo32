@@ -31,6 +31,14 @@ public sealed class BackupSource : CardSource
             Unreadable = lines.Count(l => l.StartsWith("unreadable:", StringComparison.Ordinal));
             Blocks = long.TryParse(line?[7..], NumberStyles.Integer, CultureInfo.InvariantCulture, out var n)
                 ? n : throw new CardException($"{path}: {InfoName} has no size");
+            foreach (var l in lines.Where(l => l.StartsWith("missing:", StringComparison.Ordinal)))
+            {
+                var p = l[8..].Split("..");
+                if (p.Length != 2 || !long.TryParse(p[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var lo)
+                    || !long.TryParse(p[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var hi) || hi < lo)
+                    throw new CardException($"{path}: {InfoName}: {l.Trim()}?");
+                Missing.Add(new BlockRange("missing", lo, hi - lo + 1));
+            }
         }
         catch { _zip.Dispose(); throw; }
     }
@@ -41,10 +49,19 @@ public sealed class BackupSource : CardSource
     /// <summary>Blocks that could not be read when it was made.</summary>
     public int Unreadable { get; }
 
+    /// <summary>
+    /// Blocks that were left out when it was made (forth/tools/backup.py, over the serial
+    /// port): they are not known, so they are not zeros, and reading them is an error.
+    /// </summary>
+    public List<BlockRange> Missing { get; } = [];
+
     public static string ChunkName(long first) => $"blocks/{first:D10}.bin";
 
     protected override void ReadBlocks(long block, Span<byte> buffer)
     {
+        long end = block + buffer.Length / BlockSize;
+        if (Missing.Find(r => r.First < end && block < r.End) is { } m)
+            throw new IOException($"{_path}: the blocks {m.First} .. {m.End - 1} were left out of this backup");
         while (buffer.Length > 0)
         {
             long first = block - block % ChunkBlocks;

@@ -296,6 +296,8 @@ public static class Program
         if (!path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) path += ".zip";
         if (card is not DriveSource && Path.GetFullPath(card.Name) == Path.GetFullPath(path))
             throw new CardException($"{path}: is what is being read");
+        if (card is BackupSource { Missing.Count: > 0 })
+            throw new CardException($"{card.Name}: is not complete (card.txt), copy the file itself");
         List<long> bad = [];
         WriteNew(path, force, s => bad = BackupSource.Write(card, v, s, Progress(e, "reading")));
         using (var back = new BackupSource(path))
@@ -354,6 +356,13 @@ public static class Program
         o.WriteLine($"  the flo32 card \"{Shown(volume.Name)}\", {volume.Files.Count()} files, {Size(volume.UsedBlocks().Sum(r => r.Count) * CardSource.BlockSize)}");
         if (from.Unreadable > 0)
             o.WriteLine($"  {from.Unreadable} blocks of it could not be read when it was made (card.txt): they become 0");
+        if (from.Missing.Count > 0)
+        {
+            int without = volume.AllRecords.Where(r => r.Count > 0 && from.Missing.Exists(m => m.First < (long)r.First + r.Count && r.First < m.End))
+                .Select(r => r.Kind == Entry.KindPiece ? (int)r.Up : r.Row).Distinct().Count();
+            o.WriteLine($"  IT IS NOT COMPLETE: {without} files have only their names in it. Their blocks stay as they are on the card:");
+            o.WriteLine("  right on the card it was made from, rubbish on another one");
+        }
         o.WriteLine("checking the backup first ...");
         from.Verify(Progress(e, "checking"));
         o.WriteLine();

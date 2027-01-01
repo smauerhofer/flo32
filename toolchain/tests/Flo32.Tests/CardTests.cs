@@ -286,6 +286,38 @@ public sealed class CardTests : IDisposable
             Assert.True(Block(n).SequenceEqual(s.ReadBlock(n)), $"block {n}");
     }
 
+    /// <summary>A backup of forth/tools/backup.py: the blocks of "far" were left out.</summary>
+    [Fact]
+    public void ABackupWithoutTheContentsOfAFile()
+    {
+        var (zip, a, far) = MakeBackup();
+        var whole = Save("whole.img");
+        using (var z = ZipFile.Open(zip, ZipArchiveMode.Update))
+        {
+            string info;
+            using (var r = new StreamReader(z.GetEntry("card.txt")!.Open())) info = r.ReadToEnd();
+            z.GetEntry("card.txt")!.Delete();
+            using var w = new StreamWriter(z.CreateEntry("card.txt").Open());
+            w.Write(info + $"missing: {Data + 3} .. {Data + 1501}\n");
+        }
+        Assert.Contains("far", Run("ls", "-c", zip).Out);
+        var to = Path.Combine(_tmp, "back");
+        Assert.Equal(0, Run("get", "-c", zip, "-o", to, "a").Code);
+        Assert.Equal(a, File.ReadAllBytes(Path.Combine(to, "a")));
+        var e = Record.Exception(() => Assert.NotEqual(0, Run("get", "-c", zip, "-o", to, "far").Code));
+        Assert.True(e is null or IOException);
+        Assert.False(File.Exists(Path.Combine(to, "far")));             // no file of zeros
+        Assert.Throws<CardException>(() => Card.Program.Run(["backup", "-c", zip, Path.Combine(_tmp, "two.zip")],
+            TextWriter.Null, TextWriter.Null, TextReader.Null));
+
+        var res = RestoreTo(zip, whole, "yes");                         // onto its own card: far stays
+        Assert.Equal(0, res.Code);
+        Assert.Contains("NOT COMPLETE: 1 files", res.Out);
+        Assert.Equal(0, Run("get", "-c", whole, "-o", Path.Combine(_tmp, "all"), ".").Code);
+        Assert.Equal(far, File.ReadAllBytes(Path.Combine(_tmp, "all", "far")));
+        Assert.Equal(a, File.ReadAllBytes(Path.Combine(_tmp, "all", "a")));
+    }
+
     [Fact]
     public void AnOlderBackupOntoTheSameCard()
     {
