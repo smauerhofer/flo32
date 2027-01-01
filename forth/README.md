@@ -672,7 +672,8 @@ case-insensitive.
 **The standard's words** (FORTH 2012, the File Access words) work as in the standard,
 with an ior that is 0 or the code `THROW` knows. Up to 8 files can be open; each has a
 buffer of 32 KB on the FORTH heap, transfers of 32 KB and more from a whole block of the
-file go straight to the card. Files are up to 2 GB.
+file go straight to the card. Files are up to 2 GB. `READ-LINE` reads about 0.9 MB
+a second in lines of 60 characters, 1.3 MB in longer ones.
 
 | word | |
 |---|---|
@@ -705,7 +706,7 @@ file, or a directory with all that is in it: `to` must then be new (-268) and no
 itself (-266), and there must be room for all of it (-271, before anything is copied). After an error or a Ctrl-C the unfinished copy is deleted again; it takes about 1 s for 1 MB. `FIND-FILES text` lists the paths of all files and directories on the card with the text in their names
 (small letters as large ones), by name. `FIND-TEXT text` looks for the text (the rest of the line) in all text files
 of the card (the kind text without DOCX and PDF, and programs that are text files; not in source blocks) and lists
-each file's path and the lines with their numbers; about 0.6 MB a second. `DF` says how many files there are and how much room: behind all files, and in all, with the gaps between them.
+each file's path and the lines with their numbers; about 0.9 MB a second. `DF` says how many files there are and how much room: behind all files, and in all, with the gaps between them.
 
 **Back again, and tidy.** `UNDELETE path` brings back the file deleted last under that
 path (or replaced: `MV` the new one away first), as long as its blocks were not used

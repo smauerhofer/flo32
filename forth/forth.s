@@ -4240,7 +4240,7 @@ move_up:
         B       EQ, @fast               ; same place in a 16-byte line: whole lines
         MOVI2   r6, 3
         AND3    r5, r4, r6
-        B       NE, cmove_up            ; not in the same place in a word: bytes
+        B       NE, @u                  ; not in the same place in a word
 ; r6 = the chunk's mask: 15 (lines of 16 bytes) or 3 (words); n >= 16
 @fast:  CMP2    r1, r0
         B       EQ, @ret                ; to = from: nothing to do
@@ -4274,6 +4274,45 @@ move_up:
         NEXT    r5, @l
         B       A, @t
 @ret:   RET                             ; (to = from)
+; from and to at different places in a word: each word written is made of two that are
+; read. Not for to = from + 1 .. from + n - 1, where the bytes written are read again
+@u:     SUB3    r4, r1, r0
+        CMP2    r4, r2
+        B       LO, cmove_up
+        MOVI2   r5, 0
+        SUB2    r5, r1
+        AND2    r5, r6                  ; r5 = the bytes up to a word of to (r6 = 3)
+        B       EQ, @ua
+        SUB2    r2, r5
+@uh:    LDRB    r3, r0
+        STRB    r3, r1
+        INCR    r0
+        INCR    r1
+        DECR    r5
+        B       NE, @uh
+@ua:    AND3    r7, r0, r6              ; r7 = from's place in its word, 1 .. 3
+        SUB2    r0, r7
+        MOVI2   r9, 3
+        LSL2    r7, r9                  ; in bits
+        MOVI2   r8, 32
+        SUB2    r8, r7
+        MOVI2   r9, 2
+        LSR3    r5, r2, r9              ; the whole words (at least 3)
+        DECR    r5
+        LDR     r3, r0
+@ul:    LDR3    r10, r0, 4
+        LSR2    r3, r7
+        LSL3    r11, r10, r8
+        OR2     r3, r11
+        STR     r3, r1
+        MOV2    r3, r10
+        INCWR   r0
+        INCWR   r1
+        NEXT    r5, @ul
+        MOVI2   r9, 3
+        LSR2    r7, r9
+        ADD2    r0, r7                  ; from's next byte
+        B       A, @t
 @w:     MOVI2   r7, 2
         LSR3    r5, r2, r7              ; the whole words (at least 3)
         DECR    r5
@@ -4380,8 +4419,9 @@ cmove_down:
         DROP
         MOVR    r0, T
         DROP
-        CMP2    r1, r0
-        B       HI, move_down           ; to > from: highest address first
+        SUB3    r3, r1, r0
+        CMP2    r3, r2
+        B       LO, move_down           ; to in from .. from + n - 1: highest address first
         B       A, move_up
         HEAD    w_fill, w_move, "FILL", 4, 0, 0
         MOVR    r2, T                   ; ( a n c -- )

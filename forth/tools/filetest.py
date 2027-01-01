@@ -263,6 +263,14 @@ class Forth:
             self.m[a] = c & 255
         d("C!", cstore)
 
+        def seek_c():
+            a, end, c1, c2 = ds[-4:]
+            del ds[-4:]
+            while a < end and self.m[a] not in (c1, c2):
+                a += 1
+            ds.append(a)
+        d("SEEK-C", seek_c)
+
         def fill():
             c, n, a = pop(), pop(), pop()
             if n > 0:
@@ -692,7 +700,8 @@ def text_of_file_fb():
     for name in ("FREE-BLKS", "CLEAN", "DF"):
         at = -1 if name == "FREE-BLKS" else len(out)        # RESIZE-FILE needs it
         out.insert(at, re.search(r"^: %s \(.*?;$" % re.escape(name), rest, re.M | re.S).group(0))
-    return "\n".join(out)
+    # SEEK-C is flo32 code: here it is one of Forth's own words
+    return re.sub(r"^CODE .*?^END-CODE", "", "\n".join(out), flags=re.M | re.S)
 
 
 class Fs:
@@ -1233,6 +1242,45 @@ def test_append(fs0, want):
         check("  whole", Fs(c).tree(), dict(want, **{"/log2.txt": want["/log2.txt"] + b"ABCDEFGH"}))
 
 
+def test_lines(fs0, want):
+    """READ-LINE against the same done in Python: LF, CR LF, long lines, the buffer's end."""
+    import random
+    rnd = random.Random(5)
+    fs = Fs(fs0.card.copy())
+    f = fs.f
+    buf, e = f.allocate(4096)
+    f.evaluate("VARIABLE LH  : LINE1 ( a u -- u2 f ) LH @ READ-LINE THROW ;")
+    texts = [b"", b"\n", b"\r\n", b"abc", b"abc\r", b"\r\r\n\nx\r\n", b"a\rb\n",
+             b"x" * 32767 + b"\r\nafter", b"x" * 32766 + b"\r\nafter", b"x" * 32768 + b"\nq\n"]
+    for _ in range(8):
+        texts.append(b"".join(bytes(rnd.choice(b"ab \r") for _ in range(rnd.choice((0, 3, 60, 300))))
+                              + rnd.choice((b"\n", b"\r\n")) for _ in range(700)))
+    for k, text in enumerate(texts):
+        check("save", fs.save("lines.txt", text), 0)
+        for u in (1, 7, 80, 255, 4096):
+            if u < 80 and len(text) > 20000:
+                continue
+            check("open", fs.do('S" lines.txt" R/O OPEN-FILE THROW LH !'), 0)
+            pos = 0
+            while True:
+                part = text[pos:pos + u]
+                i = part.find(b"\n")
+                if i >= 0:
+                    pos += i + 1
+                    line = part[:i - 1] if part[:i].endswith(b"\r") else part[:i]
+                else:
+                    pos += len(part)
+                    line = part
+                r = fs.do("%d %d LINE1" % (buf, u))
+                got = (r, f.ds[-1] != 0, f.get(buf, f.ds[-2]))
+                check("text %d, lines of %d, up to byte %d" % (k, u, pos), got, (0, part != b"", line))
+                if part == b"" or got[2] != line:
+                    break
+            check("  none for 0 characters", (fs.do("%d 0 LINE1" % buf), f.ds[-1] != 0), (0, True))
+            check("close", fs.do("LH @ CLOSE-FILE THROW"), 0)
+    print("  READ-LINE: %d texts" % len(texts))
+
+
 def part(job):
     """One part of the tests, in a process of its own: what it printed, checks, failures."""
     import contextlib
@@ -1261,7 +1309,7 @@ def main():
     a = ap.parse_args()
     os.environ["FILETEST_SRC"] = a.source
     jobs = [("test_log", ()), ("test_refused", ()), ("test_undelete", ()),
-            ("test_append", ())]
+            ("test_append", ()), ("test_lines", ())]
     jobs += [("test_power", (i,)) for i in range(12)]
     jobs += [("test_random", (i,)) for i in range(a.random)]
     jobs += [("test_break", (a.breaks, i)) for i in range(12)]

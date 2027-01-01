@@ -1192,7 +1192,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `(IMPORT)` | `( row old up -- )` | F | one entry of an old directory block into a row of the table, in directory up; old: its address |
 | `(IN-LOG)` | `( q -- f )` | F | block q is there, or one of the two behind it (a single damaged block does not end the log) |
 | `(INC)` | `( buf -- )` | F | INCLUDED: the lines of the file whose fileid is at buf; an error in one closes it |
-| `(LINE)` | `( a u h -- u2 f )` | F | READ-LINE's work |
+| `(LINE)` | `( a u h -- u2 f )` | F | READ-LINE's work: as many bytes at once as the buffer has, up to the LF |
 | `(LOG-WRITE)` | `( type -- )` | F | LOG-WRITE's work |
 | `(LS)` | `( e -- )` | F | LS: an entry's name, / after a directory's, in columns of 16; a new line when it would go past column 79 |
 | `(MAP)` | `( fb e -- u n )` | F | the file's block fb is in the piece e: block u of the card, n in a row from there on |
@@ -1464,7 +1464,7 @@ bits), `f` flag (0 / -1), `a` address, `c` character, `xt` execution token,
 | `SCAN+` | `( b -- )` | F | MARG + the pixels of box b |
 | `SCAN-BOX` | `( b -- )` | F | MARG for box b |
 | `SD-IO!` | `( a u n -- )` | F | n blocks from u on, read or written (X-WR) |
-| `SEEK-C` | `( a end c1 c2 -- a' )` | F | from a on the first byte that is c1 or c2 (none: end) |
+| `SEEK-C` | `( a end c1 c2 -- a' )` | F | from a on the first byte that is c1 or c2 (none: end). Four bytes at a time: x - $01010101 and not x has a bit of $80808080 when a byte of x is 0 |
 | `SEG+` | `( e -- )` | F | a file's blocks counted in SEG-T |
 | `SEG-COUNT` | `( -- )` | F | SEG-T made: SEGS cells (FREE it) |
 | `SEG-N` | `( -- a )` | F | how many cells it has |

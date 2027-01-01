@@ -1113,16 +1113,45 @@ CREATE NL  10 C,  ALIGN
 : GETC ( h -- c )
     DUP H-POS @ OVER H-LEN @ < 0= IF DROP -1 EXIT THEN
     1 OVER IN-BUF DROP OVER H-BUF @ + C@  1 ROT H-POS +! ;
-// (LINE) ( a u h -- u2 f ) READ-LINE's work
+// SEEK-C ( a end c1 c2 -- a' ) from a on the first byte that is
+// c1 or c2 (none: end). Four bytes at a time: x - $01010101 and not x
+// has a bit of $80808080 when a byte of x is 0
+CODE SEEK-C ( a end c1 c2 -- a' )
+    R4 T MOVR,  R3 S MOV2,  DROP,  DROP,  R2 T MOVR,  R1 S MOV2,  DROP,
+    R8 8 MOVI2,  R9 16 MOVI2,  R10 1 MOVI2,       // in all four bytes:
+    R6 R3 R8 LSL3,  R6 R3 OR2,  R5 R6 R9 LSL3,  R6 R5 OR2,        // c1
+    R7 R4 R8 LSL3,  R7 R4 OR2,  R5 R7 R9 LSL3,  R7 R5 OR2,        // c2
+    R5 R10 R8 LSL3,  R10 R5 OR2,  R5 R10 R9 LSL3,  R10 R5 OR2,    // 1
+    R11 R10 RBIT,                                               // $80
+    BEGIN,  R1 R2 CMP2,  LO WHILE,  R5 R1 LDRB,
+        R5 R3 CMP2,  NE WHILE,  R5 R4 CMP2,  NE WHILE,  R1 INCR,
+        R12 3 MOVI2,  R12 R1 AND2,  EQ IF,             // whole words
+            BEGIN,  R12 R2 R1 SUB3,  R12 3 CMPI2,  HI WHILE,
+                R12 R1 LDR,
+                R13 R12 R6 XOR3,  R14 R13 R10 SUB3,
+                R13 R11 XOR2,  R14 R13 AND2,
+                R13 R12 R7 XOR3,  R15 R13 R10 SUB3,
+                R13 R11 XOR2,  R15 R13 AND2,
+                R14 R15 OR2,  R14 R11 AND2,  EQ WHILE,  R1 INCWR,
+            REPEAT,  THEN,
+        THEN,
+    REPEAT,  THEN,  THEN,  T R1 MOVR,  RET,
+END-CODE
+// (LINE) ( a u h -- u2 f ) READ-LINE's work: as many bytes at once as
+// the buffer has, up to the LF
 : (LINE) ( a u h -- u2 f )
-    ?H >R 0 BEGIN 2DUP > WHILE                          ( a u k )
-        R@ GETC DUP 0< IF
-            DROP NIP NIP R> DROP DUP 0= 0= EXIT THEN
-        DUP 10 = IF DROP
-            DUP IF 2 PICK OVER + 1- C@ 13 = IF 1- THEN THEN
-            NIP NIP R> DROP TRUE EXIT THEN
-        3 PICK 2 PICK + C! 1+
-    REPEAT NIP NIP R> DROP TRUE ;
+    ?H >R  OVER SWAP BEGIN DUP WHILE                       ( a0 a u )
+        DUP R@ H-LEN @ R@ H-POS @ - MIN ?DUP 0= IF
+            DROP SWAP - DUP 0<>  R> DROP EXIT THEN     // the end
+        R@ IN-BUF  SWAP R@ H-BUF @ +                ( a0 a u k from )
+        2DUP + OVER SWAP 10 10 SEEK-C OVER -      ( a0 a u k from n )
+        TUCK 5 PICK SWAP MOVE  DUP R@ H-POS +!         ( a0 a u k n )
+        TUCK > IF                                 // and there is a LF
+            1 R@ H-POS +!  NIP + SWAP                       ( end a0 )
+            2DUP > IF OVER 1- C@ 13 = IF SWAP 1- SWAP THEN THEN
+            -  TRUE  R> DROP EXIT THEN
+        /STRING
+    REPEAT DROP SWAP - TRUE  R> DROP ;
 @block title="FILE: the standard's words" type=part
 FORTH-WORDLIST SET-CURRENT   // the words for the user into FORTH
 // R/O ( -- fam ) OPEN-FILE: only to read
@@ -1676,14 +1705,6 @@ VARIABLE FF-A
 VARIABLE FF-N
 // FF! ( a n -- ) the text to look for (none: -16)
 : FF! ( a n -- )  DUP 0= IF -16 THROW THEN  FF-N ! FF-A ! ;
-// SEEK-C ( a end c1 c2 -- a' ) from a on the first byte that is
-// c1 or c2 (none: end)
-CODE SEEK-C ( a end c1 c2 -- a' )
-    R4 T MOVR,  R3 S MOV2,  DROP,  DROP,  R2 T MOVR,  R1 S MOV2,  DROP,
-    BEGIN,  R1 R2 CMP2,  LO WHILE,  R5 R1 LDRB,
-        R5 R3 CMP2,  NE WHILE,  R5 R4 CMP2,  NE WHILE,  R1 INCR,
-    REPEAT,  THEN,  THEN,  T R1 MOVR,  RET,
-END-CODE
 // FF-IN ( a n -- a'|0 ) the text's first place in a n, small letters
 // as large ones
 : FF-IN ( a n -- a'|0 )
