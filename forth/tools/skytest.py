@@ -200,7 +200,18 @@ def words():
 def load():
     words()
     on = False
-    f.evaluate("CREATE GOT 20 ALLOT : P-LINE DROP GOT 12 + ! GOT 8 + ! GOT 4 + ! GOT ! ; : P-HLINE 2DROP 2DROP ;")
+    f.evaluate("CREATE GOT 20 ALLOT : P-LINE DROP GOT 12 + ! GOT 8 + ! GOT 4 + ! GOT ! ;")
+
+    def hline():
+        x0, x1, y, c = f.ds[-4:]
+        del f.ds[-4:]
+        assert 80 <= x0 <= x1 <= 447 and 32 <= y <= 399, (x0, x1, y)
+        for x in range(x0, x1 + 1):
+            SCREEN[x, y] = c
+    f.w["P-HLINE"] = ("p", hline)
+    # the colours: 1 .. 5 and a level, as two digits
+    f.evaluate("10 CONSTANT YELLOW 20 CONSTANT ORANGE 30 CONSTANT RED 40 CONSTANT PEACH 50 CONSTANT MINT"
+               " 60 CONSTANT BLUE : SHADE + ; : FULL 8 + ;")
     for title, text in blocks_of(SKY):
         on = on or title == "SKYVIEW: the place, texts"
         if title == "SKYVIEW: the picture":
@@ -308,19 +319,18 @@ def the_map():
         for i in [random.randrange(1041) for _ in range(60)] + [-1, -2, -3, -4]:
             k = i + 9 if i >= 0 else -i
             alt, az = t.do("SHOWN-JD 2@ %d OBJECT SHOWN-JD 2@ ALTAZ" % k)
-            xy = t.do("%d DOT-OF @" % k)[0]
+            x, y = t.do("%d DOT-OF DUP @ SWAP CELL+ @" % k)
             if abs(alt) < 1 << 20:
                 continue
-            t.check("below the horizon", xy < 0, alt < 0)
-            if xy >= 0:
+            t.check("below the horizon", x == -1 << 31, alt < 0)
+            if alt > 0:
                 r = 172 * math.tan(math.radians(90 - angle(alt)) / 2)
-                t.check("x", (xy >> 16) - 16384, 264 - r * math.sin(math.radians(angle(az))), 1.1)
-                t.check("y", (xy & 0xFFFF) - 16384, 216 - r * math.cos(math.radians(angle(az))), 1.1)
+                t.check("x", x, 264 - r * math.sin(math.radians(angle(az))), 1.1)
+                t.check("y", y, 216 - r * math.cos(math.radians(angle(az))), 1.1)
         # zoomed: what is selected is in the middle, the rest the same, larger
-        xy = lambda k: [((v >> 16) - 16384, (v & 0xFFFF) - 16384) if v >= 0 else None
-                        for v in t.do("%d DOT-OF @" % k)][0]
-        up = [k for k in range(1, 400) if xy(k)]
-        for level, size in enumerate([172, 258, 344, 516, 688, 1032, 1376]):
+        xy = lambda k: tuple(t.do("%d DOT-OF DUP @ SWAP CELL+ @" % k))
+        up = [k for k in range(1, 400) if xy(k)[0] != -1 << 31]
+        for level, size in enumerate([172, 258, 344, 516, 688, 1032, 1376] + [1376 << i for i in range(1, 11)]):
             if not level:
                 continue
             def flat(k):
@@ -333,8 +343,8 @@ def the_map():
             a = flat(k)
             for o in others:
                 b = flat(o)
-                t.check("x, zoomed", xy(o)[0], 264 + b[0] - a[0], 2.2)
-                t.check("y, zoomed", xy(o)[1], 216 + b[1] - a[1], 2.2)
+                t.check("x, zoomed", xy(o)[0], 264 + b[0] - a[0], 2.2 + size / 2e5)
+                t.check("y, zoomed", xy(o)[1], 216 + b[1] - a[1], 2.2 + size / 2e5)
         t.do("0 LEVEL !")
     t.do("1013 PRESSURE !")
 
@@ -364,6 +374,98 @@ def zoomed():
                 t.check("on the line", across, 0, 1.5)
                 t.check("its end", math.dist((got[i], got[i + 1]), p), 0,
                         3 + 2 * n / max(1, min(abs(x1 - x0), abs(y1 - y0))))
+
+
+SCREEN = {}
+
+
+def discs():
+    """Sizes, phases, Saturn's rings: painted here, against the exact shapes."""
+    for n in [0, 1, 2, 3, 99, 1 << 30, (1 << 32) - 1, (1 << 32) + 5, 123456789012, (1 << 42) - 1]:
+        got = t.do("%s ROOT" % " ".join(str(x - (x >> 31 << 32)) for x in (n & 0xFFFFFFFF, n >> 32)))[0] & 0xFFFFFFFF
+        t.check("ROOT %d" % n, got, math.isqrt(n), 0 if n < 1 << 32 else 1)
+    vec = lambda a: [x / 2 ** 30 for x in t.do("%s DUP @ SWAP CELL+ DUP @ SWAP CELL+ @" % a)]
+    dot = lambda a, b: sum(x * y for x, y in zip(a, b))
+    place(47.2, 7.4)
+    # how much is lit, against JPL
+    t.do("0 LEVEL !")
+    for k in range(1, 9):
+        for line in JPL[k].split("\n")[1:-1]:
+            w = line.split()
+            t.do("JD %s SHOWN-JD 2! DOTS!" % w[0])
+            t.check("body %d at %s, lit %%" % (k, w[0]), (1 + t.do("%d PHASE" % k)[0] / 2 ** 30) * 50, float(w[4]), 1.5)
+    f.evaluate(": PN 3 0 DO POLE TURNED I 12 * + ALONG POLE-NOW I CELLS + ! LOOP POLE-NOW ;")
+    # Saturn: how far the rings are open (the middle of the earth), degrees
+    for day, want in [("16 10 2017", 27.0), ("23 3 2025", 0.0), ("1 4 2003", -26.6)]:
+        t.do("0 0 0 0 %s DATE>JD SHOWN-JD 2! DOTS! 0 0 0 0 %s DATE>JD 6 OBJECT 2DROP" % (day, day))
+        n = vec("PN")
+        t.check("Saturn's rings " + day, -math.degrees(math.asin(dot(n, vec("6 AIM")))), want, 0.6)
+    # painted
+    for day, hours, k, level in [("2 1 2027", 18, 6, 16), ("16 10 2017", 16, 6, 16), ("1 4 2003", 18, 6, 15),
+                                 ("2 1 2027", 7, 1, 10), ("18 1 2027", 21, 1, 9), ("12 1 2027", 17, 1, 8),
+                                 ("2 1 2027", 7, 3, 16), ("2 1 2027", 2, 5, 16), ("2 1 2027", 12, 0, 9)]:
+        t.do("%d PICKED ! %d LEVEL ! 0 0 0 %d %s DATE>JD SHOWN-JD 2! DOTS!" % (k, level, hours, day))
+        what = "body %d, %s %dh, level %d" % (k, day, hours, level)
+        b, sun = vec("%d AIM" % k), vec("0 AIM")
+        t.check(what + " is up", b[2] > 0, True)
+        size = t.do("SCALE")[0]
+        km = [695700, 1737.4, 2439.7, 6051.8, 3396, 71492, 60268][k]
+        far = t.do("%d CELLS FARS + @" % k)[0] / 2 ** 24 * (6378.137 if k == 1 else 149597870.7)
+        r = km / far * size / (1 + b[2])
+        t.check(what + ": its radius", t.do("%d TRUE-SIZE" % k)[0] / 16, r, r * 0.003 + 0.1)
+
+        def toward(v):                  # by a small step along the way there
+            e = 1e-5
+            q = [x + e * y for x, y in zip(b, v)]
+            s = math.sqrt(dot(q, q))
+            flat = lambda p: (-p[0] / (1 + p[2]), -p[1] / (1 + p[2]))
+            (x0, y0), (x1, y1) = flat(b), flat([x / s for x in q])
+            s = math.hypot(x1 - x0, y1 - y0)
+            return (x1 - x0) / s, (y1 - y0) / s
+        SCREEN.clear()
+        t.do("%d DRAW-BODY" % k)
+        wrong = near = 0
+        lit = t.do("%d TINT" % k)[0]
+        if k == 6:
+            n = vec("PN")
+            open_ = -dot(n, b)
+            px, py = toward(n)
+            flat_ = math.sqrt(open_ ** 2 + 0.902 ** 2 * (1 - open_ ** 2))
+        elif k:
+            px, py = toward(sun)
+            phase = t.do("%d PHASE" % k)[0] / 2 ** 30
+
+        def shape(x, y):                # the colour at a point, None: the sky
+            d = math.hypot(x, y) / r
+            if k == 0:
+                return lit if d <= 1 else None
+            v = (x * px + y * py) / r
+            u = (y * px - x * py) / r
+            if k < 6 and k != 6:
+                if d > 1:
+                    return None
+                return lit if v > -phase * math.sqrt(max(0, 1 - u * u)) else 0x20
+            o = max(abs(open_), 0.5 / r)
+            ring = math.hypot(u, v / o)
+            c = (42 if 1.239 < ring < 1.526 else 48 if 1.526 < ring < 1.951 else
+                 45 if 2.027 < ring < 2.269 else None)
+            ball = math.hypot(u, v / flat_) <= 1
+            if ball and not (c and v * open_ < 0):
+                return lit
+            return c
+        for y in range(32, 400):
+            for x in range(80, 448):
+                want = shape(x - 264, y - 216)
+                if SCREEN.get((x, y)) != want:
+                    # right if it is so within a pixel from here
+                    if any(shape(x - 264 + i * .6, y - 216 + j * .6) == SCREEN.get((x, y))
+                           for i in (-2, -1, 0, 1, 2) for j in (-2, -1, 0, 1, 2)):
+                        near += 1
+                    else:
+                        wrong += 1
+        t.check(what + ": pixels wrong", wrong, 0, 5)      # where a phase is thinner than a pixel
+        print("  %s: %.1f pixels radius, %d painted, %d at the edges" % (what, r, len(SCREEN), near))
+    t.do("0 LEVEL !")
 
 
 def typed():
@@ -402,7 +504,7 @@ def run(name):
 
 
 if __name__ == "__main__":
-    parts = ["bodies", "stars", "rising", "the_map", "zoomed", "typed"]
+    parts = ["bodies", "stars", "rising", "the_map", "zoomed", "discs", "typed"]
     wrong = 0
     with multiprocessing.Pool(min(len(parts), max(1, (os.cpu_count() or 2) // 2)),
                               maxtasksperchild=1) as pool:
