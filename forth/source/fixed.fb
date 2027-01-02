@@ -1,0 +1,121 @@
+fixed.fb: 64-bit fixed-point numbers, in source blocks from 4900.
+
+  make fixed PORT=COM4    build/fixed.blk, then the terminal
+  on the board:  4900 RECEIVE   then  4900 LOAD   (loads it)
+
+Numbers with 32 bits before and 32 behind the point: F* F/ FSQRT, in
+and out as decimal numbers. astro.fb (4950) loads it when needed.
+4900 DOC tells how to use it. make test-time (../tools/timetest.py)
+tests it on the PC.
+
+These lines, before the first @block, are a comment: they stay here.
+
+@block title="FIXED: 64-bit fixed point" type=app
+// 4900 LOAD loads the fixed-point numbers; astro.fb does it if needed
+[DEFINED] FSQRT [IF] \\S [THEN]                // loaded: done
+DECIMAL
+GET-CURRENT  FORTH-WORDLIST SET-CURRENT        // (kept to the end)
+VOCABULARY FIXED   ALSO FIXED DEFINITIONS
+// u / 2^32 of n, rounded; it can be n itself: the next whole one
+: PART ( u n -- n' )  UM* SWAP 0< - ;
+: UF* ( ud1 ud2 -- ud )
+    >R >R  OVER R@ UM* NIP 0                      ( al ah d )
+    2OVER NIP R> UM* D+  2OVER DROP R@ UM* D+
+    2SWAP NIP R> * + ;
+: UP* ( ud1 ud2 -- ud )
+    >R >R  OVER R@ UM* NIP                        ( al ah x )
+    OVER R> UM*  ROT 0 D+                         ( al ah d1 )
+    2SWAP SWAP R@ UM*  ROT >R >R                  ( d1 l R: bh ah h )
+    ROT UM+ NIP  0 SWAP M+  R> 0 D+  R> R> UM* D+ ;
+// a bit of n / d: n's highest bit into the rest r, the result's into n
+: /STEP ( d n r -- d n' r' )
+    D2*  2 PICK 31 RSHIFT 0 D+  2SWAP D2* 2SWAP
+    5 PICK 5 PICK  2OVER 2OVER DU<
+    IF 2DROP ELSE D-  2SWAP SWAP 1+ SWAP 2SWAP THEN ;
+: UF/ ( ud1 ud2 -- ud )
+    2SWAP 0 0  64 0 DO /STEP LOOP                 ( d whole r )
+    2 PICK 4 PICK 0< OR IF -11 THROW THEN         // 2^31 or more
+    32 0 DO /STEP LOOP  2DROP 2SWAP 2DROP ;
+// a bit of the root q: two bits of n into the rest r
+: ROOT-STEP ( n r q -- n' r' q' )
+    D2* 2>R
+    D2* D2*  2 PICK 30 RSHIFT 0 D+  2SWAP D2* D2* 2SWAP
+    2R> 2DUP D2* 1 0 D+                           ( n r 2q 4q+1 )
+    5 PICK 5 PICK  2OVER DU<
+    IF 2DROP ELSE 2>R 2SWAP 2R> D- 2SWAP  1 0 D+ THEN ;
+@shadow
+A number is a double: the high cell, on top, the whole part, the low
+cell the fraction in 1/2^32. From -2^31 to 2^31 - 1/2^32, in steps of
+0.00000000023. D+ D- DNEGATE DABS D2* D2/ D< D= D0= DMIN DMAX 2@ 2!
+2CONSTANT 2VARIABLE do for it what they do for any double.
+
+F*      ( d1 d2 -- d )    a product too large is not noticed
+F/      ( d1 d2 -- d )    by 0: THROW -10; too large: THROW -11
+P*      ( d ud -- d' )    times ud / 2^64: a factor below 1, unsigned,
+                          with all its 64 bits behind the point
+FSQRT   ( d -- d' )       of a negative number: THROW -24
+S>F     ( n -- d )        a whole number
+F>S     ( d -- n )        the nearest whole number
+FIX     ( "number" -- d ) FIX -2.25. Not in a definition: make a
+                          constant before it, FIX -2.25 2CONSTANT name
+F.      ( d -- )          with 9 digits behind the point and a space
+(F.)    ( d n -- )        with n digits (0 .. 9), without the space
+
+F* F/ P* FSQRT are cut off toward 0. In the vocabulary FIXED: UF* UP*
+UF/, the same for unsigned numbers, and PART.
+@block title="FIXED: the words" type=part
+: DIGIT ( c -- n )  DUP DIGIT? 0= IF -24 THROW THEN 48 - ;
+: WHOLE ( a n -- u a' n' )   // the digits before the point
+    0 -ROT
+    BEGIN DUP IF OVER C@ [CHAR] . <> ELSE FALSE THEN WHILE
+        OVER C@ DIGIT 3 PICK 10 * + >R ROT DROP R> -ROT  1 /STRING
+    REPEAT ;
+: BEHIND ( a n -- u )   // those after it, from the last one on
+    0 -ROT
+    BEGIN DUP WHILE
+        1- 2DUP + C@ DIGIT 3 PICK SWAP 10 UM/MOD NIP
+        >R ROT DROP R> -ROT
+    REPEAT 2DROP ;
+FORTH-WORDLIST SET-CURRENT
+// F* ( d1 d2 -- d ) multiply
+: F* ( d1 d2 -- d )
+    DUP 3 PICK XOR >R  DABS 2SWAP DABS UF*
+    R> 0< IF DNEGATE THEN ;
+// F/ ( d1 d2 -- d ) divide
+: F/ ( d1 d2 -- d )
+    2DUP D0= IF -10 THROW THEN
+    DUP 3 PICK XOR >R  DABS 2SWAP DABS 2SWAP UF/
+    R> 0< IF DNEGATE THEN ;
+// P* ( d ud -- d' ) d * ud / 2^64: ud a fraction, 64 bits behind
+: P* ( d ud -- d' )
+    2SWAP DUP >R DABS 2SWAP UP*  R> 0< IF DNEGATE THEN ;
+// FSQRT ( d -- d' ) the square root
+: FSQRT ( d -- d' )
+    DUP 0< IF -24 THROW THEN
+    0 0 0 0  48 0 DO ROOT-STEP LOOP  2>R 2DROP 2DROP 2R> ;
+// S>F ( n -- d ) a whole number as a fixed-point number
+: S>F ( n -- d )  0 SWAP ;
+// F>S ( d -- n ) the nearest whole number
+: F>S ( d -- n )  SWAP 0< - ;
+// FIX ( "number" -- d ) a decimal number: FIX -2.25
+: FIX ( "number" -- d )
+    PARSE-NAME DUP 0= IF -16 THROW THEN
+    OVER C@ [CHAR] - = DUP >R IF 1 /STRING THEN
+    WHOLE DUP IF 1 /STRING THEN BEHIND SWAP  R> IF DNEGATE THEN ;
+// (F.) ( d n -- ) print it with n digits (0 .. 9) behind the point
+: (F.) ( d n -- )
+    BASE @ >R DECIMAL  >R
+    DUP 0< IF DNEGATE [CHAR] - EMIT THEN
+    1 R@ 0 ?DO 10 * LOOP                          ( d 10^n )
+    ROT OVER PART  DUP ROT = IF DROP 1+ 0 THEN    ( whole behind )
+    SWAP 0 U.R  R> ?DUP IF [CHAR] . EMIT .0R ELSE DROP THEN
+    R> BASE ! ;
+// F. ( d -- ) print it with 9 digits behind the point and a space
+: F. ( d -- )  9 (F.) SPACE ;
+PREVIOUS  SET-CURRENT
+@shadow
+/STEP     64 steps give the whole part; its high cell must be 0. 32
+          more, with 0s coming in, give the fraction
+ROOT-STEP 48 steps: the root of a number of 64 bits and 32 0s behind
+          it has 48 bits
+BEHIND    the digits from the last one on: (digit + rest) / 10

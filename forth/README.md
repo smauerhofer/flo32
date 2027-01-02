@@ -68,7 +68,8 @@ pins are the interrupt inputs).
 | `tools/blocks.py` | makes source blocks of a text file (`.fb`) for `RECEIVE` (`make blocks`) |
 | `tools/fetch.py` | the other way: blocks edited on the board back into their `.fb` and `.scm` files (`make fetch`) |
 | `tools/update.py` | the changed blocks of the `.fb` and `.scm` files onto the card, nothing to type (`make update`) |
-| `source/` | FORTH source for the card, as `.fb` files: `file.fb`, the vocabulary FILE, the files and directories (blocks 512 .., the range SYSTEM: COLD loads it; `make system`); `demo.fb`, the flo32 demo (blocks 1024 .., `1024 LOAD` runs it); `mp3.fb`, the MP3 decoder (blocks 5200 .. 5261; `PLAY` and LCARS's player load it; `make mp3`); `fft.fb`, the FFT (blocks 5300 .. 5305; LCARS's player loads it; `make fft`); `inflate.fb`, the unpacker for PNG and ZIP (blocks 5310 .. 5323); `zip.fb`, ZIP archives (blocks 5330 .. 5339; `UNZIP` and `ZIP-LS` load it); `png.fb`, the PNG decoder (blocks 5350 .. 5365; `SHOW` loads it; `make png`); `jpeg.fb`, the JPEG decoder (blocks 5370 .. 5399, its part for progressive ones, `jpegp.fb`, 5600 .. 5617; `SHOW` loads it; `make jpeg`); `words.fb`, what every word and every Scheme name does, made by `make reference`, for LEDIT's Ctrl-W (blocks 5400 .. 5567; `make words`); `scheme.fb`, the Scheme (blocks 5000 .., `5000 LOAD` starts it: `lisp.md`); `firefly.fb`, Firefly, a maze chase whose maze mixes text and graphics block by block (blocks 1400 .., `1400 LOAD` starts it; `preview-firefly.png`); `lander.fb`, Lunar Lander: the instruments, the pads' numbers and the messages are text cells over the graphics moonscape, the lander and its flame turned sprites (blocks 1500 .., `1500 LOAD` starts it; `preview-lander.png`); `brickfall.fb`, Brickfall, falling bricks: the well is text cells (a square is 2 x 2 cells of font 5), over a graphics background, with the tune Korobeiniki (blocks 1600 .., `1600 LOAD` starts it); `defense.fb`, City Defense, missiles over six cities: aimed with the mouse (its pointer a cross hair), the trails drawn in pixels, each ball of fire 4 sprites of a quarter disc flipped, its colour a flashing palette entry (blocks 1700 .., `1700 LOAD` starts it); `swarm.fb`, Star Swarm, an insect swarm that flies in, sways and dives: 20 sprites steered along loops by a sine table, falling stars in pixels, the panel text; the ship follows the keys or the mouse, Space or the left button fire (blocks 1800 .., `1800 LOAD` starts it); `pwm.fb`, the PCA9685 module's 16 PWM outputs on the I2C bus, servos and LEDs: `PCA-INIT PCA-HZ PWM! DUTY! SERVO SERVO-US SWEEP .PCA PCA-OFF`, the helpers in the vocabulary PCA (blocks 1900 .., `1900 LOAD` loads it and starts the module at 50 Hz; `../computer/README.md`, the PWM module); `patrol.fb`, Rim Patrol, a shooter over a blue planet: eight kinds of enemies, asteroids and a dreadnought of 6 sprites whose reactor must be open to be hit, fuel from supply beams, a gun that overheats, a drag field that slows the enemies; near stars that pass over the moons (each keeps the pixel under it), the messages in LAYER 3 cells; started from LCARS (BROWSE) it goes back there after ESC (blocks 2000 .., `2000 LOAD` starts it; `preview-patrol.png`) |
+| `source/` | FORTH source for the card, as `.fb` files: `file.fb`, the vocabulary FILE, the files and directories (blocks 512 .., the range SYSTEM: COLD loads it; `make system`); `demo.fb`, the flo32 demo (blocks 1024 .., `1024 LOAD` runs it); `mp3.fb`, the MP3 decoder (blocks 5200 .. 5261; `PLAY` and LCARS's player load it; `make mp3`); `fft.fb`, the FFT (blocks 5300 .. 5305; LCARS's player loads it; `make fft`); `fixed.fb`, 64-bit fixed-point numbers (blocks 4900 .. 4903; `4900 LOAD` loads it; `make fixed`); `astro.fb`, calendar and time for astronomy (blocks 4950 .. 4967; `4950 LOAD` loads it; `make astro`); `inflate.fb`, the unpacker for PNG and ZIP (blocks 5310 .. 5323); `zip.fb`, ZIP archives (blocks 5330 .. 5339; `UNZIP` and `ZIP-LS` load it); `png.fb`, the PNG decoder (blocks 5350 .. 5365; `SHOW` loads it; `make png`); `jpeg.fb`, the JPEG decoder (blocks 5370 .. 5399, its part for progressive ones, `jpegp.fb`, 5600 .. 5617; `SHOW` loads it; `make jpeg`); `words.fb`, what every word and every Scheme name does, made by `make reference`, for LEDIT's Ctrl-W (blocks 5400 .. 5567; `make words`); `scheme.fb`, the Scheme (blocks 5000 .., `5000 LOAD` starts it: `lisp.md`); `firefly.fb`, Firefly, a maze chase whose maze mixes text and graphics block by block (blocks 1400 .., `1400 LOAD` starts it; `preview-firefly.png`); `lander.fb`, Lunar Lander: the instruments, the pads' numbers and the messages are text cells over the graphics moonscape, the lander and its flame turned sprites (blocks 1500 .., `1500 LOAD` starts it; `preview-lander.png`); `brickfall.fb`, Brickfall, falling bricks: the well is text cells (a square is 2 x 2 cells of font 5), over a graphics background, with the tune Korobeiniki (blocks 1600 .., `1600 LOAD` starts it); `defense.fb`, City Defense, missiles over six cities: aimed with the mouse (its pointer a cross hair), the trails drawn in pixels, each ball of fire 4 sprites of a quarter disc flipped, its colour a flashing palette entry (blocks 1700 .., `1700 LOAD` starts it); `swarm.fb`, Star Swarm, an insect swarm that flies in, sways and dives: 20 sprites steered along loops by a sine table, falling stars in pixels, the panel text; the ship follows the keys or the mouse, Space or the left button fire (blocks 1800 .., `1800 LOAD` starts it); `pwm.fb`, the PCA9685 module's 16 PWM outputs on the I2C bus, servos and LEDs: `PCA-INIT PCA-HZ PWM! DUTY! SERVO SERVO-US SWEEP .PCA PCA-OFF`, the helpers in the vocabulary PCA (blocks 1900 .., `1900 LOAD` loads it and starts the module at 50 Hz; `../computer/README.md`, the PWM module); `patrol.fb`, Rim Patrol, a shooter over a blue planet: eight kinds of enemies, asteroids and a dreadnought of 6 sprites whose reactor must be open to be hit, fuel from supply beams, a gun that overheats, a drag field that slows the enemies; near stars that pass over the moons (each keeps the pixel under it), the messages in LAYER 3 cells; started from LCARS (BROWSE) it goes back there after ESC (blocks 2000 .., `2000 LOAD` starts it; `preview-patrol.png`) |
+| `tools/timetest.py` | tests `source/fixed.fb` and `source/astro.fb`, the fixed-point numbers and the time for astronomy, on the PC (`make test-time`) |
 | `tools/heads.py` | fills in and checks the headers' links and lengths in `forth.s` |
 
 ## The kernel
@@ -477,7 +478,7 @@ is overwritten.
 
     make update LIST=1 PORT=COM4      what differs, nothing is sent
     make update PORT=COM4             all files of make card (CARD in the Makefile)
-    make update FB=source/my.fb FIRST=4900 PORT=COM4      one file, a new one too
+    make update FB=source/my.fb FIRST=4800 PORT=COM4      one file, a new one too
 
 FORTH shows its prompt, no terminal is open; no RECEIVE. The blocks on the card are compared with the files
 (their headers and CRCs, some 17 s for all), those that differ go over at 2,625,000 baud and are
@@ -490,7 +491,7 @@ overwrites both), or when it reaches into the next file's blocks.
 
     make fetch LIST=1 PORT=COM4       what differs, nothing is written
     make fetch PORT=COM4              the edited blocks into their files; then git diff
-    make fetch FB=source/my.fb FIRST=4900 PORT=COM4       one file (made when it is not there)
+    make fetch FB=source/my.fb FIRST=4800 PORT=COM4       one file (made when it is not there)
 
 FORTH shows its prompt, no terminal is open (`Ctrl-]` ends it); nothing is typed on the board. All files
 of `make card` are looked at (`CARD` in the Makefile; about 15 s), but not `words.fb`, which is
@@ -631,6 +632,8 @@ calendar, leap years as they are). `NOW` ( -- secs ) is a time stamp, the second
 
     > 0 45 20 TIME!  28 11 2026 DATE!  .DATE SPACE .TIME
     2026-11-28 20:45:00 ok
+
+Julian dates, years before Christ, UTC, TT and sidereal time: **Time for astronomy**, below.
 
 `FOR ... NEXT` runs its body n + 1 times, with `R@` the count going down to 0, as the processor's `NEXT` does.
 
@@ -866,6 +869,75 @@ have 5 bits to spare, and with samples times 8 or 16 the result is more exact. T
 0.002 % of the largest line. 1,024 points take 7.8 ms, 4,096 47 ms; the window and the lines 0.9 ms each for
 1,024. Two real rows go through at once, one as the real and one as the imaginary parts (left and right):
 `FFT-LINES` adds their powers. The numbers are put in order with `RBIT`. An example is in `5300 DOC`.
+
+**Fixed point.** `4900 LOAD` (`source/fixed.fb`) brings numbers with a fraction: a double, the high cell the
+whole part, the low cell the fraction in 1/2^32, from -2^31 to 2^31 in steps of 0.00000000023. The
+double words (`D+ D- DNEGATE DABS D2* D2/ D< D= 2@ 2! 2CONSTANT 2VARIABLE`) work on them as they are.
+
+    > FIX 1.5 FIX -2.25 F* F.
+    -3.375000000  ok
+    > FIX 2 FSQRT F.
+    1.414213562  ok
+
+| word | |
+|---|---|
+| `F*` ( d1 d2 -- d ) | multiply; a product too large is not noticed |
+| `F/` ( d1 d2 -- d ) | divide; by 0: THROW -10, too large: THROW -11 |
+| `P*` ( d ud -- d' ) | times ud / 2^64, a factor below 1 with all 64 bits behind the point |
+| `FSQRT` ( d -- d' ) | the square root; of a negative number: THROW -24 |
+| `S>F` ( n -- d ), `F>S` ( d -- n ) | from a whole number, and to the nearest one |
+| `FIX` ( "number" -- d ) | `FIX -2.25` at the prompt (not in a definition: `FIX -2.25 2CONSTANT name` before it) |
+| `F.` ( d -- ), `(F.)` ( d n -- ) | prints it with 9 digits behind the point, with n (0 .. 9) and no space |
+
+The results are cut off toward 0. The vocabulary FIXED has `UF* UP* UF/`, the same for unsigned numbers.
+
+**Time for astronomy.** `4950 LOAD` (`source/astro.fb`) brings Julian dates, the Julian and the Gregorian
+calendar, the time scales and sidereal time; it loads `fixed.fb` (4900) first. A moment is a Julian date, `jd`: a double, the high cell
+the day, the low cell the fraction in 1/2^32 of a day (20 µs), so `D+ D- D< D=` work on it. An angle is a
+cell, 2^32 the full circle (0.0003"), so it goes round by itself; a sidereal time is such an angle.
+Years before Christ count as in astronomy: 1 BC is 0, 2 BC is -1.
+
+    > 60 ZONE !  0 0 24 7 DMS>TURN LONGITUDE !      // the clock is UTC + 1 h; 7 deg 24' east
+    > 0 0 12 47 DMS>TURN LATITUDE !  430 HEIGHT !     // 47 deg 12' north, 430 m above the sea
+    > .ASTRO
+    > 0 0 30 20 24 12 2027 DATE>JD LOCAL>UTC LST .HMS    // sidereal time, 24 December, 20:30
+    > 0 9 45 6 HMS>TURN  0 58 42 16 DMS>TURN NEGATE      // Sirius in a catalogue (2000)
+    > UTC@ J2000>DATE  2DUP UTC@ ALTAZ .ALTAZ            // where it stands now
+    > DROP UTC@ LST>JD UTC>LOCAL .JD-DATE                // when it is next in the south
+
+| word | |
+|---|---|
+| `DATE>JDN` ( day month year -- jdn ), `JDN>DATE` | the number of a day, and back; before `GREGORIAN` (a variable: 2299161, 1582-10-15) the Julian calendar |
+| `DATE?` ( day month year -- f ) | there is such a day |
+| `WEEKDAY` ( jdn -- n ), `.WEEKDAY`, `DAY-OF-YEAR` ( day month year -- n ) | 1 Monday .. 7 Sunday; 1 January is 1 |
+| `DATE>JD` ( ms sec min hour day month year -- jd ), `JD>DATE` | a date and a time, and back; `0 TIME&DATE DATE>JD` is the clock's |
+| `JDN>JD` ( ms jdn -- jd ), `JD>JDN` | the day and the ms since its midnight |
+| `JD` ( "number" -- jd ), `.JD`, `.JD-DATE` | `JD 2451545.25` at the prompt (not in a definition); printed as a number, as a date |
+| `JD>MJD MJD>JD` | the modified Julian date |
+| `MS>JD` ( n -- d ), `MS+` ( jd n -- jd' ) | n milliseconds in days; n later (up to 24 days) |
+| `UTC@` ( -- jd ) | now, to 1/60 s |
+| `ZONE`, `LOCAL>UTC UTC>LOCAL` ( jd -- jd' ) | a variable, the minutes the clock is ahead of UTC (0 after the LOAD): 60 in central Europe, 120 in summer time. It does not change by itself |
+| `UTC>TT TT>UTC UTC>TAI` ( jd -- jd' ) | terrestrial time, as the planets' positions need it, and atomic time |
+| `TAI-UTC` ( jd -- s ), `TT-UTC` ( jd -- ms ) | the differences |
+| `DUT1`, `UTC>UT1` ( jd -- jd' ) | a variable, UT1 - UTC in ms (IERS Bulletin A; 0: up to 0.9 s off) |
+| `ERA GMST GAST` ( jd -- turn ) | the earth's rotation angle, Greenwich mean and apparent sidereal time; `jd` in UT1 |
+| `LONGITUDE`, `LST` ( jd -- turn ) | a variable, a turn, east positive; local apparent sidereal time, `jd` in UTC |
+| `LATITUDE`, `HEIGHT` | variables, the rest of the place: a turn, north positive; metres above sea level (both 0 after the LOAD). `ALTAZ` takes the latitude; the height only `.ASTRO` shows |
+| `LST>JD` ( turn jd -- jd' ) | when a star with that right ascension is next in the south, from `jd` on |
+| `HMS>TURN` ( ms sec min hour -- turn ), `DMS>TURN` ( ms sec min deg -- turn ) | and back: `TURN>HMS TURN>DMS`; west and south: `NEGATE` after it |
+| `ALTAZ` ( ra dec jd -- alt az ), `.ALTAZ` ( alt az -- ) | where a star stands, seen from the place: the altitude, the azimuth from north (0) by east (90); `ra`, `dec` of the date, `jd` in UTC |
+| `J2000>DATE` ( ra dec jd -- ra' dec' ), `DATE>J2000` | a catalogue's position (equinox of 2000) as that of the date, and back |
+| `.HMS .DMS` ( turn -- ) | hours; degrees from -180 to 180 |
+| `.ASTRO` ( -- ) | now: local time, UTC, TT, JD, MJD, GMST, LST, the place |
+
+From 1972 on `TT-UTC` is 32.184 s and the leap seconds (the last one 2017; a new one is a line more in
+the table LEAPS), before it the polynomials of Espenak and Meeus (NASA) for TT - UT. After the last leap second
+it stays as it is. Sidereal time is that of the IAU 2006, `GAST` with the six largest terms of the
+nutation (right to about 0.005 s). `ALTAZ` is right to 0.1" for the `ra` and `dec` it gets, which are those of
+the date: catalogues give them for 2000, 0.4 degrees off by 2027, and `J2000>DATE` brings them there with the
+precession of the IAU 2006 (not with the nutation and the aberration, 0.01 degrees together, nor the star's proper motion). `ALTAZ` leaves out the refraction (0.5 degrees at the horizon)
+and the parallax (the moon's: 1 degree). `make test-time` tests it all on the PC (`tools/timetest.py`) against published
+values (Meeus, SOFA) and the exact formulas.
 
 **Files from the PC, fast.** `make put FILE=song.mp3 TO=music PORT=COM4` brings a file, or a
 directory with all in it, onto the card, about 210 KB a second (13 MB in a minute) and

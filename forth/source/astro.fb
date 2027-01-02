@@ -1,0 +1,445 @@
+astro.fb: calendar and time for astronomy, in source blocks from 4950.
+
+  make astro PORT=COM4    build/astro.blk, then the terminal
+  on the board:  4950 RECEIVE   then  4950 LOAD   (loads it)
+
+Julian dates, the Julian and the Gregorian calendar, UTC, TAI, TT and
+UT1, sidereal time. It loads fixed.fb (4900) first. 4950 DOC tells
+how to use it, ../README.md more.
+make test-time (../tools/timetest.py) tests it on the PC.
+
+These lines, before the first @block, are a comment: they stay here.
+
+@block title="ASTRO: the calendars" type=app
+// 4950 LOAD loads the calendar and the time for astronomy
+[DEFINED] UTC>TT [IF] \\S [THEN]               // loaded: done
+DECIMAL
+GET-CURRENT  FORTH-WORDLIST SET-CURRENT        // (kept to the end)
+ALSO FILE  S" FSQRT" 4900 NEEDED DROP  PREVIOUS   // fixed point
+VOCABULARY ASTRO   ALSO FIXED ALSO ASTRO DEFINITIONS
+// n1 = quot * n2 + rem, rem never negative (/MOD rounds toward 0)
+: F/MOD ( n1 n2 -- rem quot )  >R S>D R> FM/MOD ;
+// a year from 1 March: its leap day is its last day
+: MARCH ( day month year -- doy y )   // doy: 0 is 1 March
+    OVER 3 < IF 1- THEN >R
+    DUP 2 > IF 3 - ELSE 9 + THEN 153 * 2 + 5 / + 1- R> ;
+: M>DATE ( doy y -- day month year )
+    SWAP DUP 5 * 2 + 153 /                            ( y doy mp )
+    DUP 153 * 2 + 5 / ROT SWAP - 1+                   ( y mp day )
+    SWAP DUP 10 < IF 3 + ELSE 9 - THEN                ( y day month )
+    ROT OVER 3 < IF 1+ THEN ;
+: G>JDN ( doy y -- jdn )   // Gregorian
+    400 F/MOD 146097 * >R
+    DUP 365 * OVER 4 / + SWAP 100 / - + R> + 1721120 + ;
+: J>JDN ( doy y -- jdn )   // Julian
+    4 F/MOD 1461 * >R 365 * + R> + 1721118 + ;
+: JDN>G ( jdn -- day month year )
+    1721120 - 146097 F/MOD 400 * SWAP                 ( y0 doe )
+    DUP DUP 1460 / - OVER 36524 / + OVER 146096 / - 365 /
+    ROT OVER + -ROT                                   ( y doe yoe )
+    DUP 365 * OVER 4 / + SWAP 100 / - -  SWAP M>DATE ;
+: JDN>J ( jdn -- day month year )
+    1721118 - 1461 F/MOD 4 * SWAP                     ( y0 r )
+    DUP DUP 1460 / - 365 /  ROT OVER + -ROT           ( y r yoe )
+    365 * -  SWAP M>DATE ;
+FORTH-WORDLIST SET-CURRENT
+// GREGORIAN ( -- a ) Variable: the first day number of the Gregorian
+// calendar, the Julian one before: 1582-10-15
+VARIABLE GREGORIAN   2299161 GREGORIAN !
+// DATE>JDN ( day month year -- jdn ) the day number of a date
+: DATE>JDN ( day month year -- jdn )
+    MARCH 2DUP G>JDN  DUP GREGORIAN @ < IF DROP J>JDN ELSE
+    NIP NIP THEN ;
+// JDN>DATE ( jdn -- day month year ) the date of a day number
+: JDN>DATE ( jdn -- day month year )
+    DUP GREGORIAN @ < IF JDN>J ELSE JDN>G THEN ;
+// DATE? ( day month year -- f ) there is such a day
+: DATE? ( day month year -- f )
+    2 PICK 2 PICK 2 PICK DATE>JDN JDN>DATE
+    3 PICK = >R  3 PICK = >R  3 PICK = R> AND R> AND
+    >R 2DROP DROP R> ;
+@shadow
+A moment is a Julian date (jd), a double: the high cell the day, the
+low cell the fraction in 1/2^32 of a day (20 microseconds): a number
+of fixed.fb (4900 DOC), which is loaded first. So D+ D- D< work on it.
+It begins at noon; JDN is the number of the day that has its noon in
+it. An angle is a cell, 2^32 the full circle (turn).
+
+    0 TIME&DATE DATE>JD          ( -- jd )  the clock's date and time
+    UTC@ 2DUP .JD  .JD-DATE      now, in UTC (ZONE: the clock's)
+    0 0 0 12 1 1 2000 DATE>JD    ms sec min hour day month year
+    JD 2451545.25 UTC>TT .JD     terrestrial time
+    0 0 24 7 DMS>TURN LONGITUDE !    7 deg 24' 0" east
+    0 0 12 47 DMS>TURN LATITUDE !    47 deg 12' 0" north
+    430 HEIGHT !                 metres above sea level
+    UTC@ LST .HMS                local sidereal time
+    .ASTRO                       all of it, now
+
+Years before Christ as in astronomy: 1 BC is 0, 2 BC is -1.
+ZONE, minutes: what the clock is ahead of UTC: 60 in central Europe,
+120 in its summer time. 0 (the start): the clock shows UTC.
+
+F/MOD  MARCH  M>DATE  G>JDN  J>JDN  JDN>G  JDN>J   in the vocabulary
+ASTRO, as all that is not for use; the others in FORTH.
+@block title="ASTRO: Julian dates" type=part
+DEFINITIONS
+86400000 CONSTANT MS/DAY
+: .CLOCK ( ms sec min hour -- )
+    2 .0R [CHAR] : EMIT 2 .0R [CHAR] : EMIT 2 .0R [CHAR] . EMIT 3 .0R ;
+: .DEG ( ms sec min deg -- )
+    3 .0R [CHAR] : EMIT 2 .0R [CHAR] : EMIT 2 .0R [CHAR] . EMIT 3 .0R ;
+: >MS ( ms sec min hour -- ms' )  60 * + 60 * + 1000 * + ;
+: MS> ( ms' -- ms sec min hour )  1000 /MOD 60 /MOD 60 /MOD ;
+FORTH-WORDLIST SET-CURRENT
+// MS>JD ( n -- d ) n milliseconds (up to 24 days) in days: for D+ D-
+: MS>JD ( n -- d )
+    S>D MS/DAY FM/MOD >R
+    MS/DAY 2/ SWAP MS/DAY UM/MOD NIP R> ;             // rounded
+// MS+ ( jd n -- jd' ) n milliseconds later
+: MS+ ( jd n -- jd' )  MS>JD D+ ;
+// JDN>JD ( ms jdn -- jd ) ms after the midnight a day begins with
+: JDN>JD ( ms jdn -- jd )  >R MS>JD R> +  $80000000 0 D- ;
+// JD>JDN ( jd -- ms jdn ) the day, and the ms since its midnight
+: JD>JDN ( jd -- ms jdn )
+    $80000000 0 D+ >R  MS/DAY PART
+    DUP MS/DAY = IF DROP 0 R> 1+ ELSE R> THEN ;
+// DATE>JD ( ms sec min hour day month year -- jd ) a date and a time
+: DATE>JD ( ms sec min hour day month year -- jd )
+    DATE>JDN >R >MS R> JDN>JD ;
+// JD>DATE ( jd -- ms sec min hour day month year ) the way back
+: JD>DATE ( jd -- ms sec min hour day month year )
+    JD>JDN >R MS> R> JDN>DATE ;
+// JD ( "number" -- jd ) a Julian date as a decimal number
+: JD ( "number" -- jd )  FIX ;
+@shadow
+MS>JD rounds to 20 microseconds, JD>JDN to the millisecond: a date
+comes back from DATE>JD JD>DATE as it was.
+
+JD 2451545.25     digits, a point, digits; - in front: negative.
+                  Another character: THROW -24. Only at the prompt and
+                  between definitions: it reads on in the text
+@block title="ASTRO: days, the clock" type=part
+DEFINITIONS
+: WEEK ( -- a )  S" MoTuWeThFrSaSu" DROP ;
+FORTH-WORDLIST SET-CURRENT
+// WEEKDAY ( jdn -- n ) 1 Monday .. 7 Sunday
+: WEEKDAY ( jdn -- n )  7 F/MOD DROP 1+ ;
+// .WEEKDAY ( jdn -- ) Mo Tu We Th Fr Sa Su
+: .WEEKDAY ( jdn -- )  WEEKDAY 1- 2* WEEK + 2 TYPE ;
+// DAY-OF-YEAR ( day month year -- n ) 1 January is 1
+: DAY-OF-YEAR ( day month year -- n )
+    DUP >R DATE>JDN  1 1 R> DATE>JDN - 1+ ;
+// JD>MJD ( jd -- mjd ) the modified Julian date: from 1858-11-17, 0h
+: JD>MJD ( jd -- mjd )  $80000000 2400000 D- ;
+// MJD>JD ( mjd -- jd ) the way back
+: MJD>JD ( mjd -- jd )  $80000000 2400000 D+ ;
+// .JD ( jd -- ) with 8 digits behind the point (0.9 ms); MJDs too
+: .JD ( jd -- )  8 (F.) ;
+// .JD-DATE ( jd -- ) yyyy-mm-dd hh:mm:ss.mmm (years to 9999)
+: .JD-DATE ( jd -- )
+    JD>DATE DUP 0< IF [CHAR] - EMIT NEGATE THEN
+    (.DATE) SPACE .CLOCK ;
+// ZONE ( -- a ) Variable: the minutes the clock is ahead of UTC
+VARIABLE ZONE   0 ZONE !
+// LOCAL>UTC ( jd -- jd' ) the clock's time as UTC
+: LOCAL>UTC ( jd -- jd' )  ZONE @ -60000 * MS+ ;
+// UTC>LOCAL ( jd -- jd' ) UTC as the clock's time
+: UTC>LOCAL ( jd -- jd' )  ZONE @ 60000 * MS+ ;
+// UTC@ ( -- jd ) now, to 1/60 s: with CLOCK-JIFFY
+: UTC@ ( -- jd )
+    BEGIN DAYS @ CLOCK @ CLOCK-JIFFY @            ( days secs jiffy )
+        2 PICK DAYS @ <>  2 PICK CLOCK @ <> OR
+    WHILE 2DROP DROP REPEAT                 // a second ended meanwhile
+    1000 VSYNC-RATE @ */  SWAP 1000 * +
+    SWAP 2458850 +  JDN>JD LOCAL>UTC ;      // from 2020-01-01
+@shadow
+DAY-OF-YEAR follows the calendar of GREGORIAN: 1582 has 355 days.
+
+UTC@ is as right as the clock: .RTC, TIME!, DATE! set it. The jiffies
+since its last second are in it; with the DS3231 they stop at 59/60.
+@block title="ASTRO: TT, TAI and UTC" type=part
+DEFINITIONS
+// n * u, u with 30 bits behind the point
+: U30* ( n u -- n' )  M* 2 LSHIFT SWAP 30 RSHIFT OR ;
+// the polynomial of n cells at a, the highest power first
+: POLY ( u a n -- x )
+    0 SWAP 0 DO  2 PICK U30*  OVER @ +  SWAP CELL+ SWAP LOOP
+    NIP NIP ;
+: LEAP, ( month year -- )  1 -ROT DATE>JDN , ;
+CREATE LEAPS   // TAI - UTC: 10 s, 1 s more from each later day
+1 1972 LEAP,  7 1972 LEAP,  1 1973 LEAP,  1 1974 LEAP,  1 1975 LEAP,
+1 1976 LEAP,  1 1977 LEAP,  1 1978 LEAP,  1 1979 LEAP,  1 1980 LEAP,
+7 1981 LEAP,  7 1982 LEAP,  7 1983 LEAP,  7 1985 LEAP,  1 1988 LEAP,
+1 1990 LEAP,  1 1991 LEAP,  7 1992 LEAP,  7 1993 LEAP,  7 1994 LEAP,
+1 1996 LEAP,  7 1997 LEAP,  1 1999 LEAP,  1 2006 LEAP,  1 2009 LEAP,
+7 2012 LEAP,  7 2015 LEAP,  1 2017 LEAP,
+HERE LEAPS - 2/ 2/ CONSTANT #LEAPS
+CREATE DT
+1538438 , 2385801 , 5984133 , 0 ,
+  0 , 0 , 0 , 0 , 858993459 , 0 , -20000 ,
+1903681 , 1721060 , 182621 , 0 ,
+  141120 , 69294 , -112403 , -744007 , 844578 , -5072050 , 10583600 ,
+2305448 , 2104564 , 200883 , 0 ,
+  231333 , 100761 , -760997 , -228374 , 2130822 , -2667283 , 1313990 ,
+2341972 , 2323710 , 18262 , 0 ,
+  0 , 0 , 0 , 17534 , 14302 , -73038 , 50194 ,
+2378496 , 2360234 , 18262 , 0 ,
+  0 , 0 , -5324 , -4625 , 3247 , 7088 , 13370 ,
+2400411 , 2389453 , 10957 , 19136 ,
+  10097 , -46590 , -17865 , 37623 , 10739 , -13244 , 7673 ,
+2415020 , 2407715 , 7305 , 0 ,
+  0 , 13724 , -2960 , -14622 , 10427 , -4263 , -5008 ,
+2422325 , 2418673 , 3652 , 0 ,
+  0 , 0 , -1970 , -1683 , 780 , 13672 , 10388 ,
+2429995 , 2426160 , 3835 , 0 ,
+  0 , 0 , 0 , 2424 , -1119 , -637 , 24105 ,
+2437300 , 2433648 , 3652 , 0 ,
+  0 , 0 , 0 , 393 , -311 , 3996 , 29473 ,
+2446431 , 2441866 , 4566 , 0 ,
+  0 , 0 , 0 , -2720 , 378 , 13364 , 43846 ,
+: OLD-TT ( jdn -- ms )   // TT - UT before 1972
+    DT BEGIN 2DUP @ < 0= WHILE 44 + REPEAT                ( jdn a )
+    >R  R@ CELL+ @ -  1073741824 R@ 8 + @ */
+    -1073741824 MAX  R> 12 + 8 POLY ;
+@shadow
+A new leap second: one more LEAP, line, and this block loaded again.
+IERS Bulletin C tells them, half a year before. The last one was that
+of 2017 (known to the end of June 2027).
+
+DT: TT - UT from -500 to 1972, and before, by the polynomials of Espenak
+and Meeus (NASA, eclipse.gsfc.nasa.gov/SEhelp/deltatpoly2004.html).
+A row: the day it ends before, its middle, half its days, then the
+coefficients of ((day - middle) / half)^7 .. ^0 in ms.
+../tools/timetest.py compares them with the originals. The uncertainty
+of the old ones is theirs: seconds in 1700, minutes before 500.
+@block title="ASTRO: the time scales" type=part
+FORTH-WORDLIST SET-CURRENT
+// TAI-UTC ( jd -- n ) the seconds TAI is ahead of UTC (from 1972)
+: TAI-UTC ( jd -- n )
+    JD>JDN NIP  #LEAPS 9 + SWAP                            ( n jdn )
+    #LEAPS 0 DO LEAPS I CELLS + @ OVER > IF SWAP 1- SWAP THEN LOOP
+    DROP 10 MAX ;
+// TT-UTC ( jd -- ms ) TT - UTC; before 1972 TT - UT (delta T)
+: TT-UTC ( jd -- ms )
+    2DUP JD>JDN NIP DUP 2441318 <
+    IF NIP NIP OLD-TT ELSE DROP TAI-UTC 1000 * 32184 + THEN ;
+// UTC>TT ( jd -- jd' ) terrestrial time, of the planets' positions
+: UTC>TT ( jd -- jd' )  2DUP TT-UTC MS+ ;
+// TT>UTC ( jd -- jd' ) the way back
+: TT>UTC ( jd -- jd' )
+    2DUP 2DUP TT-UTC NEGATE MS+  TT-UTC NEGATE MS+ ;
+// UTC>TAI ( jd -- jd' ) atomic time (from 1972)
+: UTC>TAI ( jd -- jd' )  2DUP TAI-UTC 1000 * MS+ ;
+// DUT1 ( -- a ) Variable: UT1 - UTC in ms (IERS Bulletin A)
+VARIABLE DUT1   0 DUT1 !
+// UTC>UT1 ( jd -- jd' ) the time by the turning of the earth
+: UTC>UT1 ( jd -- jd' )  DUT1 @ MS+ ;
+@shadow
+UTC       the clocks' time. Before 1972 the words take UT for it
+TAI       atomic time, whole seconds ahead of UTC; GPS = TAI - 19 s
+TT        TAI + 32.184 s (TDB, of the ephemerides, is 1.7 ms off it
+          at most)
+UT1       within 0.9 s of UTC. DUT1 @ 0: sidereal time is up to 0.9 s
+          wrong; set it if that matters
+
+After the last leap second TAI-UTC stays as it is: for years to come
+nobody knows it yet. In a leap second itself (23:59:60) a jd is that of
+0:00:00, a second later.
+@block title="ASTRO: sidereal time" type=part
+0 2451545 2CONSTANT J2000                  // 2000-01-01, 12h TT
+: 2, ( d -- )  , , ;                       // for 2@
+// T^4 .. T^0, arc seconds, 32 bits behind the point
+CREATE G-POLY  $FFFE096C -1 2,  $FFFFF89E -1 2,  $643EB2C3 1 2,
+    $28129CBB 4612 2,  $03B6AA4C 0 2,
+// the nutation's largest terms: a term's angle in turns for a century
+// and at J2000; how much in right ascension, in 2^-32 turns
+CREATE NUT
+$A09D3D28 -6 2,     $58EBA901 ,  -52288 ,  // the moon's node
+$413A7A4F -11 2,    $B1D75202 ,     627 ,  // twice that
+$0118468F 200 2,    $8EE2BC82 ,   -4010 ,  // twice the sun's longitude
+$B5E02912 2673 2,   $367E9CA6 ,    -691 ,  // twice the moon's
+$FF531EA3 99 2,     $FE3DEF67 ,     434 ,  // the sun's anomaly
+$8D6AB47A 1325 2,   $5FF942BE ,     216 ,  // the moon's
+CREATE SIN-POLY
+-3864 , 172272 , -5026995 , 85569306 , -693598668 , 1686629713 ,
+// SINE ( turn -- n ) with 30 bits behind the point: 1 is 1073741824
+: SINE ( turn -- n )
+    DUP $40000000 + 0< IF $80000000 SWAP - THEN      // to -1/4 .. 1/4
+    DUP DUP U30*  SIN-POLY 6 POLY U30* ;
+// JD>T ( jd -- d ) Julian centuries since J2000, 32 bits behind
+: JD>T ( jd -- d )  J2000 D-  $CBC173DD $0001CB55 P* ;
+: ARCS ( T a -- turn )   // the polynomial at a, as G-POLY
+    >R 0 0 R>  5 0 DO                             ( T sum a )
+        >R 2OVER F*  R@ 2@ D+  R> 8 +  LOOP DROP
+    2SWAP 2DROP  $049A07A3 $00000CF2 P* DROP ;
+: PRECESSED ( T -- turn )  G-POLY ARCS ;   // the equinox's way
+: EQ-EQ ( T -- turn )       // the equation of the equinoxes
+    0  6 0 DO                                     ( Tl Th sum )
+        2 PICK 2 PICK  I 16 * NUT + DUP >R 2@ F* DROP
+        R@ 8 + @ + SINE  R> 12 + @ SWAP U30* +
+    LOOP NIP NIP ;
+FORTH-WORDLIST SET-CURRENT
+// ERA ( jd -- turn ) the earth's angle of rotation; jd in UT1
+: ERA ( jd -- turn )
+    J2000 D-  OVER >R  $9F32A8AA $00B36CDC P* DROP
+    R> +  $C7704C26 + ;
+// GMST ( jd -- turn ) Greenwich mean sidereal time; jd in UT1
+: GMST ( jd -- turn )  2DUP ERA >R  UTC>TT JD>T PRECESSED R> + ;
+// GAST ( jd -- turn ) Greenwich apparent sidereal time; jd in UT1
+: GAST ( jd -- turn )  2DUP GMST >R  UTC>TT JD>T EQ-EQ R> + ;
+@shadow
+ERA and GMST as the IAU 2006 has them: GMST is ERA and a polynomial of
+T, the centuries of TT. A turn of 2^32 steps is exact to 20
+microseconds of time, 0.0003 arc seconds. They take TT - UTC for TT -
+UT1, which makes no difference here.
+
+GAST adds the equation of the equinoxes, 1.2 s at most, from the six
+largest terms of the nutation: right to about 0.005 s in 1900 .. 2100.
+
+GMST and GAST are for UT1: UTC@ UTC>UT1 GMST. LST does it itself.
+@block title="ASTRO: places, angles" type=part
+// LONGITUDE ( -- a ) Variable: the place's, a turn, east positive
+VARIABLE LONGITUDE   0 LONGITUDE !
+// LATITUDE ( -- a ) Variable: the place's, a turn, north positive
+VARIABLE LATITUDE   0 LATITUDE !
+// HEIGHT ( -- a ) Variable: the place's, metres above sea level
+VARIABLE HEIGHT   0 HEIGHT !
+// LST ( jd -- turn ) local apparent sidereal time; jd in UTC
+: LST ( jd -- turn )  UTC>UT1 GAST LONGITUDE @ + ;
+// LST>JD ( turn jd -- jd' ) when LST is turn next, from jd on, in UTC:
+// when a star with this right ascension is in the south
+: LST>JD ( turn jd -- jd' )
+    2 PICK >R
+    2DUP LST R@ SWAP -  0  $ADF4F3CF $FF4D0EEC P*  D+
+    2DUP LST R> SWAP - S>D D+              // the nutation has changed
+    ROT DROP ;
+// HMS>TURN ( ms sec min hour -- turn ) an angle in hours (0 .. 23)
+: HMS>TURN ( ms sec min hour -- turn )  >MS MS>JD DROP ;
+// TURN>HMS ( turn -- ms sec min hour ) the way back
+: TURN>HMS ( turn -- ms sec min hour )  MS/DAY PART MS/DAY MOD MS> ;
+// DMS>TURN ( ms sec min deg -- turn ) an angle in degrees (0 .. 359),
+// ms: thousandths of a second; west, south: NEGATE after it
+: DMS>TURN ( ms sec min deg -- turn )
+    >MS 648000000 SWAP 1296000000 UM/MOD NIP ;
+// TURN>DMS ( turn -- ms sec min deg ) from 0 to 359 degrees
+: TURN>DMS ( turn -- ms sec min deg )
+    1296000000 PART 1296000000 MOD MS> ;
+// .HMS ( turn -- ) hh:mm:ss.mmm
+: .HMS ( turn -- )  TURN>HMS .CLOCK ;
+// .DMS ( turn -- ) degrees from -180 to 180: -ddd:mm:ss.mmm
+: .DMS ( turn -- )
+    DUP 0< IF [CHAR] - EMIT NEGATE THEN
+    1296000000 PART MS> .DEG ;
+// .ASTRO ( -- ) now: the local time, UTC, TT, JD, MJD, sidereal time,
+// the place
+: .ASTRO ( -- )
+    UTC@ CR ." local " 2DUP UTC>LOCAL 2DUP .JD-DATE
+    SPACE JD>JDN NIP .WEEKDAY
+    CR ." UTC   " 2DUP .JD-DATE   CR ." TT    " 2DUP UTC>TT .JD-DATE
+    CR ." JD    " 2DUP .JD        CR ." MJD   " 2DUP JD>MJD .JD
+    CR ." GMST  " 2DUP UTC>UT1 GMST .HMS
+    CR ." LST   " LST .HMS
+    CR ." place " LATITUDE @ .DMS ."  N  " LONGITUDE @ .DMS ."  E  "
+    HEIGHT @ . ." m" CR ;
+@shadow
+LONGITUDE, LATITUDE and HEIGHT are the place. West and south: NEGATE
+after DMS>TURN. .ASTRO shows them with a - then. Sidereal time needs
+only LONGITUDE; the other two are there for programs that reckon where
+a star stands. ALTAZ, in the next block, takes LATITUDE.
+
+An hour angle is LST minus the right ascension: cells, so it goes round
+by itself. The star is in the south at 0, west of it when positive.
+
+Sirius (in a catalogue, 2000: 6h 45m 9s, -16:42:58) next in the south:
+    0 9 45 6 HMS>TURN  0 58 42 16 DMS>TURN NEGATE
+    UTC@ J2000>DATE DROP  UTC@ LST>JD UTC>LOCAL .JD-DATE
+@block title="ASTRO: altitude and azimuth" type=part
+DEFINITIONS
+: COSINE ( turn -- n )  $40000000 + SINE ;
+// the arc tangents of 1, 1/2, 1/4 .. in turns
+CREATE ATANS
+536870912 , 316933406 , 167458907 , 85004756 , 42667331 , 21354465 ,
+10679838 , 5340245 , 2670163 , 1335087 , 667544 , 333772 ,
+166886 , 83443 , 41722 , 20861 , 10430 , 5215 ,
+2608 , 1304 , 652 , 326 , 163 , 81 ,
+41 , 20 , 10 , 5 , 3 , 1 ,
+// ATAN2 ( y x -- turn len ) the angle of the point x y, and how far it
+// is from 0 0, times 1.64676 (x y with 30 bits behind the point, len
+// before that 1 at most): turned in 30 steps until y is 0
+: ATAN2 ( y x -- turn len )
+    DUP 0< IF NEGATE SWAP NEGATE SWAP $80000000 ELSE 0 THEN
+    30 0 DO                                       ( y x turn )
+        I CELLS ATANS + @  3 PICK 0< IF NEGATE THEN +
+        -ROT 2DUP I ARSHIFT SWAP I ARSHIFT        ( turn y x x' y' )
+        3 PICK 0< IF NEGATE SWAP NEGATE SWAP THEN
+        ROT +  -ROT -  SWAP ROT
+    LOOP SWAP ROT DROP ;
+// ALTAZ for the latitude lat; J2000>DATE turns with it too
+: TILTED ( dec ha lat -- alt az )
+    >R  OVER COSINE >R  DUP SINE R@ U30* NEGATE
+    SWAP COSINE R> U30*  ROT SINE                 ( east x z )
+    2DUP R@ COSINE U30*  SWAP R@ SINE U30* -      ( .. north )
+    -ROT R@ SINE U30*  SWAP R> COSINE U30* +      ( east north up )
+    -ROT ATAN2  652032874 U30*                    ( up az level )
+    ROT SWAP ATAN2 DROP SWAP ;
+FORTH-WORDLIST SET-CURRENT
+// ALTAZ ( ra dec jd -- alt az ) where a star stands at LATITUDE and
+// LONGITUDE; ra and dec of the date, jd in UTC; az from north by east
+: ALTAZ ( ra dec jd -- alt az )  LST ROT - LATITUDE @ TILTED ;
+// .ALTAZ ( alt az -- ) the altitude, -90 .. 90, the azimuth, 0 .. 360
+: .ALTAZ ( alt az -- )
+    SWAP .DMS SPACE
+    TURN>DMS .DEG ;
+@shadow
+Where Sirius stands now, seen from the place:
+    0 9 45 6 HMS>TURN  0 58 42 16 DMS>TURN NEGATE
+    UTC@ J2000>DATE  UTC@ ALTAZ .ALTAZ
+
+alt       the altitude above the horizon, negative below it
+az        0 north, 90 east, 180 south, 270 west (Meeus: from south)
+ra dec    those of the date. Catalogues have those of 2000, 0.4 degrees
+          off by 2027: J2000>DATE, in the next block, makes them right
+
+Not in it: the refraction, which lifts a star by 0.5 degrees at the
+horizon, 0.1 at 10 degrees, 0.02 at 45, and the parallax, which only the
+moon has much of (1 degree). Right to 0.1 arc seconds for the rest.
+
+ATAN2 is CORDIC; 1 / 1.64676 makes its len right again.
+@block title="ASTRO: positions of 2000" type=part
+DEFINITIONS
+// the three angles of the precession since J2000 (IAU 2006), as G-POLY
+CREATE ZETA  $FFFF9BD3 -1 2,  $049CD893 0 2,
+    $4C816D53 0 2,  $154E5D5B 2306 2,  $A68A1DFC 2 2,
+CREATE ZED  $FFFE203D -1 2,  $04AD3C64 0 2,
+    $17BD77C5 1 2,  $13C2224F 2306 2,  $5975E204 -3 2,
+CREATE THETA  $FFFF8911 -1 2,  $F54B1C89 -1 2,
+    $920CB875 -1 2,  $31208E15 2004 2,  $00000000 0 2,
+: ANGLES ( jd -- zeta z theta )
+    JD>T  2DUP ZETA ARCS -ROT  2DUP ZED ARCS -ROT  THETA ARCS ;
+FORTH-WORDLIST SET-CURRENT
+// J2000>DATE ( ra dec jd -- ra' dec' ) a catalogue's position, for the
+// equinox of 2000, as that of the date jd
+: J2000>DATE ( ra dec jd -- ra' dec' )
+    ANGLES $40000000 SWAP -  SWAP >R >R           ( ra dec zeta )
+    ROT +  R> TILTED  $80000000 + R> +  SWAP ;
+// DATE>J2000 ( ra dec jd -- ra' dec' ) the way back
+: DATE>J2000 ( ra dec jd -- ra' dec' )
+    ANGLES $40000000 +  ROT >R >R                 ( ra dec z )
+    ROT SWAP -  R> TILTED  $80000000 + R> -  SWAP ;
+PREVIOUS PREVIOUS  SET-CURRENT
+@shadow
+Sirius now: its position of 2000, that of today, where it stands:
+    0 9 45 6 HMS>TURN  0 58 42 16 DMS>TURN NEGATE
+    UTC@ J2000>DATE  2DUP .DMS SPACE .HMS
+    UTC@ ALTAZ .ALTAZ
+
+The precession turns the earth's axis, 50 arc seconds a year. Good for
+some thousand years before and after 2000.
+
+Not in it, 0.01 degrees together: the nutation (17 arc seconds at
+most), the aberration (20). And the star's own way, the proper motion
+of the catalogues: times the years since 2000, added before J2000>DATE.
+Few stars have more than 1 arc second a year; Sirius has 1.3.
+
+TILTED does the turning, as for ALTAZ: the pole of 2000 stands theta
+beside that of the date, as the pole does beside the zenith.

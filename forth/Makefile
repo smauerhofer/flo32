@@ -28,7 +28,7 @@
 #                   FORTH source written here (demo.fb, tools/blocks.py: @block and
 #                   @shadow sections) as source blocks: build/demo.blk, then the
 #                   terminal; type 1024 RECEIVE: the blocks go to 1024, 1025, ...
-#   make fetch PORT=COM4 [LIST=1] [FORCE=1] [FB=source/my.fb FIRST=4900]
+#   make fetch PORT=COM4 [LIST=1] [FORCE=1] [FB=source/my.fb FIRST=4800]
 #                   the other way: blocks edited on the board (LEDIT, EDIT) back into
 #                   their .fb and .scm files (tools/fetch.py), all of CARD below, or
 #                   the one file FB at FIRST; an FB that does not exist is made.
@@ -63,6 +63,12 @@
 #   make fft PORT=COM4
 #                   the FFT (source/fft.fb) as build/fft.blk, then the terminal; type
 #                   5300 RECEIVE. LCARS's player loads it when needed
+#   make fixed PORT=COM4
+#                   64-bit fixed-point numbers (source/fixed.fb) as build/fixed.blk,
+#                   then the terminal; type 4900 RECEIVE. astro.fb loads it when needed
+#   make astro PORT=COM4
+#                   calendar and time for astronomy (source/astro.fb) as
+#                   build/astro.blk, then the terminal; type 4950 RECEIVE, 4950 LOAD
 #   make system PORT=COM4
 #                   the system's source blocks (source/file.fb: the vocabulary FILE,
 #                   the directories) as build/file.blk, then the terminal; type
@@ -116,6 +122,8 @@
 #   make test-files the file system (source/file.fb) tested on the PC, on a card that is
 #                   only in its memory (tools/filetest.py): damaged and unreadable blocks,
 #                   refused writes, the power off and Ctrl-C at any moment. No board
+#   make test-time  the fixed-point numbers and the time for astronomy (source/fixed.fb,
+#                   source/astro.fb) tested on the PC (tools/timetest.py), against published values. No board
 #   make burn       write build/forth.img into the board's flash at $400000, where the
 #                   boot loader looks first (the bitstream at 0 stays)
 #   make clean
@@ -280,6 +288,16 @@ fft:
 	$(PYTHON) tools/blocks.py --first 5300 -o $(BUILD)/fft.blk source/fft.fb
 	$(PYTHON) $(COMP)/boot_serial.py --port $(PORT) --terminal-only --send $(BUILD)/fft.blk
 
+fixed:
+	mkdir -p $(BUILD)
+	$(PYTHON) tools/blocks.py --first 4900 -o $(BUILD)/fixed.blk source/fixed.fb
+	$(PYTHON) $(COMP)/boot_serial.py --port $(PORT) --terminal-only --send $(BUILD)/fixed.blk
+
+astro:
+	mkdir -p $(BUILD)
+	$(PYTHON) tools/blocks.py --first 4950 -o $(BUILD)/astro.blk source/astro.fb
+	$(PYTHON) $(COMP)/boot_serial.py --port $(PORT) --terminal-only --send $(BUILD)/astro.blk
+
 png:
 	mkdir -p $(BUILD)
 	$(PYTHON) tools/blocks.py --first 5350 -o $(BUILD)/png.blk source/png.fb
@@ -316,7 +334,7 @@ CARD     = $(COMP)/build/fonts.bin:256 source/file.fb:512 \
            source/demo.fb:1024 source/invaders.fb:1100 source/climb.fb:1200 \
            source/chess.fb:1300 source/firefly.fb:1400 source/lander.fb:1500 \
            source/brickfall.fb:1600 source/defense.fb:1700 source/swarm.fb:1800 \
-           source/pwm.fb:1900 source/patrol.fb:2000 source/scheme.fb:5000 \
+           source/pwm.fb:1900 source/patrol.fb:2000 source/fixed.fb:4900 source/astro.fb:4950 source/scheme.fb:5000 \
            source/mp3.fb:5200 source/fft.fb:5300 source/inflate.fb:5310 source/zip.fb:5330 source/png.fb:5350 source/jpeg.fb:5370 source/words.fb:5400 source/jpegp.fb:5600 source/hello.scm:6000 \
            ../gui/lcars/lcars.fb:10000 ../gui/lcars/ledit.fb:11000 ../gui/lcars/tedit.fb:12000 \
            ../gui/lcars/player.fb:13000 \
@@ -337,6 +355,9 @@ card: $(BUILD)/forth.img $(if $(filter 0,$(SLIDES)),,$(BUILD)/entris.fnt $(BUILD
 
 test-files:
 	$(PYTHON) tools/filetest.py
+
+test-time:
+	$(PYTHON) tools/timetest.py
 
 fetch:
 	$(PYTHON) tools/fetch.py --port $(PORT) $(if $(LIST),--list) $(if $(FORCE),--force) \
@@ -370,5 +391,5 @@ burn: $(BUILD)/forth.img
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all heads reference test test-quick test-edit test-files backup boot-serial send term install card dirs fetch update file put get system mp3 fft png jpeg jpegp words mp3gen blocks fonts burn clean
+.PHONY: all heads reference test test-quick test-edit test-files test-time backup boot-serial send term install card dirs fetch update file put get system mp3 fft fixed astro png jpeg jpegp words mp3gen blocks fonts burn clean
 .PRECIOUS: $(BUILD)/forth.o $(BUILD)/forth.bin
