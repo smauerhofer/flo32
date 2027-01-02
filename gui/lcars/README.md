@@ -7,9 +7,9 @@ keyboard and the mouse alike. All of it is FORTH: `lcars.fb`, source blocks from
 directories, `../../forth/source/file.fb`), which COLD loads from the card.
 
 ```
-(make card in ../../forth puts LCARS, LEDIT, TEDIT and the MP3 and WAV player onto the card with everything else)
+(make card in ../../forth puts LCARS, LEDIT, TEDIT, the MP3 and WAV player and the astronomy viewer onto the card with everything else)
 
-make update PORT=COM4      LCARS, LEDIT, TEDIT and the player: the blocks that changed, nothing to type
+make update PORT=COM4      LCARS, LEDIT, TEDIT, the player and the astronomy viewer: the blocks that changed, nothing to type
                            (../../forth/README.md); then COLD and 10000 LOAD on the board
 or one file at a time, by hand:
 make send PORT=COM4        build/lcars.blk then the terminal
@@ -21,7 +21,7 @@ make send PORT=COM4        build/lcars.blk then the terminal
 
 The blocks 10000 .. 19999 are reserved for LCARS and the programs that belong to it:
 LCARS itself 10000 .. 10099, LEDIT (source blocks) 11000 .. 11037, TEDIT (text files)
-12000 .. 12029, the MP3 and WAV player 13000 .. 13023 (loaded when it is first used). **`10000 LOAD` loads the first three** (about a second, 136 KB of the dictionary),
+12000 .. 12029, the MP3 and WAV player 13000 .. 13023, the astronomy viewer 19000 .. 19051 (both loaded when they are first used). **`10000 LOAD` loads the first three** (about a second, 136 KB of the dictionary),
 then starts LCARS; `11000 LOAD` and `12000 LOAD` without LCARS load all three too. So
 after `make send` the card needs the blocks of LEDIT and TEDIT of the same version
 (`make send-ledit`, `make send-tedit`); when one of them has no source blocks there,
@@ -68,6 +68,7 @@ The main menu starts the programs:
 | **FILES** | single | the current directory, all of a file in one line; a click selects, a double-click opens |
 | **MUSIC** | stacked | the MP3 and WAV player (below) |
 | **FORTH** | open | the console |
+| **ASTRO** | its own | the astronomy viewer SKYVIEW: the sky now, or at another time (below) |
 | **LAYOUTS** | each | shows the 20 layouts with their panes' sizes, for who writes a program: NEXT, PREV, LIST (a pop-up menu), MENUS (a menu at the other elbows too, or none). It changes no other program |
 | **SCAN** | closed | graphics |
 | **EXIT** | | a confirmation, then out |
@@ -320,6 +321,7 @@ H-DEPTH 1 S-MINE HELPER-AT
 | `SB-SHOW` | ( top rows n -- ) | its slider: of n rows, rows are shown from top on (all of them: no bar) |
 | `SB-EVENT` | ( x -- x 0 \| top -1 ) | in the handler, first: an event of the bar gives the first row wanted |
 | `G-BACK` | ( -- a ) | what ESC and a click on an elbow do: `BACK`; a screen's init can put its own xt there |
+| `ON-DEMAND` | ( a n u -- ) | run FORTH's word a n, a program from block u on: LOADed the first time (`S" MUSIC" 13000 ON-DEMAND`) |
 | `GUI-RUN` | ( scr -- ) | the GUI with scr at the top (`LCARS` is `S-MAIN GUI-RUN`) |
 | `SCREEN-RUN` | ( scr -- ) | another screen, from inside the GUI; the one before it again after |
 | `BACK` | ( -- ) | leave the screen |
@@ -635,6 +637,61 @@ come in steps of about 1/20 s; the first 1,024 samples of each step go through t
 16 bars stand for the same frequencies as an MP3's and are as high (compared on the same song). This takes 44 % of the
 processor at 44.1 kHz with 16 bits, 77 % at 96 kHz with 24 bits. At 192 kHz with 24 bits it is too much: the
 sound has gaps. PLAYing from FORTH is as before, without a picture.
+
+## ASTRO: the astronomy viewer
+
+`skyview.fb`, blocks 19000 .. 19051. ASTRO in the main menu loads it the first time (0.6 s, 58 KB of the
+dictionary, with the time for astronomy); `SKYVIEW` starts it from FORTH too.
+
+```
+make fixed PORT=COM4            in ../../forth: the fixed-point numbers, then the terminal
+> 4900 RECEIVE                  on the board
+make astro PORT=COM4            the time for astronomy
+> 4950 RECEIVE
+make send-skyview PORT=COM4     build/skyview.blk, then the terminal
+> 19000 RECEIVE
+> 19000 LOAD                    after LCARS; only needed for SKYVIEW at the prompt
+```
+
+![the sky of 2 January 2027, 22:00, Jupiter selected](preview-skyview.png)
+
+- **The map** is the whole sky above the horizon, as seen lying on one's back with the head to the north: the
+  zenith in the middle, the horizon at the edge, **east on the left**. The circles are at 30 and 60 degrees of
+  altitude. 1041 stars (all down to magnitude 4.5, and those of the lines) in four colours, the 88 constellations with
+  their lines, the sun, the moon, Mercury to Neptune. The sky is blue by day and darker in each twilight; the
+  stars are shown by day too.
+- **Below it** is the altitude of what is selected, 0 to 90 degrees, in the 24 hours from the time shown,
+  before the colour the sky has then: so one sees when it is up in the dark.
+- **On the right above**: what is selected. Its distance (the moon: how much is lit, waxing or waning) or its
+  magnitude; altitude and azimuth, with refraction and parallax; right ascension and declination of the date and
+  of 2000; when it rises, is highest and sets next, in local time.
+- **On the right below**: local time, UTC, sidereal time, Julian date, the place, the sun's altitude.
+
+| | |
+|---|---|
+| a click on the map | selects the nearest (within 10 pixels; rather a bright one) |
+| NOW, Home | the clock's time, and on with it: the values each second, the map each minute |
+| + HOUR, - HOUR, + DAY, - DAY | another time; it stands still then |
+| Left, Right; Page Up, Page Down | 10 minutes; a day back, on |
+| DATE | asks for a local time: `2026-08-12 19:15`; what is left out is 0 |
+| PLANETS | a list: sun, moon, Mercury .. Neptune |
+| FIND | a planet, a star or a constellation (its brightest star); the begin of the name is enough |
+| LINES, NAMES | the constellations' lines, the names: shown or not |
+| PLACE | asks for latitude, longitude (degrees, south and west negative), height (m) and time zone (minutes before UTC): `47.2 7.4 430 60` |
+| BACK, ESC | the page before |
+
+**The place.** It is that of FORTH's `LATITUDE LONGITUDE HEIGHT ZONE`. When the first two are 0 as the viewer is
+loaded, the word `HOME` (block 19002) sets 47° 12' N, 7° 24' E, 430 m, 60 minutes: change the numbers there (LEDIT)
+for another place for good. What PLACE sets is gone after COLD. **In summer time ZONE must be 120**, when the
+board's clock shows summer time: nothing does that by itself.
+
+**How right it is.** Compared with JPL's Horizons for 1950 to 2050: sun and planets to 1 to 3 arc minutes, the
+moon to 6 (Schlyter's orbits with the largest disturbances). The stars are those of 2000 with the precession,
+without their own motion. Rising and setting are for a level horizon. `make test-sky` in `../../forth` tests it
+on the PC (`../../forth/tools/skytest.py`). All of it is drawn in 0.2 s.
+
+The stars and the lines are from [d3-celestial](https://github.com/ofrohn/d3-celestial) by Olaf Frohn (BSD
+licence, its text in the shadow block of the first "SKYVIEW: data"); `../../forth/tools/skydata.py` makes the blocks of them.
 
 ## Not yet
 

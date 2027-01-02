@@ -2476,11 +2476,12 @@ IMG-SAY  ( a n -- ) while the next one is read, and when it cannot be:
     MSG-OFF ?DUP IF ERR$ MESSAGE THEN ;
 13000 CONSTANT MUSIC-BLK
 VARIABLE MUSIC-ROW   0 MUSIC-ROW !   // the file it is to play first
-: DO-MUSIC ( -- )   // the MP3 and WAV player, loaded the first time
-    S" MUSIC" FORTH-WORDLIST SEARCH-WORDLIST 0= IF
-        S" LOADING THE PLAYER" MESSAGE  MUSIC-BLK LOAD
-        S" MUSIC" FORTH-WORDLIST SEARCH-WORDLIST 0= IF -13 THROW THEN
-    THEN EXECUTE ;
+: ON-DEMAND ( a n u -- )   // run the word a n of FORTH, a program from
+    >R 2DUP FORTH-WORDLIST SEARCH-WORDLIST 0= IF   // block u on, which
+        S" LOADING" MESSAGE  R@ LOAD           // is loaded the first
+        2DUP FORTH-WORDLIST SEARCH-WORDLIST 0= IF -13 THROW THEN // time
+    THEN R> DROP  NIP NIP EXECUTE ;
+: DO-MUSIC ( -- )  S" MUSIC" MUSIC-BLK ON-DEMAND ;
 : AS-MUSIC ( e -- )
     DROP BR-CUR DUP BR-LAST ! MUSIC-ROW !  DO-MUSIC ;
 ' AS-APP 2 -1 OPENS      ' AS-BLOCKS 0 -1 OPENS
@@ -2492,6 +2493,9 @@ VARIABLE MUSIC-ROW   0 MUSIC-ROW !   // the file it is to play first
 ' AS-MUSIC 18 2 OPENS    ' AS-MUSIC 18 3 OPENS  // WAV, MP3
 @shadow
 AS-SOUND FILE's PLAY: it returns at the end or at a key; the GUI waits
+ON-DEMAND ( a n u -- ) for the programs of the main menu that take much
+         of the dictionary: loaded when they are chosen
+DO-MUSIC the MP3 and WAV player
 AS-MUSIC the player of MP3 and WAV (13000 .., player.fb) with that file
 
 @block title="LCARS: files, ZIP" type=part
@@ -2548,6 +2552,8 @@ H-TASKS 1 S-SYSTEM HELPER-AT  H-MEMORY 2 S-SYSTEM HELPER-AT
 M-RENEW 0 ' MENU-KEYS ' SCAN-INIT ' L-CLOSED SCREEN S-SCAN
     TEXT" SCAN"  TEXT" SCAN COMPLETE"
 : DO-SCANNER ( -- )  S-SCAN SCREEN-RUN ;
+19000 CONSTANT SKY-BLK
+: DO-ASTRO ( -- )  S" SKYVIEW" SKY-BLK ON-DEMAND ;
 @shadow
 Every program chooses its layout: it is a part of its screen (SCREEN).
 M-RENEW  their menu: RENEW (the screen again, with new values), BACK
@@ -2555,6 +2561,8 @@ S-SYSTEM DELTA: the computer, the helpers TASKS beside it and MEMORY
          below
 S-SCAN   CLOSED: one picture, with a status
 DO-SYSTEM DO-SCANNER ( -- ) run them (the main menu)
+DO-ASTRO the astronomy viewer (19000 .., skyview.fb), loaded the first
+         time, with the time for astronomy (4950 ..)
 
 @block title="LCARS: the layouts to look at" type=part
 // LAYOUTS: a program that shows every layout, to choose one for a
@@ -2627,7 +2635,7 @@ M-FORTH 0 ' CON-KEY ' CON-INIT ' L-OPEN SCREEN S-FORTH
 MENU M-MAIN
 ' DO-SYSTEM ITEM" SYSTEM"  ' DO-BROWSE ITEM" BROWSE"
 ' DO-FILES ITEM" FILES"    ' DO-MUSIC ITEM" MUSIC"
-' DO-FORTH ITEM" FORTH"
+' DO-FORTH ITEM" FORTH"    ' DO-ASTRO ITEM" ASTRO"
 ' DO-LAYOUTS ITEM" LAYOUTS"  ' DO-SCANNER ITEM" SCAN"
 ' DO-EXIT ITEM" EXIT"
 END-MENU
@@ -2669,7 +2677,8 @@ VARIABLE G-TOP   VARIABLE G-AGAIN
 M-FORTH  the console's menu: CLEAR, WORDS, ORDER, STACK (.S), BACK
 S-FORTH  the console's screen (DO-FORTH runs it)
 M-MAIN   the main menu: SYSTEM, BROWSE, FILES, MUSIC, FORTH (console),
-         LAYOUTS (all of them to look at), SCAN, EXIT (a confirmation)
+         ASTRO (the sky), LAYOUTS (all of them to look at), SCAN, EXIT
+         (a confirmation)
 S-MAIN   the main screen, in the layout BRIDGE, with the helpers
          CLOCK, TASKS and MEMORY and a button HELPER beside each
 

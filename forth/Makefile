@@ -102,7 +102,7 @@
 #                   INSTALL (the kernel onto the card, never into the flash), the
 #                   fonts, the system blocks, every app of source/ and the GUI
 #                   (../gui/lcars: LCARS 10000, LEDIT 11000, TEDIT 12000, the MP3
-#                   player 13000) at its block
+#                   player 13000, the astronomy viewer 19000) at its block
 #                   (CARD below), with the two slideshows' fonts and pictures
 #                   (SLIDES=0: not; they need Pillow and the pictures the web); then
 #                   it starts the board again, checks that it boots from the card and
@@ -124,6 +124,8 @@
 #                   refused writes, the power off and Ctrl-C at any moment. No board
 #   make test-time  the fixed-point numbers and the time for astronomy (source/fixed.fb,
 #                   source/astro.fb) tested on the PC (tools/timetest.py), against published values. No board
+#   make test-sky   what the astronomy viewer (../gui/lcars/skyview.fb) reckons, tested on
+#                   the PC (tools/skytest.py), against JPL's positions. No board
 #   make burn       write build/forth.img into the board's flash at $400000, where the
 #                   boot loader looks first (the bitstream at 0 stays)
 #   make clean
@@ -337,7 +339,7 @@ CARD     = $(COMP)/build/fonts.bin:256 source/file.fb:512 \
            source/pwm.fb:1900 source/patrol.fb:2000 source/fixed.fb:4900 source/astro.fb:4950 source/scheme.fb:5000 \
            source/mp3.fb:5200 source/fft.fb:5300 source/inflate.fb:5310 source/zip.fb:5330 source/png.fb:5350 source/jpeg.fb:5370 source/words.fb:5400 source/jpegp.fb:5600 source/hello.scm:6000 \
            ../gui/lcars/lcars.fb:10000 ../gui/lcars/ledit.fb:11000 ../gui/lcars/tedit.fb:12000 \
-           ../gui/lcars/player.fb:13000 \
+           ../gui/lcars/player.fb:13000 ../gui/lcars/skyview.fb:19000 \
            source/entris.fb:20000 source/grenchen.fb:21000
 SLIDES_DATA = $(BUILD)/entris.fnt:20100 $(BUILD)/grenchen.fnt:21100 \
               $(BUILD)/grenchen.pic:21200
@@ -358,6 +360,9 @@ test-files:
 
 test-time:
 	$(PYTHON) tools/timetest.py
+
+test-sky:
+	$(PYTHON) tools/skytest.py
 
 fetch:
 	$(PYTHON) tools/fetch.py --port $(PORT) $(if $(LIST),--list) $(if $(FORCE),--force) \
@@ -391,5 +396,5 @@ burn: $(BUILD)/forth.img
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all heads reference test test-quick test-edit test-files test-time backup boot-serial send term install card dirs fetch update file put get system mp3 fft fixed astro png jpeg jpegp words mp3gen blocks fonts burn clean
+.PHONY: all heads reference test test-quick test-edit test-files test-time test-sky backup boot-serial send term install card dirs fetch update file put get system mp3 fft fixed astro png jpeg jpegp words mp3gen blocks fonts burn clean
 .PRECIOUS: $(BUILD)/forth.o $(BUILD)/forth.bin

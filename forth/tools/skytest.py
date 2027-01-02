@@ -1,0 +1,364 @@
+#!/usr/bin/env python3
+"""skytest.py: what SKYVIEW (../gui/lcars/skyview.fb) reckons, tested on the PC: the sun, the
+moon and the planets, rising and setting, the map, the names, what is typed. Nothing here
+knows the board, and nothing is drawn.
+
+  python tools/skytest.py            (or make test-sky)
+
+The FORTH in Python of timetest.py (with fixed.fb and astro.fb) runs the blocks of
+skyview.fb before "SKYVIEW: the picture", and "what is typed". The positions are compared
+with those of JPL's Horizons (apparent, geocentric).
+"""
+import contextlib
+import io
+import math
+import multiprocessing
+import os
+import random
+import traceback
+
+import timetest as t
+from filetest import Throw, blocks_of
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SKY = os.path.join(HERE, "..", "..", "gui", "lcars", "skyview.fb")
+# JPL Horizons, 2027-01-02: JD (UT), right ascension, declination (of the date, apparent,
+# degrees), distance (AU), how much is lit (%); 0 the sun, 1 the moon, 2 .. 8 the planets
+JPL = {
+    0: """
+2433875.71346 145.82708 13.69206 1.01241664 100.00
+2436926.52552 271.57486 -23.43377 0.98353542 100.00
+2439977.33759 38.10319 14.98250 1.00771616 100.00
+2443028.14965 165.40540 6.23515 1.00771256 100.00
+2446078.96172 295.05543 -21.44577 0.98351642 100.00
+2449129.77378 59.05368 20.39687 1.01240125 100.00
+2452180.58585 184.60949 -1.99563 1.00201306 100.00
+2455231.39791 317.41162 -16.35144 0.98572035 100.00
+2458282.20998 80.94240 23.17374 1.01551720 100.00
+2461333.02204 204.24373 -10.09377 0.99606265 100.00
+2464383.83411 338.28390 -9.11053 0.98972525 100.00
+2467434.64617 103.15218 22.88531 1.01673214 100.00
+""",
+    1: """
+2433875.71346 327.47578 -14.58822 0.00244151 99.97
+2436926.52552 191.84935 -3.82661 0.00251451 40.63
+2439977.33759 73.44242 26.98243 0.00271115 9.07
+2443028.14965 323.02891 -9.46991 0.00261776 96.25
+2446078.96172 196.41500 -3.49059 0.00247359 55.99
+2449129.77378 67.57187 22.10436 0.00259910 0.50
+2452180.58585 319.37193 -19.43091 0.00270859 82.68
+2455231.39791 195.40770 -12.25515 0.00249707 71.96
+2458282.20998 65.14227 16.92203 0.00243334 1.97
+2461333.02204 308.30040 -20.82008 0.00267708 58.19
+2464383.83411 192.81171 -2.76905 0.00260580 90.29
+2467434.64617 63.38710 25.71971 0.00242496 9.70
+""",
+    2: """
+2433875.71346 164.80432 2.22913 0.69776326 23.17
+2436926.52552 252.05154 -21.57236 1.23455717 84.99
+2439977.33759 44.77081 17.66295 1.28306766 95.93
+2443028.14965 185.46868 -6.51663 0.76154584 31.57
+2446078.96172 272.43193 -23.03104 1.18664412 80.30
+2449129.77378 66.72095 22.94094 1.28319671 95.14
+2452180.58585 205.60183 -14.42457 0.82163326 39.01
+2455231.39791 293.02989 -21.86323 1.12560781 74.53
+2458282.20998 89.71307 25.04015 1.28973631 94.55
+2461333.02204 226.26694 -20.71733 0.87363844 45.23
+2464383.83411 313.30926 -18.20329 1.05358400 67.66
+2467434.64617 112.53318 23.63945 1.30364754 94.50
+""",
+    3: """
+2433875.71346 166.55546 -1.04106 0.32942419 9.77
+2436926.52552 227.15564 -15.10365 0.99648494 68.93
+2439977.33759 25.54234 9.11856 1.66563998 97.26
+2443028.14965 185.93572 -1.48079 1.55253326 92.71
+2446078.96172 341.83410 -8.47821 0.75194851 55.47
+2449129.77378 16.21880 5.54218 0.54817381 37.72
+2452180.58585 160.61074 9.42946 1.45924162 89.14
+2455231.39791 323.31299 -15.97112 1.70236624 99.55
+2458282.20998 121.15827 22.41398 1.19262255 76.48
+2461333.02204 208.70568 -19.40376 0.27730943 1.52
+2464383.83411 297.62473 -20.05298 1.07806582 72.64
+2467434.64617 92.88360 23.46402 1.70365678 98.64
+""",
+    4: """
+2433875.71346 121.56645 21.28750 2.47218149 98.28
+2436926.52552 253.15870 -22.82703 2.42815545 99.10
+2439977.33759 52.07660 19.17869 2.46438788 99.34
+2443028.14965 188.14664 -2.94699 2.47275483 98.29
+2446078.96172 346.15752 -6.75337 1.79773848 91.94
+2449129.77378 135.18311 18.67117 1.68766632 90.88
+2452180.58585 282.02743 -25.94810 0.85749956 84.65
+2455231.39791 131.45850 22.68967 0.66966922 99.81
+2458282.20998 311.44008 -21.79134 0.53930190 92.99
+2461333.02204 134.96398 18.46051 1.53091448 89.77
+2464383.83411 269.46176 -23.53822 1.63229209 90.36
+2467434.64617 71.22919 22.37892 2.27592888 97.06
+""",
+    5: """
+2433875.71346 13.38616 4.08741 4.24411420 99.37
+2436926.52552 255.90303 -22.32538 6.26312845 99.95
+2439977.33759 148.60733 13.96530 5.04175794 99.18
+2443028.14965 59.01586 19.28727 4.66732988 99.03
+2446078.96172 296.32479 -21.51304 6.13437835 100.00
+2449129.77378 185.08281 -0.59646 4.82704392 99.40
+2452180.58585 104.85640 22.55720 5.19086937 99.06
+2455231.39791 336.09538 -10.95392 5.91772888 99.90
+2458282.20998 222.39879 -15.06136 4.55814472 99.68
+2461333.02204 145.20571 14.58248 5.68184418 99.29
+2464383.83411 14.38341 4.94058 5.68912211 99.61
+2467434.64617 266.69325 -23.09217 4.27362106 99.94
+""",
+    6: """
+2433875.71346 181.20507 1.84350 10.31961369 99.90
+2436926.52552 279.23015 -22.61638 11.03813404 100.00
+2439977.33759 17.97420 5.19496 10.30923790 99.96
+2443028.14965 134.04162 17.90517 9.93906339 99.91
+2446078.96172 234.02689 -17.17772 10.40738834 99.82
+2449129.77378 332.58049 -12.65146 9.76002478 99.73
+2452180.58585 73.90389 20.77756 8.68125732 99.73
+2455231.39791 184.87084 0.55498 8.81349436 99.84
+2458282.20998 277.49579 -22.38540 9.08214467 99.98
+2461333.02204 10.38628 1.52760 8.46855336 99.98
+2464383.83411 121.65574 20.69674 8.27237066 99.89
+2467434.64617 220.26772 -13.11292 9.34116090 99.80
+""",
+    7: """
+2433875.71346 103.37327 23.21085 19.59219718 99.97
+2436926.52552 143.38481 15.26408 17.74957151 99.96
+2439977.33759 176.19650 2.49904 17.56813389 99.96
+2443028.14965 212.29994 -12.56531 19.16617415 99.96
+2446078.96172 254.84510 -22.71501 19.82892476 99.98
+2449129.77378 293.76292 -22.11450 18.93954711 99.96
+2452180.58585 323.97339 -15.09808 19.24395093 99.97
+2455231.39791 355.09720 -2.91494 20.84839702 99.98
+2458282.20998 29.38339 11.44285 20.51767366 99.96
+2461333.02204 63.18332 20.99671 18.65308055 99.97
+2464383.83411 97.23203 23.60248 18.36376546 99.95
+2467434.64617 138.21814 16.80081 19.26244367 99.98
+""",
+    8: """
+2433875.71346 196.64670 -5.34047 30.88599474 99.98
+2436926.52552 216.69554 -12.69562 30.91386681 99.98
+2439977.33759 233.67717 -17.42878 29.35008706 100.00
+2443028.14965 249.92341 -20.63573 30.32747270 99.97
+2446078.96172 272.10034 -22.31535 31.17128245 100.00
+2449129.77378 292.51386 -21.13279 29.52102183 99.98
+2452180.58585 308.44547 -18.62328 29.56949472 99.98
+2455231.39791 328.14362 -13.33540 30.99123533 100.00
+2458282.20998 347.93379 -6.21480 29.83280244 99.97
+2461333.02204 2.73914 -0.35872 28.96371089 100.00
+2464383.83411 19.49364 6.48451 30.54231738 99.99
+2467434.64617 40.23030 13.81837 30.30236902 99.98
+""",
+}
+MOST = [1.5, 6, 2, 2, 3.5, 2.5, 3.5, 3, 2]      # arc minutes, for each body
+f = t.f
+
+
+def words():
+    """What timetest's FORTH does not have."""
+    ds = f.ds
+
+    def d(name, fn):
+        f.w[name] = ("p", fn)
+
+    def two_store():
+        a, x2, x1 = ds.pop(), ds.pop(), ds.pop()
+        f.put(a, x2)
+        f.put(a + 4, x1)
+
+    line = f.allot(128)
+
+    def parse():                        # not at HERE: T," copies it there
+        b = f.until(chr(ds.pop())).encode("latin-1")
+        f.m[line:line + len(b)] = b
+        ds.extend((line, len(b)))
+
+    def less():
+        b, a = t.dbl(ds[-2:]), t.dbl(ds[-4:-2])
+        del ds[-4:]
+        ds.append(-1 if a < b else 0)
+    d("GUI", lambda: None)
+    d("ABS", lambda: ds.append(abs(ds.pop())))
+    d("2!", two_store)
+    d("PARSE", parse)
+    d("D<", less)
+
+    def two_variable():
+        f.w["CREATE"][1]()
+        f.allot(8)
+    d("2VARIABLE", two_variable)
+    d("VARIABLE", two_variable)
+    f.evaluate("""
+: UPC ( c -- C )  DUP [CHAR] a [CHAR] z 1+ WITHIN IF 32 - THEN ;
+: WORD-LEN ( a n -- k )
+    DUP 0 ?DO OVER I + C@ BL = IF 2DROP I UNLOOP EXIT THEN LOOP NIP ;
+""")
+
+
+def load():
+    words()
+    on = False
+    for title, text in blocks_of(SKY):
+        on = on or title == "SKYVIEW: the place, texts"
+        if title == "SKYVIEW: the picture":
+            on = False
+        if title == "SKYVIEW: what is typed":    # without ASK$ and the drawing
+            text = text[text.index("// DATE:"):]
+        elif not on:
+            continue
+        f.evaluate("\n".join(x for x in text.split("\n") if "NEEDED" not in x and "[IF]" not in x))
+    assert not f.ds, f.ds
+
+
+def angle(x):
+    return (x & 0xFFFFFFFF) / 2 ** 32 * 360
+
+
+def apart(a, b, c, d):
+    """Two places on the sphere, in arc minutes."""
+    a, b, c, d = map(math.radians, (a, b, c, d))
+    x = math.sin(b) * math.sin(d) + math.cos(b) * math.cos(d) * math.cos(a - c)
+    return math.degrees(math.acos(max(-1, min(1, x)))) * 60
+
+
+def bodies():
+    for k, text in JPL.items():
+        worst = 0
+        for line in text.split("\n")[1:-1]:
+            jd, ra, dec, r, lit = map(float, line.split())
+            a, b = t.do("%s %d OBJECT" % (t.put(t.F(line.split()[0])), k))
+            far = t.do("FAR @")[0] / 2 ** 24 * (6378.14 / 149597870.7 if k == 1 else 1)
+            off = apart(angle(a), angle(b), ra, dec)
+            worst = max(worst, off)
+            t.check("body %d at JD %s, arc minutes" % (k, jd), off, 0, MOST[k])
+            t.check("its distance", far / r, 1, 0.004)
+            t.check("its parallax", angle(t.do("PARALLAX @")[0]) * 3600,
+                    math.degrees(math.asin(6378.14 / 149597870.7 / r)) * 3600, 20 if k == 1 else 0.2)
+        print("  %-8s %.1f arc minutes at most" % (t.said("BODIES %d NTH TYPE" % k), worst))
+
+
+def stars():
+    for name, ra, dec, mag in [                  # J2000, Hipparcos
+            ("Sirius", (6, 45, 8.9), (-16, 42, 58), -1.44), ("Vega", (18, 36, 56.3), (38, 47, 1), 0.03),
+            ("Polaris", (2, 31, 49.1), (89, 15, 51), 1.97), ("Canopus", (6, 23, 57.1), (-52, 41, 45), -0.62)]:
+        t.do('S" %s" LOOK-UP NUM# !' % name)
+        k = t.do("NUM# @")[0] - 9
+        a, b = t.do("%d STAR POSITION" % k)
+        s = -1 if dec[0] < 0 else 1
+        t.check(name, apart(angle(a), angle(b), (ra[0] + ra[1] / 60 + ra[2] / 3600) * 15,
+                            dec[0] + s * (dec[1] / 60 + dec[2] / 3600)) * 60, 0, 2)
+        t.check(name + ", magnitude", t.do("%d MAG" % k)[0] / 10 - 1.5, mag, 0.051)
+    for text, want in [("ve", 3), ("MOON", 1), ("nothing", -1), ("m", 1), ("mars", 4)]:
+        t.check("LOOK-UP " + text, t.do('S" %s" LOOK-UP' % text), [want])
+    for text, star in [("lyra", "Vega"), ("Orion", "Rigel"), ("ursa min", "Polaris"), ("vulp", "")]:
+        k = t.do('S" %s" LOOK-UP' % text)[0] - 9
+        t.check(text, t.said("%d STAR-NAME ?DUP IF TYPE ELSE DROP THEN ;".join((": X ", " X")) % k), star)
+        t.check(text, t.said("CON-NAMES %d CON-OF NTH TYPE" % k).lower().startswith(text.lower()), True)
+    t.check("Rigel", t.said('S" Rigel" LOOK-UP 9 - LETTER-OF TYPE'), "Beta")
+    n = t.do("#STARS")[0]
+    t.check("sorted", all(t.do("%d MAG" % i)[0] <= t.do("%d MAG" % (i + 1))[0] for i in range(n - 1)), True)
+
+
+def place(lat, lon):
+    t.do("%d LATITUDE ! %d LONGITUDE ! 430 HEIGHT !" % (round(lat / 360 * 2 ** 32), round(lon / 360 * 2 ** 32)))
+
+
+def rising():
+    place(47.2, 7.4)
+    # Grenchen, 2027-01-02: the sun rises at 8:14, sets at 16:51, is highest at 12:34 (CET)
+    t.do("0 PICKED ! 0 0 0 0 2 1 2027 DATE>JD SHOWN-JD 2! RISES!")
+    for i, (h, m) in enumerate([(7, 14), (11, 34), (15, 51)]):
+        flag, hi, lo = t.do("RISES %d + DUP @ SWAP CELL+ DUP @ SWAP CELL+ @" % (12 * i))
+        x = float(t.dbl([lo, hi]) - t.F("2461407.5")) * 24
+        t.check("the sun's %d" % i, x, h + m / 60, 0.05)
+    random.seed(1)
+    for lat in (47.2, -33.9, 0.5, 68):
+        place(lat, 7.4)
+        for _ in range(8):
+            jd = t.F(random.randrange(2455000 << 32, 2470000 << 32), 1 << 32)
+            k = random.choice([0, 1, 1, 1, 3, 6, 9, 12, 20, 300])
+            t.do("%d PICKED ! %s SHOWN-JD 2!" % (k, t.put(jd)))
+            high = lambda x: t.do("%s 2DUP %d OBJECT >R >R 2DUP LST R> - R> SWAP LATITUDE @ TILTED DROP"
+                                  " -ROT 2DROP" % (t.put(x), k))[0]
+            edge = t.do("SHOWN-JD 2@ %d OBJECT 2DROP %d EDGE" % (k, k))[0]
+            for way in (-1, 1):
+                r = t.do("%d NEXT-ONE" % way)
+                if r[-1]:
+                    x = t.dbl(r[:2])
+                    what = "%d at %.3f from %s, way %d" % (k, jd, lat, way)
+                    t.check(what, -0.0001 <= x - jd < 1.1, True)
+                    t.check(what + ": the altitude", angle(high(x) - edge + 2 ** 31) - 180, 0, 0.03)
+                    t.check(what + ": the way", (high(x + t.F(1, 500)) - high(x)) * way < 0, True)
+                else:                            # always up, or never
+                    ups = [high(jd + t.F(i, 24)) > edge for i in range(24)]
+                    t.check("%d at %.3f from %s is always up, or never" % (k, jd, lat),
+                            sum(u == bool(r[0]) for u in ups) >= 22, True)
+
+
+def the_map():
+    """A star on the map, against ALTAZ and the formula of the projection."""
+    random.seed(2)
+    t.do("0 PRESSURE !")
+    for lat, lon in [(47.2, 7.4), (-33.9, 151.2), (89, 0), (0, -70)]:
+        place(lat, lon)
+        t.do("JD %.4f SHOWN-JD 2! DOTS!" % random.uniform(2455000, 2470000))
+        for i in [random.randrange(1041) for _ in range(60)] + [-1, -2, -3, -4]:
+            k = i + 9 if i >= 0 else -i
+            alt, az = t.do("SHOWN-JD 2@ %d OBJECT SHOWN-JD 2@ ALTAZ" % k)
+            xy = t.do("%d DOT-OF @" % k)[0]
+            if abs(alt) < 1 << 20:
+                continue
+            t.check("below the horizon", xy < 0, alt < 0)
+            if xy >= 0:
+                r = 172 * math.tan(math.radians(90 - angle(alt)) / 2)
+                t.check("x", xy >> 16, 264 - r * math.sin(math.radians(angle(az))), 1.1)
+                t.check("y", xy & 0xFFFF, 216 - r * math.cos(math.radians(angle(az))), 1.1)
+    t.do("1013 PRESSURE !")
+
+
+def typed():
+    t.do("60 ZONE !")
+    for text, want in [("2027-01-02 15:20", "2027-01-02 14:20:00.000"), ("2027 7 1", "2027-06-30 23:00:00.000"),
+                       ("-1000-02-29 1:0:5", "-1000-02-29 00:00:05.000"), ("2027-02-29", None), ("", None),
+                       ("12", None), ("2027-1-1 24:00", None), ("99999999999-1-1", None)]:
+        ok = t.do('S" %s" TIME-IN' % text)[0]
+        t.check("TIME-IN " + text, bool(ok), want is not None)
+        if ok:
+            t.check("TIME-IN " + text, t.said("SHOWN-JD 2@ .JD-DATE"), want)
+    t.do('S" 47.2 -7.4  430 60" PLACE-IN')
+    t.check("PLACE-IN", t.said(".PLACE"), "47.2000 -7.4000 430 60 ")
+    for text in ("47.2 7.4 430", "91 7 0 0", "47 181 0 0", "47 x 0 0", "", "47 7 0 900"):
+        try:
+            t.do('S" %s" PLACE-IN' % text)
+            t.check("PLACE-IN " + text, "taken", "refused")
+        except Throw:
+            f.ds.clear()
+            f.rs.clear()
+    t.check("still the place", t.said(".PLACE"), "47.2000 -7.4000 430 60 ")
+
+
+def run(name):
+    """A part in its own process: its text, how many wrong."""
+    load()
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        try:
+            globals()[name]()
+        except Exception:               # (a Throw does not go through the pool)
+            traceback.print_exc(limit=3, file=out)
+            t.fails += 1
+        print("%-10s %5d checks, %s" % (name, t.checks, "%d WRONG" % t.fails if t.fails else "all right"))
+    return out.getvalue(), t.fails
+
+
+if __name__ == "__main__":
+    parts = ["bodies", "stars", "rising", "the_map", "typed"]
+    wrong = 0
+    with multiprocessing.Pool(min(len(parts), max(1, (os.cpu_count() or 2) // 2)),
+                              maxtasksperchild=1) as pool:
+        for text, n in pool.imap(run, parts, chunksize=1):
+            print(text, end="", flush=True)
+            wrong += n
+    raise SystemExit(wrong > 0)
