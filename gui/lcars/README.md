@@ -21,7 +21,7 @@ make send PORT=COM4        build/lcars.blk then the terminal
 
 The blocks 10000 .. 19999 are reserved for LCARS and the programs that belong to it:
 LCARS itself 10000 .. 10099, LEDIT (source blocks) 11000 .. 11037, TEDIT (text files)
-12000 .. 12029, the MP3 and WAV player 13000 .. 13023, the astronomy viewer 19000 .. 19103 (both loaded when they are first used). **`10000 LOAD` loads the first three** (about a second, 136 KB of the dictionary),
+12000 .. 12029, the MP3 and WAV player 13000 .. 13023, the astronomy viewer 19000 .. 19105 (both loaded when they are first used). **`10000 LOAD` loads the first three** (about a second, 136 KB of the dictionary),
 then starts LCARS; `11000 LOAD` and `12000 LOAD` without LCARS load all three too. So
 after `make send` the card needs the blocks of LEDIT and TEDIT of the same version
 (`make send-ledit`, `make send-tedit`); when one of them has no source blocks there,
@@ -640,7 +640,7 @@ sound has gaps. PLAYing from FORTH is as before, without a picture.
 
 ## ASTRO: the astronomy viewer
 
-`skyview.fb`, blocks 19000 .. 19103. ASTRO in the main menu loads it the first time (0.6 s, 58 KB of the
+`skyview.fb`, blocks 19000 .. 19105. ASTRO in the main menu loads it the first time (0.6 s, 58 KB of the
 dictionary, with the time for astronomy); `SKYVIEW` starts it from FORTH too.
 
 ```
@@ -657,7 +657,7 @@ make iss PORT=COM4              in ../../forth: the orbit of the ISS as it is no
 ![the sky of 2 January 2027, 22:00, Jupiter selected](preview-skyview.png)
 
 - **The map** is the whole sky above the horizon, as seen lying on one's back with the head to the north: the
-  zenith in the middle, the horizon at the edge, **east on the left**. The circles are at 30 and 60 degrees of
+  zenith in the middle, the horizon at the edge, **east on the left** (until the map is turned: a click on N, E, S or W). The circles are at 30 and 60 degrees of
   altitude. 1041 stars (all down to magnitude 4.5, and those of the lines) in four colours, the 88 constellations with
   their lines, the sun, the moon, Mercury to Neptune. The sky is blue by day and darker in each twilight; the
   stars are shown by day too. The names on the map and the two panels on the right are in font 0, with small letters, the rest in the LCARS font.
@@ -671,6 +671,7 @@ make iss PORT=COM4              in ../../forth: the orbit of the ISS as it is no
 | | |
 |---|---|
 | a click on the map | selects the nearest (within 10 pixels; rather a bright one); zoomed, it moves into the middle |
+| a click on N, E, S or W | turns the map, so that this direction is at the bottom: as one sees the sky when facing it. It stays so until COLD |
 | the mouse wheel | zooms in and out: 1.5, 2, 3, 4, 6, 8 times, then each step twice the one before, up to 8192 times, **what is selected in the middle** |
 | NOW, Home | the clock's time, and on with it: the values each second, the map each minute |
 | + HOUR, - HOUR, + DAY, - DAY | another time; it stands still then |

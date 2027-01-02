@@ -732,6 +732,39 @@ def deep():
     t.check("Saturn again", dot(6)[0] != down, True)
 
 
+def turned():
+    """The map turned: each direction at the bottom; never mirrored; discs turned with it."""
+    place(47, 8)
+    one = 1 << 30
+    sides = {"S": (0, -one), "E": (one, 0), "N": (0, one), "W": (-one, 0)}
+    at = lambda e, n: t.do("%d %d 0 FLAT" % (e, n))
+    t.do("JD 2461408.3 SHOWN-JD 2! 1 PICKED ! 0 LEVEL ! DOTS!")
+    dots = lambda: [t.do("%d SPOT DUP @ SWAP CELL+ @" % i) for i in range(0, 1000, 37)]
+    tilt = lambda: t.do("0 AIM 5 TOWARD TILT-X @ TILT-Y @")
+    first, tilted = dots(), tilt()
+    for turn in range(4):
+        t.do("%d BOTTOM ! DOTS!" % turn)
+        for i, want in enumerate(((264, 388), (92, 216), (264, 44), (436, 216))):
+            x, y = at(*sides["SENW"[(turn + i) % 4]])
+            t.check("bottom %d, side %d" % (turn, i), max(abs(x - want[0]), abs(y - want[1])), 0, 1)
+
+        def turn_it(x, y):              # a quarter for each step
+            for _ in range(turn):
+                x, y = y, -x
+            return x, y
+        for (x, y), (a, b) in zip(first, dots()):
+            if x == -1 << 31:
+                t.check("still below the horizon", a, x)
+            else:
+                p, q = turn_it(x - 264, y - 216)
+                t.check("a star turned, pixels", math.dist((p, q), (a - 264, b - 216)), 0, 2.1)
+        t.check("a disc turned", math.dist(turn_it(*tilted), tilt()) / one, 0, 1e-4)
+    t.do("1 BOTTOM ! 5 PICKED ! 4 LEVEL ! JD 2461408.6 SHOWN-JD 2! DOTS!")
+    t.check("turned, zoomed: in the middle", max(abs(a - b) for a, b in zip(
+        t.do("5 DOT-OF DUP @ SWAP CELL+ @"), (264, 216))), 0, 1)
+    t.do("0 BOTTOM ! 0 LEVEL ! 1 PICKED !")
+
+
 def iss():
     t.do(': L1 S" %s" DROP ; : L2 S" %s" DROP ; L1 L2 ORBIT-IN' % TLE)
     worst = 0
@@ -816,7 +849,7 @@ def run(name):
 
 
 if __name__ == "__main__":
-    parts = ["bodies", "stars", "rising", "the_map", "zoomed", "discs", "moons", "deep", "iss", "typed"]
+    parts = ["bodies", "stars", "rising", "the_map", "zoomed", "discs", "moons", "deep", "turned", "iss", "typed"]
     wrong = 0
     with multiprocessing.Pool(min(len(parts), max(1, (os.cpu_count() or 2) // 2)),
                               maxtasksperchild=1) as pool:

@@ -35,7 +35,8 @@ each twilight, black at night (the stars are shown by day too).
 Below it is the altitude of what is selected for the 24 hours from the
 time shown, 0 to 90 degrees, before the sky's colour at that hour.
 
-A click selects a star, a planet, the sun, the moon; on the right is
+A click on N, E, S or W turns the map: that direction is then at the
+bottom. A click selects a star, a planet, the sun ..; on the right is
 what is known of it, below that the time and the place.
 
 NOW       the clock's time, going on: the values each second, the
@@ -1327,9 +1328,13 @@ and a place only the three directions east, north and up are turned to
 
 @block title="SKYVIEW: where all of it is" type=part
 $80000000 CONSTANT DOWN            // x of what is below the horizon
+VARIABLE BOTTOM   0 BOTTOM !   // what is there: 0 south 1 east 2 north
+: TURN-MAP ( east north -- left up )                        // 3 west
+    BOTTOM @ 1 AND IF SWAP NEGATE THEN
+    BOTTOM @ 1 > IF NEGATE SWAP NEGATE SWAP THEN ;
 : FLAT ( east north up -- x y )   // on the map
     DUP 0< IF 2DROP DROP DOWN 0 EXIT THEN
-    1 RSHIFT $20000000 + >R
+    1 RSHIFT $20000000 + >R  TURN-MAP
     1 ARSHIFT SCALE R@ */ CY @ SWAP -  SWAP
     1 ARSHIFT SCALE R> */ CX @ SWAP -  SWAP ;
 CREATE DOTS  #SKY #BODIES + #MOONS + 2 + #DEEP + 8 * ALLOT  // all x y
@@ -1358,6 +1363,7 @@ CREATE FARS  #BODIES CELLS ALLOT            // and its FAR
     SWAP ONE CART >R SWAP R>  R@ AIM 3!
     R@ AIM DUP @ SWAP CELL+ DUP @ SWAP CELL+ @ FLAT  R> DOT-OF XY! ;
 @shadow
+TURN-MAP the map is turned, never mirrored; a click on N, E, S or W
 FLAT     the stereographic projection: the centre is the zenith, the
          distance from it SCALE * tan(half the angle); constellations
          keep their shapes
@@ -1556,6 +1562,7 @@ CREATE VEC 3 CELLS ALLOT   CREATE RAW 2 CELLS ALLOT
     DROP  VEC OVER ALONG VEC 8 + @ +                            ( b h )
     2 0 DO  OVER I CELLS + @ OVER U30*  VEC I CELLS + @
         DUP 4 PICK 8 + @ U30* + -  RAW I CELLS + !  LOOP 2DROP
+    RAW @ RAW CELL+ @ TURN-MAP RAW CELL+ ! RAW !
     RAW @ DUP M*  RAW CELL+ @ DUP M* D+ ROOT64 1 MAX   ( len )
     RAW @ ONE 2 PICK */ TILT-X !  RAW CELL+ @ ONE ROT */ TILT-Y ! ;
 : PHASE ( k -- n )   // cosine of the angle sun - body - earth, 30 bits
@@ -1699,12 +1706,14 @@ GREYS    for the fainter ones, 0.4 magnitudes each
         2DUP IN-VIEW? 2 PICK 7 + 2 PICK 7 + IN-VIEW? AND
         IF SEE-GLYPH ELSE 2DROP DROP THEN
     LOOP DROP 2DROP ;
+: LETTER-AT ( side -- x y )   // 0 bottom, 1 left, 2 top, 3 right
+    DUP 1 AND IF  1 = IF SCALE NEGATE 11 - ELSE SCALE 4 + THEN
+        CX @ +  CY @ 4 -
+    ELSE  CX @ 4 -  SWAP IF SCALE NEGATE 11 - ELSE SCALE 4 + THEN
+        CY @ + THEN ;
 : COMPASS ( -- )   // and how far zoomed: 1.5x
-    PEACH FULL G-INK !
-    S" N" CX @ 4 -  CY @ SCALE - 11 - TEXT-AT
-    S" S" CX @ 4 -  CY @ SCALE + 4 + TEXT-AT
-    S" E" CX @ SCALE - 11 -  CY @ 4 - TEXT-AT
-    S" W" CX @ SCALE + 4 +  CY @ 4 - TEXT-AT
+    PEACH FULL G-INK !  4 0 DO
+        S" SENW" DROP I BOTTOM @ + 3 AND + 1  I LETTER-AT TEXT-AT LOOP
     LEVEL @ 0= IF EXIT THEN
     LEVEL @ 1 = IF S" 1.5x" ELSE
         SCALE #R / 0 <# [CHAR] x HOLD #S #> THEN 84 36 TEXT-AT ;
@@ -2293,7 +2302,7 @@ NEXT     the time shown goes to when what is selected appears next, and
          on from there: the ISS can be followed. Stars and planets: to
          when they rise
 
-@block title="SKYVIEW: the page" type=part
+@block title="SKYVIEW: a click on the map" type=part
 // a click: what is nearest, a bright one rather than a faint one
 VARIABLE BEST   VARIABLE BEST-D
 : NEAR ( mx my k -- mx my )
@@ -2303,11 +2312,22 @@ VARIABLE BEST   VARIABLE BEST-D
     OVER #BODIES < 0= IF  OVER MOON0 < IF  OVER #BODIES - MAG +
         ELSE OVER DEEP0 < IF 5 ELSE 25 THEN + THEN THEN  ( k far )
     DUP BEST-D @ < IF BEST-D ! BEST ! ELSE 2DROP THEN ;
+: ON-LETTER? ( -- side TRUE | FALSE )   // N, E, S or W
+    4 0 DO  I LETTER-AT  4 + MOUSE-Y @ - ABS 9 <
+        SWAP 4 + MOUSE-X @ - ABS 9 < AND
+        IF I TRUE UNLOOP EXIT THEN  LOOP FALSE ;
 : POINTED ( -- )
     MOUSE-Y @ V-Y1 < 0= IF EXIT THEN           // the chart
+    ON-LETTER? IF BOTTOM @ + 3 AND BOTTOM ! MAP EXIT THEN
     -1 BEST !  450 BEST-D !  MOUSE-X @ MOUSE-Y @
     DEEP0 #DEEP + 0 DO I NEAR LOOP 2DROP
     BEST @ DUP 0< IF DROP ELSE SHOW THEN ;
+@shadow
+NEAR     within 10 pixels; for a star its magnitude counts, 10 times,
+         against 4 times the distance squared
+ON-LETTER? that direction goes to the bottom, the map turns with it
+
+@block title="SKYVIEW: the page" type=part
 : SKY-KEYS ( x -- )
     DUP CLICK 250 + = IF DROP POINTED EXIT THEN
     DUP CLICK 240 + -  DUP 0 #OPTS WITHIN IF NIP TICK EXIT THEN DROP
@@ -2348,8 +2368,6 @@ FORTH-WORDLIST SET-CURRENT
     0 PARALLAX ! ;
 PREVIOUS PREVIOUS PREVIOUS PREVIOUS DEFINITIONS
 @shadow
-NEAR     within 10 pixels; for a star its magnitude counts, 10 times,
-         against 4 times the distance squared
 SKY-TICK while a pop-up is open the picture stays as it is; the
          message in the status is waited for, too
 L-SKY    the map must have columns 10 .. 55 (MID-X): a label of the
