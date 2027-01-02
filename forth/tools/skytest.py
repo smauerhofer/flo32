@@ -200,6 +200,7 @@ def words():
 def load():
     words()
     on = False
+    f.evaluate("CREATE GOT 20 ALLOT : P-LINE DROP GOT 12 + ! GOT 8 + ! GOT 4 + ! GOT ! ; : P-HLINE 2DROP 2DROP ;")
     for title, text in blocks_of(SKY):
         on = on or title == "SKYVIEW: the place, texts"
         if title == "SKYVIEW: the picture":
@@ -313,9 +314,56 @@ def the_map():
             t.check("below the horizon", xy < 0, alt < 0)
             if xy >= 0:
                 r = 172 * math.tan(math.radians(90 - angle(alt)) / 2)
-                t.check("x", xy >> 16, 264 - r * math.sin(math.radians(angle(az))), 1.1)
-                t.check("y", xy & 0xFFFF, 216 - r * math.cos(math.radians(angle(az))), 1.1)
+                t.check("x", (xy >> 16) - 16384, 264 - r * math.sin(math.radians(angle(az))), 1.1)
+                t.check("y", (xy & 0xFFFF) - 16384, 216 - r * math.cos(math.radians(angle(az))), 1.1)
+        # zoomed: what is selected is in the middle, the rest the same, larger
+        xy = lambda k: [((v >> 16) - 16384, (v & 0xFFFF) - 16384) if v >= 0 else None
+                        for v in t.do("%d DOT-OF @" % k)][0]
+        up = [k for k in range(1, 400) if xy(k)]
+        for level, size in enumerate([172, 258, 344, 516, 688, 1032, 1376]):
+            if not level:
+                continue
+            def flat(k):
+                alt, az = map(angle, t.do("SHOWN-JD 2@ %d OBJECT SHOWN-JD 2@ ALTAZ" % k))
+                r = size * math.tan(math.radians(90 - alt) / 2)
+                return -r * math.sin(math.radians(az)), -r * math.cos(math.radians(az))
+            k, *others = random.sample([k for k in up if k > 8], 7)
+            t.do("%d LEVEL ! %d PICKED ! DOTS!" % (level, k))
+            t.check("in the middle", xy(k), (264, 216))
+            a = flat(k)
+            for o in others:
+                b = flat(o)
+                t.check("x, zoomed", xy(o)[0], 264 + b[0] - a[0], 2.2)
+                t.check("y, zoomed", xy(o)[1], 216 + b[1] - a[1], 2.2)
+        t.do("0 LEVEL !")
     t.do("1013 PRESSURE !")
+
+
+def zoomed():
+    """Lines cut at the map's edges, against the line itself."""
+    random.seed(3)
+    for _ in range(1500):
+        x0, x1 = (random.randrange(-3000, 3500) if random.random() < .5 else random.randrange(0, 530) for _ in "01")
+        y0, y1 = (random.randrange(-3000, 3500) if random.random() < .5 else random.randrange(0, 440) for _ in "01")
+        t.do("-1 GOT ! %d %d %d %d V-LINE" % (x0, y0, x1, y1))
+        got = t.do("GOT @ GOT 4 + @ GOT 8 + @ GOT 12 + @")
+        n = max(abs(x1 - x0), abs(y1 - y0), 1)
+        # the part inside, by 4 points a pixel
+        on = [(x0 + (x1 - x0) * i / (4 * n), y0 + (y1 - y0) * i / (4 * n)) for i in range(4 * n + 1)]
+        on = [p for p in on if 80 <= p[0] <= 447 and 32 <= p[1] <= 399]
+        if got[0] == -1:
+            # it may graze a corner by less than a pixel, or touch it
+            deep = max((min(p[0] - 80, 447 - p[0], p[1] - 32, 399 - p[1]) for p in on), default=0)
+            t.check("nothing to draw, pixels inside", deep, 0, 1)
+            continue
+        t.check("inside", all(80 <= got[i] <= 447 and 32 <= got[i + 1] <= 399 for i in (0, 2)), True)
+        if len(on) >= 12:
+            for i, p in ((0, on[0]), (2, on[-1])):
+                # a flat line meets the edge within a pixel, measured across it
+                across = abs((got[i] - x0) * (y1 - y0) - (got[i + 1] - y0) * (x1 - x0)) / math.hypot(x1 - x0, y1 - y0)
+                t.check("on the line", across, 0, 1.5)
+                t.check("its end", math.dist((got[i], got[i + 1]), p), 0,
+                        3 + 2 * n / max(1, min(abs(x1 - x0), abs(y1 - y0))))
 
 
 def typed():
@@ -354,7 +402,7 @@ def run(name):
 
 
 if __name__ == "__main__":
-    parts = ["bodies", "stars", "rising", "the_map", "typed"]
+    parts = ["bodies", "stars", "rising", "the_map", "zoomed", "typed"]
     wrong = 0
     with multiprocessing.Pool(min(len(parts), max(1, (os.cpu_count() or 2) // 2)),
                               maxtasksperchild=1) as pool:

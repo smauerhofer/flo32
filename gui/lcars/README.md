@@ -21,7 +21,7 @@ make send PORT=COM4        build/lcars.blk then the terminal
 
 The blocks 10000 .. 19999 are reserved for LCARS and the programs that belong to it:
 LCARS itself 10000 .. 10099, LEDIT (source blocks) 11000 .. 11037, TEDIT (text files)
-12000 .. 12029, the MP3 and WAV player 13000 .. 13023, the astronomy viewer 19000 .. 19051 (both loaded when they are first used). **`10000 LOAD` loads the first three** (about a second, 136 KB of the dictionary),
+12000 .. 12029, the MP3 and WAV player 13000 .. 13023, the astronomy viewer 19000 .. 19057 (both loaded when they are first used). **`10000 LOAD` loads the first three** (about a second, 136 KB of the dictionary),
 then starts LCARS; `11000 LOAD` and `12000 LOAD` without LCARS load all three too. So
 after `make send` the card needs the blocks of LEDIT and TEDIT of the same version
 (`make send-ledit`, `make send-tedit`); when one of them has no source blocks there,
@@ -640,7 +640,7 @@ sound has gaps. PLAYing from FORTH is as before, without a picture.
 
 ## ASTRO: the astronomy viewer
 
-`skyview.fb`, blocks 19000 .. 19051. ASTRO in the main menu loads it the first time (0.6 s, 58 KB of the
+`skyview.fb`, blocks 19000 .. 19057. ASTRO in the main menu loads it the first time (0.6 s, 58 KB of the
 dictionary, with the time for astronomy); `SKYVIEW` starts it from FORTH too.
 
 ```
@@ -659,7 +659,7 @@ make send-skyview PORT=COM4     build/skyview.blk, then the terminal
   zenith in the middle, the horizon at the edge, **east on the left**. The circles are at 30 and 60 degrees of
   altitude. 1041 stars (all down to magnitude 4.5, and those of the lines) in four colours, the 88 constellations with
   their lines, the sun, the moon, Mercury to Neptune. The sky is blue by day and darker in each twilight; the
-  stars are shown by day too. The names on the map are in font 0, with small letters, the rest in the LCARS font.
+  stars are shown by day too. The names on the map and the two panels on the right are in font 0, with small letters, the rest in the LCARS font.
 - **Below it** is the altitude of what is selected, 0 to 90 degrees, in the 24 hours from the time shown,
   before the colour the sky has then: so one sees when it is up in the dark.
 - **On the right above**: what is selected. Its distance (the moon: how much is lit, waxing or waning) or its
@@ -669,7 +669,8 @@ make send-skyview PORT=COM4     build/skyview.blk, then the terminal
 
 | | |
 |---|---|
-| a click on the map | selects the nearest (within 10 pixels; rather a bright one) |
+| a click on the map | selects the nearest (within 10 pixels; rather a bright one); zoomed, it moves into the middle |
+| the mouse wheel | zooms in and out: 1.5, 2, 3, 4, 6, 8 times, **what is selected in the middle** |
 | NOW, Home | the clock's time, and on with it: the values each second, the map each minute |
 | + HOUR, - HOUR, + DAY, - DAY | another time; it stands still then |
 | Left, Right; Page Up, Page Down | 10 minutes; a day back, on |
@@ -679,6 +680,12 @@ make send-skyview PORT=COM4     build/skyview.blk, then the terminal
 | LINES, NAMES | the constellations' lines, the names: shown or not |
 | PLACE | asks for latitude, longitude (degrees, south and west negative), height (m) and time zone (minutes before UTC): `47.2 7.4 430 60` |
 | BACK, ESC | the page before |
+
+**Zoomed**, the map fills its part of the page; the number is on the left above. What is selected stays in the middle
+when the time goes on, until it sets: when it is below the horizon, the zenith is in the middle. More stars get
+their names (down to magnitude 3.1 from 6 times on), not more stars. ASTRO starts with the whole sky.
+
+![Jupiter in the middle, 3 times](preview-skyview-zoom.png)
 
 **The place.** It is that of FORTH's `LATITUDE LONGITUDE HEIGHT ZONE`. When the first two are 0 as the viewer is
 loaded, the word `HOME` (block 19002) sets 47° 12' N, 7° 24' E, 430 m, 60 minutes: change the numbers there (LEDIT)

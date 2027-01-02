@@ -877,6 +877,10 @@ NEXT-ONE the crossing nearest to the time; when it was before, a day
 @block title="SKYVIEW: onto the map" type=part
 // the map: lying on one's back, the horizon is the edge
 264 CONSTANT MID-X   216 CONSTANT MID-Y   172 CONSTANT #R
+VARIABLE LEVEL   0 LEVEL !         // the zoom: 0 the whole sky
+CREATE SCALES  172 , 258 , 344 , 516 , 688 , 1032 , 1376 ,
+: SCALE ( -- n )  LEVEL @ CELLS SCALES + @ ;  // the horizon's radius
+VARIABLE CX   VARIABLE CY           // where the zenith is
 #STARS #CONS + CONSTANT #SKY
 CREATE PLACES  #SKY 12 * ALLOT      // where they are in 2000: x y z
 : 3! ( x y z a -- )  >R  R@ 8 + !  R@ CELL+ !  R> ! ;
@@ -896,108 +900,191 @@ CREATE TURNED 9 CELLS ALLOT         // east, north, up as of 2000
 : ALONG ( v row -- n )   // how far v goes that way
     OVER @ OVER @ U30* >R  OVER CELL+ @ OVER CELL+ @ U30* R> + >R
     8 + @ SWAP 8 + @ U30* R> + ;
-: FLAT ( east north up -- xy )   // on the map: x << 16 | y; -1: below
+: >XY ( x y -- xy )  16384 + SWAP 16384 + 16 LSHIFT OR ;
+: XY> ( xy -- x y )  DUP 16 RSHIFT 16384 -  SWAP $FFFF AND 16384 - ;
+: FLAT ( east north up -- xy )   // on the map; -1: below
     DUP 0< IF 2DROP DROP -1 EXIT THEN
     1 RSHIFT $20000000 + >R
-    1 ARSHIFT #R R@ */ MID-Y SWAP -  SWAP
-    1 ARSHIFT #R R> */ MID-X SWAP -  16 LSHIFT OR ;
-: XY> ( xy -- x y )  DUP 16 RSHIFT SWAP $FFFF AND ;
+    1 ARSHIFT SCALE R@ */ CY @ SWAP -  SWAP
+    1 ARSHIFT SCALE R> */ CX @ SWAP -  SWAP >XY ;
 CREATE DOTS  #SKY #BODIES + CELLS ALLOT     // everything's xy
 : DOT-OF ( k -- a )
     DUP #BODIES < IF #SKY + ELSE #BODIES - THEN CELLS DOTS + ;
 VARIABLE SUN-ALT
+: SKY-DOT ( i -- )
+    DUP 12 * PLACES +  DUP TURNED ALONG  OVER TURNED 12 + ALONG
+    ROT TURNED 24 + ALONG  FLAT  SWAP CELLS DOTS + ! ;
+: BODY-DOT ( k -- )
+    DUP >R  SHOWN-JD 2@ ROT OBJECT  SHOWN-JD 2@ ALTAZ      ( alt az )
+    R@ 0= IF OVER SUN-ALT ! THEN
+    SWAP ONE CART >R SWAP R> FLAT  R> DOT-OF ! ;
+: CENTRE ( -- )   // zoomed: what is selected into the middle
+    MID-X CX !  MID-Y CY !  LEVEL @ 0= IF EXIT THEN
+    PICKED @ DUP #BODIES < IF BODY-DOT ELSE #BODIES - SKY-DOT THEN
+    PICKED @ DOT-OF @ DUP 0< IF DROP EXIT THEN
+    XY> MID-Y 2* SWAP - CY !  MID-X 2* SWAP - CX ! ;
 : DOTS! ( -- )
-    TURN-SKY  #SKY 0 DO
-        I 12 * PLACES +  DUP TURNED ALONG  OVER TURNED 12 + ALONG
-        ROT TURNED 24 + ALONG  FLAT  DOTS I CELLS + !  LOOP
-    #BODIES 0 DO
-        SHOWN-JD 2@ I OBJECT  SHOWN-JD 2@ ALTAZ        ( alt az )
-        I 0= IF OVER SUN-ALT ! THEN
-        SWAP ONE CART >R SWAP R> FLAT  I DOT-OF !  LOOP ;
+    TURN-SKY CENTRE  #SKY 0 DO I SKY-DOT LOOP
+    #BODIES 0 DO I BODY-DOT LOOP ;
 @shadow
 The stars' places are right-angled, for the equinox of 2000. For a time
 and a place only the three directions east, north and up are turned to
 2000 (TURN-SKY); then a star is 9 multiplications.
 
 FLAT     the stereographic projection: the centre is the zenith, the
-         distance from it #R * tan(half the angle); constellations keep
-         their shapes
+         distance from it SCALE * tan(half the angle); constellations
+         keep their shapes
+>XY      x << 16 | y, each + 16384: zoomed, they can be negative
+CENTRE   when it is below the horizon the zenith stays in the middle
 DOTS!    all stars and constellations without the air (half a degree at
          the horizon, 2 pixels); sun, moon, planets with ALTAZ
 
-@block title="SKYVIEW: the picture" type=part
+@block title="SKYVIEW: the part shown" type=part
+// zoomed, the map is cut at the edges of its part of the pane
+80 CONSTANT V-X0   448 CONSTANT V-X1  // from, to (not with it)
+32 CONSTANT V-Y0   400 CONSTANT V-Y1
 VARIABLE INK
+: IN-VIEW? ( x y -- f )  V-Y0 V-Y1 WITHIN SWAP V-X0 V-X1 WITHIN AND ;
+: V-HLINE ( x0 x1 y -- )   // in INK
+    DUP V-Y0 V-Y1 WITHIN 0= IF 2DROP DROP EXIT THEN  >R
+    V-X1 1- MIN SWAP V-X0 MAX SWAP
+    2DUP > IF 2DROP R> DROP ELSE R> INK @ P-HLINE THEN ;
+CREATE ENDS 4 CELLS ALLOT               // x y, x y
+VARIABLE AXIS   VARIABLE EDGE-AT
+: OUTSIDE ( end -- bits )   // 1 left, 2 right, 4 above, 8 below
+    DUP @ DUP V-X0 < 1 AND  SWAP V-X1 < 0= 2 AND OR
+    SWAP CELL+ @ DUP V-Y0 < 4 AND  SWAP V-Y1 < 0= 8 AND OR  OR ;
+: ACROSS ( end -- n )  AXIS @ + @ ;
+: ALONGSIDE ( end -- a )  4 AXIS @ - + ;
+: CROSS ( a b axis edge -- )   // a moved to the edge, towards b
+    EDGE-AT !  AXIS !  OVER >R
+    DUP ALONGSIDE @ 2 PICK ALONGSIDE @ -               ( a b dv )
+    -ROT ACROSS SWAP ACROSS TUCK -                     ( dv ua du )
+    EDGE-AT @ ROT - SWAP */                            ( change )
+    R@ ALONGSIDE +!  EDGE-AT @ R> AXIS @ + ! ;
+: MOVE-IN ( a b -- )
+    OVER OUTSIDE  DUP 1 AND IF DROP 0 V-X0 CROSS EXIT THEN
+    DUP 2 AND IF DROP 0 V-X1 1- CROSS EXIT THEN
+    4 AND IF 4 V-Y0 ELSE 4 V-Y1 1- THEN CROSS ;
+: V-LINE ( x0 y0 x1 y1 -- )   // in INK
+    ENDS 12 + ! ENDS 8 + ! ENDS 4 + ! ENDS !
+    BEGIN  ENDS OUTSIDE ENDS 8 + OUTSIDE
+        2DUP AND IF 2DROP EXIT THEN  2DUP OR WHILE
+        DROP ENDS ENDS 8 + ROT 0= IF SWAP THEN MOVE-IN
+    REPEAT 2DROP
+    ENDS @ ENDS 4 + @ ENDS 8 + @ ENDS 12 + @ INK @ P-LINE ;
+@shadow
+V-LINE   Cohen and Sutherland's way: an end outside goes to the edge it
+         is beyond, until both are inside or both beyond the same edge
+CROSS    axis 0: the edge is an x, 4: a y
+
+@block title="SKYVIEW: the picture" type=part
 : BULGE ( r dy -- w )   // the widest w in a disc of r, dy off
     DUP * SWAP DUP * SWAP -  0 BEGIN 1+ 2DUP DUP * < UNTIL 1- NIP ;
 : BALL ( x y r colour -- )   // a filled disc
     INK !  DUP 1+ OVER NEGATE DO                          ( x y r )
         DUP I BULGE  3 PICK OVER -  4 PICK ROT +
-        3 PICK I + INK @ P-HLINE  LOOP 2DROP DROP ;
-CREATE RIM  #R 1+ CELLS ALLOT                // BULGE, for the sky
-: RIM! ( -- )  #R 1+ 0 DO #R I BULGE RIM I CELLS + ! LOOP ;   RIM!
+        3 PICK I + V-HLINE  LOOP 2DROP DROP ;
+VARIABLE HALF
+: HALF-ROW ( dy -- w )   // BULGE of the sky; w is near the last one
+    DUP * SCALE DUP * SWAP -  HALF @
+    BEGIN 2DUP DUP * < WHILE 1- REPEAT
+    BEGIN 2DUP 1+ DUP * < 0= WHILE 1+ REPEAT  DUP HALF ! NIP ;
 : LIGHT ( alt -- colour )   // the sky's, when the sun is there
     DUP 0< 0= IF DROP 4 ELSE  NEGATE 71582788 / 3 SWAP - 0 MAX THEN
     BLUE SWAP SHADE ;
 : DIM ( level -- colour )   // LAVENDER, brighter by day
     SUN-ALT @ 0< 0= IF 2 + THEN LAVENDER SWAP SHADE ;
+: SKY-ROW ( y colour -- )   // black, sky, black
+    OVER CY @ - ABS  DUP SCALE > IF
+        2DROP 0 INK !  V-X0 V-X1 ROT V-HLINE EXIT THEN
+    HALF-ROW                                          ( y colour w )
+    SWAP INK !  CX @ OVER -  CX @ 2 PICK +  3 PICK V-HLINE
+    0 INK !  V-X0 CX @ 2 PICK - 1-  3 PICK V-HLINE
+    CX @ + 1+ V-X1 ROT V-HLINE ;
+: V-PLOT ( dx dy -- )
+    CY @ + SWAP CX @ + SWAP
+    2DUP IN-VIEW? IF INK @ P! ELSE 2DROP THEN ;
+: V-4P ( x y -- )  2DUP V-PLOT  2DUP NEGATE V-PLOT
+    2DUP SWAP NEGATE SWAP V-PLOT  SWAP NEGATE SWAP NEGATE V-PLOT ;
+: RING ( r colour -- )   // round the zenith: LCARS's CIRCLE, cut
+    INK !  DUP 1 SWAP - S-D !  0 SWAP                       ( x y )
+    BEGIN 2DUP > 0= WHILE
+        2DUP V-4P 2DUP SWAP V-4P
+        S-D @ 0< IF OVER 2* 3 + S-D +!
+        ELSE 2DUP - 2* 5 + S-D +! 1- THEN  SWAP 1+ SWAP
+    REPEAT 2DROP ;
 : DOME ( -- )
-    SUN-ALT @ LIGHT INK !  #R 1+ #R NEGATE DO
-        MID-X  I ABS CELLS RIM + @  2DUP - -ROT +
-        MID-Y I +  INK @ P-HLINE  LOOP
-    MID-X S-X !  MID-Y S-Y !
-    99 2 DIM CIRCLE  46 2 DIM CIRCLE
-    #R LAVENDER FULL CIRCLE  F-NAMES
-    S" N" MID-X 4 - MID-Y #R - 11 - PEACH GAP-TEXT
-    S" S" MID-X 4 - MID-Y #R + 4 + PEACH GAP-TEXT
-    S" E" MID-X #R - 11 - MID-Y 4 - PEACH GAP-TEXT
-    S" W" MID-X #R + 4 + MID-Y 4 - PEACH GAP-TEXT  F-LCARS ;
+    0 HALF !  SUN-ALT @ LIGHT  V-Y1 V-Y0 DO I OVER SKY-ROW LOOP DROP
+    SCALE 577 1000 */ 2 DIM RING  SCALE 268 1000 */ 2 DIM RING
+    SCALE LAVENDER FULL RING ;
 : POINT ( i -- p )  DUP 2/ CELLS PATHS + @
     SWAP 1 AND IF $FFFF AND ELSE 16 RSHIFT THEN ;
 : FIGURES ( -- )   // the constellations' lines
-    -1  #POINTS 0 DO
+    4 DIM INK !  -1  #POINTS 0 DO
         I POINT DUP $7FFF AND CELLS DOTS + @               ( last p xy )
         SWAP $8000 AND 0= IF  2DUP OR 0< 0= IF
-            2DUP >R XY> R> XY> 4 DIM P-LINE THEN THEN NIP
+            2DUP >R XY> R> XY> V-LINE THEN THEN NIP
     LOOP DROP ;
+@shadow
+LIGHT    4/8 of the full BLUE when the sun is up, a step less for each
+         6 degrees it is below the horizon: civil, nautical,
+         astronomical twilight; then black
+SKY-ROW  each pixel is drawn once, so nothing flashes black
+RING     at 30 and 60 degrees: tan(half the angle from the zenith)
+FIGURES  a line with an end below the horizon is left out
+
+@block title="SKYVIEW: the stars' dots" type=part
 CREATE TINTS  $AC C, $B0 C, $A4 C, $93 C,
 CREATE GREYS  $A0 C, $90 C, $80 C, $70 C, $60 C, $50 C, $50 C, $40 C,
 $40 C, $40 C, $40 C, ALIGN
 : STAR-DRAW ( i -- )
-    DUP CELLS DOTS + @ DUP 0< IF 2DROP EXIT THEN  XY> ROT    ( x y i )
+    DUP CELLS DOTS + @ DUP 0< IF 2DROP EXIT THEN  XY>
+    2DUP IN-VIEW? 0= IF 2DROP DROP EXIT THEN  ROT          ( x y i )
     DUP MAG DUP 45 < IF  15 / 3 SWAP -                     ( x y i r )
         SWAP STAR @ 3 AND TINTS + C@ BALL
     ELSE NIP 45 - 2 RSHIFT GREYS + C@ P! THEN ;
 @shadow
 BALL     r 0 is a pixel, 1 a cross of 5; stars: 3 down to magnitude
          0, 2 to 1.5, 1 to 3.0, then a pixel, the fainter the darker
-LIGHT    4/8 of the full BLUE when the sun is up, a step less for each
-         6 degrees it is below the horizon: civil, nautical,
-         astronomical twilight; then black
-FIGURES  a line with an end below the horizon is left out
 TINTS    white, or what colour a star has: the palette's V 9 .. 11
 GREYS    for the fainter ones, 0.4 magnitudes each
 
-@block title="SKYVIEW: names, the mark" type=part
+@block title="SKYVIEW: names" type=part
 : SEE-GLYPH ( c x y -- )   // in G-INK, the ground stays
     ROT 8 * G-FONT 2048 + +  8 0 DO                          ( x y g )
         DUP I + C@  8 0 DO                               ( x y g bits )
             DUP 128 AND IF 3 PICK I + 3 PICK J + G-INK @ P! THEN 2*
         LOOP DROP LOOP 2DROP DROP ;
-: BESIDE-IT ( a n xy d colour -- )   // a text d pixels beside a dot
-    G-INK !  >R XY> 3 - SWAP                          ( a n y x R: d )
-    DUP R@ + 3 PICK 8 * + 448 > IF           // no room: left of it
-        R> - 2 PICK 8 * - ELSE R> + THEN SWAP              ( a n x y )
+: TEXT-AT ( a n x y -- )   // the letters that are whole in the view
     2SWAP 0 ?DO                                            ( x y a )
-        DUP I + C@  3 PICK I 8 * +  3 PICK SEE-GLYPH
+        DUP I + C@  3 PICK I 8 * +  3 PICK                 ( .. c x y )
+        2DUP IN-VIEW? 2 PICK 7 + 2 PICK 7 + IN-VIEW? AND
+        IF SEE-GLYPH ELSE 2DROP DROP THEN
     LOOP DROP 2DROP ;
+: COMPASS ( -- )   // and how far zoomed: 1.5x
+    PEACH FULL G-INK !
+    S" N" CX @ 4 -  CY @ SCALE - 11 - TEXT-AT
+    S" S" CX @ 4 -  CY @ SCALE + 4 + TEXT-AT
+    S" E" CX @ SCALE - 11 -  CY @ 4 - TEXT-AT
+    S" W" CX @ SCALE + 4 +  CY @ 4 - TEXT-AT
+    LEVEL @ IF SCALE 10 #R */ 0
+        <# [CHAR] x HOLD # [CHAR] . HOLD #S #> 84 36 TEXT-AT THEN ;
+: BESIDE-IT ( a n xy d colour -- )   // a text d pixels beside a dot
+    G-INK !  OVER XY> IN-VIEW? 0= IF 2DROP 2DROP EXIT THEN
+    >R XY> 3 - SWAP                                   ( a n y x R: d )
+    DUP R@ + 3 PICK 8 * + 448 > IF           // no room: left of it
+        R> - 2 PICK 8 * - ELSE R> + THEN SWAP TEXT-AT ;
 : FIGURE-NAMES ( -- )
     #CONS 0 DO  #STARS I + CELLS DOTS + @ DUP 0< IF DROP ELSE
         CON-SHORT I 3 * + 3 ROT -12 5 DIM BESIDE-IT THEN
     LOOP ;
 : LEFT-OF ( n xy -- d )   // for a name of n letters, where it has room
-    16 RSHIFT SWAP 8 * 5 +  TUCK - 82 < IF DROP 5 ELSE NEGATE THEN ;
-: STARS-NAMES ( -- )   // of those brighter than 1.5
-    #NAMED 0 DO  I CELLS DOTS + @  DUP 0<  I MAG 30 < 0= OR
+    XY> DROP SWAP 8 * 5 +  TUCK - 82 < IF DROP 5 ELSE NEGATE THEN ;
+// of those brighter than 1.5; zoomed more: down to 3.1
+: STARS-NAMES ( -- )
+    #NAMED 0 DO  I CELLS DOTS + @
+        DUP 0<  I MAG  LEVEL @ 4 * 30 +  < 0= OR
         IF DROP ELSE I STAR-NAME ROT  2DUP LEFT-OF
             PEACH 6 SHADE BESIDE-IT THEN
     LOOP ;
@@ -1009,6 +1096,16 @@ CREATE LOOKS   6 YELLOW FULL LOOK,  6 $B0 LOOK,  2 ORANGE FULL LOOK,
     #BODIES 0 DO  #BODIES 1- I -  DUP DOT-OF @ DUP 0< IF 2DROP ELSE
         2DUP XY> ROT 2* LOOKS + DUP C@ SWAP 1+ C@ BALL       ( k xy )
         BODIES ROT NTH ROT 8 MINT FULL BESIDE-IT THEN  LOOP ;
+@shadow
+SEE-GLYPH as LCARS's GLYPH, but only the character's own pixels, and
+         always in N-FONT (font 0, with small letters), as is all
+         the text on the map
+BESIDE-IT d pixels right of the dot, or left of it at the map's edge;
+         stars have their names on the left, sun, moon, planets right
+LOOKS    of each body: the radius, the colour. The sun and the moon are
+         drawn 12 pixels wide (true: 1)
+
+@block title="SKYVIEW: the mark" type=part
 // the mark round what is selected, and the pixels under it
 VARIABLE MX   VARIABLE MY   VARIABLE MARKED   FALSE MARKED !
 CREATE MARK-BUF 17 17 * ALLOT  ALIGN
@@ -1027,13 +1124,6 @@ CREATE MARK-BUF 17 17 * ALLOT  ALIGN
     XY> MY ! MX !  17 0 DO I MARK-ROW 17 MOVE LOOP  TRUE MARKED !
     -8 -8 TIP  8 -8 TIP  -8 8 TIP  8 8 TIP ;
 @shadow
-SEE-GLYPH as LCARS's GLYPH, but only the character's own pixels, and
-         always in N-FONT (font 0, with small letters), as is all
-         the text on the map
-BESIDE-IT d pixels right of the dot, or left of it at the map's edge;
-         stars have their names on the left, sun, moon, planets right
-LOOKS    of each body: the radius, the colour. The sun and the moon are
-         drawn 12 pixels wide (true: 1)
 MARK     17 x 17 pixels are kept, so another choice draws only itself
 
 @block title="SKYVIEW: the 24 hours to come" type=part
@@ -1060,13 +1150,16 @@ MARK     17 x 17 pixels are kept, so another choice draws only itself
         THEN THEN NIP
     LOOP DROP
     80 447 460 LAVENDER FULL P-HLINE  HOURS ;
-: PICTURE ( -- )   // all of it
-    0 PANE  FALSE MARKED !  P-PX0 P-PW P-PH 0 G-RECT
-    DOTS! DOME
+: MAP ( -- )
+    0 PANE  FALSE MARKED !  DOTS! DOME
     LINES? @ IF FIGURES THEN
     NAMES? @ IF FIGURE-NAMES THEN
     #STARS 0 DO I STAR-DRAW LOOP
-    NAMES? @ IF STARS-NAMES THEN  WANDERERS  MARK  CHART ;
+    NAMES? @ IF STARS-NAMES THEN  WANDERERS  COMPASS  MARK ;
+: PICTURE ( -- )  MAP CHART ;   // all of it
+: ZOOM ( d -- )   // steps in, or out (negative)
+    LEVEL @ +  0 MAX 6 MIN
+    DUP LEVEL @ = IF DROP ELSE LEVEL ! MAP THEN ;
 @shadow
 CHART    the altitude of what is selected, from the time shown on, 0
          to 90 degrees in 56 pixels; behind it the sky's colour. Right
@@ -1082,7 +1175,8 @@ CHART    the altitude of what is selected, from the time shown on, 0
 : P-HMS ( turn -- )
     TURN>HMS P-2 [CHAR] : P-EMIT P-2 [CHAR] : P-EMIT P-2 DROP ;
 : P-CUT ( a n -- )  P-COLS @ P-X @ - 0 MAX MIN P-TYPE ;
-: FROM-TOP ( pane -- )  PANE  0 P-X !  0 P-Y !  MINT P-INK! ;
+// the panels are in font 0, with small letters; F-LCARS after it
+: FROM-TOP ( pane -- )  PANE F-NAMES  0 P-X !  0 P-Y !  MINT P-INK! ;
 : .AU ( -- )  FAR @ 256 UM* 4 (F.) ;
 : LIT ( -- % waxing? )   // of the moon, for AT-TIME's moment
     1 ECLIPTIC DROP SWAP  0 ECLIPTIC 2DROP -             ( lat dlon )
@@ -1090,15 +1184,15 @@ CHART    the altitude of what is selected, from the time shown on, 0
     ONE SWAP -  50 ONE */  R> ;
 : W-BODY ( k -- )   // three lines
     DUP 1 = IF DROP
-        FAR @ 6378 16777216 */ P-. S"  KM" P-TYPE H-CR
-        LIT SWAP P-. S"  % LIT" P-TYPE H-CR
-        IF S" WAXING" ELSE S" WANING" THEN P-TYPE H-CR EXIT THEN
-    0= IF S" THE SUN" ELSE S" PLANET" THEN P-TYPE H-CR
+        FAR @ 6378 16777216 */ P-. S"  km" P-TYPE H-CR
+        LIT SWAP P-. S"  % lit" P-TYPE H-CR
+        IF S" Waxing" ELSE S" Waning" THEN P-TYPE H-CR EXIT THEN
+    0= IF S" The sun" ELSE S" Planet" THEN P-TYPE H-CR
     ['] .AU CAPTURE DROP S"  AU" P-TYPE H-CR H-CR ;
 : W-STAR ( i -- )
     DUP LETTER-OF P-TYPE H-CR
     DUP CON-NAMES SWAP CON-OF NTH P-CUT H-CR
-    S" MAGNITUDE " P-TYPE  MAG 15 -  DUP 0< IF [CHAR] - P-EMIT THEN
+    S" Magnitude " P-TYPE  MAG 15 -  DUP 0< IF [CHAR] - P-EMIT THEN
     ABS 10 /MOD P-. [CHAR] . P-EMIT P-. H-CR ;
 : W-NAME ( k -- )
     YELLOW P-INK!  DUP #BODIES < IF BODIES SWAP NTH P-TYPE ELSE
@@ -1110,23 +1204,23 @@ CHART    the altitude of what is selected, from the time shown on, 0
     P-TYPE  12 * RISES +  DUP @ IF
         CELL+ 2@ UTC>LOCAL JD>JDN DROP 60000 / 60 /MOD
         P-2 [CHAR] : P-EMIT P-2
-    ELSE CELL+ @ IF S" ALWAYS UP" ELSE S" NEVER UP" THEN P-TYPE THEN
+    ELSE CELL+ @ IF S" Always up" ELSE S" Never up" THEN P-TYPE THEN
     H-CR ;
 : W-OBJECT ( -- )
     1 FROM-TOP  PICKED @ W-NAME
     SHOWN-JD 2@ PICKED @ OBJECT                             ( ra dec )
     PICKED @ DUP #BODIES < IF W-BODY ELSE #BODIES - W-STAR THEN  H-CR
     2DUP SHOWN-JD 2@ ALTAZ
-    S" ALT  " P-TYPE  SWAP DUP P-SIGNED H-CR
-    SWAP S" AZ    " P-TYPE P-DEG H-CR
-    0< IF S" BELOW THE HORIZON" P-TYPE THEN H-CR H-CR
+    S" Alt  " P-TYPE  SWAP DUP P-SIGNED H-CR
+    SWAP S" Az    " P-TYPE P-DEG H-CR
+    0< IF S" Below the horizon" P-TYPE THEN H-CR H-CR
     2DUP S" RA    " P-TYPE SWAP P-HMS H-CR
-    S" DEC  " P-TYPE P-SIGNED H-CR
-    S" THOSE OF 2000:" P-TYPE H-CR  SHOWN-JD 2@ DATE>J2000
+    S" Dec  " P-TYPE P-SIGNED H-CR
+    S" Those of 2000:" P-TYPE H-CR  SHOWN-JD 2@ DATE>J2000
     S" RA    " P-TYPE SWAP P-HMS H-CR
-    S" DEC  " P-TYPE P-SIGNED H-CR H-CR
-    0 S" RISES    " W-RISE  1 S" HIGHEST  " W-RISE
-    2 S" SETS     " W-RISE  H-END ;
+    S" Dec  " P-TYPE P-SIGNED H-CR H-CR
+    0 S" Rises    " W-RISE  1 S" Highest  " W-RISE
+    2 S" Sets     " W-RISE  H-END F-LCARS ;
 @shadow
 P-DEG    0 .. 359 degrees, minutes, seconds (not rounded)
 LIT      half of 1 - cos(the angle between moon and sun); waxing: the
@@ -1139,28 +1233,29 @@ W-RISE   i 0 .. 2, RISES's: in the next 24 hours or so
 : .DAYS ( -- )  SHOWN-JD 2@ 5 (F.) ;
 : P-TIME ( xt -- )  CAPTURE$ 12 - + 8 P-TYPE H-CR ;
 : P-LIGHT ( -- )   // day, twilight or night
-    SUN-ALT @ DUP 0< 0= IF DROP S" DAY" ELSE NEGATE 71582788 /
-        DUP 0= IF DROP S" CIVIL TWILIGHT" ELSE
-        DUP 1 = IF DROP S" NAUTICAL TWILIGHT" ELSE
-        2 = IF S" ASTRON. TWILIGHT" ELSE S" NIGHT" THEN THEN THEN
+    SUN-ALT @ DUP 0< 0= IF DROP S" Day" ELSE NEGATE 71582788 /
+        DUP 0= IF DROP S" Civil twilight" ELSE
+        DUP 1 = IF DROP S" Nautical twilight" ELSE
+        2 = IF S" Astron. twilight" ELSE S" Night" THEN THEN THEN
     THEN P-CUT ;
 : W-MOMENT ( -- )
     2 FROM-TOP
-    LIVE @ IF S" NOW" ELSE S" THE TIME SET" THEN H-HEAD
+    LIVE @ IF S" Now" ELSE S" The time set" THEN H-HEAD
     ['] .LOCAL CAPTURE$ 13 - P-TYPE BL P-EMIT
     SHOWN-JD 2@ UTC>LOCAL JD>JDN NIP
     ['] .WEEKDAY CAPTURE DROP H-CR
-    S" LOCAL    " P-TYPE ['] .LOCAL P-TIME
+    S" Local    " P-TYPE ['] .LOCAL P-TIME
     S" UTC      " P-TYPE ['] .UTC P-TIME
-    S" SIDEREAL " P-TYPE SHOWN-JD 2@ LST P-HMS H-CR
+    S" Sidereal " P-TYPE SHOWN-JD 2@ LST P-HMS H-CR
     S" JD " P-TYPE ['] .DAYS CAPTURE DROP H-CR H-CR
-    PEACH P-INK! S" THE PLACE" P-TYPE MINT P-INK! H-CR H-CR
-    S" LAT  " P-TYPE LATITUDE @ P-SIGNED H-CR
-    S" LON  " P-TYPE LONGITUDE @ P-SIGNED H-CR
-    S" HEIGHT   " P-TYPE HEIGHT @ P-. S"  M" P-TYPE H-CR
-    S" ZONE     " P-TYPE ZONE @ P-. S"  MIN" P-TYPE H-CR H-CR
-    PEACH P-INK! S" THE SUN" P-TYPE MINT P-INK! H-CR H-CR
-    S" ALT  " P-TYPE SUN-ALT @ P-SIGNED H-CR  P-LIGHT H-CR H-END ;
+    PEACH P-INK! S" The place" P-TYPE MINT P-INK! H-CR H-CR
+    S" Lat  " P-TYPE LATITUDE @ P-SIGNED H-CR
+    S" Lon  " P-TYPE LONGITUDE @ P-SIGNED H-CR
+    S" Height   " P-TYPE HEIGHT @ P-. S"  m" P-TYPE H-CR
+    S" Zone     " P-TYPE ZONE @ P-. S"  min" P-TYPE H-CR H-CR
+    PEACH P-INK! S" The sun" P-TYPE MINT P-INK! H-CR H-CR
+    S" Alt  " P-TYPE SUN-ALT @ P-SIGNED H-CR  P-LIGHT H-CR
+    H-END F-LCARS ;
 VARIABLE DRAWN               // the minute the picture is of
 : SKY-ALL ( -- )   // everything anew
     LIVE @ IF UTC@ SHOWN-JD 2! THEN  CLOCK @ 60 / DRAWN !
@@ -1176,7 +1271,8 @@ VARIABLE BUSY   FALSE BUSY !    // a pop-up is over the picture
 : ASKED ( a n a0 n0 -- a n f )   // typing replaces a0 n0
     TRUE BUSY !  TRUE IN-FRESH !  ASK$  FALSE BUSY ! ;
 : SHOW ( k -- )   // k is selected
-    PICKED !  MARK CHART RISES! W-OBJECT 0 PANE ;
+    PICKED !  LEVEL @ IF MAP ELSE MARK THEN
+    CHART RISES! W-OBJECT 0 PANE ;
 // DATE: year month day hour minute second, whatever is between them
 CREATE NUMS 6 CELLS ALLOT   VARIABLE NUM#
 : DIGITS? ( a n -- a n f )  DUP IF OVER C@ DIGIT? ELSE FALSE THEN ;
@@ -1251,8 +1347,8 @@ END-MENU
     S" A STAR, A PLANET OR A CONSTELLATION"  S" " ASKED
     0= OVER 0= OR IF 2DROP EXIT THEN  LOOK-UP
     DUP 0< IF DROP S" NOT FOUND" MESSAGE ELSE SHOW THEN ;
-: LINES-KEY ( -- )  LINES? @ 0= LINES? !  PICTURE ;
-: NAMES-KEY ( -- )  NAMES? @ 0= NAMES? !  PICTURE ;
+: LINES-KEY ( -- )  LINES? @ 0= LINES? !  MAP ;
+: NAMES-KEY ( -- )  NAMES? @ 0= NAMES? !  MAP ;
 : GO-PLACE ( -- )
     S" LATITUDE, LONGITUDE (DEGREES), HEIGHT (M), ZONE (MINUTES)"
     ['] .PLACE CAPTURE$ -TRAILING ASKED 0= IF 2DROP EXIT THEN
@@ -1275,11 +1371,14 @@ VARIABLE BEST   VARIABLE BEST-D
     OVER #BODIES < 0= IF OVER #BODIES - MAG + THEN      ( .. k far )
     DUP BEST-D @ < IF BEST-D ! BEST ! ELSE 2DROP THEN ;
 : POINTED ( -- )
+    MOUSE-Y @ V-Y1 < 0= IF EXIT THEN           // the chart
     -1 BEST !  450 BEST-D !  MOUSE-X @ MOUSE-Y @
     #BODIES #STARS + 0 DO I NEAR LOOP 2DROP
     BEST @ DUP 0< IF DROP ELSE SHOW THEN ;
 : SKY-KEYS ( x -- )
     DUP CLICK 250 + = IF DROP POINTED EXIT THEN
+    DUP K-WHEEL-UP = IF DROP 1 ZOOM EXIT THEN
+    DUP K-WHEEL-DOWN = IF DROP -1 ZOOM EXIT THEN
     DUP K-LEFT = IF DROP -600000 LATER EXIT THEN
     DUP K-RIGHT = IF DROP 600000 LATER EXIT THEN
     DUP K-PRIOR = IF DROP DAY- EXIT THEN
@@ -1296,7 +1395,7 @@ VARIABLE SECOND              // the second shown
     COL2+ UPPER LAVENDER 1 TILE  COL2+ LOWER PEACH 2 TILE
     PEACH S-LOWER  3 #PANES ! ;
 : SKY-INIT ( -- )
-    FALSE BUSY !  0 PANE P-GRAPHIC
+    FALSE BUSY !  0 PANE P-GRAPHIC  P-PX0 P-PW P-PH 0 G-RECT
     P-PX0 P-PW P-PH 250 HOT+  SKY-ALL
     CLOCK @ SECOND !  ['] SKY-TICK G-TICK ! ;
 M-SKY 0 ' SKY-KEYS ' SKY-INIT ' L-SKY SCREEN S-SKY
@@ -1304,7 +1403,8 @@ M-SKY 0 ' SKY-KEYS ' SKY-INIT ' L-SKY SCREEN S-SKY
 FORTH-WORDLIST SET-CURRENT
 // SKYVIEW ( -- ) the sky now, inside LCARS or alone
 : SKYVIEW ( -- )
-    TRUE LIVE !  S-SKY GUI-CODE @ IF SCREEN-RUN ELSE GUI-RUN THEN
+    0 LEVEL !  TRUE LIVE !
+    S-SKY GUI-CODE @ IF SCREEN-RUN ELSE GUI-RUN THEN
     0 PARALLAX ! ;
 PREVIOUS PREVIOUS PREVIOUS PREVIOUS DEFINITIONS
 @shadow
