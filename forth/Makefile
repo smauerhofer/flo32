@@ -126,6 +126,8 @@
 #                   source/astro.fb) tested on the PC (tools/timetest.py), against published values. No board
 #   make test-sky   what the astronomy viewer (../gui/lcars/skyview.fb) reckons, tested on
 #                   the PC (tools/skytest.py), against JPL's positions. No board
+#   make iss PORT=COM4  the orbits of the ISS and Tiangong as they are now: fetched from
+#                   CelesTrak and written to block 19190 of the card (tools/issdata.py)
 #   make burn       write build/forth.img into the board's flash at $400000, where the
 #                   boot loader looks first (the bitstream at 0 stays)
 #   make clean
@@ -364,6 +366,12 @@ test-time:
 test-sky:
 	$(PYTHON) tools/skytest.py
 
+# the orbits of the ISS and Tiangong, as they are now, for the astronomy viewer (block 19190)
+iss:
+	mkdir -p $(BUILD)
+	$(PYTHON) tools/issdata.py $(BUILD)/iss.fb
+	$(PYTHON) tools/update.py --port $(PORT) $(BUILD)/iss.fb:19190
+
 fetch:
 	$(PYTHON) tools/fetch.py --port $(PORT) $(if $(LIST),--list) $(if $(FORCE),--force) \
 		$(if $(FB),$(FB):$(FIRST),$(CARD))
@@ -396,5 +404,5 @@ burn: $(BUILD)/forth.img
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all heads reference test test-quick test-edit test-files test-time test-sky backup boot-serial send term install card dirs fetch update file put get system mp3 fft fixed astro png jpeg jpegp words mp3gen blocks fonts burn clean
+.PHONY: all heads reference test test-quick test-edit test-files test-time test-sky iss backup boot-serial send term install card dirs fetch update file put get system mp3 fft fixed astro png jpeg jpegp words mp3gen blocks fonts burn clean
 .PRECIOUS: $(BUILD)/forth.o $(BUILD)/forth.bin

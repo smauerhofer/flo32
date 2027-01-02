@@ -42,10 +42,14 @@ NOW       the clock's time, going on: the values each second, the
           picture each minute
 + HOUR - HOUR + DAY - DAY   another time; it stands still then
 DATE      a date and a time typed in
+NEXT      to the next appearance of a station (else: rising) of what is
+          selected, and on from there
 PLANETS   a list: sun, moon, Mercury .. Neptune
+OBJECTS   a list: the space stations; the clock must be right
 FIND      a name, or its begin: a planet, a star, a constellation (its
           brightest star), a moon of a planet
-LINES NAMES  the constellations' lines, the names: shown or not
+OPTIONS   boxes to tick: Messier's objects, planets, names, the
+          constellations' lines and names
 PLACE     latitude, longitude, height, time zone
 The keys: Left Right 10 minutes, Page Up Page Down a day, Home now.
 
@@ -74,10 +78,15 @@ T," Sun|Moon|Mercury|Venus|Mars|Jupiter|Saturn|Uranus|Neptune|"
 9 CONSTANT #BODIES
 
 2VARIABLE SHOWN-JD           // the time shown, UTC
-VARIABLE LIVE                // TRUE: the clock's
+VARIABLE LIVE                // TRUE: it goes on with the clock,
+2VARIABLE AHEAD              // so much later than it
 VARIABLE PICKED   1 PICKED !   // selected: a body, or #BODIES + star
-VARIABLE LINES?   TRUE LINES? !
-VARIABLE NAMES?   TRUE NAMES? !
+CREATE OPTS  TRUE , TRUE , TRUE , TRUE , TRUE ,     // what is shown
+OPTS CONSTANT DEEP?          // Messier's objects
+OPTS 4 + CONSTANT PLANETS?   // Mercury .. Neptune and their moons
+OPTS 8 + CONSTANT NAMES?     // the names of stars and all these
+OPTS 12 + CONSTANT LINES?    // the constellations' lines
+OPTS 16 + CONSTANT FIG-NAMES?   // and names
 VARIABLE FAR                 // its distance, 24 bits behind the point
 @shadow
 HOME     ( -- ) the place the viewer has when it is loaded and nobody
@@ -937,6 +946,227 @@ SPIN     a*cos - b*sin, a*sin + b*cos
 LATE     499 seconds for an AU: 0.0057755 days * 2^32 / 2^24 = 1.4785
 M-ANGLE  how far from its planet, seen from the earth
 
+@block title="SKYVIEW: Messier's objects" type=part
+110 CONSTANT #DEEP   CREATE DEEP
+$3B777806 , $1F501854 , $E5F4A00D , $FED6A141 , $922B3C10 , $285E1140 ,
+$AEDCBA1A , $DA43813B , $A34E8211 , $02F6813A , $BC76500F , $D22E402A ,
+$BEEA6250 , $CE7BA021 , $C0ACF25A , $DD52553A , $B8BF2609 , $E5AA414F ,
+$B4D15E0F , $FA2B4142 , $C9159E0E , $F716603A , $B30ED00E , $FD3A0142 ,
+$B2147A11 , $33DD213B , $BC04920C , $FB60B14C , $E555560C , $114DC140 ,
+$C3579C07 , $EC65A53C , $C3B2A22E , $E8FBD546 , $C389B009 , $E7A1F045 ,
+$B5CBAA0E , $DAA49148 , $C076501D , $DF3DD555 , $C0D15E0D , $E000003B ,
+$C678A018 , $DE024133 , $BF6E621B , $E4F44037 , $C301245A , $E5B6792D ,
+$C59E2620 , $E49F502E , $C809160F , $F2A19050 , $D5431C08 , $204EE751 ,
+$C45B060B , $DCA25145 , $D9950C07 , $36CD9042 , $E72EA20B , $DF07314B ,
+$079758BE , $3AB0C222 , $07975809 , $3A1F2352 , $10B17E47 , $2B975239 ,
+$1CCCCC23 , $3CD8F034 , $4195081C , $229B8033 , $3BC04E0C , $308B903C ,
+$3EA61E18 , $2E4B1038 , $3A6F8015 , $32F68040 , $E5B97A20 , $44E2002E ,
+$83FB6E00 , $529B8950 , $485B0626 , $E283402D , $3BA06E42 , $F83FB528 ,
+$3BA98814 , $F882755A , $5C76545F , $1C6BB01F , $285B066E , $224CA00C ,
+$52190C1B , $EAED603D , $512C601E , $EB60B02C , $57C96236 , $F7C0503A ,
+$854C400A , $0B60B354 , $4B3C4E10 , $F425F03B , $8FFB6E0B , $43210251 ,
+$F9A2B40D , $5795D045 , $8CF5C20D , $19D6514D , $C9CBA409 , $D4A5614D ,
+$D1C71C13 , $D3F56146 , $CD9E2607 , $2AED6152 , $C9876001 , $2EFB175A ,
+$86B3C406 , $10CE5262 , $87777805 , $1091A362 , $87C4D607 , $106D4358 ,
+$83E4B207 , $065A4261 , $B58BF20E , $D52AE142 , $8D79BE0D , $3BC7E256 ,
+$8A147A0A , $1ED6A255 , $78B17E0A , $129B825D , $78ECAE09 , $1277125A ,
+$5E4B181E , $10CE5045 , $8705AC0C , $D9F4A152 , $C5950C07 , $D1FDC14D ,
+$C7AE1408 , $D20FF151 , $D43B2E07 , $1AB6D153 , $DED83206 , $EE2CC15E ,
+$DFCDF400 , $EE086964 , $1130F20B , $1672825C , $D66AF406 , $E0D46156 ,
+$12345C02 , $4956E773 , $1CECAE07 , $FFF9F258 , $3DA2B408 , $00123650 ,
+$39B05C09 , $DD15A150 , $ADB05609 , $DF501148 , $69E2581B , $623A7244 ,
+$69EB720B , $631AF454 , $913E940D , $D585E24C , $84765407 , $1252B35D ,
+$8483FC07 , $19DC535C , $84A86809 , $126AF35C , $8579BE08 , $11A2B356 ,
+$85B05607 , $1480F25F , $8658C005 , $11D95362 , $868AD00A , $12B9E25F ,
+$864B1805 , $149F5266 , $B85F920B , $3D586141 , $52987616 , $DE0E603E ,
+$890C840B , $3A7A2251 , $727D2803 , $10A3D261 , $72FC9608 , $10CE525C ,
+$77F6EA03 , $4E3F0770 , $82740E0A , $1530F265 , $83579C05 , $1480F262 ,
+$84123807 , $167EB25E , $95E6F81D , $4D4C424D , $A1276205 , $4F4DA263 ,
+$1091A206 , $5654304A , $871C7209 , $EF7A8253 , $732A1E05 , $11E5735D ,
+$8360BA13 , $43456253 , $B071C80A , $ED70A151 , $7760BA09 , $4F2BA264 ,
+$7F92C608 , $4BEC4262 , $072EA616 , $3B487350 ,
+CREATE DEEP-NAMES
+T," Crab Nebula|||||Butterfly Cluster|Ptolemy's Cluster|"
+T," Lagoon Nebula|||Wild Duck Cluster||Great Hercules Cluster|||"
+T," Eagle Nebula|Omega Nebula|||Trifid Nebula||||Star cloud|||"
+T," Dumbbell Nebula||||Andromeda Galaxy||Triangulum Galaxy|||||||"
+T," Double star||Orion Nebula||Praesepe|Pleiades||||||"
+T," Whirlpool Galaxy||||||Ring Nebula||||||Sunflower Galaxy|"
+T," Blackeye Galaxy|||||||||Four stars|||Little Dumbbell|Cetus A||"
+T," ||Bode's Galaxy|Cigar Galaxy|Southern Pinwheel||||Virgo A|||||"
+T," ||Cat's Eye Galaxy|||Owl Nebula||||Pinwheel Galaxy|"
+T," Spindle Galaxy||Sombrero Galaxy|||||||"
+ALIGN
+@shadow
+Made by ../../forth/tools/deepdata.py from d3-celestial's messier.json.
+An object is two cells: its right ascension in 2^-23 turns (bits 31 ..
+9), how wide it is in arc minutes (8 .. 0); its declination in 2^-21
+turns (31 .. 12), its kind (11 .. 8, the order of KINDS), 10 times its
+magnitude (6 .. 0).
+
+@block title="SKYVIEW: the ISS's orbit" type=part
+// lengths here: 29 bits behind the point, 1 the earth's radius
+ONE 2/ CONSTANT RE
+2VARIABLE SUM
+: COLS ( line from to -- line ud )   // the digits in these columns
+    0 0 SUM 2!  1+ SWAP DO  DUP I + 1- C@ DUP DIGIT? IF
+        48 - 0  SUM 2@ 2DUP D2* D2* D+ D2* D+ SUM 2!
+    ELSE DROP THEN LOOP  SUM 2@ ;
+: SHARE ( ud u -- d )   // ud / u, 32 bits behind the point
+    >R R@ UM/MOD SWAP 0 SWAP R> UM/MOD NIP SWAP ;
+: ANGLE-IN ( ud -- turn )   // of degrees * 10000
+    3600000 UM/MOD DROP 0 SWAP 3600000 UM/MOD NIP ;
+: RAD>TURN ( x -- turn )  683565276 U30* ;    // from 30 bits
+2VARIABLE I-EPOCH   2VARIABLE I-N   2VARIABLE I-DRAG   VARIABLE I-N8
+VARIABLE I-SLOPE   VARIABLE I-NODE   VARIABLE I-NODE+   VARIABLE I-ECC
+VARIABLE I-PERI   VARIABLE I-PERI+   VARIABLE I-ANOM   VARIABLE I-A
+VARIABLE I-LIFT   VARIABLE I-R2   VARIABLE I-U2
+VARIABLE I-O2   VARIABLE I-I2   VARIABLE I-P   VARIABLE I-J
+: LINE-1 ( line -- )
+    19 20 COLS DROP 2000 + >R  0 0 0 0 1 1 R> DATE>JD I-EPOCH 2!
+    21 23 COLS DROP 1- >R  25 32 COLS 100000000 SHARE  R> +
+    I-EPOCH 2@ D+ I-EPOCH 2!  35 43 COLS 100000000 SHARE
+    2 PICK 33 + C@ [CHAR] - = IF DNEGATE THEN I-DRAG 2!  DROP ;
+: LINE-2 ( line -- )
+    9 16 COLS ANGLE-IN I-SLOPE !  18 25 COLS ANGLE-IN I-NODE !
+    27 33 COLS DROP ONE 10000000 */ I-ECC !
+    35 42 COLS ANGLE-IN I-PERI !  44 51 COLS ANGLE-IN I-ANOM !
+    53 63 COLS 2DUP DROP I-N8 !  100000000 SHARE I-N 2!  DROP ;
+: MIX ( j n -- j' )   // j * (n * the slope's cosine squared - 1)
+    OVER I-SLOPE @ COSINE DUP U30* U30* * SWAP - ;
+: LARGE ( -- a )   // half the orbit's width, by Kepler's third law
+    RE 1704357030 I-N8 @ */  RE  20 0 DO                  ( x a )
+        2DUP RE SWAP */ DUP RE */  OVER 2* + 3 / NIP  LOOP NIP ;
+: ORBIT-IN ( line1 line2 -- )   // and what does not change with time
+    LINE-2 LINE-1  LARGE DUP I-ECC @ DUP U30* ONE SWAP - U30* I-P !
+    297587216 RE I-P @ */ DUP I-J !  RE I-P @ */           ( a j )
+    DUP 32 / I-N8 @ 266666667 */  DUP 5 MIX I-PERI+ !
+    I-SLOPE @ COSINE U30* -2 * I-NODE+ !                   ( a j )
+    256 /  DUP 3 4 */ 3 MIX ONE SWAP - ROT U30* I-A !
+    DUP 8 / 7 MIX RAD>TURN I-U2 !
+    3 4 */ RAD>TURN I-SLOPE @ COSINE U30* DUP I-O2 !
+    I-SLOPE @ SINE DUP >R U30* I-I2 !
+    I-J @ 2048 / R@ U30* R@ U30* I-R2 !
+    1258994 R> U30* RE I-P @ */ I-LIFT ! ;
+@shadow
+ORBIT-IN takes the two lines of 69 characters in which the orbits of
+satellites are published (TLE), and reckons as SGP4 does, which they
+are made for: the earth's flattening turns the orbit (I-NODE+ I-PERI+
+a day) and makes the satellite swing twice a turn (I-R2 I-U2 I-O2
+I-I2); its pear shape lifts the orbit (I-LIFT); the air (I-DRAG).
+I-J      J2 = 0.001082616, 38 bits behind the point, / I-P
+LARGE    17.0435703 turns a day at the earth's radius; Newton's way
+
+@block title="SKYVIEW: where the ISS is" type=part
+CREATE I-POS 3 CELLS ALLOT    // from the earth's middle
+CREATE I-UP 3 CELLS ALLOT     // straight up, here
+CREATE I-WAY 3 CELLS ALLOT    // from here to it
+CREATE I-SUN 3 CELLS ALLOT    // to the sun
+VARIABLE AXN   VARIABLE AYN   VARIABLE E-S   VARIABLE E-C
+2VARIABLE I-AGE   VARIABLE I-FAR   VARIABLE I-HIGH
+: ALONG ( v row -- n )   // how far v goes that way
+    OVER @ OVER @ U30* >R  OVER CELL+ @ OVER CELL+ @ U30* R> + >R
+    8 + @ SWAP 8 + @ U30* R> + ;
+: IN-PLANE ( -- r u )   // for the days SINCE, which are I-AGE
+    I-AGE 2@ 2DUP I-N 2@ F* DROP >R  2DUP F*
+    I-DRAG 2@ F* DROP R> +  I-ANOM @ +                ( M )
+    I-PERI @ I-PERI+ @ RATED +  DUP COSINE I-ECC @ U30* AXN !
+    DUP SINE I-ECC @ U30* I-LIFT @ + AYN !  +               ( u )
+    DUP 5 0 DO  DUP SINE AXN @ U30* SWAP COSINE AYN @ U30* -
+        RAD>TURN OVER +  LOOP NIP                           ( E )
+    DUP SINE E-S !  COSINE E-C !
+    ONE AXN @ E-C @ U30* - AYN @ E-S @ U30* - I-A @ U30*    ( r )
+    AXN @ E-S @ U30* AYN @ E-C @ U30* - 2/                 ( r h )
+    E-S @ AYN @ - OVER AXN @ U30* -
+    SWAP AYN @ U30* E-C @ + AXN @ -  ATAN2 DROP ;
+: I-AT ( jd -- )   // I-POS then
+    I-EPOCH 2@ D- 2DUP I-AGE 2! SINCE 2!  IN-PLANE
+    DUP 2* DUP SINE E-S !  COSINE E-C !                    ( r u )
+    I-U2 @ E-S @ U30* -  SWAP I-R2 @ E-C @ U30* +          ( u r )
+    OVER COSINE OVER U30* -ROT  SWAP SINE U30*            ( p q' )
+    I-SLOPE @ I-I2 @ E-C @ U30* +                       ( p q' i )
+    2DUP SINE U30* >R  COSINE U30*
+    I-NODE @ I-NODE+ @ RATED + I-O2 @ E-S @ U30* +  SPIN
+    R> I-POS 3! ;
+: LONG2 ( v -- d )   // its length, squared
+    0 0 3 0 DO 2 PICK I CELLS + @ DUP M* D+ LOOP ROT DROP ;
+: I-LOOK ( jd -- )   // I-POS, and how it is seen from here
+    2DUP I-AT  LST                                         ( lst )
+    DUP LATITUDE @ ONE CART I-UP 3!
+    LATITUDE @ SINE DUP U30* 1797009 U30* RE +
+    HEIGHT @ RE 6378135 */                             ( lst n h )
+    OVER DUP 7188036 U30* -  OVER +  LATITUDE @ SINE U30* >R
+    + LATITUDE @ COSINE U30*  0 SWAP CART DROP R>        ( x y z )
+    3 0 DO  2 I - CELLS DUP I-POS + @ ROT - SWAP I-WAY + !  LOOP
+    I-WAY LONG2 ROOT64 DUP I-FAR !
+    I-WAY I-UP ALONG ONE ROT */ I-HIGH ! ;
+@shadow
+IN-PLANE how far it is, and where in its orbit, from the node on
+I-LOOK   n: from the earth's axis straight down to the ground here;
+         7188036 and 1797009: 0.00669438, how flat the earth is, and a
+         quarter of twice that. I-HIGH: the sine of the altitude
+I-FAR    how far it is from here
+
+@block title="SKYVIEW: when the ISS appears" type=part
+: SUN! ( jd -- )  AT-TIME 0 BODY DROP ONE CART I-SUN 3! ;
+: SUN-HIGH ( -- n )  I-SUN I-UP ALONG ;       // sine of its altitude
+: SUNLIT? ( -- f )   // not in the earth's shadow
+    I-POS I-SUN ALONG DUP 0< 0= IF DROP TRUE EXIT THEN
+    DUP M* I-POS LONG2 2SWAP D-  RE DUP M* D< 0= ;
+186453111 CONSTANT SIN10
+: SHOWS? ( -- f )   // it is high enough, lit, and dark is the sky
+    I-HIGH @ SIN10 < 0=  SUN-HIGH -112236472 < AND  SUNLIT? AND ;
+2VARIABLE T   2VARIABLE T-END   2VARIABLE P-FROM
+CREATE P-TIMES 6 CELLS ALLOT   // it appears, is highest, is gone
+VARIABLE P-TOP   VARIABLE P-OK   FALSE P-OK !
+: T+ ( ms -- )  T 2@ ROT MS+ 2DUP T 2! I-LOOK ;
+: P-TIME! ( i -- )  T 2@ ROT 8 * P-TIMES + 2! ;
+: SEEN ( -- )   // one step of a pass
+    SHOWS? 0= IF EXIT THEN
+    P-TOP @ 0= IF 0 P-TIME! THEN  2 P-TIME!
+    I-HIGH @ P-TOP @ > IF I-HIGH @ P-TOP !  1 P-TIME! THEN ;
+: EDGES ( -- )   // the first and the last second
+    P-TIMES 2@ T 2!  0 T+
+    BEGIN -1000 T+ SHOWS? WHILE 0 P-TIME! REPEAT
+    P-TIMES 16 + 2@ T 2!  0 T+
+    BEGIN 1000 T+ SHOWS? WHILE 2 P-TIME! REPEAT ;
+: SCAN ( -- f )   // T is in a pass: can it be seen, after P-FROM?
+    0 P-TOP !  BEGIN -5000 T+ I-HIGH @ SIN10 < UNTIL
+    BEGIN 5000 T+ I-HIGH @ SIN10 < 0= WHILE SEEN REPEAT
+    P-TOP @ 0= IF FALSE EXIT THEN
+    T 2@ EDGES T 2!  P-FROM 2@ P-TIMES 16 + 2@ D< ;
+@shadow
+SCAN     steps of 5 seconds from 10 degrees to 10 degrees; then EDGES
+SUNLIT?  the shadow is taken as a cylinder
+It is seen from 10 degrees of altitude on, while the sun lights it and
+is itself 6 degrees or more below the horizon here.
+
+@block title="SKYVIEW: its next appearance" type=part
+: ANGLE-OF ( cosine -- turn )
+    DUP DUP U30* ONE SWAP - 0 MAX ROOT SWAP ATAN2 DROP ;
+: ASIDE ( -- turn )   // from here to the point below it
+    I-POS I-UP ALONG ONE I-POS LONG2 ROOT64 */ ANGLE-OF ;
+: WRONG-HOUR ( -- ms )   // so long at least until the sun is right
+    T 2@ SUN!  $40000000 SUN-HIGH ANGLE-OF -       ( its altitude )
+    DUP -53687091 > IF 53687091 + ELSE
+    -417566266 SWAP - 0 MAX THEN  50 / ;
+: NEXT-PASS ( jd days -- )   // P-TIMES, if P-OK; only so many days
+    >R 2DUP P-FROM 2!  2DUP T 2!  R> + T-END 2!  0 T+  FALSE P-OK !
+    BEGIN T 2@ T-END 2@ D< WHILE
+        WRONG-HOUR ?DUP IF 15000 MAX T+ ELSE
+        I-HIGH @ SIN10 < IF
+            ASIDE 149130808 - 845 / 15000 MAX T+
+        ELSE  SCAN IF TRUE P-OK ! EXIT THEN  1200000 T+
+        THEN THEN
+    REPEAT ;
+@shadow
+NEXT-PASS far away it is left alone for as long as it needs at least to
+         come: it is 10 degrees high 12.5 degrees from the point below
+         it, and moves 4.25 degrees (845 * 60000) a minute at most
+WRONG-HOUR by day, until the sun is 4.5 degrees below the horizon; at
+         night, when it is more than 35: then it does not light what is
+         over us in this height. It moves 15 degrees an hour at most
+
 @block title="SKYVIEW: the stars" type=part
 : STAR ( i -- a )  8 * STARS + ;
 : POSITION ( a -- ra dec )   // of 2000, from the two cells there
@@ -948,6 +1178,14 @@ M-ANGLE  how far from its planet, seen from the earth
 : LETTER-OF ( i -- a n )
     STAR CELL+ @ 31 AND ?DUP IF GREEK SWAP 1- NTH ELSE S" Star" THEN ;
 #BODIES #STARS + CONSTANT MOON0       // k: bodies, stars, then moons
+MOON0 #MOONS + CONSTANT ISS           // the ISS, Tiangong
+ISS 2 + CONSTANT DEEP0                // and Messier's objects
+CREATE SAT-NAMES  T," ISS|Tiangong|"  ALIGN
+: SAT? ( k -- f )  ISS DEEP0 WITHIN ;
+: MOON? ( k -- f )  MOON0 ISS WITHIN ;
+: DEEP-AT ( j -- a )  8 * DEEP + ;
+: I-RADEC ( jd -- ra dec )
+    I-LOOK I-WAY DUP @ SWAP CELL+ DUP @ SWAP CELL+ @ SPHERE DROP ;
 : BODY-AT ( jd k -- ra dec )   // FAR and PARALLAX are its
     >R AT-TIME  R@ BODY DUP FAR !  R> PARALLAX-OF PARALLAX ! ;
 : MOON-AT ( jd n -- ra dec )   // FAR and PARALLAX are its planet's
@@ -958,8 +1196,10 @@ M-ANGLE  how far from its planet, seen from the earth
     2SWAP J2000>DATE ;
 : OBJECT ( jd k -- ra dec )   // what has the number k, at that time
     DUP #BODIES < IF BODY-AT EXIT THEN
-    DUP MOON0 < 0= IF MOON0 - MOON-AT EXIT THEN
-    0 PARALLAX !  #BODIES - STAR POSITION  2SWAP J2000>DATE ;
+    DUP MOON? IF MOON0 - MOON-AT EXIT THEN  0 PARALLAX !
+    DUP SAT? IF DROP I-RADEC EXIT THEN
+    DUP DEEP0 < IF #BODIES - STAR ELSE DEEP0 - DEEP-AT THEN
+    POSITION  2SWAP J2000>DATE ;
 @shadow
 A star's cells (../../forth/tools/skydata.py writes them): the right
 ascension in 2^-23 turns (bits 31 .. 9), the constellation (8 .. 2),
@@ -979,7 +1219,15 @@ MOON-AT  the direction to the planet, and the moon's way from it
 : BRIGHTEST ( con -- k )
     #STARS 0 DO I CON-OF OVER = IF DROP I #BODIES + UNLOOP EXIT THEN
     LOOP DROP 0 ;
+: M-NUMBER ( a n -- k | -1 )   // m31
+    DUP 2 < IF 2DROP -1 EXIT THEN
+    OVER C@ UPC [CHAR] M <> IF 2DROP -1 EXIT THEN
+    0 -ROT 1 DO                                              ( u a )
+        DUP I + C@ DUP DIGIT? 0= IF 2DROP DROP -1 UNLOOP EXIT THEN
+        48 -  ROT 10 * 999 MIN + SWAP LOOP DROP
+    DUP 1 #DEEP 1+ WITHIN IF 1- DEEP0 + ELSE DROP -1 THEN ;
 : LOOK-UP ( a n -- k | -1 )
+    2DUP M-NUMBER DUP 0< 0= IF NIP NIP EXIT THEN DROP
     #BODIES 0 DO  BODIES I NTH 2OVER STARTS?
         IF 2DROP I UNLOOP EXIT THEN LOOP
     #NAMED 0 DO  I STAR-NAME 2OVER STARTS?
@@ -987,10 +1235,14 @@ MOON-AT  the direction to the planet, and the moon's way from it
     #CONS 0 DO  CON-NAMES I NTH 2OVER STARTS?
         IF 2DROP I BRIGHTEST UNLOOP EXIT THEN LOOP
     #MOONS 0 DO  MOON-NAMES I NTH 2OVER STARTS?
-        IF 2DROP I MOON0 + UNLOOP EXIT THEN LOOP  2DROP -1 ;
+        IF 2DROP I MOON0 + UNLOOP EXIT THEN LOOP
+    2 0 DO  SAT-NAMES I NTH 2OVER STARTS?
+        IF 2DROP I ISS + UNLOOP EXIT THEN LOOP
+    #DEEP 0 DO  DEEP-NAMES I NTH 2OVER STARTS?
+        IF 2DROP I DEEP0 + UNLOOP EXIT THEN LOOP  2DROP -1 ;
 @shadow
 LOOK-UP  the first that begins with it: planets, stars, constellations,
-         moons
+         moons, stations, Messier's objects
 
 @block title="SKYVIEW: rising, setting" type=part
 : EDGE ( k -- turn )   // the altitude at which k rises, without air
@@ -1053,10 +1305,11 @@ CREATE SCALES  172 , 258 , 344 , 516 , 688 , 1032 , 1376 ,
 : SCALE ( -- n )  LEVEL @ CELLS SCALES + @ ;  // the horizon's radius
 VARIABLE CX   VARIABLE CY           // where the zenith is
 #STARS #CONS + CONSTANT #SKY
-CREATE PLACES  #SKY 12 * ALLOT      // where they are in 2000: x y z
+CREATE PLACES  #SKY #DEEP + 12 * ALLOT   // where they are in 2000
 : PLACES! ( -- )   // once
-    #SKY 0 DO
-        I #STARS < IF I STAR ELSE I #STARS - 8 * CON-AT + THEN
+    #SKY #DEEP + 0 DO
+        I #STARS < IF I STAR ELSE  I #SKY < IF I #STARS - 8 * CON-AT +
+            ELSE I #SKY - DEEP-AT THEN THEN
         POSITION ONE CART  I 12 * PLACES + 3!  LOOP ;
 PLACES!
 CREATE TURNED 9 CELLS ALLOT         // east, north, up as of 2000
@@ -1067,9 +1320,6 @@ CREATE TURNED 9 CELLS ALLOT         // east, north, up as of 2000
     LST0 @ LATITUDE @ 0< 0= IF $80000000 + THEN
     $40000000 LATITUDE @ ABS -  1 POINTS-TO
     LST0 @ LATITUDE @ 2 POINTS-TO ;
-: ALONG ( v row -- n )   // how far v goes that way
-    OVER @ OVER @ U30* >R  OVER CELL+ @ OVER CELL+ @ U30* R> + >R
-    8 + @ SWAP 8 + @ U30* R> + ;
 @shadow
 The stars' places are right-angled, for the equinox of 2000. For a time
 and a place only the three directions east, north and up are turned to
@@ -1082,7 +1332,7 @@ $80000000 CONSTANT DOWN            // x of what is below the horizon
     1 RSHIFT $20000000 + >R
     1 ARSHIFT SCALE R@ */ CY @ SWAP -  SWAP
     1 ARSHIFT SCALE R> */ CX @ SWAP -  SWAP ;
-CREATE DOTS  #SKY #BODIES + #MOONS + 8 * ALLOT  // everything's x y
+CREATE DOTS  #SKY #BODIES + #MOONS + 2 + #DEEP + 8 * ALLOT  // all x y
 : SPOT ( i -- a )  8 * DOTS + ;
 : DOT-OF ( k -- a )
     DUP MOON0 < 0= IF #CONS + ELSE
@@ -1094,9 +1344,14 @@ VARIABLE SUN-ALT
 CREATE AIMS  #BODIES 12 * ALLOT         // each body's east north up
 CREATE FARS  #BODIES CELLS ALLOT            // and its FAR
 : AIM ( k -- a )  12 * AIMS + ;
-: SKY-DOT ( i -- )
-    DUP 12 * PLACES +  DUP TURNED ALONG  OVER TURNED 12 + ALONG
-    ROT TURNED 24 + ALONG  FLAT  ROT SPOT XY! ;
+: PLACE>XY ( i -- x y )
+    12 * PLACES +  DUP TURNED ALONG  OVER TURNED 12 + ALONG
+    ROT TURNED 24 + ALONG  FLAT ;
+: SKY-DOT ( i -- )  DUP PLACE>XY  ROT SPOT XY! ;
+: DEEP-DOT ( j -- )  DUP #SKY + PLACE>XY  ROT DEEP0 + DOT-OF XY! ;
+: ALTAZ>XY ( alt az -- x y )
+    OVER 0< IF 2DROP DOWN 0 EXIT THEN
+    SWAP ONE CART >R SWAP R> FLAT ;
 : BODY-DOT ( k -- )
     DUP >R  SHOWN-JD 2@ ROT OBJECT  SHOWN-JD 2@ ALTAZ      ( alt az )
     R@ 0= IF OVER SUN-ALT ! THEN  FAR @ R@ CELLS FARS + !
@@ -1125,26 +1380,44 @@ CREATE M-OFF 3 CELLS ALLOT   VARIABLE M-DEPTH
 : MOON-DOT ( k -- )
     DUP MOON0 - MOON!  0 MF DOT-OF @ DOWN = IF DOWN 0 ELSE
         M-HERE DROP THEN  ROT DOT-OF XY! ;
-: PICKED-MOON ( -- )  PICKED @ DUP MOON0 < IF DROP ELSE MOON-DOT THEN ;
+VARIABLE I-SEEN                         // the ISS can be seen
+: ISS-DOT ( -- )
+    SHOWN-JD 2@ 2DUP ISS OBJECT  SHOWN-JD 2@ ALTAZ ALTAZ>XY
+    PICKED @ DOT-OF XY!  SUN!  SHOWS? I-SEEN ! ;
+: PICKED-MOON ( -- )   // or station
+    PICKED @ DUP SAT? IF DROP ISS-DOT EXIT THEN
+    DUP MOON? IF MOON-DOT ELSE DROP THEN ;
 : PICKED-DOT ( -- )
     PICKED @ DUP #BODIES < IF BODY-DOT EXIT THEN
     DUP MOON0 < IF #BODIES - SKY-DOT EXIT THEN
-    MOON0 - MOON!  0 MF BODY-DOT  PICKED-MOON ;
+    DUP DEEP0 < 0= IF DEEP0 - DEEP-DOT EXIT THEN
+    DUP MOON? IF DUP MOON0 - MOON!  0 MF BODY-DOT THEN
+    DROP PICKED-MOON ;
 : CENTRE ( -- )   // zoomed: what is selected into the middle
     MID-X CX !  MID-Y CY !  LEVEL @ 0= IF EXIT THEN
     PICKED-DOT  PICKED @ DOT-OF XY@ IF
         MID-Y 2* SWAP - CY !  MID-X 2* SWAP - CX ! ELSE 2DROP THEN ;
+: MAIN ( -- k )   // what is selected; for a moon its planet
+    PICKED @ DUP MOON? IF MOON0 - MOON!  0 MF THEN ;
+: DEEP-SHOWN? ( j -- f )   // the faint ones only when zoomed
+    DUP DEEP0 + PICKED @ = SWAP
+    DEEP-AT CELL+ @ 127 AND  LEVEL @ 8 * 51 + <  DEEP? @ AND  OR ;
 : DOTS! ( -- )
     TURN-SKY CENTRE  #SKY 0 DO I SKY-DOT LOOP
     #BODIES 0 DO I BODY-DOT LOOP
-    #MOONS 0 DO DOWN 0 MOON0 I + DOT-OF XY! LOOP  PICKED-MOON ;
+    PLANETS? @ 0= IF MAIN  #BODIES 2 DO
+        DUP I <> IF DOWN 0 I DOT-OF XY! THEN LOOP DROP THEN
+    #DEEP 0 DO  I DEEP-SHOWN? IF I DEEP-DOT ELSE
+        DOWN 0 DEEP0 I + DOT-OF XY! THEN LOOP
+    #MOONS 2 + 0 DO DOWN 0 MOON0 I + DOT-OF XY! LOOP  PICKED-MOON ;
 @shadow
 M-PLACE  behind: positive, the moon is farther than its planet. The
          direction to the planet and the moon's offset across it
 CENTRE   when it is below the horizon the zenith stays in the middle
 DOTS!    all stars and constellations without the air (half a degree at
          the horizon, 2 pixels); sun, moon, planets with ALTAZ
-         a moon has a dot when it is selected or drawn (M-DRAW)
+         a moon has a dot when it is selected or drawn (M-DRAW); what
+         OPTIONS hides has none, except what is selected
 
 @block title="SKYVIEW: the part shown" type=part
 // zoomed, the map is cut at the edges of its part of the pane
@@ -1270,9 +1543,10 @@ CREATE LOOKS   6 YELLOW FULL LOOK,  6 $B0 LOOK,  2 ORANGE FULL LOOK,
     2 YELLOW FULL LOOK,  1 MINT FULL LOOK,  1 BLUE FULL LOOK,  ALIGN
 : MARK-SIZE ( k -- r )  2* LOOKS + C@ 4 LSHIFT ;   // as a dot
 : TINT ( k -- colour )  2* LOOKS + 1+ C@ ;
+: UP-MAP ( angle up -- n )   // up: the sine of the altitude there
+    1 ARSHIFT $20000000 +  SCALE 8 * SWAP */ ;
 : ON-MAP ( angle k -- n )   // as wide as that, 30 bits a radian,
-    AIM 8 + @ 1 ARSHIFT $20000000 +      // near k: in 1/16 pixels
-    SCALE 8 * SWAP */ ;
+    AIM 8 + @ UP-MAP ;                   // near k: in 1/16 pixels
 : TRUE-SIZE ( k -- r )   // its radius on the map, in 1/16 pixels
     DUP CELLS SIZES + @  ONE  2 PICK CELLS FARS + @ */
     SWAP ON-MAP ;
@@ -1413,11 +1687,12 @@ TINTS    white, or what colour a star has: the palette's V 9 .. 11
 GREYS    for the fainter ones, 0.4 magnitudes each
 
 @block title="SKYVIEW: names" type=part
-: SEE-GLYPH ( c x y -- )   // in G-INK, the ground stays
-    ROT 8 * G-FONT 2048 + +  8 0 DO                          ( x y g )
+: BITS-AT ( x y a -- )   // 8 x 8 in G-INK, the ground stays
+    8 0 DO                                                   ( x y g )
         DUP I + C@  8 0 DO                               ( x y g bits )
             DUP 128 AND IF 3 PICK I + 3 PICK J + G-INK @ P! THEN 2*
         LOOP DROP LOOP 2DROP DROP ;
+: SEE-GLYPH ( c x y -- )  ROT 8 * G-FONT 2048 + + BITS-AT ;
 : TEXT-AT ( a n x y -- )   // the letters that are whole in the view
     2SWAP 0 ?DO                                            ( x y a )
         DUP I + C@  3 PICK I 8 * +  3 PICK                 ( .. c x y )
@@ -1456,6 +1731,52 @@ SEE-GLYPH as LCARS's GLYPH, but only the character's own pixels, and
          the text on the map
 BESIDE-IT d pixels right of the dot, or left of it at the map's edge;
          stars have their names on the left, sun, moon, planets right
+
+@block title="SKYVIEW: Messier's on the map" type=part
+CREATE SIGNS    // 7 x 7: clusters (two), galaxy, nebula, others
+$28 C, $00 C, $82 C, $00 C, $82 C, $00 C, $28 C, 0 C,
+$38 C, $54 C, $92 C, $FE C, $92 C, $54 C, $38 C, 0 C,
+$00 C, $38 C, $C6 C, $82 C, $C6 C, $38 C, $00 C, 0 C,
+$FE C, $82 C, $82 C, $82 C, $82 C, $82 C, $FE C, 0 C,
+$82 C, $44 C, $00 C, $00 C, $00 C, $44 C, $82 C, 0 C,
+CREATE SIGN-OF  0 C, 1 C, 2 C, 2 C, 2 C, 3 C, 3 C, 3 C, 3 C, 4 C, ALIGN
+: KIND ( j -- n )  DEEP-AT CELL+ @ 8 RSHIFT 15 AND ;
+: M-LABEL ( j -- a n )  1+ 0 <# #S [CHAR] M HOLD #> ;
+: EXTENT ( j -- r )   // half its width, in pixels
+    DUP DEEP-AT @ 511 AND 156171 *
+    SWAP #SKY + 12 * PLACES + TURNED 24 + ALONG  UP-MAP 4 ARSHIFT ;
+: HALO ( x y r -- )   // as large as it is: a dotted ring
+    60 0 DO  I 71582788 * DUP COSINE 2 PICK U30* 4 PICK +
+        SWAP SINE 2 PICK U30* 3 PICK +  V-PLOT  LOOP 2DROP DROP ;
+: DEEP-DRAW ( j -- )
+    DUP DEEP0 + DOT-OF XY@ DROP                            ( j x y )
+    2DUP 4 - SWAP 4 - SWAP IN-VIEW? 0=
+    2 PICK 4 + 2 PICK 4 + IN-VIEW? 0= OR IF 2DROP DROP EXIT THEN
+    ORANGE 6 SHADE DUP G-INK ! INK !
+    2DUP 3 - SWAP 3 - SWAP  4 PICK KIND SIGN-OF + C@ 8 * SIGNS +
+    BITS-AT
+    2 PICK EXTENT DUP 6 > IF >R 2DUP R> HALO ELSE DROP THEN
+    NAMES? @ 0= IF 2DROP DROP EXIT THEN
+    ROT M-LABEL 2SWAP 6 ORANGE 6 SHADE BESIDE-IT ;
+: RANK ( j -- n )   // what is selected first, then the brightest
+    DUP DEEP0 + PICKED @ = IF DROP -1 ELSE
+        DUP DEEP-AT CELL+ @ 127 AND 128 * + THEN ;
+: BEHIND? ( j -- f )   // a better one is at the same spot
+    DUP RANK  SWAP DEEP0 + DOT-OF XY@ DROP                   ( n x y )
+    #DEEP 0 DO  I DEEP0 + DOT-OF XY@ IF                  ( .. x' y' )
+            2 PICK - ABS 8 <  SWAP 3 PICK - ABS 8 < AND
+            IF I RANK 3 PICK < IF 2DROP DROP TRUE UNLOOP EXIT THEN THEN
+        ELSE 2DROP THEN  LOOP  2DROP DROP FALSE ;
+: DEEPS ( -- )
+    #DEEP 0 DO  I DEEP0 + DOT-OF XY@ -ROT IN-VIEW? AND IF
+        I BEHIND? IF DOWN 0 I DEEP0 + DOT-OF XY! ELSE I DEEP-DRAW THEN
+    THEN LOOP ;
+@shadow
+SIGNS    as on star maps: open cluster dotted, globular cluster a
+         circle with a cross, galaxy an oval, nebula a square, other
+         things four corners
+BEHIND?  nearer than 8 pixels: M43 beside M42 waits for more zoom
+HALO     its larger width; galaxies and nebulae are not round
 
 @block title="SKYVIEW: the moons" type=part
 VARIABLE M-K   VARIABLE M-BEHIND        // the planet, which moons
@@ -1508,6 +1829,60 @@ NAME-BELOW from 32 times on, for the planets with moons
 NAME-BODY beside the disc, or Saturn's rings
 WANDERERS true discs: the moon is before the sun (an eclipse)
 
+@block title="SKYVIEW: the ISS on the map" type=part
+19190 CONSTANT I-BLOCK                  // the stations' orbits
+CREATE SAT-IDS  T," 25544|48274|"  ALIGN
+2VARIABLE SAT-ID
+: TLE-ROW ( block c -- line f )   // that begins "c 25544"
+    56 0 DO  OVER 64 + I 72 * +                       ( block c a )
+        2DUP C@ =  OVER 2 + 5 SAT-ID 2@ STARTS? AND
+        IF NIP NIP TRUE UNLOOP EXIT THEN  DROP
+    LOOP DROP FALSE ;
+VARIABLE P-DONE   FALSE P-DONE !        // P-TIMES are for this place
+VARIABLE P-PLACE
+: ORBIT? ( k -- f )   // read anew from the card: is there one?
+    SAT-IDS SWAP ISS - NTH SAT-ID 2!
+    I-BLOCK ['] BLOCK CATCH IF DROP FALSE EXIT THEN
+    DUP [CHAR] 1 TLE-ROW 0= IF 2DROP FALSE EXIT THEN
+    SWAP [CHAR] 2 TLE-ROW 0= IF 2DROP FALSE EXIT THEN
+    ORBIT-IN  FALSE P-DONE !  TRUE ;
+12 CONSTANT #TRACK
+CREATE TRACK  #TRACK 1+ 8 * ALLOT       // its way: altitude, azimuth
+CREATE P-SPOTS 6 CELLS ALLOT            // and at P-TIMES
+: I-ALTAZ ( jd -- alt az )  2DUP ISS OBJECT 2SWAP ALTAZ ;
+: TRACK! ( -- )
+    P-OK @ 0= IF EXIT THEN
+    3 0 DO P-TIMES I 8 * + 2@ I-ALTAZ P-SPOTS I 8 * + 2! LOOP
+    P-TIMES 16 + 2@ P-TIMES 2@ D- DROP #TRACK /            ( step )
+    DUP 0< IF DROP 0 THEN
+    #TRACK 1+ 0 DO  DUP I * 0 P-TIMES 2@ D+
+        I-ALTAZ TRACK I 8 * + 2!  LOOP DROP ;
+: PLACE-NOW ( -- n )  LATITUDE @ LONGITUDE @ 3 * + HEIGHT @ 5 * + ;
+: NOW? ( -- f )  LIVE @ AHEAD 2@ OR 0= AND ;
+: STATE ( -- )  NOW? IF S" LIVE" ELSE S" TIME SET" THEN STATUS! ;
+: SEARCH ( jd -- )   // 2 seconds for 8 days
+    S" SEARCHING" STATUS!  20 NEXT-PASS TRACK!  STATE
+    TRUE P-DONE !  PLACE-NOW P-PLACE ! ;
+: PASS-NOW ( -- )   // P-TIMES for the time shown, when they are not
+    PICKED @ SAT? 0= IF EXIT THEN
+    P-DONE @  PLACE-NOW P-PLACE @ = AND
+    SHOWN-JD 2@ P-FROM 2@ D< 0= AND
+    P-OK @ IF P-TIMES 16 + 2@ ELSE P-FROM 2@ 1+ THEN
+    SHOWN-JD 2@ D< 0= AND IF EXIT THEN  SHOWN-JD 2@ SEARCH ;
+2VARIABLE WHEN
+: .WHEN ( -- )  WHEN 2@ UTC>LOCAL .JD-DATE ;
+: TRACK-DRAW ( -- )   // and when it begins
+    PICKED @ SAT? P-OK @ AND 0= IF EXIT THEN
+    YELLOW 4 SHADE INK !  #TRACK 0 DO
+        TRACK I 8 * + DUP 2@ ALTAZ>XY ROT 8 + 2@ ALTAZ>XY  V-LINE
+    LOOP  P-TIMES 2@ WHEN 2!  ['] .WHEN CAPTURE$ 12 - + 5
+    TRACK 2@ ALTAZ>XY 5 YELLOW 6 SHADE BESIDE-IT ;
+@shadow
+I-BLOCK  tools/issdata.py writes it (make iss in ../../forth): the two
+         lines of each as they are published. They are read each time
+         a station is selected; after two weeks they are too old
+TRACK    the next appearance's way over the sky, in 12 pieces
+
 @block title="SKYVIEW: the mark" type=part
 // the mark round what is selected, and the pixels under it
 VARIABLE MX   VARIABLE MY   VARIABLE MARKED   FALSE MARKED !
@@ -1527,10 +1902,13 @@ CREATE MARK-BUF 17 17 * ALLOT  ALIGN
     PICKED @ #BODIES < LEVEL @ 7 > AND OR IF EXIT THEN
     PICKED @ DOT-OF XY@ 0= IF 2DROP EXIT THEN
     MY ! MX !  17 0 DO I MARK-ROW 17 MOVE LOOP  TRUE MARKED !
+    PICKED @ SAT? IF MX @ MY @ 2
+        I-SEEN @ IF YELLOW FULL ELSE $80 THEN BALL THEN
     -8 -8 TIP  8 -8 TIP  -8 8 TIP  8 8 TIP ;
 @shadow
 MARK     none round a true disc, or a planet from 32 times on: it is
-         in the middle anyway;
+         in the middle anyway; a station is drawn with it, bright when
+         it can be seen;
          17 x 17 pixels are kept, so another choice draws only itself
 
 @block title="SKYVIEW: the 24 hours to come" type=part
@@ -1545,24 +1923,33 @@ MARK     none round a true disc, or a planet from 32 times on: it is
             >R 0 <# # # #> R> 8 - 464 LAVENDER GAP-TEXT
         ELSE 2DROP THEN
     LOOP DROP ;
-: CHART ( -- )
-    PICKED @ COURSES COURSE!  0 COURSES 16 + COURSE!
-    #STEPS 0 DO
-        I 8 * 80 + 404 8 56  I COURSES 16 + ALTITUDE LIGHT
-        G-RECT  LOOP
+: CURVE ( -- )
     460  #STEPS 0 DO                                     ( last y )
         I COURSES ALTITUDE 0 MAX 56 $40000000 */ 460 SWAP -
         I IF 2DUP MIN 460 < IF
             I 8 * 72 + 2 PICK  I 8 * 80 + 3 PICK  YELLOW FULL P-LINE
         THEN THEN NIP
-    LOOP DROP
+    LOOP DROP ;
+: ISS-BAR ( -- )   // as high as it gets, when it appears
+    P-OK @ 0= IF EXIT THEN
+    P-TIMES 8 + 2@ SHOWN-JD 2@ D-  IF DROP EXIT THEN    // not today
+    368 UM* NIP 80 +  460 P-SPOTS 12 + @ 0 MAX 56 $40000000 */ -
+    460 YELLOW FULL P-VLINE ;
+: CHART ( -- )
+    PICKED @ SAT? 0= IF PICKED @ COURSES COURSE! THEN
+    0 COURSES 16 + COURSE!
+    #STEPS 0 DO
+        I 8 * 80 + 404 8 56  I COURSES 16 + ALTITUDE LIGHT
+        G-RECT  LOOP
+    PICKED @ SAT? IF ISS-BAR ELSE CURVE THEN
     80 447 460 LAVENDER FULL P-HLINE  HOURS ;
 : MAP ( -- )
-    0 PANE  FALSE MARKED !  DOTS! DOME
+    PASS-NOW  0 PANE  FALSE MARKED !  DOTS! DOME
     LINES? @ IF FIGURES THEN
-    NAMES? @ IF FIGURE-NAMES THEN
+    FIG-NAMES? @ IF FIGURE-NAMES THEN  DEEPS
     #STARS 0 DO I STAR-DRAW LOOP
-    NAMES? @ IF STARS-NAMES THEN  WANDERERS  COMPASS  MARK ;
+    NAMES? @ IF STARS-NAMES THEN  WANDERERS  TRACK-DRAW
+    COMPASS  MARK ;
 : PICTURE ( -- )  MAP CHART ;   // all of it
 : ZOOM ( d -- )   // steps in, or out (negative)
     LEVEL @ +  0 MAX #LEVELS MIN
@@ -1570,7 +1957,8 @@ MARK     none round a true disc, or a planet from 32 times on: it is
 @shadow
 CHART    the altitude of what is selected, from the time shown on, 0
          to 90 degrees in 56 pixels; behind it the sky's colour. Right
-         ascension and declination change evenly in the 24 hours
+         ascension and declination change evenly in the 24 hours. For
+         the ISS only a line: its next appearance
 
 @block title="SKYVIEW: what is selected" type=part
 : P-2 ( n -- )  0 <# # # #> P-TYPE ;
@@ -1608,18 +1996,105 @@ CHART    the altitude of what is selected, from the time shown on, 0
     DUP CON-NAMES SWAP CON-OF NTH P-CUT H-CR
     S" Magnitude " P-TYPE  MAG 15 -  DUP 0< IF [CHAR] - P-EMIT THEN
     ABS 10 /MOD P-. [CHAR] . P-EMIT P-. H-CR ;
+: NAME-OF ( k -- a n )   // not a star's
+    DUP #BODIES < IF BODIES SWAP NTH EXIT THEN
+    DUP MOON? IF MOON-NAMES SWAP MOON0 - NTH EXIT THEN
+    DUP SAT? IF SAT-NAMES SWAP ISS - NTH EXIT THEN  DEEP0 - M-LABEL ;
 : W-NAME ( k -- )
-    YELLOW P-INK!  DUP #BODIES < IF BODIES SWAP NTH P-TYPE ELSE
-        DUP MOON0 < 0= IF MOON-NAMES SWAP MOON0 - NTH P-TYPE ELSE
+    YELLOW P-INK!  DUP #BODIES MOON0 WITHIN 0= IF NAME-OF P-TYPE ELSE
         #BODIES - DUP STAR-NAME ?DUP IF P-CUT DROP ELSE DROP
             DUP LETTER-OF P-TYPE BL P-EMIT
-            CON-OF 3 * CON-SHORT + 3 P-TYPE THEN THEN THEN
+            CON-OF 3 * CON-SHORT + 3 P-TYPE THEN THEN
     MINT P-INK!  H-CR H-CR ;
 @shadow
 P-DEG    0 .. 359 degrees, minutes, seconds (not rounded)
 LIT      half of 1 - cos(the angle between moon and sun); waxing: the
          moon is less than half a turn ahead of the sun
 APART    without the part towards the earth or away from it
+
+@block title="SKYVIEW: the panel of Messier's" type=part
+CREATE KINDS  T," Open cluster|Globular cluster|Spiral galaxy|"
+T," Elliptic galaxy|Irregular galaxy|Nebula|Reflection nebula|"
+T," Planetary nebula|Supernova remnant|Group of stars|"  ALIGN
+: W-TENTHS ( n -- )  10 /MOD P-. [CHAR] . P-EMIT P-. ;
+: W-DEEP ( j -- )
+    DEEP-NAMES OVER NTH ?DUP IF P-CUT H-CR ELSE DROP THEN
+    KINDS OVER KIND NTH P-TYPE H-CR
+    S" Magnitude " P-TYPE  DUP DEEP-AT CELL+ @ 127 AND W-TENTHS H-CR
+    DEEP-AT @ 511 AND ?DUP IF P-. S"  arc min wide" P-TYPE H-CR THEN ;
+: W-KIND ( k -- )   // the lines below the name
+    DUP #BODIES < IF W-BODY EXIT THEN
+    DUP MOON0 < IF #BODIES - W-STAR EXIT THEN
+    DUP MOON? IF MOON0 - W-MOON EXIT THEN  DEEP0 - W-DEEP ;
+
+// OPTIONS: the same pane, with boxes to tick
+VARIABLE OPTIONS?   FALSE OPTIONS? !     // it is open
+CREATE OPT-NAMES  T," Messier|Planets|Names|"
+T," Constellation|Constellation|"
+T," lines|names|"  ALIGN
+5 CONSTANT #OPTS   22 CONSTANT OPT-H
+: O-TEXT ( a n x y -- )
+    2SWAP 0 ?DO  DUP I + C@  3 PICK I 8 * +  3 PICK SEE-GLYPH  LOOP
+    DROP 2DROP ;
+: OPT-XY ( i -- x y )  OPT-H * 20 +  1 PANE P-PX0 ROT + ;
+: OPT-BOX ( i -- )
+    DUP OPT-XY  2DUP 13 13 MINT FULL G-RECT
+    2DUP 1+ SWAP 1+ SWAP 11 11 0 G-RECT
+    ROT CELLS OPTS + @ 0= IF 2DROP EXIT THEN                ( x y )
+    2 0 DO  OVER 3 + I +  OVER 6 +  3 PICK 5 + I +  3 PICK 9 +
+        YELLOW FULL P-LINE
+        OVER 5 + I +  OVER 9 +  3 PICK 9 + I +  3 PICK 3 +
+        YELLOW FULL P-LINE  LOOP 2DROP ;
+: W-OPTIONS ( -- )
+    1 PANE P-GRAPHIC  PEACH FULL G-INK !
+    S" On the map" P-PX0 O-TEXT  MINT FULL G-INK !
+    #OPTS 0 DO  I OPT-BOX
+        OPT-NAMES I NTH  I OPT-XY SWAP 20 + SWAP
+        I 3 < IF 3 + O-TEXT ELSE
+            1- O-TEXT  OPT-NAMES I 2 + NTH
+            I OPT-XY 7 + SWAP 20 + SWAP O-TEXT THEN
+    LOOP  MINT 5 SHADE G-INK !
+    S" Click, or 1 .. 5" P-PX0 138 + O-TEXT ;
+: OPTIONS-END ( -- )   // the panel again
+    OPTIONS? @ IF FALSE OPTIONS? !  1 PANE P-TEXT THEN ;
+@shadow
+OPTIONS? while the boxes are there what is selected is not written; a
+         selection closes them (OPTIONS-END)
+OPT-BOX  i as in OPTS
+
+@block title="SKYVIEW: the panel of the ISS" type=part
+CREATE WINDS  T," N|NNE|NE|ENE|E|ESE|SE|SSE|S|SSW|SW|WSW|W|WNW|NW|NNW|"
+: P-TIME ( xt -- )  CAPTURE$ 12 - + 8 P-TYPE H-CR ;
+: W-SPOT ( i a n -- )   // when, how high and where
+    P-TYPE  8 * DUP P-TIMES + 2@ WHEN 2!  ['] .WHEN P-TIME
+    P-SPOTS + 2@  SWAP 2 P-SPACES 360 UM* NIP P-. S"  deg " P-TYPE
+    $08000000 + 28 RSHIFT WINDS SWAP NTH P-TYPE H-CR ;
+: W-DATE ( jd -- )
+    2DUP WHEN 2!  ['] .WHEN CAPTURE$ 13 - P-TYPE BL P-EMIT
+    UTC>LOCAL JD>JDN NIP ['] .WEEKDAY CAPTURE DROP H-CR ;
+: W-PASS ( -- )
+    P-OK @ 0= IF S" Not to be seen" P-TYPE H-CR
+        S" within 20 days" P-TYPE H-CR EXIT THEN
+    PEACH P-INK!  P-TIMES 2@ SHOWN-JD 2@ D< IF S" This appearance"
+        ELSE S" Next appearance" THEN P-TYPE  MINT P-INK! H-CR
+    P-TIMES 2@ W-DATE
+    0 S" Appears  " W-SPOT  1 S" Highest  " W-SPOT
+    2 S" Is gone  " W-SPOT ;
+: W-ISS ( -- )   // all below the name
+    PASS-NOW  SHOWN-JD 2@ 2DUP I-ALTAZ 2SWAP SUN!          ( alt az )
+    SHOWS? IF YELLOW P-INK! S" To be seen now" MINT ELSE
+        SUNLIT? IF S" In sunlight" ELSE S" In the shadow" THEN
+        MINT THEN >R P-TYPE R> P-INK! H-CR
+    I-FAR @ 6378 RE */ P-. S"  km from here" P-TYPE H-CR H-CR
+    S" Alt  " P-TYPE  SWAP DUP P-SIGNED H-CR
+    SWAP S" Az    " P-TYPE P-DEG H-CR
+    0< IF S" Below the horizon" P-TYPE THEN H-CR H-CR
+    I-AGE 2@ 2>R  W-PASS  2R> H-CR
+    S" Orbit " P-TYPE F>S DUP ABS P-.  S"  days " P-TYPE
+    0< IF S" early" ELSE S" old" THEN P-TYPE ;
+@shadow
+"Orbit 20 days old": then what is shown is only roughly right; fetch
+the orbit anew (make iss in ../../forth)
 
 @block title="SKYVIEW: the panel of it" type=part
 : W-RISE ( i a n -- )   // a line: when, in local time
@@ -1629,10 +2104,10 @@ APART    without the part towards the earth or away from it
     ELSE CELL+ @ IF S" Always up" ELSE S" Never up" THEN P-TYPE THEN
     H-CR ;
 : W-OBJECT ( -- )
-    1 FROM-TOP  PICKED @ W-NAME
+    OPTIONS? @ IF EXIT THEN  1 FROM-TOP  PICKED @ W-NAME
+    PICKED @ SAT? IF W-ISS H-END F-LCARS EXIT THEN
     SHOWN-JD 2@ PICKED @ OBJECT                             ( ra dec )
-    PICKED @ DUP #BODIES < IF W-BODY ELSE DUP MOON0 <
-        IF #BODIES - W-STAR ELSE MOON0 - W-MOON THEN THEN  H-CR
+    PICKED @ W-KIND  H-CR
     2DUP SHOWN-JD 2@ ALTAZ
     S" Alt  " P-TYPE  SWAP DUP P-SIGNED H-CR
     SWAP S" Az    " P-TYPE P-DEG H-CR
@@ -1651,7 +2126,6 @@ W-RISE   i 0 .. 2, RISES's: in the next 24 hours or so
 : .LOCAL ( -- )  SHOWN-JD 2@ UTC>LOCAL .JD-DATE ;
 : .UTC ( -- )  SHOWN-JD 2@ .JD-DATE ;
 : .DAYS ( -- )  SHOWN-JD 2@ 5 (F.) ;
-: P-TIME ( xt -- )  CAPTURE$ 12 - + 8 P-TYPE H-CR ;
 : P-LIGHT ( -- )   // day, twilight or night
     SUN-ALT @ DUP 0< 0= IF DROP S" Day" ELSE NEGATE 71582788 /
         DUP 0= IF DROP S" Civil twilight" ELSE
@@ -1660,7 +2134,7 @@ W-RISE   i 0 .. 2, RISES's: in the next 24 hours or so
     THEN P-CUT ;
 : W-MOMENT ( -- )
     2 FROM-TOP
-    LIVE @ IF S" Now" ELSE S" The time set" THEN H-HEAD
+    NOW? IF S" Now" ELSE S" The time set" THEN H-HEAD
     ['] .LOCAL CAPTURE$ 13 - P-TYPE BL P-EMIT
     SHOWN-JD 2@ UTC>LOCAL JD>JDN NIP
     ['] .WEEKDAY CAPTURE DROP H-CR
@@ -1676,11 +2150,12 @@ W-RISE   i 0 .. 2, RISES's: in the next 24 hours or so
     PEACH P-INK! S" The sun" P-TYPE MINT P-INK! H-CR H-CR
     S" Alt  " P-TYPE SUN-ALT @ P-SIGNED H-CR  P-LIGHT H-CR
     H-END F-LCARS ;
+: GOING ( -- jd )  UTC@ AHEAD 2@ D+ ;
 VARIABLE DRAWN               // the minute the picture is of
 : SKY-ALL ( -- )   // everything anew
-    LIVE @ IF UTC@ SHOWN-JD 2! THEN  CLOCK @ 60 / DRAWN !
-    PICTURE  RISES!  W-OBJECT W-MOMENT  0 PANE
-    LIVE @ IF S" LIVE" ELSE S" TIME SET" THEN STATUS! ;
+    LIVE @ IF GOING SHOWN-JD 2! THEN  CLOCK @ 60 / DRAWN !
+    PICTURE  PICKED @ SAT? 0= IF RISES! THEN  W-OBJECT W-MOMENT  0 PANE
+    STATE ;
 @shadow
 SUN-ALT  of the last picture, so up to a minute old
 W-MOMENT .JD-DATE gives 2027-01-02 15:20:01.000: 13 characters from the
@@ -1690,9 +2165,13 @@ W-MOMENT .JD-DATE gives 2027-01-02 15:20:01.000: 13 characters from the
 VARIABLE BUSY   FALSE BUSY !    // a pop-up is over the picture
 : ASKED ( a n a0 n0 -- a n f )   // typing replaces a0 n0
     TRUE BUSY !  TRUE IN-FRESH !  ASK$  FALSE BUSY ! ;
+: NO-ORBIT ( -- )  S" NO ORBIT: MAKE ISS ON THE PC" MESSAGE ;
 : SHOW ( k -- )   // k is selected
-    PICKED !  LEVEL @ IF MAP ELSE PICKED-MOON MARK THEN
-    CHART RISES! W-OBJECT 0 PANE ;
+    DUP SAT? IF DUP ORBIT? 0= IF DROP NO-ORBIT EXIT THEN THEN
+    OPTIONS-END  DUP PICKED @ MAX ISS < 0=               ( k drawn? )
+    PLANETS? @ 0= OR  LEVEL @ OR  SWAP PICKED !
+    IF MAP ELSE PICKED-MOON MARK THEN  CHART
+    PICKED @ SAT? 0= IF RISES! THEN  W-OBJECT 0 PANE ;
 // DATE: year month day hour minute second, whatever is between them
 CREATE NUMS 6 CELLS ALLOT   VARIABLE NUM#
 : DIGITS? ( a n -- a n f )  DUP IF OVER C@ DIGIT? ELSE FALSE THEN ;
@@ -1743,7 +2222,9 @@ PLACE-IN nothing is stored before all four are understood
 @block title="SKYVIEW: the menu" type=part
 : LATER ( ms -- )   // the time shown, moved; the clock left
     SHOWN-JD 2@ ROT MS+ SHOWN-JD 2!  FALSE LIVE !  SKY-ALL ;
-: GO-NOW ( -- )  TRUE LIVE !  SKY-ALL ;
+: RUN-FROM ( jd -- )   // the time shown, going on from there
+    UTC@ D- AHEAD 2!  TRUE LIVE !  SKY-ALL ;
+: GO-NOW ( -- )  0 0 AHEAD 2!  TRUE LIVE !  SKY-ALL ;
 : HOUR+ ( -- )  3600000 LATER ;     : HOUR- ( -- )  -3600000 LATER ;
 : DAY+ ( -- )  MS/DAY LATER ;
 : DAY- ( -- )  MS/DAY NEGATE LATER ;
@@ -1764,24 +2245,54 @@ END-MENU
     PICKED @ DUP #BODIES < 0= IF DROP 0 THEN POPUP-AT  FALSE BUSY !
     DUP 0< IF DROP ELSE SHOW THEN ;
 : GO-FIND ( -- )
-    S" A STAR, PLANET, MOON OR CONSTELLATION"  S" " ASKED
+    S" STAR, PLANET, MOON, CONSTELLATION, M31, ISS"  S" " ASKED
     0= OVER 0= OR IF 2DROP EXIT THEN  LOOK-UP
     DUP 0< IF DROP S" NOT FOUND" MESSAGE ELSE SHOW THEN ;
-: LINES-KEY ( -- )  LINES? @ 0= LINES? !  MAP ;
-: NAMES-KEY ( -- )  NAMES? @ 0= NAMES? !  MAP ;
+: GO-OPTIONS ( -- )   // opened, or closed
+    OPTIONS? @ IF OPTIONS-END W-OBJECT ELSE
+        TRUE OPTIONS? !  W-OPTIONS THEN  0 PANE ;
+: TICK ( i -- )   // the box i, when they are there
+    OPTIONS? @ 0= IF DROP EXIT THEN
+    DUP CELLS OPTS + DUP @ 0= SWAP !  OPT-BOX  MAP ;
 : GO-PLACE ( -- )
     S" LATITUDE, LONGITUDE (DEGREES), HEIGHT (M), ZONE (MINUTES)"
     ['] .PLACE CAPTURE$ -TRAILING ASKED 0= IF 2DROP EXIT THEN
     ['] PLACE-IN CATCH IF 2DROP S" FOUR NUMBERS: 47.2 7.4 430 60"
         MESSAGE ELSE SKY-ALL THEN ;
+@shadow
+@block title="SKYVIEW: what comes next" type=part
+MENU M-OBJECTS
+' NOTHING ITEM" ISS"  ' NOTHING ITEM" TIANGONG"
+END-MENU
+: GO-OBJECT ( -- )
+    TRUE BUSY !  M-OBJECTS BESIDE
+    PICKED @ DUP SAT? IF ISS - ELSE DROP 0 THEN POPUP-AT  FALSE BUSY !
+    DUP 0< IF DROP ELSE ISS + SHOW THEN ;
+: NEXT-ISS ( -- )
+    PICKED @ ORBIT? 0= IF NO-ORBIT EXIT THEN  PASS-NOW
+    P-OK @ IF  SHOWN-JD 2@ P-TIMES 2@ D< 0= IF   // it is there now
+        P-TIMES 16 + 2@ 1000 MS+ SEARCH THEN THEN
+    P-OK @ IF P-TIMES 2@ RUN-FROM ELSE
+        S" NOT TO BE SEEN WITHIN 20 DAYS" MESSAGE THEN ;
+: NEXT-RISE ( -- )
+    SHOWN-JD 2@ 2DUP 60000 MS+ SHOWN-JD 2!  -1 NEXT-ONE
+    IF 2SWAP 2DROP RUN-FROM ELSE DROP SHOWN-JD 2!
+        S" IT DOES NOT RISE" MESSAGE THEN ;
+: GO-NEXT ( -- )  PICKED @ SAT? IF NEXT-ISS ELSE NEXT-RISE THEN ;
 MENU M-SKY
 ' GO-NOW ITEM" NOW"  ' HOUR+ ITEM" + HOUR"  ' HOUR- ITEM" - HOUR"
 ' DAY+ ITEM" + DAY"  ' DAY- ITEM" - DAY"  ' GO-DATE ITEM" DATE"
-' GO-PLANET ITEM" PLANETS"  ' GO-FIND ITEM" FIND"
-' LINES-KEY ITEM" LINES"  ' NAMES-KEY ITEM" NAMES"
+' GO-NEXT ITEM" NEXT"  ' GO-PLANET ITEM" PLANETS"
+' GO-OBJECT ITEM" OBJECTS"
+' GO-FIND ITEM" FIND"
+' GO-OPTIONS ITEM" OPTIONS"
 ' GO-PLACE ITEM" PLACE"  ' BACK ITEM" BACK"
 END-MENU
 @shadow
+NEXT     the time shown goes to when what is selected appears next, and
+         on from there: the ISS can be followed. Stars and planets: to
+         when they rise
+
 @block title="SKYVIEW: the page" type=part
 // a click: what is nearest, a bright one rather than a faint one
 VARIABLE BEST   VARIABLE BEST-D
@@ -1789,16 +2300,19 @@ VARIABLE BEST   VARIABLE BEST-D
     DUP DOT-OF XY@ DROP                               ( mx my k x y )
     2DUP IN-VIEW? 0= IF 2DROP DROP EXIT THEN
     3 PICK - DUP *  SWAP 4 PICK - DUP * +  4 *
-    OVER #BODIES < 0= IF  OVER MOON0 < IF
-        OVER #BODIES - MAG + ELSE 5 + THEN THEN         ( .. k far )
+    OVER #BODIES < 0= IF  OVER MOON0 < IF  OVER #BODIES - MAG +
+        ELSE OVER DEEP0 < IF 5 ELSE 25 THEN + THEN THEN  ( k far )
     DUP BEST-D @ < IF BEST-D ! BEST ! ELSE 2DROP THEN ;
 : POINTED ( -- )
     MOUSE-Y @ V-Y1 < 0= IF EXIT THEN           // the chart
     -1 BEST !  450 BEST-D !  MOUSE-X @ MOUSE-Y @
-    MOON0 #MOONS + 0 DO I NEAR LOOP 2DROP
+    DEEP0 #DEEP + 0 DO I NEAR LOOP 2DROP
     BEST @ DUP 0< IF DROP ELSE SHOW THEN ;
 : SKY-KEYS ( x -- )
     DUP CLICK 250 + = IF DROP POINTED EXIT THEN
+    DUP CLICK 240 + -  DUP 0 #OPTS WITHIN IF NIP TICK EXIT THEN DROP
+    OPTIONS? @ IF DUP 49 - DUP 0 #OPTS WITHIN
+        IF NIP TICK EXIT THEN DROP THEN
     DUP K-WHEEL-UP = IF DROP 1 ZOOM EXIT THEN
     DUP K-WHEEL-DOWN = IF DROP -1 ZOOM EXIT THEN
     DUP K-LEFT = IF DROP -600000 LATER EXIT THEN
@@ -1811,21 +2325,25 @@ VARIABLE SECOND              // the second shown
     LIVE @ 0= BUSY @ OR IF EXIT THEN
     CLOCK @ DUP SECOND @ = IF DROP EXIT THEN  DUP SECOND !
     60 / DRAWN @ <> MSG-ON @ 0= AND IF SKY-ALL EXIT THEN
-    UTC@ SHOWN-JD 2!  PANE# @ W-OBJECT W-MOMENT PANE ;
+    GOING SHOWN-JD 2!  PANE# @ W-OBJECT W-MOMENT
+    PICKED @ SAT? IF LEVEL @ IF MAP ELSE PICKED-MOON MARK THEN THEN
+    PANE ;
 : L-SKY ( -- )   // the map 46 x 55, beside it two of 18 columns
     1 6 2-COLS  456 M1 !  MAIN-TILE
     COL2+ UPPER LAVENDER 1 TILE  COL2+ LOWER PEACH 2 TILE
     PEACH S-LOWER  3 #PANES ! ;
 : SKY-INIT ( -- )
     FALSE BUSY !  0 PANE P-GRAPHIC  P-PX0 P-PW P-PH 0 G-RECT
-    P-PX0 P-PW P-PH 250 HOT+  SKY-ALL
+    P-PX0 P-PW P-PH 250 HOT+  FALSE OPTIONS? !
+    #OPTS 0 DO  I OPT-XY 2 - P-PW OPT-H I 240 + HOT+ LOOP
+    0 PANE SKY-ALL
     CLOCK @ SECOND !  ['] SKY-TICK G-TICK ! ;
 M-SKY 0 ' SKY-KEYS ' SKY-INIT ' L-SKY SCREEN S-SKY
     TEXT" ASTRONOMY"  TEXT" LIVE"
 FORTH-WORDLIST SET-CURRENT
 // SKYVIEW ( -- ) the sky now, inside LCARS or alone
 : SKYVIEW ( -- )
-    0 LEVEL !  TRUE LIVE !
+    0 LEVEL !  TRUE LIVE !  0 0 AHEAD 2!
     S-SKY GUI-CODE @ IF SCREEN-RUN ELSE GUI-RUN THEN
     0 PARALLAX ! ;
 PREVIOUS PREVIOUS PREVIOUS PREVIOUS DEFINITIONS

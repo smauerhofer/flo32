@@ -558,6 +558,228 @@ def moons():
         print("  %-10s %.1f arc seconds at most" % (name, worst))
 
 
+# the ISS: its orbit as CelesTrak published it on 2027-01-02, and JPL's Horizons for the days
+# after: JD (UT), x y z (km, from the earth's middle, 2000); then from Greenwich (51.4779
+# degrees north, 46 m): JD, azimuth, altitude (degrees, without air), distance (km)
+TLE = ("1 25544U 98067A   27002.43914622  .00006966  00000+0  12941-3 0  9998",
+       "2 25544  51.6330  33.8435 0006275 194.7000 165.3807 15.50108518602649")
+ISS_AT = """
+2461408.000000000 6134.1 2277.3 -1853.3
+2461408.102083333 -5234.6 -4230.4 -913.3
+2461408.204166667 2981.1 5066.9 3406.8
+2461408.306250000 104.0 -4591.4 -5010.0
+2461408.408333333 -3144.4 2941.0 5247.9
+2461408.510416667 5405.0 -543.5 -4090.8
+2461408.612500000 -6236.2 -1975.0 1818.8
+2461408.714583333 5451.8 3955.6 921.6
+2461408.816666667 -3200.2 -4907.8 -3440.1
+2461408.918750000 129.3 4584.3 5007.9
+2461409.020833333 3026.1 -3083.3 -5249.3
+2461409.122916667 -5374.9 805.1 4066.9
+2461409.225000000 6342.9 1659.0 -1805.6
+2461409.327083333 -5624.7 -3683.4 -962.5
+2461409.429166667 3447.8 4733.5 3445.8
+2461409.531250000 -319.7 -4563.2 -5026.3
+2461409.633333333 -2873.3 3223.4 5237.8
+2461409.735416667 5353.1 -1066.3 -4055.4
+2461409.837500000 -6415.0 -1350.0 1768.1
+2461409.939583333 5810.6 3391.4 975.5
+2461410.041666667 -3646.2 -4555.1 -3480.9
+2461410.143750000 544.8 4534.1 5025.9
+2461410.245833333 2745.8 -3352.8 -5237.7
+2461410.347916667 -5300.7 1322.3 4029.3
+2461410.450000000 6490.0 1027.9 -1750.4
+2461410.552083333 -5953.9 -3105.5 -1019.1
+2461410.654166667 3870.0 4359.8 3490.2
+2461410.756250000 -727.6 -4495.4 -5044.5
+2461410.858333333 -2585.4 3477.4 5225.7
+2461410.960416667 5256.1 -1578.5 -4014.5
+2461411.062500000 -6532.2 -715.1 1710.0
+2461411.164583333 6107.2 2800.0 1036.8
+2461411.266666667 -4046.3 -4164.9 -3527.0
+2461411.368750000 942.4 4446.2 5045.7
+2461411.470833333 2450.1 -3594.0 -5224.0
+2461411.572916667 -5182.3 1827.4 3986.1
+2461411.675000000 6575.4 390.0 -1687.8
+2461411.777083333 -6220.2 -2503.8 -1083.1
+2461411.879166667 4244.6 3952.0 3539.9
+2461411.981250000 -1116.0 -4391.8 -5064.4
+"""
+ISS_SEEN = """
+2461408.400000000 161.477 9.578 1527
+2461408.466666667 212.804 25.742 871
+2461408.533333333 265.890 20.893 1007
+2461408.600694444 275.456 23.642 924
+2461408.668055556 247.542 18.307 1089
+2461408.736111111 219.268 2.729 2060
+2461409.430555556 224.815 0.570 2298
+2461409.497916667 258.000 3.387 2018
+2461409.564583333 278.026 0.256 2339
+2461409.572222222 101.952 -0.549 2415
+2461409.638888889 135.229 0.565 2282
+2461410.333333333 140.976 2.833 2066
+2461410.401388889 113.026 18.586 1086
+2461410.468750000 84.688 24.073 914
+2461410.536111111 94.054 21.139 996
+2461410.602777778 147.492 25.888 862
+2461410.669444445 198.742 9.491 1521
+2461411.366666667 150.051 15.936 1190
+2461411.434027778 130.047 52.618 525
+2461411.500694444 283.014 69.561 451
+2461411.568055556 205.564 58.697 489
+2461411.635416667 202.779 16.133 1173
+"""
+
+
+def iss_by_steps(places, first, days):
+    """For each place when the ISS appears next, is highest, is gone: each 5 seconds of all
+    the days looked at, with formulas of its own (the same theory, in floating point)."""
+    one, two = TLE
+    sin, cos, tau, rad = math.sin, math.cos, 2 * math.pi, math.radians
+    epoch = 2461406.5 - 1 + float(one[20:32])
+    drag, j2, j3 = float("0" + one[34:43]), 0.001082616, -0.00000253881
+    inc, node, peri, anom = (rad(float(two[a:b])) for a, b in ((8, 16), (17, 25), (34, 42), (43, 51)))
+    ecc, n = float("0." + two[26:33]), float(two[52:63])
+    c, s = cos(inc), sin(inc)
+    a = (17.0435703 / n) ** (2 / 3)
+    p = a * (1 - ecc ** 2)
+    k, k2 = 0.75 * j2 / p ** 2 * n, 0.5 * j2 / p
+    found = [None] * len(places)
+    for step in range(int(days * 17280)):
+        jd = first + step / 17280
+        d = jd - epoch
+        w = peri + tau * k * (5 * c * c - 1) * d
+        m = anom + tau * (n * d + drag * d * d)
+        ax, ay = ecc * cos(w), ecc * sin(w) - 0.5 * j3 / j2 * s / p
+        e = m + w
+        for _ in range(3):
+            e = m + w + ax * sin(e) - ay * cos(e)
+        half = (ax * sin(e) - ay * cos(e)) / 2
+        u = math.atan2(sin(e) - ay - ax * half, cos(e) - ax + ay * half)
+        r = a * (1 - ax * cos(e) - ay * sin(e)) * (1 - 1.5 * k2 / p * (3 * c * c - 1)) \
+            + 0.5 * k2 * s * s * cos(2 * u)
+        o = node - tau * 2 * k * c * d + 1.5 * k2 / p * c * sin(2 * u)
+        i = inc + 1.5 * k2 / p * c * s * cos(2 * u)
+        u -= 0.25 * k2 / p * (7 * c * c - 1) * sin(2 * u)
+        x = (r * (cos(u) * cos(o) - sin(u) * cos(i) * sin(o)),
+             r * (cos(u) * sin(o) + sin(u) * cos(i) * cos(o)), r * sin(u) * sin(i))
+        g = rad(357.528 + 0.9856003 * (jd - 2451545))
+        sl = rad(280.460 + 0.9856474 * (jd - 2451545) + 1.915 * sin(g) + 0.020 * sin(2 * g))
+        sun = cos(sl), sin(sl) * cos(rad(23.436)), sin(sl) * sin(rad(23.436))
+        along = sum(p * q for p, q in zip(x, sun))
+        lit = along > 0 or r * r - along * along > 1
+        for z, (lat, lon) in enumerate(places):
+            if found[z] and found[z][-1]:
+                continue
+            la, st = rad(lat), rad((280.46061837 + 360.98564736629 * (jd - 2451545) + lon) % 360)
+            up = cos(la) * cos(st), cos(la) * sin(st), sin(la)
+            if sum(p * q for p, q in zip(x, up)) < 0.9:
+                continue
+            cc = 1 / math.sqrt(1 - 0.00669438 * sin(la) ** 2)
+            way = x[0] - cc * up[0], x[1] - cc * up[1], x[2] - cc * 0.99330562 * up[2]
+            high = sum(p * q for p, q in zip(way, up)) / math.hypot(*way)
+            seen = high > sin(rad(10)) and lit and sum(p * q for p, q in zip(sun, up)) < -sin(rad(6))
+            if seen:
+                if not found[z]:
+                    found[z] = [jd, jd, jd, high, False]
+                found[z][2] = jd
+                if high > found[z][3]:
+                    found[z][1], found[z][3] = jd, high
+            elif found[z]:
+                found[z][-1] = True
+    return found
+
+
+# Messier's objects: right ascension (hours), declination (degrees), 2000, from the NGC
+DEEP = {1: (5.575, 22.02), 7: (17.898, -34.79), 8: (18.063, -24.38), 13: (16.695, 36.46), 27: (19.993, 22.72),
+        31: (0.712, 41.27), 33: (1.564, 30.66), 42: (5.588, -5.39), 44: (8.673, 19.98), 45: (3.790, 24.12),
+        51: (13.498, 47.20), 57: (18.893, 33.03), 81: (9.926, 69.07), 87: (12.514, 12.39), 101: (14.053, 54.35),
+        104: (12.667, -11.62), 110: (0.673, 41.69)}
+
+
+def deep():
+    place(47, 8)
+    for m, (ra, dec) in DEEP.items():
+        a, b = t.do("DEEP %d + POSITION" % (8 * m - 8))
+        t.check("M%d, arc minutes" % m, apart(angle(a), angle(b), ra * 15, dec), 0, 6)
+    for m in range(1, 111):
+        t.check("LOOK-UP m%d" % m, t.do('S" m%d" LOOK-UP' % m), t.do("DEEP0 %d +" % (m - 1)))
+    for text, m in (("pleiades", 45), ("orion nebula", 42), ("andromeda galaxy", 31), ("sombrero", 104)):
+        t.check("LOOK-UP " + text, t.do('S" %s" LOOK-UP' % text), t.do("DEEP0 %d +" % (m - 1)))
+    for text in ("m0", "m111", "m4x", "m99999999999"):
+        t.check("LOOK-UP " + text, t.do('S" %s" LOOK-UP' % text), [-1])
+    t.check("LOOK-UP mars", t.do('S" mars" LOOK-UP'), [4])
+    t.check("LOOK-UP tiangong", t.do('S" tiango" LOOK-UP'), t.do("ISS 1+"))
+    dot = lambda k: t.do("%s DOT-OF DUP @ SWAP CELL+ @" % k)
+    down = -1 << 31
+    t.do("JD 2461408.3 SHOWN-JD 2! 1 PICKED ! 0 LEVEL ! DOTS!")     # a January evening
+    shown = lambda: [m for m in range(1, 111) if dot("DEEP0 %d +" % (m - 1))[0] != down]
+    bright = shown()
+    print("  not zoomed: " + " ".join("M%d" % m for m in bright))
+    t.check("the bright ones", {31, 42, 45} <= set(bright) and 1 not in bright and 7 not in bright, True)
+    t.do("FALSE DEEP? ! DOTS!")
+    t.check("hidden", shown(), [])
+    t.do("DEEP0 PICKED ! DOTS!")
+    t.check("but what is selected", shown(), [1])
+    t.do("TRUE DEEP? ! 3 LEVEL ! DOTS!")
+    x, y = dot("DEEP0")
+    t.check("selected and zoomed: in the middle", max(abs(x - 264), abs(y - 216)), 0, 1)
+    t.do("0 LEVEL ! FALSE PLANETS? ! 1 PICKED ! DOTS!")
+    t.check("no planets", [dot(k)[0] for k in range(2, 9)], [down] * 7)
+    t.do('S" titan" LOOK-UP PICKED ! DOTS!')
+    t.check("but the one whose moon is selected", [dot(k)[0] != down for k in range(2, 9)], [k == 6 for k in range(2, 9)])
+    t.do("TRUE PLANETS? ! 1 PICKED ! DOTS!")
+    t.check("Saturn again", dot(6)[0] != down, True)
+
+
+def iss():
+    t.do(': L1 S" %s" DROP ; : L2 S" %s" DROP ; L1 L2 ORBIT-IN' % TLE)
+    worst = 0
+    for line in ISS_AT.split("\n")[1:-1]:
+        jd, x, y, z = line.split()
+        x, y, z = float(x), float(y), float(z)
+        a, b = t.do("%s 2DUP I-AT I-POS DUP @ SWAP CELL+ DUP @ SWAP CELL+ @ SPHERE DROP"
+                    " 2SWAP DATE>J2000" % t.put(t.F(jd)))
+        r = math.hypot(x, y, z)
+        mine = math.hypot(*(v / 2 ** 29 for v in t.do("I-POS DUP @ SWAP CELL+ DUP @ SWAP CELL+ @"))) * 6378.135
+        a, b = math.radians(angle(a)), math.radians(angle(b))
+        off = math.dist((x, y, z), (mine * math.cos(b) * math.cos(a), mine * math.cos(b) * math.sin(a),
+                                    mine * math.sin(b)))
+        worst = max(worst, off)
+        t.check("the ISS at JD %s, km" % jd, off, 0, 3)
+    print("  the ISS  %.1f km at most" % worst)
+    place(51.4779, 0.0)
+    t.do("46 HEIGHT !")
+    worst = 0
+    for line in ISS_SEEN.split("\n")[1:-1]:
+        jd, az, alt, far = line.split()
+        a, b, km = t.do("%s 2DUP ISS OBJECT 2SWAP LST ROT - LATITUDE @ VECTOR DIRECTION I-FAR @"
+                        % t.put(t.F(jd)))
+        a = (angle(a) + 180) % 360 - 180
+        off = apart(angle(b), a, float(az), float(alt)) / 60
+        worst = max(worst, off)
+        t.check("the ISS from Greenwich at JD %s, degrees" % jd, off, 0, 0.2)
+        t.check("its distance", km / 2 ** 29 * 6378.135, float(far), 4)
+    print("  from Greenwich %.2f degrees at most" % worst)
+    places = [(51.48, 0.0), (46.95, 7.45), (-33.87, 151.21), (40.71, -74.01), (0.0, -78.5)]
+    days = 3
+    for (lat, lon), want in zip(places, iss_by_steps(places, 2461408.2, days)):
+        place(lat, lon)
+        t.do("0 HEIGHT !")
+        ok = t.do("%s %d NEXT-PASS P-OK @" % (t.put(t.F("2461408.2")), days))[0]
+        if want is None:
+            print("  at %.1f %.1f it cannot be seen in these days" % (lat, lon))
+            t.check("no appearance", ok, 0)
+            continue
+        t.check("it appears at %.1f %.1f" % (lat, lon), ok, -1)
+        got = [float(t.jd("P-TIMES %d + 2@" % (8 * i))) for i in range(3)]
+        print("  at %.1f %.1f it appears at JD %.5f for %d s" % (lat, lon, got[0], (got[2] - got[0]) * 86400))
+        for x, y, what in zip(got, want, ("appears", "is highest", "is gone")):
+            t.check("%s at %.1f %.1f, seconds" % (what, lat, lon), (x - y) * 86400, 0, 12)
+        t.check("how high", t.do("P-TOP @")[0] / 2 ** 30, want[3], 0.01)
+    t.check("LOOK-UP iss", t.do('S" iss" LOOK-UP'), t.do("ISS"))
+
+
 def typed():
     t.do("60 ZONE !")
     for text, want in [("2027-01-02 15:20", "2027-01-02 14:20:00.000"), ("2027 7 1", "2027-06-30 23:00:00.000"),
@@ -594,7 +816,7 @@ def run(name):
 
 
 if __name__ == "__main__":
-    parts = ["bodies", "stars", "rising", "the_map", "zoomed", "discs", "moons", "typed"]
+    parts = ["bodies", "stars", "rising", "the_map", "zoomed", "discs", "moons", "deep", "iss", "typed"]
     wrong = 0
     with multiprocessing.Pool(min(len(parts), max(1, (os.cpu_count() or 2) // 2)),
                               maxtasksperchild=1) as pool:

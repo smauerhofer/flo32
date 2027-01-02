@@ -21,7 +21,7 @@ make send PORT=COM4        build/lcars.blk then the terminal
 
 The blocks 10000 .. 19999 are reserved for LCARS and the programs that belong to it:
 LCARS itself 10000 .. 10099, LEDIT (source blocks) 11000 .. 11037, TEDIT (text files)
-12000 .. 12029, the MP3 and WAV player 13000 .. 13023, the astronomy viewer 19000 .. 19083 (both loaded when they are first used). **`10000 LOAD` loads the first three** (about a second, 136 KB of the dictionary),
+12000 .. 12029, the MP3 and WAV player 13000 .. 13023, the astronomy viewer 19000 .. 19103 (both loaded when they are first used). **`10000 LOAD` loads the first three** (about a second, 136 KB of the dictionary),
 then starts LCARS; `11000 LOAD` and `12000 LOAD` without LCARS load all three too. So
 after `make send` the card needs the blocks of LEDIT and TEDIT of the same version
 (`make send-ledit`, `make send-tedit`); when one of them has no source blocks there,
@@ -640,7 +640,7 @@ sound has gaps. PLAYing from FORTH is as before, without a picture.
 
 ## ASTRO: the astronomy viewer
 
-`skyview.fb`, blocks 19000 .. 19083. ASTRO in the main menu loads it the first time (0.6 s, 58 KB of the
+`skyview.fb`, blocks 19000 .. 19103. ASTRO in the main menu loads it the first time (0.6 s, 58 KB of the
 dictionary, with the time for astronomy); `SKYVIEW` starts it from FORTH too.
 
 ```
@@ -651,6 +651,7 @@ make astro PORT=COM4            the time for astronomy
 make send-skyview PORT=COM4     build/skyview.blk, then the terminal
 > 19000 RECEIVE
 > 19000 LOAD                    after LCARS; only needed for SKYVIEW at the prompt
+make iss PORT=COM4              in ../../forth: the orbit of the ISS as it is now (block 19190)
 ```
 
 ![the sky of 2 January 2027, 22:00, Jupiter selected](preview-skyview.png)
@@ -675,9 +676,11 @@ make send-skyview PORT=COM4     build/skyview.blk, then the terminal
 | + HOUR, - HOUR, + DAY, - DAY | another time; it stands still then |
 | Left, Right; Page Up, Page Down | 10 minutes; a day back, on |
 | DATE | asks for a local time: `2026-08-12 19:15`; what is left out is 0 |
+| NEXT | the time goes to the next appearance of the ISS or Tiangong when it is selected, and runs on from there; for all else to when it rises next. NOW comes back |
 | PLANETS | a list: sun, moon, Mercury .. Neptune |
-| FIND | a planet, a star, a constellation (its brightest star) or a planet's moon; the begin of the name is enough |
-| LINES, NAMES | the constellations' lines, the names: shown or not |
+| OBJECTS | a list: the ISS, Tiangong |
+| FIND | a planet, a star, a constellation (its brightest star), a planet's moon, a station (`iss`, `tiangong`) or one of Messier's objects (`m31`, `orion nebula`); the begin of the name is enough |
+| OPTIONS | what the map shows, with boxes to tick (below); again: the pane closes |
 | PLACE | asks for latitude, longitude (degrees, south and west negative), height (m) and time zone (minutes before UTC): `47.2 7.4 430 60` |
 | BACK, ESC | the page before |
 
@@ -709,6 +712,37 @@ long before or after it less so.
 
 ![Saturn's moons, 1024 times](preview-skyview-moons.png)
 
+**OPTIONS** opens a pane in place of what is selected, on the right above, with five boxes: **Messier** (his objects), **Planets** (Mercury to Neptune and
+their moons; sun and moon always stay), **Names** (of stars, planets, moons, Messier's objects), **Constellation lines**, **Constellation names**. A click on a
+box or its text, or the keys 1 .. 5, ticks it, and the map changes at once. OPTIONS again, or selecting something, closes the pane. What
+is selected is shown even if its kind is not. All boxes are ticked at the start; the choice is kept until COLD.
+
+![OPTIONS, and Messier's brightest objects](preview-skyview-options.png)
+
+**Messier's objects**, all 110, have the signs of star maps: open cluster dotted, globular cluster a circle with a cross, galaxy an
+oval, nebula a square, the few others four corners. The whole sky shows those down to magnitude 5.0; each step of the zoom 0.8 more, all of them from 32 times on.
+Zoomed, a dotted ring is as wide as the object is (its larger width: a galaxy's real shape is not round). The panel
+has its name, kind, magnitude and width in arc minutes. Where two are on the same spot only the brighter one shows (or the one selected), until the zoom parts them.
+
+![M43 and M42, the Orion Nebula, 128 times](preview-skyview-messier.png)
+
+**The space stations.** OBJECTS (or FIND `iss`, `tiangong`) selects the ISS or Tiangong, the Chinese one; what follows holds for both. The panel shows whether it is in sunlight, how far away
+it is, where it stands, and its **next appearance**: date, when it appears, is highest and is gone (local time), each with altitude
+and direction. Its way over the sky is a yellow line on the map, with the time it begins; in the chart below the map a line marks the appearance when it
+is within 24 hours. While it is above the horizon it is on the map in its mark, **moved each second**, yellow when it can
+be seen, grey when not; zoomed, it stays in the middle. NEXT goes to its next appearance, and the clock runs on from there, so that
+one can watch it beforehand; pressed again, to the one after that.
+
+An appearance is when the ISS is 10 degrees high or more, lit by the sun, and the sun is 6 degrees or more below the
+horizon here. It looks 20 days ahead (2 seconds for 8 days); there are weeks without any.
+
+![The ISS on its way](preview-skyview-iss.png)
+
+**Its orbit must be fetched anew**: the station is pushed and braked, and the board has no network. `make iss PORT=COM4` in `../../forth`
+(with the terminal closed) fetches it from [CelesTrak](https://celestrak.org) and writes it to block 19190, with Tiangong's; no COLD is needed, selecting a station (or NEXT) reads
+it. The panel says how old it is at the time shown. Compared with JPL's Horizons, a fresh one is right to 1 km and 0.1 degrees for 4 days (the
+time to a second or so); after one or two weeks it can be minutes wrong. The board's clock must be right, too: in a second the ISS moves up to a degree.
+
 **The place.** It is that of FORTH's `LATITUDE LONGITUDE HEIGHT ZONE`. When the first two are 0 as the viewer is
 loaded, the word `HOME` (block 19002) sets 47° 12' N, 7° 24' E, 430 m, 60 minutes: change the numbers there (LEDIT)
 for another place for good. What PLACE sets is gone after COLD. **In summer time ZONE must be 120**, when the
@@ -720,7 +754,7 @@ without their own motion. Rising and setting are for a level horizon. `make test
 on the PC (`../../forth/tools/skytest.py`). All of it is drawn in 0.2 s.
 
 The stars and the lines are from [d3-celestial](https://github.com/ofrohn/d3-celestial) by Olaf Frohn (BSD
-licence, its text in the shadow block of the first "SKYVIEW: data"); `../../forth/tools/skydata.py` makes the blocks of them. The moons'
+licence, its text in the shadow block of the first "SKYVIEW: data"); `../../forth/tools/skydata.py` makes the blocks of them, and `deepdata.py` there that of Messier's objects, from the same source. The moons'
 orbits are fitted to places from JPL's [Horizons](https://ssd.jpl.nasa.gov/horizons/) by `../../forth/tools/moondata.py`.
 
 ## Not yet

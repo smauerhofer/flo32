@@ -72,6 +72,8 @@ pins are the interrupt inputs).
 | `tools/skytest.py` | tests what LCARS's astronomy viewer (`../gui/lcars/skyview.fb`) reckons, on the PC, against JPL's positions (`make test-sky`) |
 | `tools/skydata.py` | makes that viewer's blocks of stars and constellations from the data of d3-celestial; only needed to change them |
 | `tools/moondata.py` | makes that viewer's blocks of the orbits of the planets' moons, fitted to JPL's positions (it fetches them); only needed to change them |
+| `tools/deepdata.py` | makes that viewer's block of Messier's 110 objects from d3-celestial's `messier.json`; only needed to change it |
+| `tools/issdata.py` | fetches the orbits of the ISS and Tiangong for that viewer (CelesTrak) and makes its block of them, 19190; `make iss PORT=COM4` sends it, too |
 | `tools/timetest.py` | tests `source/fixed.fb` and `source/astro.fb`, the fixed-point numbers and the time for astronomy, on the PC (`make test-time`) |
 | `tools/heads.py` | fills in and checks the headers' links and lengths in `forth.s` |
 
