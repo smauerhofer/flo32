@@ -44,7 +44,7 @@ NOW       the clock's time, going on: the values each second, the
 DATE      a date and a time typed in
 PLANETS   a list: sun, moon, Mercury .. Neptune
 FIND      a name, or its begin: a planet, a star, a constellation (its
-          brightest star)
+          brightest star), a moon of a planet
 LINES NAMES  the constellations' lines, the names: shown or not
 PLACE     latitude, longitude, height, time zone
 The keys: Left Right 10 minutes, Page Up Page Down a day, Home now.
@@ -785,6 +785,158 @@ BODY     ( body -- ra dec r ) right ascension and declination of the
          date, from the earth's middle (ALTAZ takes the place)
 PARALLAX-OF ( r body -- turn ) for PARALLAX: 8.794 arc seconds at 1 AU
 
+@block title="SKYVIEW: orbits of moons 1" type=part
+19 CONSTANT #MOONS   CREATE MOONS
+4 , 1 , 0 , -505034646 , 631105004 , // Phobos
+4306970 , -441729521 , 1683455316 , 1 , 0 ,
+  20669916 , -740551885 , 1682806318 , 16229121 ,
+4 , 1 , 0 , -519662865 , 639684267 , // Deimos
+10775487 , -2006247884 , 425264218 , 0 , 1 ,
+  33215704 , 1636574106 , 425290849 , 0 ,
+5 , 204 , 1 , -1096849500 , 769465708 , // Io
+193744495 , 891301678 , 303464730 , 1 , 0 ,
+  5640385 , 292754940 , 304567569 , 4439970 ,
+5 , 175 , 1 , -1096417683 , 769091857 , // Europa
+308272673 , 744522100 , 151180946 , 1 , 1 ,
+  12689137 , -2001037433 , 152283774 , 10065247 ,
+  8616411 , -1447858611 , 151229621 , 0 ,
+5 , 295 , 1 , -1094467339 , 769695425 , // Ganymede
+491714670 , 1743309082 , 75039055 , 3 , 1 ,
+  1931933 , -1511928765 , 75029316 , 1517437 ,
+  820093 , 1145642856 , 76141898 , 677251 ,
+  737183 , 1672560050 , 75042658 , 579325 ,
+  3149199 , 1075736374 , 75052592 , 0 ,
+5 , 270 , 1 , -1094207846 , 771626918 , // Callisto
+864883563 , 577518428 , 32169115 , 2 , 4 ,
+  10073621 , 649545079 , 32166328 , 7910836 ,
+  382494 , -1913261032 , 123949 , 1247 ,
+  979689 , 1490496697 , 32182613 , 0 ,
+  4981828 , -904363278 , 32160199 , 0 ,
+  2830758 , 1233501032 , 32164003 , 0 ,
+  1909424 , 1254405052 , 32154902 , 0 ,
+6 , 22 , 0 , 484249361 , 996599421 , // Mimas
+85244586 , -637597569 , 569671905 , 9 , 3 ,
+  498056140 , 1708525536 , 19443 , 13325 ,
+  74148490 , 1463976976 , 30976 , 13331 ,
+  20919932 , 1970378267 , 568174559 , 16397623 ,
+  28862558 , -846284852 , 38972 , 11140 ,
+  10954434 , 899012219 , 57237 , -799 ,
+  7489715 , -1746633382 , 568155661 , 5862231 ,
+  17014620 , 85629530 , 5047670 , -13295197 ,
+  8085822 , 1891357356 , 5058687 , -6311583 ,
+  7727054 , -2051287941 , 5037873 , -6024921 ,
+  23049671 , 1590690478 , 571157761 , 0 ,
+  9035027 , 2113641020 , 571138921 , 0 ,
+  12975279 , 515489929 , 2064489 , 0 ,
+6 , 28 , 0 , 484119771 , 996644099 , // Enceladus
+109345702 , 1767825750 , 391814204 , 1 , 0 ,
+  6477253 , -273161790 , 391310190 , 5082065 ,
+6 , 60 , 0 , 483381351 , 996653850 , // Tethys
+135361338 , -1163837532 , 284389310 , 1 , 1 ,
+  25239463 , -438744787 , 19443 , 1946 ,
+  20439529 , 29826038 , 284684587 , 0 ,
+6 , 63 , 0 , 483578243 , 996669333 , // Dione
+173370515 , -242574613 , 196159106 , 0 , 0 ,
+6 , 86 , 0 , 481066094 , 996560141 , // Rhea
+242114558 , -800470399 , 118842410 , 0 , 1 ,
+  6207259 , -696268521 , 118883406 , 0 ,
+@shadow
+Made by ../../forth/tools/moondata.py from JPL's Horizons, 1950 - 2050.
+A moon is ten cells: its planet's number, its radius (AU, 24 bits
+behind the point), its dot's radius, the pole of its orbit (right
+ascension, declination, 2000), its distance (AU, 36 bits), its
+longitude on 1999-12-31 0h TT, what that grows in an eighth of a day,
+how many terms for the longitude, how many for the height.
+A term is four: size, angle then, what it grows in an eighth of a day,
+size for the distance (of a cosine). A 0 is the end.
+
+@block title="SKYVIEW: orbits of moons 2" type=part
+6 , 289 , 1 , 448371727 , 998512972 , // Titan
+561509411 , -278183031 , 33669227 , 1 , 0 ,
+  39288468 , 1546755159 , 33667134 , 30836305 ,
+6 , 15 , 0 , 413103445 , 999223169 , // Hyperion
+684019511 , -1077312490 , 25232861 , 9 , 5 ,
+  138982773 , 355151080 , 25309108 , 108521249 ,
+  108877401 , 1214685999 , 838179 , 4219013 ,
+  32854383 , 712614433 , 25230770 , 25524223 ,
+  14647783 , 1284616710 , 24470907 , 11546176 ,
+  8963929 , 1570120483 , 26147287 , 6778269 ,
+  8620763 , 710294673 , 50618223 , 5313285 ,
+  4088947 , 1066319292 , 50539856 , 2539106 ,
+  3372922 , 1668473750 , 16872722 , 1942568 ,
+  2926129 , 1929932197 , 26068949 , 2226207 ,
+  8996770 , -44538360 , 25246294 , 0 ,
+  1702369 , 1975559210 , 25228365 , 0 ,
+  1741307 , 1975502356 , 25258861 , 0 ,
+  945572 , 378349145 , 62936 , 0 ,
+  885599 , 303478287 , 50555402 , 0 ,
+6 , 82 , 0 , -499244474 , 895311604 , // Iapetus
+1636372172 , 1964753868 , 6767484 , 4 , 5 ,
+  38799513 , -1884483416 , 6767054 , 30453581 ,
+  806372 , 1623676899 , 50161 , 5780 ,
+  678756 , 523531505 , 13534130 , 431827 ,
+  523770 , 1388391857 , 6668068 , 405308 ,
+  2746162 , 1400451742 , 6781280 , 0 ,
+  79557630 , -766744306 , 6757344 , 0 ,
+  31860152 , 1382638692 , 6760983 , 0 ,
+  47096303 , 1378285664 , 6754853 , 0 ,
+  1873078 , -794422154 , 6739509 , 0 ,
+7 , 65 , 0 , 922338759 , 180998106 , // Ariel
+87705655 , -133134520 , 213011964 , 0 , 0 ,
+7 , 66 , 0 , 922311369 , 180994511 , // Umbriel
+122182265 , 1442955308 , 129548254 , 0 , 0 ,
+7 , 88 , 0 , 922445523 , 179898076 , // Titania
+200411242 , -1675791920 , 61667700 , 0 , 0 ,
+7 , 85 , 0 , 923553804 , 179427126 , // Oberon
+268013937 , -567565377 , 39876806 , 0 , 0 ,
+8 , 152 , 0 , 1413583050 , -250820104 , // Triton
+162962602 , -377385317 , 91353612 , 0 , 4 ,
+  50756961 , 1749930832 , 91367185 , 0 ,
+  422310782 , -399699844 , 91344140 , 0 ,
+  222109838 , 1747886298 , 91347865 , 0 ,
+  181181562 , 1747425158 , 91339762 , 0 ,
+0 ,
+CREATE MOON-NAMES
+T," Phobos|Deimos|Io|Europa|Ganymede|Callisto|Mimas|"
+T," Enceladus|Tethys|Dione|Rhea|Titan|Hyperion|Iapetus|"
+T," Ariel|Umbriel|Titania|Oberon|Triton|"
+ALIGN
+@block title="SKYVIEW: a moon in its orbit" type=part
+VARIABLE M   : MF ( n -- x )  CELLS M @ + @ ;   // the moon, its cells
+VARIABLE M#                                     // its number
+VARIABLE M-FAR   VARIABLE M-UP
+: M-NEXT ( -- )  M @ 40 +  8 MF 9 MF + 16 * +  M !  1 M# +! ;
+: MOON! ( n -- )  MOONS M !  0 M# !  0 ?DO M-NEXT LOOP ;
+: 3! ( x y z a -- )  >R  R@ 8 + !  R@ CELL+ !  R> ! ;
+: ROOT64 ( d -- root )  FSQRT 16 LSHIFT SWAP 16 RSHIFT OR ;
+: GROWN ( n -- turn )  RATED 8 * ;
+: TERM-ANGLE ( term -- turn )  DUP CELL+ @  SWAP 8 + @ GROWN + ;
+: IN-ORBIT ( -- x y z )   // 30 bits, without M-FAR
+    ONE M-FAR !  0 M-UP !  6 MF 7 MF GROWN +  M @ 40 +
+    8 MF 0 ?DO  DUP TERM-ANGLE                     ( longitude term x )
+        DUP COSINE 2 PICK 12 + @ U30* NEGATE M-FAR +!
+        SINE OVER @ U30* ROT + SWAP  16 + LOOP
+    9 MF 0 ?DO  DUP TERM-ANGLE SINE OVER @ U30* M-UP +!  16 + LOOP
+    DROP  ONE DUP M* M-UP @ DUP M* D- ROOT64           ( longitude c )
+    2DUP SWAP COSINE U30*  -ROT SWAP SINE U30*  M-UP @ ;
+: SPIN ( a b turn -- a' b' )
+    DUP SINE SWAP COSINE                                    ( a b s c )
+    3 PICK OVER U30*  3 PICK 3 PICK U30* - >R
+    ROT U30* -ROT U30* +  R> SWAP ;
+: TO-2000 ( x y z -- x y z )   // right-angled, the equinox of 2000
+    SWAP 4 MF SPIN >R  SWAP 3 MF SPIN R> ;
+: LATE ( far -- )   // for AT-TIME: when the light left there
+    14785 10000 */ >R  SINCE 2@ R> 0 D- SINCE 2! ;
+: M-ANGLE ( far -- angle )  5 MF 262144 ROT */ ;   // 30 bits a radian
+CREATE M-AIM 3 CELLS ALLOT   CREATE M-SUM 3 CELLS ALLOT
+: M-AIM! ( -- )  IN-ORBIT TO-2000 M-AIM 3! ;
+@shadow
+IN-ORBIT x y in the plane of the orbit, x to where it goes up through
+         the earth's equator of 2000, z above it; c the root of 1 - z*z
+SPIN     a*cos - b*sin, a*sin + b*cos
+LATE     499 seconds for an AU: 0.0057755 days * 2^32 / 2^24 = 1.4785
+M-ANGLE  how far from its planet, seen from the earth
+
 @block title="SKYVIEW: the stars" type=part
 : STAR ( i -- a )  8 * STARS + ;
 : POSITION ( a -- ra dec )   // of 2000, from the two cells there
@@ -795,12 +947,31 @@ PARALLAX-OF ( r body -- turn ) for PARALLAX: 8.794 arc seconds at 1 AU
     DUP #NAMED < IF STAR-NAMES SWAP NTH ELSE DROP 0 0 THEN ;
 : LETTER-OF ( i -- a n )
     STAR CELL+ @ 31 AND ?DUP IF GREEK SWAP 1- NTH ELSE S" Star" THEN ;
-: OBJECT ( jd k -- ra dec )   // what has the number k, at that time;
-    DUP #BODIES < IF                     // FAR and PARALLAX are its
-        >R AT-TIME  R@ BODY DUP FAR !  R> PARALLAX-OF PARALLAX ! EXIT
-    THEN  0 PARALLAX !
-    #BODIES - STAR POSITION  2SWAP J2000>DATE ;
-// a name typed: a planet, a star, a constellation (its brightest)
+#BODIES #STARS + CONSTANT MOON0       // k: bodies, stars, then moons
+: BODY-AT ( jd k -- ra dec )   // FAR and PARALLAX are its
+    >R AT-TIME  R@ BODY DUP FAR !  R> PARALLAX-OF PARALLAX ! ;
+: MOON-AT ( jd n -- ra dec )   // FAR and PARALLAX are its planet's
+    MOON!  2DUP 0 MF BODY-AT  2OVER DATE>J2000 ONE CART M-SUM 3!
+    FAR @ LATE  M-AIM!  FAR @ M-ANGLE M-FAR @ U30*        ( jd angle )
+    3 0 DO M-AIM I CELLS + @ OVER U30* M-SUM I CELLS + +! LOOP DROP
+    M-SUM DUP @ SWAP CELL+ DUP @ SWAP CELL+ @ SPHERE DROP
+    2SWAP J2000>DATE ;
+: OBJECT ( jd k -- ra dec )   // what has the number k, at that time
+    DUP #BODIES < IF BODY-AT EXIT THEN
+    DUP MOON0 < 0= IF MOON0 - MOON-AT EXIT THEN
+    0 PARALLAX !  #BODIES - STAR POSITION  2SWAP J2000>DATE ;
+@shadow
+A star's cells (../../forth/tools/skydata.py writes them): the right
+ascension in 2^-23 turns (bits 31 .. 9), the constellation (8 .. 2),
+the colour (1, 0: blue, white, yellow, red); the declination in 2^-21
+turns (31 .. 12), 10 times the magnitude + 15 (11 .. 5), the Greek
+letter (4 .. 0; 0: none).
+
+OBJECT   ( jd k -- ra dec ) for the equinox of the date, jd in UTC
+MOON-AT  the direction to the planet, and the moon's way from it
+
+@block title="SKYVIEW: what has that name" type=part
+// a name typed: a planet, star, constellation (its brightest), moon
 : STARTS? ( a n a1 n1 -- f )   // a n begins with a1 n1
     ROT OVER < IF 2DROP DROP FALSE EXIT THEN
     0 ?DO  OVER I + C@ UPC  OVER I + C@ UPC <>
@@ -814,15 +985,12 @@ PARALLAX-OF ( r body -- turn ) for PARALLAX: 8.794 arc seconds at 1 AU
     #NAMED 0 DO  I STAR-NAME 2OVER STARTS?
         IF 2DROP I #BODIES + UNLOOP EXIT THEN LOOP
     #CONS 0 DO  CON-NAMES I NTH 2OVER STARTS?
-        IF 2DROP I BRIGHTEST UNLOOP EXIT THEN LOOP  2DROP -1 ;
+        IF 2DROP I BRIGHTEST UNLOOP EXIT THEN LOOP
+    #MOONS 0 DO  MOON-NAMES I NTH 2OVER STARTS?
+        IF 2DROP I MOON0 + UNLOOP EXIT THEN LOOP  2DROP -1 ;
 @shadow
-A star's cells (../../forth/tools/skydata.py writes them): the right
-ascension in 2^-23 turns (bits 31 .. 9), the constellation (8 .. 2),
-the colour (1, 0: blue, white, yellow, red); the declination in 2^-21
-turns (31 .. 12), 10 times the magnitude + 15 (11 .. 5), the Greek
-letter (4 .. 0; 0: none).
-
-OBJECT   ( jd k -- ra dec ) for the equinox of the date, jd in UTC
+LOOK-UP  the first that begins with it: planets, stars, constellations,
+         moons
 
 @block title="SKYVIEW: rising, setting" type=part
 : EDGE ( k -- turn )   // the altitude at which k rises, without air
@@ -886,7 +1054,6 @@ CREATE SCALES  172 , 258 , 344 , 516 , 688 , 1032 , 1376 ,
 VARIABLE CX   VARIABLE CY           // where the zenith is
 #STARS #CONS + CONSTANT #SKY
 CREATE PLACES  #SKY 12 * ALLOT      // where they are in 2000: x y z
-: 3! ( x y z a -- )  >R  R@ 8 + !  R@ CELL+ !  R> ! ;
 : PLACES! ( -- )   // once
     #SKY 0 DO
         I #STARS < IF I STAR ELSE I #STARS - 8 * CON-AT + THEN
@@ -915,9 +1082,11 @@ $80000000 CONSTANT DOWN            // x of what is below the horizon
     1 RSHIFT $20000000 + >R
     1 ARSHIFT SCALE R@ */ CY @ SWAP -  SWAP
     1 ARSHIFT SCALE R> */ CX @ SWAP -  SWAP ;
-CREATE DOTS  #SKY #BODIES + 8 * ALLOT       // everything's x y
+CREATE DOTS  #SKY #BODIES + #MOONS + 8 * ALLOT  // everything's x y
 : SPOT ( i -- a )  8 * DOTS + ;
-: DOT-OF ( k -- a )  DUP #BODIES < IF #SKY + ELSE #BODIES - THEN SPOT ;
+: DOT-OF ( k -- a )
+    DUP MOON0 < 0= IF #CONS + ELSE
+        DUP #BODIES < IF #SKY + ELSE #BODIES - THEN THEN SPOT ;
 : XY@ ( a -- x y f )   // f: it is above the horizon
     DUP @ SWAP CELL+ @  OVER DOWN <> ;
 : XY! ( x y a -- )  SWAP OVER CELL+ ! ! ;
@@ -933,23 +1102,49 @@ CREATE FARS  #BODIES CELLS ALLOT            // and its FAR
     R@ 0= IF OVER SUN-ALT ! THEN  FAR @ R@ CELLS FARS + !
     SWAP ONE CART >R SWAP R>  R@ AIM 3!
     R@ AIM DUP @ SWAP CELL+ DUP @ SWAP CELL+ @ FLAT  R> DOT-OF XY! ;
-: CENTRE ( -- )   // zoomed: what is selected into the middle
-    MID-X CX !  MID-Y CY !  LEVEL @ 0= IF EXIT THEN
-    PICKED @ DUP #BODIES < IF BODY-DOT ELSE #BODIES - SKY-DOT THEN
-    PICKED @ DOT-OF XY@ IF
-        MID-Y 2* SWAP - CY !  MID-X 2* SWAP - CX ! ELSE 2DROP THEN ;
-: DOTS! ( -- )
-    TURN-SKY CENTRE  #SKY 0 DO I SKY-DOT LOOP
-    #BODIES 0 DO I BODY-DOT LOOP ;
 @shadow
 FLAT     the stereographic projection: the centre is the zenith, the
          distance from it SCALE * tan(half the angle); constellations
          keep their shapes
 SCALES   1 1.5 2 3 4 6 8, then each twice the one before, to 8192;
          there an arc second is 3 to 7 pixels
+
+@block title="SKYVIEW: where the moons are" type=part
+CREATE M-OFF 3 CELLS ALLOT   VARIABLE M-DEPTH
+: M-PLACE ( angle k -- x y behind )   // on the map; the angle: how far
+    AIM SWAP  M-AIM!  M-FAR @ U30*                          ( aim far )
+    3 0 DO  M-AIM TURNED I 12 * + ALONG OVER U30*
+        M-OFF I CELLS + !  LOOP DROP
+    DUP M-OFF ALONG M-DEPTH !                                ( aim )
+    3 0 DO  DUP I CELLS + @  DUP M-DEPTH @ U30* -
+        M-OFF I CELLS + @ + SWAP  LOOP DROP  FLAT M-DEPTH @ ;
+: THEN! ( k -- )   // the moment the light left the planet k
+    SHOWN-JD 2@ AT-TIME  CELLS FARS + @ LATE ;
+: M-HERE ( -- x y behind )   // the moon M, when its planet has a dot
+    0 MF THEN!  0 MF CELLS FARS + @ M-ANGLE  0 MF M-PLACE ;
+: MOON-DOT ( k -- )
+    DUP MOON0 - MOON!  0 MF DOT-OF @ DOWN = IF DOWN 0 ELSE
+        M-HERE DROP THEN  ROT DOT-OF XY! ;
+: PICKED-MOON ( -- )  PICKED @ DUP MOON0 < IF DROP ELSE MOON-DOT THEN ;
+: PICKED-DOT ( -- )
+    PICKED @ DUP #BODIES < IF BODY-DOT EXIT THEN
+    DUP MOON0 < IF #BODIES - SKY-DOT EXIT THEN
+    MOON0 - MOON!  0 MF BODY-DOT  PICKED-MOON ;
+: CENTRE ( -- )   // zoomed: what is selected into the middle
+    MID-X CX !  MID-Y CY !  LEVEL @ 0= IF EXIT THEN
+    PICKED-DOT  PICKED @ DOT-OF XY@ IF
+        MID-Y 2* SWAP - CY !  MID-X 2* SWAP - CX ! ELSE 2DROP THEN ;
+: DOTS! ( -- )
+    TURN-SKY CENTRE  #SKY 0 DO I SKY-DOT LOOP
+    #BODIES 0 DO I BODY-DOT LOOP
+    #MOONS 0 DO DOWN 0 MOON0 I + DOT-OF XY! LOOP  PICKED-MOON ;
+@shadow
+M-PLACE  behind: positive, the moon is farther than its planet. The
+         direction to the planet and the moon's offset across it
 CENTRE   when it is below the horizon the zenith stays in the middle
 DOTS!    all stars and constellations without the air (half a degree at
          the horizon, 2 pixels); sun, moon, planets with ALTAZ
+         a moon has a dot when it is selected or drawn (M-DRAW)
 
 @block title="SKYVIEW: the part shown" type=part
 // zoomed, the map is cut at the edges of its part of the pane
@@ -1149,160 +1344,6 @@ SATURN   the rings C, B, A with Cassini's gap between B and A: all of
 DRAW-BODY a dot until the true disc is larger; the moon's dot has its
          phase already
 
-@block title="SKYVIEW: orbits of moons 1" type=part
-CREATE MOONS
-4 , 1 , 0 , -505034646 , 631105004 , // Phobos
-4306970 , -441729521 , 1683455316 , 1 , 0 ,
-  20669916 , -740551885 , 1682806318 , 16229121 ,
-4 , 1 , 0 , -519662865 , 639684267 , // Deimos
-10775487 , -2006247884 , 425264218 , 0 , 1 ,
-  33215704 , 1636574106 , 425290849 , 0 ,
-5 , 204 , 1 , -1096849500 , 769465708 , // Io
-193744495 , 891301678 , 303464730 , 1 , 0 ,
-  5640385 , 292754940 , 304567569 , 4439970 ,
-5 , 175 , 1 , -1096417683 , 769091857 , // Europa
-308272673 , 744522100 , 151180946 , 1 , 1 ,
-  12689137 , -2001037433 , 152283774 , 10065247 ,
-  8616411 , -1447858611 , 151229621 , 0 ,
-5 , 295 , 1 , -1094467339 , 769695425 , // Ganymede
-491714670 , 1743309082 , 75039055 , 3 , 1 ,
-  1931933 , -1511928765 , 75029316 , 1517437 ,
-  820093 , 1145642856 , 76141898 , 677251 ,
-  737183 , 1672560050 , 75042658 , 579325 ,
-  3149199 , 1075736374 , 75052592 , 0 ,
-5 , 270 , 1 , -1094207846 , 771626918 , // Callisto
-864883563 , 577518428 , 32169115 , 2 , 4 ,
-  10073621 , 649545079 , 32166328 , 7910836 ,
-  382494 , -1913261032 , 123949 , 1247 ,
-  979689 , 1490496697 , 32182613 , 0 ,
-  4981828 , -904363278 , 32160199 , 0 ,
-  2830758 , 1233501032 , 32164003 , 0 ,
-  1909424 , 1254405052 , 32154902 , 0 ,
-6 , 22 , 0 , 484249361 , 996599421 , // Mimas
-85244586 , -637597569 , 569671905 , 9 , 3 ,
-  498056140 , 1708525536 , 19443 , 13325 ,
-  74148490 , 1463976976 , 30976 , 13331 ,
-  20919932 , 1970378267 , 568174559 , 16397623 ,
-  28862558 , -846284852 , 38972 , 11140 ,
-  10954434 , 899012219 , 57237 , -799 ,
-  7489715 , -1746633382 , 568155661 , 5862231 ,
-  17014620 , 85629530 , 5047670 , -13295197 ,
-  8085822 , 1891357356 , 5058687 , -6311583 ,
-  7727054 , -2051287941 , 5037873 , -6024921 ,
-  23049671 , 1590690478 , 571157761 , 0 ,
-  9035027 , 2113641020 , 571138921 , 0 ,
-  12975279 , 515489929 , 2064489 , 0 ,
-6 , 28 , 0 , 484119771 , 996644099 , // Enceladus
-109345702 , 1767825750 , 391814204 , 1 , 0 ,
-  6477253 , -273161790 , 391310190 , 5082065 ,
-6 , 60 , 0 , 483381351 , 996653850 , // Tethys
-135361338 , -1163837532 , 284389310 , 1 , 1 ,
-  25239463 , -438744787 , 19443 , 1946 ,
-  20439529 , 29826038 , 284684587 , 0 ,
-6 , 63 , 0 , 483578243 , 996669333 , // Dione
-173370515 , -242574613 , 196159106 , 0 , 0 ,
-6 , 86 , 0 , 481066094 , 996560141 , // Rhea
-242114558 , -800470399 , 118842410 , 0 , 1 ,
-  6207259 , -696268521 , 118883406 , 0 ,
-@shadow
-Made by ../../forth/tools/moondata.py from JPL's Horizons, 1950 - 2050.
-A moon is ten cells: its planet's number, its radius (AU, 24 bits
-behind the point), its dot's radius, the pole of its orbit (right
-ascension, declination, 2000), its distance (AU, 36 bits), its
-longitude on 1999-12-31 0h TT, what that grows in an eighth of a day,
-how many terms for the longitude, how many for the height.
-A term is four: size, angle then, what it grows in an eighth of a day,
-size for the distance (of a cosine). A 0 is the end.
-
-@block title="SKYVIEW: orbits of moons 2" type=part
-6 , 289 , 1 , 448371727 , 998512972 , // Titan
-561509411 , -278183031 , 33669227 , 1 , 0 ,
-  39288468 , 1546755159 , 33667134 , 30836305 ,
-6 , 15 , 0 , 413103445 , 999223169 , // Hyperion
-684019511 , -1077312490 , 25232861 , 9 , 5 ,
-  138982773 , 355151080 , 25309108 , 108521249 ,
-  108877401 , 1214685999 , 838179 , 4219013 ,
-  32854383 , 712614433 , 25230770 , 25524223 ,
-  14647783 , 1284616710 , 24470907 , 11546176 ,
-  8963929 , 1570120483 , 26147287 , 6778269 ,
-  8620763 , 710294673 , 50618223 , 5313285 ,
-  4088947 , 1066319292 , 50539856 , 2539106 ,
-  3372922 , 1668473750 , 16872722 , 1942568 ,
-  2926129 , 1929932197 , 26068949 , 2226207 ,
-  8996770 , -44538360 , 25246294 , 0 ,
-  1702369 , 1975559210 , 25228365 , 0 ,
-  1741307 , 1975502356 , 25258861 , 0 ,
-  945572 , 378349145 , 62936 , 0 ,
-  885599 , 303478287 , 50555402 , 0 ,
-6 , 82 , 0 , -499244474 , 895311604 , // Iapetus
-1636372172 , 1964753868 , 6767484 , 4 , 5 ,
-  38799513 , -1884483416 , 6767054 , 30453581 ,
-  806372 , 1623676899 , 50161 , 5780 ,
-  678756 , 523531505 , 13534130 , 431827 ,
-  523770 , 1388391857 , 6668068 , 405308 ,
-  2746162 , 1400451742 , 6781280 , 0 ,
-  79557630 , -766744306 , 6757344 , 0 ,
-  31860152 , 1382638692 , 6760983 , 0 ,
-  47096303 , 1378285664 , 6754853 , 0 ,
-  1873078 , -794422154 , 6739509 , 0 ,
-7 , 65 , 0 , 922338759 , 180998106 , // Ariel
-87705655 , -133134520 , 213011964 , 0 , 0 ,
-7 , 66 , 0 , 922311369 , 180994511 , // Umbriel
-122182265 , 1442955308 , 129548254 , 0 , 0 ,
-7 , 88 , 0 , 922445523 , 179898076 , // Titania
-200411242 , -1675791920 , 61667700 , 0 , 0 ,
-7 , 85 , 0 , 923553804 , 179427126 , // Oberon
-268013937 , -567565377 , 39876806 , 0 , 0 ,
-8 , 152 , 0 , 1413583050 , -250820104 , // Triton
-162962602 , -377385317 , 91353612 , 0 , 4 ,
-  50756961 , 1749930832 , 91367185 , 0 ,
-  422310782 , -399699844 , 91344140 , 0 ,
-  222109838 , 1747886298 , 91347865 , 0 ,
-  181181562 , 1747425158 , 91339762 , 0 ,
-0 ,
-CREATE MOON-NAMES
-T," Phobos|Deimos|Io|Europa|Ganymede|Callisto|Mimas|"
-T," Enceladus|Tethys|Dione|Rhea|Titan|Hyperion|Iapetus|"
-T," Ariel|Umbriel|Titania|Oberon|Triton|"
-ALIGN
-@block title="SKYVIEW: where a moon is" type=part
-VARIABLE M   : MF ( n -- x )  CELLS M @ + @ ;   // the moon, its cells
-VARIABLE M-FAR   VARIABLE M-UP   VARIABLE M-DEPTH
-: GROWN ( n -- turn )  RATED 8 * ;
-: TERM-ANGLE ( term -- turn )  DUP CELL+ @  SWAP 8 + @ GROWN + ;
-: IN-ORBIT ( -- x y z )   // 30 bits, without M-FAR
-    ONE M-FAR !  0 M-UP !  6 MF 7 MF GROWN +  M @ 40 +
-    8 MF 0 ?DO  DUP TERM-ANGLE                     ( longitude term x )
-        DUP COSINE 2 PICK 12 + @ U30* NEGATE M-FAR +!
-        SINE OVER @ U30* ROT + SWAP  16 + LOOP
-    9 MF 0 ?DO  DUP TERM-ANGLE SINE OVER @ U30* M-UP +!  16 + LOOP
-    DROP  ONE DUP M* M-UP @ DUP M* D- ROOT64           ( longitude c )
-    2DUP SWAP COSINE U30*  -ROT SWAP SINE U30*  M-UP @ ;
-: SPIN ( a b turn -- a' b' )
-    DUP SINE SWAP COSINE                                    ( a b s c )
-    3 PICK OVER U30*  3 PICK 3 PICK U30* - >R
-    ROT U30* -ROT U30* +  R> SWAP ;
-: TO-2000 ( x y z -- x y z )   // right-angled, as PLACES
-    SWAP 4 MF SPIN >R  SWAP 3 MF SPIN R> ;
-CREATE M-AIM 3 CELLS ALLOT   CREATE M-OFF 3 CELLS ALLOT
-: M-PLACE ( angle k -- x y behind )   // on the map; the angle: how far
-    AIM SWAP  IN-ORBIT TO-2000 M-AIM 3!  M-FAR @ U30*       ( aim far )
-    3 0 DO  M-AIM TURNED I 12 * + ALONG OVER U30*
-        M-OFF I CELLS + !  LOOP DROP
-    DUP M-OFF ALONG M-DEPTH !                                ( aim )
-    3 0 DO  DUP I CELLS + @  DUP M-DEPTH @ U30* -
-        M-OFF I CELLS + @ + SWAP  LOOP DROP  FLAT M-DEPTH @ ;
-: THEN! ( k -- )   // the moment the light left the planet k
-    SHOWN-JD 2@ AT-TIME
-    CELLS FARS + @ 14785 10000 */ >R  SINCE 2@ R> 0 D- SINCE 2! ;
-@shadow
-IN-ORBIT x y in the plane of the orbit, x to where it goes up through
-         the earth's equator of 2000, z above it; c the root of 1 - z*z
-SPIN     a*cos - b*sin, a*sin + b*cos
-M-PLACE  behind: positive, the moon is farther than its planet. The
-         direction to the planet and the moon's offset across it
-THEN!    499 seconds for an AU: 0.0057755 days * 2^32 / 2^24 = 1.4785
-
 @block title="SKYVIEW: the picture" type=part
 : LIGHT ( alt -- colour )   // the sky's, when the sun is there
     DUP 0< 0= IF DROP 4 ELSE  NEGATE 71582788 / 3 SWAP - 0 MAX THEN
@@ -1417,25 +1458,31 @@ BESIDE-IT d pixels right of the dot, or left of it at the map's edge;
          stars have their names on the left, sun, moon, planets right
 
 @block title="SKYVIEW: the moons" type=part
-VARIABLE M-K   VARIABLE M#   VARIABLE M-BEHIND   // planet, number
+VARIABLE M-K   VARIABLE M-BEHIND        // the planet, which moons
 : M-NAME ( px x y r -- )   // above its dot, below it, in turns
     >R  ROT 40 < NAMES? @ 0= OR IF 2DROP R> DROP EXIT THEN
     MINT 6 SHADE G-INK !
+    M# @ MOON0 + PICKED @ = IF R> 8 MAX >R THEN        // the mark
     M# @ 1 AND IF R> + 3 + ELSE R> - 10 - THEN
     MOON-NAMES M# @ NTH  2SWAP                             ( a n x y )
     SWAP 2 PICK 4 * - SWAP TEXT-AT ;
+: HIDDEN? ( x y -- f )   // by its planet's disc
+    M-BEHIND @ 0= IF 2DROP FALSE EXIT THEN
+    M-K @ DOT-OF XY@ DROP  ROT - DUP *  -ROT - DUP * +
+    M-K @ BODY-SIZE DUP * < ;
 : M-DRAW ( -- )
-    5 MF 262144 M-K @ CELLS FARS + @ */                       ( angle )
+    M-K @ CELLS FARS + @ M-ANGLE
     DUP M-K @ ON-MAP 4 ARSHIFT  DUP 12 < IF 2DROP EXIT THEN
     SWAP M-K @ M-PLACE                              ( px x y behind )
     0> M-BEHIND @ <>  2 PICK 2 PICK IN-VIEW? 0= OR
     IF 2DROP DROP EXIT THEN
+    2DUP HIDDEN? IF 2DROP DROP EXIT THEN
+    2DUP M# @ MOON0 + DOT-OF XY!
     1 MF ONE M-K @ CELLS FARS + @ */ M-K @ ON-MAP 4 ARSHIFT
     2 MF MAX  LEVEL @ 12 > 1 AND MAX >R  2DUP R@ $A0 BALL  R> M-NAME ;
-: M-NEXT ( -- )  M @ 40 +  8 MF 9 MF + 16 * +  M !  1 M# +! ;
 : MOONS-OF ( k behind -- )   // those behind it, or those before it
     OVER DOT-OF @ DOWN =  LEVEL @ 4 < OR IF 2DROP EXIT THEN
-    M-BEHIND !  DUP M-K !  THEN!  0 M# !  MOONS M !
+    M-BEHIND !  DUP M-K !  THEN!  0 MOON!
     BEGIN 0 MF WHILE  0 MF M-K @ = IF M-DRAW THEN  M-NEXT REPEAT ;
 @shadow
 M-DRAW   a moon shows when its orbit is 12 pixels or more from its
@@ -1549,6 +1596,13 @@ CHART    the altitude of what is selected, from the time shown on, 0
         IF S" Waxing" ELSE S" Waning" THEN P-TYPE H-CR EXIT THEN
     0= IF S" The sun" ELSE S" Planet" THEN P-TYPE H-CR
     ['] .AU CAPTURE DROP S"  AU" P-TYPE H-CR H-CR ;
+: APART ( -- n )   // the moon M from its planet, arc seconds
+    M-HERE 2DROP DROP  0 0  3 0 DO M-OFF I CELLS + @ DUP M* D+ LOOP
+    M-DEPTH @ DUP M* D-  ROOT64 206265 ONE */ ;
+: W-MOON ( n -- )
+    MOON!  S" Moon of " P-TYPE  BODIES 0 MF NTH P-TYPE H-CR
+    ['] .AU CAPTURE DROP S"  AU" P-TYPE H-CR
+    APART P-. [CHAR] " P-EMIT S"  from it" P-TYPE H-CR ;
 : W-STAR ( i -- )
     DUP LETTER-OF P-TYPE H-CR
     DUP CON-NAMES SWAP CON-OF NTH P-CUT H-CR
@@ -1556,10 +1610,18 @@ CHART    the altitude of what is selected, from the time shown on, 0
     ABS 10 /MOD P-. [CHAR] . P-EMIT P-. H-CR ;
 : W-NAME ( k -- )
     YELLOW P-INK!  DUP #BODIES < IF BODIES SWAP NTH P-TYPE ELSE
+        DUP MOON0 < 0= IF MOON-NAMES SWAP MOON0 - NTH P-TYPE ELSE
         #BODIES - DUP STAR-NAME ?DUP IF P-CUT DROP ELSE DROP
             DUP LETTER-OF P-TYPE BL P-EMIT
-            CON-OF 3 * CON-SHORT + 3 P-TYPE THEN THEN
+            CON-OF 3 * CON-SHORT + 3 P-TYPE THEN THEN THEN
     MINT P-INK!  H-CR H-CR ;
+@shadow
+P-DEG    0 .. 359 degrees, minutes, seconds (not rounded)
+LIT      half of 1 - cos(the angle between moon and sun); waxing: the
+         moon is less than half a turn ahead of the sun
+APART    without the part towards the earth or away from it
+
+@block title="SKYVIEW: the panel of it" type=part
 : W-RISE ( i a n -- )   // a line: when, in local time
     P-TYPE  12 * RISES +  DUP @ IF
         CELL+ 2@ UTC>LOCAL JD>JDN DROP 60000 / 60 /MOD
@@ -1569,7 +1631,8 @@ CHART    the altitude of what is selected, from the time shown on, 0
 : W-OBJECT ( -- )
     1 FROM-TOP  PICKED @ W-NAME
     SHOWN-JD 2@ PICKED @ OBJECT                             ( ra dec )
-    PICKED @ DUP #BODIES < IF W-BODY ELSE #BODIES - W-STAR THEN  H-CR
+    PICKED @ DUP #BODIES < IF W-BODY ELSE DUP MOON0 <
+        IF #BODIES - W-STAR ELSE MOON0 - W-MOON THEN THEN  H-CR
     2DUP SHOWN-JD 2@ ALTAZ
     S" Alt  " P-TYPE  SWAP DUP P-SIGNED H-CR
     SWAP S" Az    " P-TYPE P-DEG H-CR
@@ -1582,9 +1645,6 @@ CHART    the altitude of what is selected, from the time shown on, 0
     0 S" Rises    " W-RISE  1 S" Highest  " W-RISE
     2 S" Sets     " W-RISE  H-END F-LCARS ;
 @shadow
-P-DEG    0 .. 359 degrees, minutes, seconds (not rounded)
-LIT      half of 1 - cos(the angle between moon and sun); waxing: the
-         moon is less than half a turn ahead of the sun
 W-RISE   i 0 .. 2, RISES's: in the next 24 hours or so
 
 @block title="SKYVIEW: time, place" type=part
@@ -1631,7 +1691,7 @@ VARIABLE BUSY   FALSE BUSY !    // a pop-up is over the picture
 : ASKED ( a n a0 n0 -- a n f )   // typing replaces a0 n0
     TRUE BUSY !  TRUE IN-FRESH !  ASK$  FALSE BUSY ! ;
 : SHOW ( k -- )   // k is selected
-    PICKED !  LEVEL @ IF MAP ELSE MARK THEN
+    PICKED !  LEVEL @ IF MAP ELSE PICKED-MOON MARK THEN
     CHART RISES! W-OBJECT 0 PANE ;
 // DATE: year month day hour minute second, whatever is between them
 CREATE NUMS 6 CELLS ALLOT   VARIABLE NUM#
@@ -1704,7 +1764,7 @@ END-MENU
     PICKED @ DUP #BODIES < 0= IF DROP 0 THEN POPUP-AT  FALSE BUSY !
     DUP 0< IF DROP ELSE SHOW THEN ;
 : GO-FIND ( -- )
-    S" A STAR, A PLANET OR A CONSTELLATION"  S" " ASKED
+    S" A STAR, PLANET, MOON OR CONSTELLATION"  S" " ASKED
     0= OVER 0= OR IF 2DROP EXIT THEN  LOOK-UP
     DUP 0< IF DROP S" NOT FOUND" MESSAGE ELSE SHOW THEN ;
 : LINES-KEY ( -- )  LINES? @ 0= LINES? !  MAP ;
@@ -1729,12 +1789,13 @@ VARIABLE BEST   VARIABLE BEST-D
     DUP DOT-OF XY@ DROP                               ( mx my k x y )
     2DUP IN-VIEW? 0= IF 2DROP DROP EXIT THEN
     3 PICK - DUP *  SWAP 4 PICK - DUP * +  4 *
-    OVER #BODIES < 0= IF OVER #BODIES - MAG + THEN      ( .. k far )
+    OVER #BODIES < 0= IF  OVER MOON0 < IF
+        OVER #BODIES - MAG + ELSE 5 + THEN THEN         ( .. k far )
     DUP BEST-D @ < IF BEST-D ! BEST ! ELSE 2DROP THEN ;
 : POINTED ( -- )
     MOUSE-Y @ V-Y1 < 0= IF EXIT THEN           // the chart
     -1 BEST !  450 BEST-D !  MOUSE-X @ MOUSE-Y @
-    #BODIES #STARS + 0 DO I NEAR LOOP 2DROP
+    MOON0 #MOONS + 0 DO I NEAR LOOP 2DROP
     BEST @ DUP 0< IF DROP ELSE SHOW THEN ;
 : SKY-KEYS ( x -- )
     DUP CLICK 250 + = IF DROP POINTED EXIT THEN

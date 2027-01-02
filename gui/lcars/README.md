@@ -21,7 +21,7 @@ make send PORT=COM4        build/lcars.blk then the terminal
 
 The blocks 10000 .. 19999 are reserved for LCARS and the programs that belong to it:
 LCARS itself 10000 .. 10099, LEDIT (source blocks) 11000 .. 11037, TEDIT (text files)
-12000 .. 12029, the MP3 and WAV player 13000 .. 13023, the astronomy viewer 19000 .. 19077 (both loaded when they are first used). **`10000 LOAD` loads the first three** (about a second, 136 KB of the dictionary),
+12000 .. 12029, the MP3 and WAV player 13000 .. 13023, the astronomy viewer 19000 .. 19083 (both loaded when they are first used). **`10000 LOAD` loads the first three** (about a second, 136 KB of the dictionary),
 then starts LCARS; `11000 LOAD` and `12000 LOAD` without LCARS load all three too. So
 after `make send` the card needs the blocks of LEDIT and TEDIT of the same version
 (`make send-ledit`, `make send-tedit`); when one of them has no source blocks there,
@@ -640,7 +640,7 @@ sound has gaps. PLAYing from FORTH is as before, without a picture.
 
 ## ASTRO: the astronomy viewer
 
-`skyview.fb`, blocks 19000 .. 19077. ASTRO in the main menu loads it the first time (0.6 s, 58 KB of the
+`skyview.fb`, blocks 19000 .. 19083. ASTRO in the main menu loads it the first time (0.6 s, 58 KB of the
 dictionary, with the time for astronomy); `SKYVIEW` starts it from FORTH too.
 
 ```
@@ -676,7 +676,7 @@ make send-skyview PORT=COM4     build/skyview.blk, then the terminal
 | Left, Right; Page Up, Page Down | 10 minutes; a day back, on |
 | DATE | asks for a local time: `2026-08-12 19:15`; what is left out is 0 |
 | PLANETS | a list: sun, moon, Mercury .. Neptune |
-| FIND | a planet, a star or a constellation (its brightest star); the begin of the name is enough |
+| FIND | a planet, a star, a constellation (its brightest star) or a planet's moon; the begin of the name is enough |
 | LINES, NAMES | the constellations' lines, the names: shown or not |
 | PLACE | asks for latitude, longitude (degrees, south and west negative), height (m) and time zone (minutes before UTC): `47.2 7.4 430 60` |
 | BACK, ESC | the page before |
@@ -701,7 +701,9 @@ deep an eclipse is, is only roughly right.
 Enceladus, Tethys, Dione, Rhea, Titan, Hyperion and Iapetus; Ariel, Umbriel, Titania and Oberon; Triton. Each one
 shows when the zoom is large enough to part it from its planet (its orbit 12 pixels wide to each side), and with its
 name from 40 pixels on: Callisto and Iapetus first, Phobos last. A moon behind its planet is hidden, one before it is seen on it; the light's time to
-the earth is taken into account. The planet's shadow is not: a moon in it is drawn all the same. Moons cannot be selected.
+the earth is taken into account. The planet's shadow is not: a moon in it is drawn all the same.
+A moon is selected by a click on it or with FIND (`titan`), and then stays in the middle when zoomed. The panel shows its planet,
+its distance from the earth and how far it is from its planet, in arc seconds. While the zoom does not part the two yet, the mark is round the planet.
 From 1950 to 2050 they are right to about 0.5 arc seconds beside their planet (Mimas, Hyperion and Iapetus 1.5), compared with JPL's Horizons;
 long before or after it less so.
 

@@ -196,7 +196,7 @@ def main():
     fetch()
     with mp.Pool(max(1, (os.cpu_count() or 2) // 2)) as pool:
         fits = pool.map(fit, [m[0] for m in MOONS])
-    out = ["CREATE MOONS"]
+    out = ["%d CONSTANT #MOONS   CREATE MOONS" % len(MOONS)]
     for (m, name, km, dot), r in zip(MOONS, fits):
         print("%-10s %6.1f\" from its planet, wrong by %.2f\" %.2f\" %.2f\"" % (name, r["sec"], *r["rms"]))
         ra, dec = r["pole"]

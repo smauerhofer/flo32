@@ -499,12 +499,12 @@ def discs():
 
 def moons():
     """Where the moons are beside their planets, against JPL."""
-    f.evaluate(": M-NEXT M @ 40 + 8 MF 9 MF + 16 * + M ! ;")
     numbers = [m for m in MOONS if m % 100 != 99]
     place(47.2, 7.4)
     vec = lambda a: [x / 2 ** 30 for x in t.do("%s DUP @ SWAP CELL+ DUP @ SWAP CELL+ @" % a)]
     for n, m in enumerate(numbers):
-        t.do("MOONS M ! : X %d 0 ?DO M-NEXT LOOP ; X" % n)
+        t.do("%d MOON!" % n)
+        mine = t.do("MOON0 %d +" % n)[0]
         k = t.do("0 MF")[0]
         t.check("the planet of %d" % m, k, m // 100)
         name = t.said("MOON-NAMES %d NTH TYPE" % n)
@@ -513,7 +513,7 @@ def moons():
             p = [math.radians(float(x)) for x in MOONS[k * 100 + 99].split()[2 * day:2 * day + 2]]
             want = [float(x) for x in MOONS[m].split()[2 * day:2 * day + 2]]
             t.do("JD %s SHOWN-JD 2! TURN-SKY %d BODY-DOT %d THEN!" % (at, k, k))
-            far = t.do("IN-ORBIT TO-2000 M-AIM 3! 5 MF 262144 %d CELLS FARS + @ */ M-FAR @ U30*" % k)[0] / 2 ** 30
+            far = t.do("M-AIM! %d CELLS FARS + @ M-ANGLE M-FAR @ U30*" % k)[0] / 2 ** 30
             v = [x * far * 206264.8 for x in vec("M-AIM")]
             east = (-math.sin(p[0]), math.cos(p[0]), 0)
             north = (-math.sin(p[1]) * math.cos(p[0]), -math.sin(p[1]) * math.sin(p[0]), math.cos(p[1]))
@@ -524,8 +524,10 @@ def moons():
             # on the map: as the sky lies there, zoomed
             t.do("%d PICKED ! 16 LEVEL ! CENTRE %d THEN!" % (k, k))
             b = vec("%d AIM" % k)
-            if b[2] > 0.1:
-                x, y, behind = t.do("5 MF 262144 %d CELLS FARS + @ */ %d M-PLACE" % (k, k))
+            b_up = b[2] > 0.1
+            if b_up:
+                x, y, behind = t.do("%d CELLS FARS + @ M-ANGLE %d M-PLACE" % (k, k))
+                there = x - 264, y - 216
                 e = [vec("TURNED %d +" % i) for i in (0, 12, 24)]
                 w = [sum(a * c for a, c in zip(vec("M-AIM"), r)) * far for r in e]
                 q = [i + j for i, j in zip(b, w)]
@@ -536,7 +538,23 @@ def moons():
                 t.check(name + " on the map, pixels", math.dist((x - 264, y - 216), (x1 - x0, y1 - y0)), 0,
                         2 + math.hypot(x1 - x0, y1 - y0) / 300)
                 t.check(name + " behind", behind > 0, sum(i * j for i, j in zip(w, b)) > 0)
-            t.do("0 LEVEL !")
+            # as OBJECT has it, beside its planet, in 2000's coordinates
+            a, b = t.do("SHOWN-JD 2@ %d OBJECT SHOWN-JD 2@ DATE>J2000" % k)
+            c, d = t.do("SHOWN-JD 2@ %d OBJECT SHOWN-JD 2@ DATE>J2000" % mine)
+            turn = lambda x: (x + 2 ** 31) % 2 ** 32 - 2 ** 31
+            off = math.hypot(turn(c - a) / 2 ** 32 * 1296000 * math.cos(math.radians(angle(b))) - want[0],
+                             turn(d - b) / 2 ** 32 * 1296000 - want[1])
+            t.check("%s, OBJECT at JD %s, arc seconds" % (name, at), off, 0, 6 if m == 607 else 2)
+            # selected: in the middle, its planet beside it
+            t.do("%d PICKED ! 16 LEVEL ! CENTRE %d BODY-DOT %d MOON-DOT" % (mine, k, mine))
+            x, y = t.do("%d DOT-OF DUP @ SWAP CELL+ @" % mine)
+            px, py = t.do("%d DOT-OF DUP @ SWAP CELL+ @" % k)
+            if px != -1 << 31:
+                t.check(name + " selected, in the middle", (x, y), (264, 216))
+                if b_up:
+                    t.check("its planet", math.dist((264 - px, 216 - py), there), 0, 3)
+            t.do("0 LEVEL ! 1 PICKED !")
+        t.check("LOOK-UP " + name, t.do('S" %s" LOOK-UP' % name), [mine])
         print("  %-10s %.1f arc seconds at most" % (name, worst))
 
 
