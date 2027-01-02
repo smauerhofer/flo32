@@ -374,37 +374,83 @@ CREATE ATANS
         3 PICK 0< IF NEGATE SWAP NEGATE SWAP THEN
         ROT +  -ROT -  SWAP ROT
     LOOP SWAP ROT DROP ;
-// ALTAZ for the latitude lat; J2000>DATE turns with it too
-: TILTED ( dec ha lat -- alt az )
+: VECTOR ( dec ha lat -- east north up )   // 30 bits behind the point
     >R  OVER COSINE >R  DUP SINE R@ U30* NEGATE
     SWAP COSINE R> U30*  ROT SINE                 ( east x z )
     2DUP R@ COSINE U30*  SWAP R@ SINE U30* -      ( .. north )
-    -ROT R@ SINE U30*  SWAP R> COSINE U30* +      ( east north up )
+    -ROT R@ SINE U30*  SWAP R> COSINE U30* + ;
+: DIRECTION ( east north up -- alt az )
     -ROT ATAN2  652032874 U30*                    ( up az level )
     ROT SWAP ATAN2 DROP SWAP ;
-FORTH-WORDLIST SET-CURRENT
-// ALTAZ ( ra dec jd -- alt az ) where a star stands at LATITUDE and
-// LONGITUDE; ra and dec of the date, jd in UTC; az from north by east
-: ALTAZ ( ra dec jd -- alt az )  LST ROT - LATITUDE @ TILTED ;
-// .ALTAZ ( alt az -- ) the altitude, -90 .. 90, the azimuth, 0 .. 360
-: .ALTAZ ( alt az -- )
-    SWAP .DMS SPACE
-    TURN>DMS .DEG ;
+// altitude and azimuth for the latitude lat; J2000>DATE turns with it
+: TILTED ( dec ha lat -- alt az )  VECTOR DIRECTION ;
 @shadow
-Where Sirius stands now, seen from the place:
+VECTOR    where a star is: how far to the east, the north and up, its
+          distance being 1
+DIRECTION the angles of that; the distance need not be 1 (1.2 at most)
+ATAN2     is CORDIC; 1 / 1.64676 makes its len right again
+@block title="ASTRO: refraction and parallax" type=part
+FORTH-WORDLIST SET-CURRENT
+// PRESSURE ( -- a ) Variable: the air's, in hPa, as weather reports
+// give it (at sea level); 0: no refraction
+VARIABLE PRESSURE   1013 PRESSURE !
+// TEMPERATURE ( -- a ) Variable: the air's outside, degrees Celsius
+VARIABLE TEMPERATURE   10 TEMPERATURE !
+// PARALLAX ( -- a ) Variable: of what ALTAZ is asked for, a turn: the
+// horizontal parallax at the equator; 0 for stars
+VARIABLE PARALLAX   0 PARALLAX !
+DEFINITIONS
+: AIR ( -- n )   // hPa at HEIGHT: (1 - height / 44331 m) ^ 5.25
+    HEIGHT @ -96885 M*  0 1 D+  DUP 0< IF 2DROP 0 0 THEN
+    2DUP FSQRT FSQRT  5 0 DO 2OVER F* LOOP  2SWAP 2DROP
+    PRESSURE @ S>F F* F>S ;
+// from the earth's middle to the place: an ellipsoid, and HEIGHT
+: NEARER ( east north up -- east north' up' )
+    PARALLAX @ DUP 0= IF DROP EXIT THEN  SINE >R
+    LATITUDE @ SINE DUP 7188036 U30*              ( .. sin e2sin )
+    TUCK U30* 1073741824 SWAP -  0 D2* D2* FSQRT D2/ D2/ DROP
+    DUP HEIGHT @ 1073741824 6378137 */ +  R@ U30*  ( .. e2sin w du )
+    -ROT $80000000 SWAP - U30*                    ( 2 - w is 1 / w )
+    LATITUDE @ COSINE U30*  R> U30*               ( .. up du dn )
+    >R -  SWAP R> + SWAP ;
+FORTH-WORDLIST SET-CURRENT
+// REFRACTION ( alt -- turn ) how much the air lifts what is at the
+// altitude alt; 0 from 1 degree below the horizon down
+: REFRACTION ( alt -- turn )
+    DUP -11930465 < IF DROP 0 EXIT THEN
+    360 M*  2DUP $1C28F5C3 5 D+                   ( h h+5.11 )
+    $4CCCCCCD 10 2SWAP F/ D+                      ( h + 10.3 / that )
+    $B60B60B6 $00B60B60 P* DROP
+    DUP COSINE SWAP SINE  202819 -ROT */  383 +
+    AIR 283 *  TEMPERATURE @ 273 + 1010 *  */ ;
+// ALTAZ ( ra dec jd -- alt az ) where a star is seen from LATITUDE,
+// LONGITUDE, HEIGHT; ra, dec of the date, jd in UTC; az from north
+: ALTAZ ( ra dec jd -- alt az )
+    LST ROT - LATITUDE @ VECTOR NEARER DIRECTION
+    SWAP DUP REFRACTION + SWAP ;
+// .ALTAZ ( alt az -- ) the altitude, -90 .. 90, the azimuth, 0 .. 360
+: .ALTAZ ( alt az -- )  SWAP .DMS SPACE TURN>DMS .DEG ;
+@shadow
+Where Sirius is seen now, from the place:
     0 9 45 6 HMS>TURN  0 58 42 16 DMS>TURN NEGATE
     UTC@ J2000>DATE  UTC@ ALTAZ .ALTAZ
+The moon, its parallax 57' 12" (an almanac has it, and ra and dec):
+    0 12 57 0 DMS>TURN PARALLAX !  ( ra dec ) UTC@ ALTAZ .ALTAZ
+    0 PARALLAX !                 again for the stars
 
 alt       the altitude above the horizon, negative below it
 az        0 north, 90 east, 180 south, 270 west (Meeus: from south)
 ra dec    those of the date. Catalogues have those of 2000, 0.4 degrees
           off by 2027: J2000>DATE, in the next block, makes them right
 
-Not in it: the refraction, which lifts a star by 0.5 degrees at the
-horizon, 0.1 at 10 degrees, 0.02 at 45, and the parallax, which only the
-moon has much of (1 degree). Right to 0.1 arc seconds for the rest.
+REFRACTION is Saemundsson's formula (Meeus, chapter 16): 0.5 degrees at
+the horizon, 0.09 at 10 degrees of altitude, 0.02 at 45, for 1010 hPa
+and 10 degrees, and in proportion to the density of the air. Near the
+horizon the air does what it likes: 0.1 degrees more or less. 0 PRESSURE
+! gives the altitude without it.
 
-ATAN2 is CORDIC; 1 / 1.64676 makes its len right again.
+PARALLAX up to 10 degrees: the moon has 0.9 to 1, the sun 0.0024. It is
+the earth's radius as seen from there, asin(6378.14 km / distance).
 @block title="ASTRO: positions of 2000" type=part
 DEFINITIONS
 // the three angles of the precession since J2000 (IAU 2006), as G-POLY

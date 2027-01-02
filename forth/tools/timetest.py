@@ -117,7 +117,7 @@ class Time(Forth):
         d("D+", lambda: dpush(dpop() + dpop())); d("D-", dminus)
         d("DNEGATE", lambda: dpush(-dpop())); d("DABS", lambda: dpush(abs(dpop())))
         d("D2*", lambda: dpush(dpop() * 2)); d("D0=", lambda: push(-1 if dpop() == 0 else 0))
-        d("DU<", dult); d("GET-CURRENT", lambda: push(0))
+        d("D2/", lambda: dpush(dpop() >> 1)); d("DU<", dult); d("GET-CURRENT", lambda: push(0))
         def arshift():
             n = pop()
             push(pop() >> n)
@@ -426,7 +426,7 @@ def run(name):
 def places():
     # Meeus, example 13.b: Venus from Washington, 1987 April 10, 19h 21m UT; his azimuth is
     # from the south
-    do("0 56 3 77 DMS>TURN NEGATE LONGITUDE ! 0 17 55 38 DMS>TURN LATITUDE !")
+    do("0 56 3 77 DMS>TURN NEGATE LONGITUDE ! 0 17 55 38 DMS>TURN LATITUDE ! 0 PRESSURE !")
     alt, az = do("641 16 9 23 HMS>TURN 610 11 43 6 DMS>TURN NEGATE "
                  "0 0 21 19 10 4 1987 DATE>JD ALTAZ")
     check("Meeus 13.b, altitude", alt / 2 ** 32 * 360, 15.1249, 0.0001)
@@ -450,6 +450,61 @@ def places():
     check("ALTAZ: at most so many arc seconds off", worst / math.pi * 648000, 0, 0.1)
     check(".ALTAZ", said("0 0 30 5 DMS>TURN NEGATE 0 0 15 270 DMS>TURN .ALTAZ"),
           "-005:30:00.000 270:15:00.000")
+
+
+def air():
+    """Refraction and parallax."""
+    deg = lambda x: x / 2 ** 32 * 360
+    alt = lambda x: s32(round(x / 360 * 2 ** 32))
+    rad = math.radians
+    # Meeus, chapter 16: Saemundsson's formula, 1010 hPa and 10 degrees, in minutes
+    for i in range(1000):
+        h, t = random.uniform(-1, 90), random.randrange(-30, 45)
+        p, m = random.randrange(950, 1050), random.randrange(-430, 5000)
+        want = 1.02 / math.tan(rad(h + 10.3 / (h + 5.11))) + 0.0019279
+        want *= p * (1 - m / 44330.8) ** 5.25588 / 1010 * 283 / (273 + t)
+        got = do("%d PRESSURE ! %d TEMPERATURE ! %d HEIGHT ! %d REFRACTION" % (p, t, m, alt(h)))
+        check("the refraction at %.3f" % h, deg(got[0]) * 60, want, 0.0005 + abs(want) * 0.002)
+    do("1010 PRESSURE ! 10 TEMPERATURE ! 0 HEIGHT !")
+    check("at the horizon", deg(do("0 REFRACTION")[0]) * 60, 28.98, 0.01)
+    check("at the zenith", do("$40000000 REFRACTION")[0], 0, 5)
+    check("below the horizon", do("%d REFRACTION" % alt(-1.01)), [0])
+    do("0 PRESSURE !")
+    check("no air", do("0 REFRACTION"), [0])
+    # Meeus, example 40.a: Mars from Palomar, 2003 August 28, 3h 17m; its place with the
+    # parallax worked out by him, to 0.01 s and 0.1"
+    do("0 50 51 116 DMS>TURN NEGATE LONGITUDE ! 0 22 21 33 DMS>TURN LATITUDE ! 1706 HEIGHT !")
+    at = "0 0 17 3 28 8 2003 DATE>JD ALTAZ "
+    near = do("592 23 0 0 DMS>TURN PARALLAX ! %d %d " % (
+        alt(339.530208), alt(-15.771083)) + at + "0 PARALLAX !")
+    far = do("540 8 38 22 HMS>TURN 0 30 46 15 DMS>TURN NEGATE " + at)
+    for a, b, what in zip(near, far, ("altitude", "azimuth")):
+        check("Meeus 40.a, " + what, deg(s32(a - b)) * 3600, 0, 0.25)
+    # the moon, with vectors from the earth's middle (WGS 84)
+    worst = 0
+    for _ in range(2000):
+        la, lst, m = random.uniform(-90, 90), random.uniform(0, 360), random.randrange(-430, 9000)
+        dec, ha, hp = random.uniform(-90, 90), random.uniform(-180, 180), random.uniform(0.001, 1.03)
+        e2, sl, cl = 0.00669437999, math.sin(rad(la)), math.cos(rad(la))
+        n = 6378137 / math.sqrt(1 - e2 * sl * sl)
+        place = (n + m) * cl, 0, (n * (1 - e2) + m) * sl        # x to the meridian
+        d = 6378137 / math.sin(rad(hp))
+        v = (d * math.cos(rad(dec)) * math.cos(rad(ha)) - place[0],
+             -d * math.cos(rad(dec)) * math.sin(rad(ha)), d * math.sin(rad(dec)) - place[2])
+        up, north, east = v[0] * cl + v[2] * sl, v[2] * cl - v[0] * sl, v[1]
+        size = math.sqrt(up * up + north * north + east * east)
+        a, z = do("%d LATITUDE ! %d HEIGHT ! %d PARALLAX ! %d %d %d ALSO ASTRO VECTOR NEARER "
+                  "DIRECTION PREVIOUS" % (alt(la), m, alt(hp), alt(dec), alt(ha), alt(la)))
+        a, z = rad(deg(a)), rad(deg(z))
+        worst = max(worst, math.dist((east / size, north / size, up / size), (
+            math.cos(a) * math.sin(z), math.cos(a) * math.cos(z), math.sin(a))))
+    check("the moon: at most so many arc seconds off", math.degrees(worst) * 3600, 0, 0.15)
+    # both in ALTAZ: the refraction is that of the altitude with the parallax
+    do("%d LATITUDE ! 430 HEIGHT ! 0 LONGITUDE ! %d PARALLAX !" % (alt(47.2), alt(0.95)))
+    for ra in range(0, 360, 15):
+        a = do("%d %d JD 2461407.5 0 PRESSURE ! ALTAZ" % (alt(ra), alt(10)))
+        b = do("%d %d JD 2461407.5 1013 PRESSURE ! ALTAZ" % (alt(ra), alt(10)))
+        check("ALTAZ with both", b, [a[0] + do("%d REFRACTION" % a[0])[0], a[1]])
 
 
 def precession():
@@ -493,7 +548,7 @@ def precession():
 
 
 def main():
-    parts = ["fixed", "calendars", "moments", "scales", "sidereal", "angles", "places", "precession"]
+    parts = ["fixed", "calendars", "moments", "scales", "sidereal", "angles", "places", "air", "precession"]
     with multiprocessing.Pool(min(len(parts), max(1, (os.cpu_count() or 2) // 2)),
                               maxtasksperchild=1) as pool:
         wrong = 0
