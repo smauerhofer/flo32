@@ -152,6 +152,35 @@ JPL = {
 2467434.64617 40.23030 13.81837 30.30236902 99.98
 """,
 }
+# the planets with moons (right ascension, declination of 2000, as seen without aberration, degrees)
+# and how far their moons are from them (to the east, to the north, arc seconds), on these days (UT)
+MOON_DAYS = [2437000.3, 2444321.7, 2451234.1, 2457999.9, 2461408.25, 2466001.4]
+MOONS = {
+    499: "312.94904 -18.69348 150.90686 15.77316 217.85398 -12.60082 151.05999 13.09181 162.50427 11.02927 57.77682 19.15914",
+    599: "271.35533 -23.00835 154.73035 11.89151 2.83496 0.01843 200.94053 -7.63265 148.52305 13.75006 156.34774 10.88878",
+    699: "288.24096 -21.89111 174.72016 4.91468 28.34851 9.17261 260.29158 -21.98391 8.33277 0.93059 176.72738 3.74156",
+    799: "141.12830 16.00143 233.35293 -18.88703 316.72981 -17.21224 26.12108 10.16792 59.79606 20.39416 121.38172 20.83705",
+    899: "217.69631 -12.94936 262.40548 -21.87533 305.30850 -19.18535 344.36913 -7.67891 1.79439 -0.72257 31.45663 10.89266",
+    401: "5.9 0.3 13.5 -5.4 10.6 -7.2 -4.8 1.0 14.0 -4.1 6.6 4.2",
+    402: "-10.9 -3.4 -42.7 5.0 -3.2 14.5 3.0 -5.2 34.5 -9.2 -16.5 -13.3",
+    501: "-46.2 -5.3 -100.9 44.7 88.4 41.0 40.9 -21.8 -110.9 44.4 21.0 -10.5",
+    502: "96.2 -3.4 114.6 -51.2 18.6 15.0 -127.3 58.8 -138.1 57.8 19.7 -9.6",
+    503: "-123.8 -12.2 -136.8 63.7 179.1 91.0 219.2 -95.2 -283.4 114.3 -213.6 93.3",
+    504: "-148.4 -22.0 -75.3 20.8 -191.3 -105.1 167.4 -53.8 -478.1 188.1 30.1 -19.8",
+    601: "-2.5 -9.2 -30.6 -1.7 -19.6 -3.3 24.8 1.7 5.3 2.8 -20.8 -1.9",
+    602: "24.2 5.7 -37.1 -2.9 -26.9 -4.8 -8.4 15.2 22.4 -4.3 -31.9 -2.4",
+    603: "1.9 -15.4 20.5 1.3 21.0 -10.4 23.1 -17.4 -17.2 5.1 33.5 2.9",
+    604: "-48.9 6.6 47.1 3.5 44.9 -8.6 -22.0 -20.4 -31.0 6.9 42.2 2.8",
+    605: "25.7 24.1 27.7 1.3 -41.6 17.7 -56.1 -18.2 -70.9 1.3 38.2 4.3",
+    606: "66.3 -66.9 -124.8 -10.4 -158.6 -11.2 23.3 -77.5 -86.1 -12.5 -5.4 -3.6",
+    607: "-215.9 22.5 214.6 16.5 72.8 58.5 -195.9 68.4 -190.6 14.5 99.6 8.6",
+    608: "77.0 -85.6 257.2 28.1 -305.7 25.0 474.3 -101.8 -255.8 -132.6 398.0 -105.1",
+    701: "-5.8 -11.8 11.6 -7.4 -5.8 8.7 -5.1 -9.6 12.4 -5.4 -2.1 13.1",
+    702: "9.3 -4.8 6.8 -18.9 8.6 -10.8 -4.3 18.5 -4.5 -19.2 13.9 -0.7",
+    703: "17.1 11.1 -26.5 17.1 -16.1 2.8 -1.5 30.9 -4.7 -31.8 -2.1 30.6",
+    704: "-20.9 -27.9 40.0 7.8 -8.2 -32.9 -26.9 15.4 -34.7 -23.9 -9.2 -39.0",
+    801: "-6.8 14.9 -14.1 4.8 -0.9 12.1 12.4 1.1 9.6 3.2 -0.1 6.7",
+}
 MOST = [1.5, 6, 2, 2, 3.5, 2.5, 3.5, 3, 2]      # arc minutes, for each body
 f = t.f
 
@@ -392,7 +421,7 @@ def discs():
     for k in range(1, 9):
         for line in JPL[k].split("\n")[1:-1]:
             w = line.split()
-            t.do("JD %s SHOWN-JD 2! DOTS!" % w[0])
+            t.do("JD %s SHOWN-JD 2! 0 BODY-DOT %d BODY-DOT" % (w[0], k))
             t.check("body %d at %s, lit %%" % (k, w[0]), (1 + t.do("%d PHASE" % k)[0] / 2 ** 30) * 50, float(w[4]), 1.5)
     f.evaluate(": PN 3 0 DO POLE TURNED I 12 * + ALONG POLE-NOW I CELLS + ! LOOP POLE-NOW ;")
     # Saturn: how far the rings are open (the middle of the earth), degrees
@@ -468,6 +497,49 @@ def discs():
     t.do("0 LEVEL !")
 
 
+def moons():
+    """Where the moons are beside their planets, against JPL."""
+    f.evaluate(": M-NEXT M @ 40 + 8 MF 9 MF + 16 * + M ! ;")
+    numbers = [m for m in MOONS if m % 100 != 99]
+    place(47.2, 7.4)
+    vec = lambda a: [x / 2 ** 30 for x in t.do("%s DUP @ SWAP CELL+ DUP @ SWAP CELL+ @" % a)]
+    for n, m in enumerate(numbers):
+        t.do("MOONS M ! : X %d 0 ?DO M-NEXT LOOP ; X" % n)
+        k = t.do("0 MF")[0]
+        t.check("the planet of %d" % m, k, m // 100)
+        name = t.said("MOON-NAMES %d NTH TYPE" % n)
+        worst = 0
+        for day, at in enumerate(MOON_DAYS):
+            p = [math.radians(float(x)) for x in MOONS[k * 100 + 99].split()[2 * day:2 * day + 2]]
+            want = [float(x) for x in MOONS[m].split()[2 * day:2 * day + 2]]
+            t.do("JD %s SHOWN-JD 2! TURN-SKY %d BODY-DOT %d THEN!" % (at, k, k))
+            far = t.do("IN-ORBIT TO-2000 M-AIM 3! 5 MF 262144 %d CELLS FARS + @ */ M-FAR @ U30*" % k)[0] / 2 ** 30
+            v = [x * far * 206264.8 for x in vec("M-AIM")]
+            east = (-math.sin(p[0]), math.cos(p[0]), 0)
+            north = (-math.sin(p[1]) * math.cos(p[0]), -math.sin(p[1]) * math.sin(p[0]), math.cos(p[1]))
+            off = math.hypot(sum(a * b for a, b in zip(v, east)) - want[0],
+                             sum(a * b for a, b in zip(v, north)) - want[1])
+            worst = max(worst, off)
+            t.check("%s at JD %s, arc seconds" % (name, at), off, 0, 6 if m == 607 else 1.5)
+            # on the map: as the sky lies there, zoomed
+            t.do("%d PICKED ! 16 LEVEL ! CENTRE %d THEN!" % (k, k))
+            b = vec("%d AIM" % k)
+            if b[2] > 0.1:
+                x, y, behind = t.do("5 MF 262144 %d CELLS FARS + @ */ %d M-PLACE" % (k, k))
+                e = [vec("TURNED %d +" % i) for i in (0, 12, 24)]
+                w = [sum(a * c for a, c in zip(vec("M-AIM"), r)) * far for r in e]
+                q = [i + j for i, j in zip(b, w)]
+                s = math.sqrt(sum(i * i for i in q))
+                size = t.do("SCALE")[0]
+                flat = lambda v: (-size * v[0] / (1 + v[2]), -size * v[1] / (1 + v[2]))
+                (x0, y0), (x1, y1) = flat(b), flat([i / s for i in q])
+                t.check(name + " on the map, pixels", math.dist((x - 264, y - 216), (x1 - x0, y1 - y0)), 0,
+                        2 + math.hypot(x1 - x0, y1 - y0) / 300)
+                t.check(name + " behind", behind > 0, sum(i * j for i, j in zip(w, b)) > 0)
+            t.do("0 LEVEL !")
+        print("  %-10s %.1f arc seconds at most" % (name, worst))
+
+
 def typed():
     t.do("60 ZONE !")
     for text, want in [("2027-01-02 15:20", "2027-01-02 14:20:00.000"), ("2027 7 1", "2027-06-30 23:00:00.000"),
@@ -504,7 +576,7 @@ def run(name):
 
 
 if __name__ == "__main__":
-    parts = ["bodies", "stars", "rising", "the_map", "zoomed", "discs", "typed"]
+    parts = ["bodies", "stars", "rising", "the_map", "zoomed", "discs", "moons", "typed"]
     wrong = 0
     with multiprocessing.Pool(min(len(parts), max(1, (os.cpu_count() or 2) // 2)),
                               maxtasksperchild=1) as pool:

@@ -21,7 +21,7 @@ make send PORT=COM4        build/lcars.blk then the terminal
 
 The blocks 10000 .. 19999 are reserved for LCARS and the programs that belong to it:
 LCARS itself 10000 .. 10099, LEDIT (source blocks) 11000 .. 11037, TEDIT (text files)
-12000 .. 12029, the MP3 and WAV player 13000 .. 13023, the astronomy viewer 19000 .. 19067 (both loaded when they are first used). **`10000 LOAD` loads the first three** (about a second, 136 KB of the dictionary),
+12000 .. 12029, the MP3 and WAV player 13000 .. 13023, the astronomy viewer 19000 .. 19077 (both loaded when they are first used). **`10000 LOAD` loads the first three** (about a second, 136 KB of the dictionary),
 then starts LCARS; `11000 LOAD` and `12000 LOAD` without LCARS load all three too. So
 after `make send` the card needs the blocks of LEDIT and TEDIT of the same version
 (`make send-ledit`, `make send-tedit`); when one of them has no source blocks there,
@@ -640,7 +640,7 @@ sound has gaps. PLAYing from FORTH is as before, without a picture.
 
 ## ASTRO: the astronomy viewer
 
-`skyview.fb`, blocks 19000 .. 19067. ASTRO in the main menu loads it the first time (0.6 s, 58 KB of the
+`skyview.fb`, blocks 19000 .. 19077. ASTRO in the main menu loads it the first time (0.6 s, 58 KB of the
 dictionary, with the time for astronomy); `SKYVIEW` starts it from FORTH too.
 
 ```
@@ -691,11 +691,21 @@ their names (down to magnitude 3.1 from 6 times on), not more stars. ASTRO start
 large as they are, lit by the sun from the right side: the moon from 16 to 32 times on (its dot shows the phase
 already), Jupiter and Venus from some 500 times on. **Saturn's rings** show from 1024 times on: C, B and A with
 Cassini's gap, as open and as tilted as they are at the time shown, the nearer half before the globe. At 8192
-times an arc second is 3 to 7 pixels. The planets have no markings, and no moons. Solar eclipses can be seen too
+times an arc second is 3 to 7 pixels. The planets have no markings. Solar eclipses can be seen too
 (the moon is then before the sun), but the moon's place is up to 6 arc minutes wrong, a fifth of its width: when and how
 deep an eclipse is, is only roughly right.
 
 ![Saturn on 2 January 2027, 8192 times](preview-skyview-saturn.png)
+
+**The moons** a telescope shows, down to magnitude 15: Phobos and Deimos; Io, Europa, Ganymede and Callisto; Mimas,
+Enceladus, Tethys, Dione, Rhea, Titan, Hyperion and Iapetus; Ariel, Umbriel, Titania and Oberon; Triton. Each one
+shows when the zoom is large enough to part it from its planet (its orbit 12 pixels wide to each side), and with its
+name from 40 pixels on: Callisto and Iapetus first, Phobos last. A moon behind its planet is hidden, one before it is seen on it; the light's time to
+the earth is taken into account. The planet's shadow is not: a moon in it is drawn all the same. Moons cannot be selected.
+From 1950 to 2050 they are right to about 0.5 arc seconds beside their planet (Mimas, Hyperion and Iapetus 1.5), compared with JPL's Horizons;
+long before or after it less so.
+
+![Saturn's moons, 1024 times](preview-skyview-moons.png)
 
 **The place.** It is that of FORTH's `LATITUDE LONGITUDE HEIGHT ZONE`. When the first two are 0 as the viewer is
 loaded, the word `HOME` (block 19002) sets 47° 12' N, 7° 24' E, 430 m, 60 minutes: change the numbers there (LEDIT)
@@ -708,7 +718,8 @@ without their own motion. Rising and setting are for a level horizon. `make test
 on the PC (`../../forth/tools/skytest.py`). All of it is drawn in 0.2 s.
 
 The stars and the lines are from [d3-celestial](https://github.com/ofrohn/d3-celestial) by Olaf Frohn (BSD
-licence, its text in the shadow block of the first "SKYVIEW: data"); `../../forth/tools/skydata.py` makes the blocks of them.
+licence, its text in the shadow block of the first "SKYVIEW: data"); `../../forth/tools/skydata.py` makes the blocks of them. The moons'
+orbits are fitted to places from JPL's [Horizons](https://ssd.jpl.nasa.gov/horizons/) by `../../forth/tools/moondata.py`.
 
 ## Not yet
 
