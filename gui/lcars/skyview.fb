@@ -946,11 +946,11 @@ CREATE RIM  #R 1+ CELLS ALLOT                // BULGE, for the sky
         MID-Y I +  INK @ P-HLINE  LOOP
     MID-X S-X !  MID-Y S-Y !
     99 2 DIM CIRCLE  46 2 DIM CIRCLE
-    #R LAVENDER FULL CIRCLE
+    #R LAVENDER FULL CIRCLE  F-NAMES
     S" N" MID-X 4 - MID-Y #R - 11 - PEACH GAP-TEXT
     S" S" MID-X 4 - MID-Y #R + 4 + PEACH GAP-TEXT
     S" E" MID-X #R - 11 - MID-Y 4 - PEACH GAP-TEXT
-    S" W" MID-X #R + 4 + MID-Y 4 - PEACH GAP-TEXT ;
+    S" W" MID-X #R + 4 + MID-Y 4 - PEACH GAP-TEXT  F-LCARS ;
 : POINT ( i -- p )  DUP 2/ CELLS PATHS + @
     SWAP 1 AND IF $FFFF AND ELSE 16 RSHIFT THEN ;
 : FIGURES ( -- )   // the constellations' lines
@@ -979,7 +979,7 @@ GREYS    for the fainter ones, 0.4 magnitudes each
 
 @block title="SKYVIEW: names, the mark" type=part
 : SEE-GLYPH ( c x y -- )   // in G-INK, the ground stays
-    ROT 8 * G-SET @ +  8 0 DO                            ( x y g )
+    ROT 8 * G-FONT 2048 + +  8 0 DO                          ( x y g )
         DUP I + C@  8 0 DO                               ( x y g bits )
             DUP 128 AND IF 3 PICK I + 3 PICK J + G-INK @ P! THEN 2*
         LOOP DROP LOOP 2DROP DROP ;
@@ -1027,7 +1027,9 @@ CREATE MARK-BUF 17 17 * ALLOT  ALIGN
     XY> MY ! MX !  17 0 DO I MARK-ROW 17 MOVE LOOP  TRUE MARKED !
     -8 -8 TIP  8 -8 TIP  -8 8 TIP  8 8 TIP ;
 @shadow
-SEE-GLYPH as LCARS's GLYPH, but only the character's own pixels
+SEE-GLYPH as LCARS's GLYPH, but only the character's own pixels, and
+         always in N-FONT (font 0, with small letters), as is all
+         the text on the map
 BESIDE-IT d pixels right of the dot, or left of it at the map's edge;
          stars have their names on the left, sun, moon, planets right
 LOOKS    of each body: the radius, the colour. The sun and the moon are

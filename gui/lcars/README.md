@@ -659,7 +659,7 @@ make send-skyview PORT=COM4     build/skyview.blk, then the terminal
   zenith in the middle, the horizon at the edge, **east on the left**. The circles are at 30 and 60 degrees of
   altitude. 1041 stars (all down to magnitude 4.5, and those of the lines) in four colours, the 88 constellations with
   their lines, the sun, the moon, Mercury to Neptune. The sky is blue by day and darker in each twilight; the
-  stars are shown by day too.
+  stars are shown by day too. The names on the map are in font 0, with small letters, the rest in the LCARS font.
 - **Below it** is the altitude of what is selected, 0 to 90 degrees, in the 24 hours from the time shown,
   before the colour the sky has then: so one sees when it is up in the dark.
 - **On the right above**: what is selected. Its distance (the moon: how much is lit, waxing or waning) or its
